@@ -1,4 +1,4 @@
-# Gola — Windows Launcher: Design Spec
+﻿# Flux â€” Windows Launcher: Design Spec
 
 Date: 2026-08-20
 Status: awaiting user approval
@@ -6,7 +6,7 @@ Repo: C:\spy\contol-hud
 
 ## What it is
 
-Gola is a full-screen overlay launcher for Windows 11, resident in the system
+Flux is a full-screen overlay launcher for Windows 11, resident in the system
 tray. A global hotkey (default Ctrl+Space, configurable) toggles a
 transparent, always-on-top overlay that dims the desktop; Esc closes it. It
 launches apps, opens recent files, runs system quick actions, shows live
@@ -28,16 +28,16 @@ typography.
 ## Layout (single overlay window)
 
 - **Center panel**: left icon rail (Search, Pinned, Files, Terminal,
-  Settings…), search bar with fuzzy search over apps + recent files +
-  tools, Pinned app grid (digits 1–9 launch by position), Recent files
+  Settingsâ€¦), search bar with fuzzy search over apps + recent files +
+  tools, Pinned app grid (digits 1â€“9 launch by position), Recent files
   list with paths and relative timestamps, page dots when pins overflow.
 - **Right panel**: Tools grid (Terminal, Snipping Tool, Calculator,
-  Clipboard, Screen Record, Settings) and System widgets — CPU / RAM / SSD
+  Clipboard, Screen Record, Settings) and System widgets â€” CPU / RAM / SSD
   animated rings, Wi-Fi SSID + connected status.
 - **Bottom**: Quick Actions bar (Lock, Sleep, Shutdown, Restart, Clipboard,
   Screenshot, Mic Mute, Volume, Wi-Fi), Workspaces list with + button,
   Active Apps strip, Pro Tip footer with Settings shortcut.
-- **Footer/status**: "Gola is active" badge, version, "Press Esc to close".
+- **Footer/status**: "Flux is active" badge, version, "Press Esc to close".
 
 ## Features
 
@@ -46,7 +46,7 @@ Rust scans Start Menu `.lnk` files (user + all-users) at startup and on a
 refresh command, resolves targets, extracts icons (PNG cache on disk).
 Frontend does fuzzy search (fzf-style scoring, no heavy dep) across apps,
 recent files, tools, and quick actions. Enter launches the top hit;
-arrow keys navigate; digits 1–9 launch pinned items.
+arrow keys navigate; digits 1â€“9 launch pinned items.
 
 ### Recent files
 Rust reads `%APPDATA%\Microsoft\Windows\Recent`, resolves `.lnk` targets,
@@ -58,7 +58,7 @@ User-curated grid, add from search results or Settings, drag to reorder,
 remove via context menu. Persisted in config JSON.
 
 ### Workspaces
-Named groups (Development, Design…) each holding a list of apps. Click =
+Named groups (Development, Designâ€¦) each holding a list of apps. Click =
 launch all apps in the group (skip ones already running). Create/edit in
 Settings or via the + button. Active workspace is highlighted.
 
@@ -75,7 +75,7 @@ toggle and master volume slider (Core Audio via windows crate), Wi-Fi
 status toggle. Destructive actions (shutdown/restart) always confirm.
 
 ### Active apps
-`EnumWindows` for visible top-level windows → title + process icon cards;
+`EnumWindows` for visible top-level windows â†’ title + process icon cards;
 click focuses that window (`SetForegroundWindow`). Icon cards, not live
 DWM thumbnails (v1 simplification, marked in code).
 
@@ -90,10 +90,10 @@ All changes apply live and persist to the config JSON.
 
 ### Onboarding (first run)
 Animated 4-step wizard shown when no config file exists:
-1. Welcome — logo, "Launch. Switch. Control." intro.
-2. Hotkey — keep Ctrl+Space or capture a custom one.
-3. Pins — pick starting pinned apps from the freshly built index.
-4. Workspace — optionally create a first workspace; finish → sets
+1. Welcome â€” logo, "Launch. Switch. Control." intro.
+2. Hotkey â€” keep Ctrl+Space or capture a custom one.
+3. Pins â€” pick starting pinned apps from the freshly built index.
+4. Workspace â€” optionally create a first workspace; finish â†’ sets
    onboarded flag, enables autostart (opt-out checkbox), opens the main
    overlay.
 
@@ -101,7 +101,7 @@ Animated 4-step wizard shown when no config file exists:
 framer-motion throughout: overlay fade+scale on open/close, staggered card
 entrance per section, hover lift on tiles, animated ring fills, smooth
 layout transitions when reordering pins, wizard step slide transitions.
-All ≤250ms, interruptible; respects `prefers-reduced-motion`.
+All â‰¤250ms, interruptible; respects `prefers-reduced-motion`.
 
 ## Architecture
 
@@ -118,8 +118,8 @@ All ≤250ms, interruptible; respects `prefers-reduced-motion`.
 ## Error handling
 
 Rust commands return `Result<T, String>`; frontend shows non-blocking toast
-on failure and degrades (e.g., stats widget shows "—" if a probe fails).
-Dead `.lnk` targets are skipped silently. Config JSON parse failure → back
+on failure and degrades (e.g., stats widget shows "â€”" if a probe fails).
+Dead `.lnk` targets are skipped silently. Config JSON parse failure â†’ back
 up the bad file, regenerate defaults, surface a toast.
 
 ## Testing
