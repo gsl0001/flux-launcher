@@ -36,7 +36,7 @@ Subagent shells may not have cargo on PATH — prepend %USERPROFILE%\.cargo\bin.
 - [x] 2 config.rs (3df1d33 + a00a8bc; atomic save, load->Result. NOTE for Task 8: invoke("get_config") can reject — surface the error, do NOT fall back to defaults in UI or the overwrite risk returns)
 - [x] 3 apps.rs (12b90f5 + cc5b30e; 119 apps indexed; launch_command_line rejects `"` and `%`)
 - [x] 4 recent.rs (8e0896f + 38b8417; field is last_used_ms, bounded 100-probe scan)
-- [ ] 5 stats.rs
+- [x] 5 stats.rs (d8042d6 + 48d796a; Stats = {cpu_pct, ram_pct, disk_pct, wifi_ssid} — NO connected field, Task 11 derives from wifi_ssid null-ness = "wifi associated" not "online")
 - [ ] 6 actions.rs
 - [ ] 7 windows_list.rs
 - [ ] 8 frontend lib (commands/config/fuzzy)
