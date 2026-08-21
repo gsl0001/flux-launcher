@@ -76,9 +76,29 @@ because exactly one is ever registered. A second hotkey makes that false, so:
 - The managed state becomes a two-slot struct holding the launcher combo and the
   mission combo, still tracking what was actually registered rather than what the
   config says (startup registration is allowed to fail).
-- The plugin handler matches the fired shortcut against both slots and routes to
-  the overlay toggle or the Mission Control toggle. An unmatched shortcut is
-  ignored rather than assumed.
+- The plugin handler matches the fired shortcut against both slots and routes
+  accordingly. An unmatched shortcut is ignored rather than assumed.
+
+Each hotkey means "show me this view, or put it away", which fully determines
+the three cases:
+
+| Window state when the mission hotkey fires | Result |
+| --- | --- |
+| Hidden | Show, opening on Mission Control |
+| Showing Mission Control | Hide |
+| Showing the launcher or Settings | Stay up, switch to Mission Control |
+
+The launcher hotkey behaves symmetrically: pressing it while Mission Control is
+up switches back to the launcher rather than hiding.
+
+Resolving that needs the current view, and the current view lives in the
+frontend — so the frontend decides, and Rust does not duplicate the state:
+
+- Window hidden: Rust emits the requested view, then shows.
+- Window already visible: Rust only emits the requested view. The frontend
+  switches to it, or, if it is already on that view, calls `hide()` through
+  `lib/hide.ts` — the same path every other frontend-initiated hide uses, so the
+  visibility event still announces itself exactly once.
 - `set_hotkey` takes which slot it is rebinding. Its existing guarantees hold per
   slot: parse before unregistering, restore the previous combo on a failed
   registration, and return `Err` so the UI reverts.
