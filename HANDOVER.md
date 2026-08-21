@@ -45,6 +45,6 @@ Subagent shells may not have cargo on PATH — prepend %USERPROFILE%\.cargo\bin.
 - [x] 11 right panel (124fb3e + c1c89c7; flux:visibility event architecture — Rust emits on show/hide, hide.ts DOM event for frontend hides, useVisibility()/useVisiblePoll(fn,ms) are the ONLY correct show/hide signals; onFocusChanged is unreliable under WebView2, never reintroduce it)
 - [x] 12 bottom row (1e2183c + 3d1a24c; Wi-Fi tile dropped by design; ConfirmDialog = one at a time, Enter activates focused button)
 - [x] 13 settings view (a961345 + 4bfe0eb; live hotkey rebind w/ Rust retry path; onboarded latched at show time; BOM fix in config load; tray-Settings→Settings-view routing still a ponytail note in lib.rs)
-- [ ] 14 onboarding
+- [x] 14 onboarding (eabc1ab; 4 steps, ONE update on Finish, onFinished re-snapshots App's onboarded latch so the overlay takes over in place; HotkeyCapture reused and still writes its own config by design; autostart truth-first via isEnabled(); AppGrid is a wizard-local tile picker, Settings' AppPicker stays the row-list; App's `error` split — full-screen ConfigError only when config is null, dismissible strip for failed saves; wizard state survives hide/show because the branch does not remount)
 - [ ] 15 animation polish
 - [ ] 16 final assembly (icon, tests, release build, README)
