@@ -3,7 +3,7 @@ import { motion } from "framer-motion";
 
 import Card from "./Card";
 import hide from "../lib/hide";
-import { hoverLift, hoverTransition, tapPress } from "../lib/motion";
+import { useMotion } from "../lib/MotionProvider";
 import { WorkspaceIcon } from "../lib/workspaceIcons";
 import { launchApp, type ActiveApp, type AppEntry, type Workspace } from "../lib/commands";
 
@@ -33,6 +33,7 @@ export function WorkspaceBar({
   activeApps,
   onOpenSettings,
 }: WorkspaceBarProps) {
+  const { hoverLift, hoverTransition, tapPress } = useMotion();
   const [launching, setLaunching] = useState(false);
   /**
    * The same flag as `launching`, read synchronously. State lands a render

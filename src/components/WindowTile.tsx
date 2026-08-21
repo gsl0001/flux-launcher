@@ -2,7 +2,7 @@ import { memo } from "react";
 import { motion } from "framer-motion";
 
 import AppIcon from "./AppIcon";
-import { hoverLift, hoverTransition, tapPress } from "../lib/motion";
+import { useMotion } from "../lib/MotionProvider";
 import type { ActiveApp } from "../lib/commands";
 
 /** "C:\\Program Files\\…\\msedge.exe" → "msedge" */
@@ -34,6 +34,11 @@ interface WindowTileProps {
  * re-render every tile twenty times over as the grid fills in.
  */
 function Tile({ window, shot, selected, onFocus, onHover }: WindowTileProps) {
+  // Called here rather than passed in as a prop: the vocabulary's identity
+  // changes when the preset changes, which is exactly when this memoised tile
+  // should re-render, and a prop would have to be added to the comparison.
+  const { hoverLift, hoverTransition, tapPress } = useMotion();
+
   return (
     <motion.button
       type="button"

@@ -3,7 +3,7 @@ import { motion } from "framer-motion";
 import AppIcon from "./AppIcon";
 import Card from "./Card";
 import hide from "../lib/hide";
-import { hoverLift, hoverTransition, tapPress } from "../lib/motion";
+import { useMotion } from "../lib/MotionProvider";
 import { focusWindow, type ActiveApp } from "../lib/commands";
 
 /**
@@ -24,6 +24,8 @@ interface ActiveAppsProps {
 }
 
 export function ActiveApps({ apps, onRefresh, onFocusSearch }: ActiveAppsProps) {
+  const { hoverLift, hoverTransition, tapPress } = useMotion();
+
   const focus = async (app: ActiveApp) => {
     try {
       await focusWindow(app.hwnd);

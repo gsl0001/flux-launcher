@@ -5,12 +5,13 @@ import {
   useRef,
   useState,
   type MouseEvent,
+  type ReactNode,
 } from "react";
 import { motion, useAnimationControls } from "framer-motion";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import Card from "./components/Card";
-import { shell } from "./lib/motion";
+import { MotionProvider, useMotion } from "./lib/MotionProvider";
 import MissionControl from "./views/MissionControl";
 import Onboarding from "./views/Onboarding";
 import Overlay from "./views/Overlay";
@@ -128,6 +129,26 @@ function ConfigError({ message }: { message: string }) {
         </p>
       </Card>
     </div>
+  );
+}
+
+type EntranceControls = ReturnType<typeof useAnimationControls>;
+
+/**
+ * The element carrying the entrance variants, split out so it can read the
+ * vocabulary through the hook.
+ *
+ * `App` renders the provider, so a `useMotion()` call in `App` itself would
+ * read the default vocabulary above it rather than the user's preset — the
+ * shell would keep animating on `subtle` whatever was chosen. A child sees the
+ * provider it is rendered inside.
+ */
+function Entrance({ controls, children }: { controls: EntranceControls; children: ReactNode }) {
+  const { shell } = useMotion();
+  return (
+    <motion.div className="relative h-full" variants={shell} initial="hidden" animate={controls}>
+      {children}
+    </motion.div>
   );
 }
 
@@ -315,42 +336,44 @@ function App() {
     document.documentElement.style.setProperty("--dim", String(opacity));
   }, [config?.opacity]);
 
+  // `motion` joins FluxConfig in Task 4; until then it is genuinely absent from
+  // every config on disk, so it is read defensively and the provider falls back
+  // to `subtle` — which is exactly the behaviour before presets existed.
+  const motionName = (config as { motion?: string } | null)?.motion ?? "subtle";
+
   return (
-    <div className="relative h-full" onMouseDown={onBackgroundMouseDown}>
-      <div
-        className="pointer-events-none absolute inset-0"
-        style={{ background: "rgb(var(--dim-rgb) / var(--dim))" }}
-      />
-      <motion.div
-        className="relative h-full"
-        variants={shell}
-        initial="hidden"
-        animate={entrance}
-      >
-        {!config ? (
-          // No config at all: either still loading, or a load that failed and
-          // must not be papered over with defaults.
-          error ? (
-            <ConfigError message={error} />
-          ) : null
-        ) : onboarded === null ? null : (
-          <>
-            {error !== null && error !== dismissed && (
-              <SaveError message={error} onDismiss={() => setDismissed(error)} />
-            )}
-            {!onboarded ? (
-              <Onboarding config={config} onUpdate={update} onFinished={finishOnboarding} />
-            ) : view === "settings" ? (
-              <Settings config={config} onUpdate={update} onBack={back} />
-            ) : view === "mission" ? (
-              <MissionControl onBack={back} />
-            ) : (
-              <Overlay config={config} onUpdate={update} onOpenSettings={openSettings} />
-            )}
-          </>
-        )}
-      </motion.div>
-    </div>
+    <MotionProvider name={motionName}>
+      <div className="relative h-full" onMouseDown={onBackgroundMouseDown}>
+        <div
+          className="pointer-events-none absolute inset-0"
+          style={{ background: "rgb(var(--dim-rgb) / var(--dim))" }}
+        />
+        <Entrance controls={entrance}>
+          {!config ? (
+            // No config at all: either still loading, or a load that failed and
+            // must not be papered over with defaults.
+            error ? (
+              <ConfigError message={error} />
+            ) : null
+          ) : onboarded === null ? null : (
+            <>
+              {error !== null && error !== dismissed && (
+                <SaveError message={error} onDismiss={() => setDismissed(error)} />
+              )}
+              {!onboarded ? (
+                <Onboarding config={config} onUpdate={update} onFinished={finishOnboarding} />
+              ) : view === "settings" ? (
+                <Settings config={config} onUpdate={update} onBack={back} />
+              ) : view === "mission" ? (
+                <MissionControl onBack={back} />
+              ) : (
+                <Overlay config={config} onUpdate={update} onOpenSettings={openSettings} />
+              )}
+            </>
+          )}
+        </Entrance>
+      </div>
+    </MotionProvider>
   );
 }
 

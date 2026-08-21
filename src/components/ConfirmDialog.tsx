@@ -2,7 +2,7 @@ import { useEffect, useId, useRef } from "react";
 import { createPortal } from "react-dom";
 import { motion } from "framer-motion";
 
-import { SCALE_IN_S } from "../lib/motion";
+import { useMotion } from "../lib/MotionProvider";
 
 /**
  * The modal Flux asks a destructive question with — shutdown and restart today,
@@ -40,6 +40,7 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
+  const { scaleIn } = useMotion();
   const cancelRef = useRef<HTMLButtonElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
   const messageId = useId();
@@ -106,11 +107,9 @@ export function ConfirmDialog({
         // the element that renders it rather than duplicated into a label.
         aria-label="Confirm"
         aria-describedby={messageId}
-        initial={{ opacity: 0, scale: 0.96 }}
-        animate={{ opacity: 1, scale: 1 }}
         // MotionConfig's reducedMotion reaches through the portal and snaps the
         // scale on its own; zeroing the duration here would kill the fade too.
-        transition={{ duration: SCALE_IN_S, ease: "easeOut" }}
+        {...scaleIn}
         className="w-[360px] rounded-2xl border border-white/10 bg-[var(--popover)] p-5 shadow-2xl"
       >
         <p id={messageId} className="text-sm text-white/85">

@@ -1,4 +1,4 @@
-import type { Transition, Variants } from "framer-motion";
+import type { TargetAndTransition, Transition, Variants } from "framer-motion";
 
 /**
  * The overlay's motion vocabulary — now a function of the user's chosen preset
@@ -68,17 +68,17 @@ const BASE = {
 export interface MotionVocabulary {
   shell: Variants;
   section: Variants;
-  hoverLift: Record<string, number>;
-  tapPress: Record<string, number>;
+  hoverLift: TargetAndTransition;
+  tapPress: TargetAndTransition;
   hoverTransition: Transition;
   layoutTransition: Transition;
   dropdown: {
-    initial: Record<string, unknown>;
-    animate: Record<string, unknown>;
-    exit: Record<string, unknown>;
+    initial: TargetAndTransition;
+    animate: TargetAndTransition;
+    exit: TargetAndTransition;
     transition: Transition;
   };
-  scaleIn: { initial: Record<string, unknown>; animate: Record<string, unknown>; transition: Transition };
+  scaleIn: { initial: TargetAndTransition; animate: TargetAndTransition; transition: Transition };
 }
 
 export function buildMotion(preset: MotionPreset): MotionVocabulary {
@@ -102,7 +102,7 @@ export function buildMotion(preset: MotionPreset): MotionVocabulary {
 
   // `lift` keeps the 1.03 scale the overlay has always had, so an existing
   // install on the default preset hovers exactly as it did before presets.
-  const hoverLift: Record<string, number> =
+  const hoverLift: TargetAndTransition =
     preset.hover === "none"
       ? {}
       : preset.hover === "lift"

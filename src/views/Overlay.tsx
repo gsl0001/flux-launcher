@@ -12,7 +12,7 @@ import ToolsGrid from "../components/ToolsGrid";
 import WorkspaceBar from "../components/WorkspaceBar";
 import useVisiblePoll from "../lib/useVisiblePoll";
 import { useRefresh } from "../lib/RefreshProvider";
-import { section } from "../lib/motion";
+import { useMotion } from "../lib/MotionProvider";
 import { MAX_PINS } from "../lib/limits";
 import type { UseConfig } from "../lib/useConfig";
 import {
@@ -51,6 +51,8 @@ const RAIL = [
 
 /** Left icon rail. Buttons are inert until Tasks 10-13 wire their targets. */
 function IconRail({ onOpenSettings }: { onOpenSettings: () => void }) {
+  const { section } = useMotion();
+
   return (
     <motion.nav
       variants={section}
@@ -87,6 +89,8 @@ function IconRail({ onOpenSettings }: { onOpenSettings: () => void }) {
 }
 
 function Footer({ version }: { version: string }) {
+  const { section } = useMotion();
+
   return (
     <motion.footer
       variants={section}
@@ -129,6 +133,7 @@ interface OverlayProps {
 }
 
 export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
+  const { section } = useMotion();
   const [version, setVersion] = useState("");
   const [apps, setApps] = useState<AppEntry[]>([]);
   const [recents, setRecents] = useState<RecentFile[]>([]);

@@ -4,7 +4,7 @@ import { Reorder, useDragControls } from "framer-motion";
 import AppIcon from "../AppIcon";
 import AppPicker from "./AppPicker";
 import Card from "../Card";
-import { layoutTransition } from "../../lib/motion";
+import { useMotion } from "../../lib/MotionProvider";
 import { MAX_PINS } from "../../lib/limits";
 import type { AppEntry, FluxConfig } from "../../lib/commands";
 import type { UseConfig } from "../../lib/useConfig";
@@ -126,6 +126,7 @@ function PinRow({
   onMove: (step: number) => void;
   onRemove: () => void;
 }) {
+  const { layoutTransition } = useMotion();
   // Dragging is started from the handle only, so the row's buttons stay
   // clickable instead of every press being read as the start of a drag.
   const controls = useDragControls();

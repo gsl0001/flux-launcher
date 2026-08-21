@@ -4,7 +4,7 @@ import { motion } from "framer-motion";
 import AppIcon from "./AppIcon";
 import Card from "./Card";
 import hide from "../lib/hide";
-import { hoverLift, hoverTransition, layoutTransition, tapPress } from "../lib/motion";
+import { useMotion } from "../lib/MotionProvider";
 import { useRefresh } from "../lib/RefreshProvider";
 import { launchApp, type AppEntry } from "../lib/commands";
 
@@ -46,6 +46,7 @@ export function PinnedGrid({
   addMode,
   onToggleAdd,
 }: PinnedGridProps) {
+  const { hoverLift, hoverTransition, layoutTransition, tapPress } = useMotion();
   const [menuAt, setMenuAt] = useState<number | null>(null);
   const tileRefs = useRef(new Map<number, HTMLButtonElement>());
   const addRef = useRef<HTMLButtonElement>(null);

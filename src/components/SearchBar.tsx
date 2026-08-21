@@ -11,7 +11,7 @@ import AppIcon from "./AppIcon";
 import Card from "./Card";
 import { buildResults, type Result } from "../lib/buildResults";
 import hide from "../lib/hide";
-import { dropdown } from "../lib/motion";
+import { useMotion } from "../lib/MotionProvider";
 import { useRefresh } from "../lib/RefreshProvider";
 import {
   openPath,
@@ -49,6 +49,7 @@ export function SearchBar({
   onOpenSettings,
   inputRef,
 }: SearchBarProps) {
+  const { dropdown } = useMotion();
   const [active, setActive] = useState(0);
   const refreshKey = useRefresh();
 

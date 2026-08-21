@@ -2,7 +2,7 @@ import { motion } from "framer-motion";
 
 import Card from "./Card";
 import hide from "../lib/hide";
-import { hoverLift, hoverTransition, tapPress } from "../lib/motion";
+import { useMotion } from "../lib/MotionProvider";
 import { runAction, type ActionId } from "../lib/commands";
 
 /**
@@ -40,6 +40,8 @@ const TOOLS: Tool[] = [
 const CLIPBOARD_FOCUS_HANDOVER_MS = 150;
 
 export function ToolsGrid({ onOpenSettings }: { onOpenSettings: () => void }) {
+  const { hoverLift, hoverTransition, tapPress } = useMotion();
+
   const run = async (id: ActionId) => {
     if (id === "clipboard") {
       hide();

@@ -7,7 +7,7 @@ import { fuzzy } from "../lib/fuzzy";
 import { captureWindow, focusWindow, getActiveApps, type ActiveApp } from "../lib/commands";
 import hide from "../lib/hide";
 import { useRefresh, useVisibility } from "../lib/RefreshProvider";
-import { section } from "../lib/motion";
+import { useMotion } from "../lib/MotionProvider";
 
 /**
  * Every open window at a glance: pick one and Flux gets out of the way.
@@ -33,6 +33,7 @@ interface MissionControlProps {
 }
 
 export function MissionControl({ onBack }: MissionControlProps) {
+  const { section } = useMotion();
   const [windows, setWindows] = useState<ActiveApp[]>([]);
   const [shots, setShots] = useState<Map<number, string>>(new Map());
   const [query, setQuery] = useState("");
