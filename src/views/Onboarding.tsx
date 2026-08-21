@@ -1,0 +1,298 @@
+import { useCallback, useEffect, useState } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
+
+import Card from "../components/Card";
+import {
+  HotkeyStep,
+  PinsStep,
+  Welcome,
+  WorkspaceStep,
+  type WorkspaceDraft,
+} from "../components/onboarding/steps";
+import { DEFAULT_WORKSPACE_ICON } from "../lib/workspaceIcons";
+import { indexApps, type AppEntry, type FluxConfig } from "../lib/commands";
+import type { UseConfig } from "../lib/useConfig";
+
+/**
+ * First run: four steps that end in one write.
+ *
+ * Everything the wizard collects is held here and committed by Finish in a
+ * single `update`, so an abandoned run leaves the config exactly as it was —
+ * `onboarded` stays false and setup comes back next time, rather than the user
+ * returning to a half-configured Flux. The one exception is the hotkey step: a
+ * global shortcut is registered with Windows the moment it is accepted, and
+ * `HotkeyCapture` writes the config itself so the file cannot disagree with
+ * what is actually bound. Leaving the default alone — the expected path —
+ * writes nothing.
+ *
+ * Esc is left to App, which outside Settings means "hide the window". That is
+ * deliberate. The wizard is not modal over anything: there is no overlay behind
+ * it to go back to, so "Esc abandons setup" would have no destination, and the
+ * controls with a real claim on the key — the search boxes, the name field, an
+ * armed HotkeyCapture — take it in the capture phase before App sees it. Hiding
+ * does not unmount this component, so a hide/show round trip comes back to the
+ * same step with the same selections; only quitting Flux loses them.
+ *
+ * The app index is a Start Menu scan, so it is fetched once per mount rather
+ * than once per showing. A wizard that reshuffled its tiles every time the user
+ * tabbed away and back would be worse than one that misses an app installed
+ * during setup.
+ */
+
+const SLIDE_S = 0.22;
+const SLIDE_PX = 28;
+
+/**
+ * Best-effort first pins, in the order they are offered. Matched loosely
+ * against the index because Windows names these differently across versions
+ * ("Visual Studio Code", "Google Chrome", "Windows Terminal"); anything not
+ * installed is skipped rather than leaving a dead tile.
+ */
+const SUGGESTED_PINS = ["visual studio code", "chrome", "terminal"];
+
+const STEPS = ["Welcome", "Shortcut", "Pins", "Workspace"] as const;
+
+const NEXT_LABEL = ["Get Started", "Next", "Next", "Finish"];
+
+const key = (name: string) => name.trim().toLowerCase();
+
+function suggestPins(apps: AppEntry[]): string[] {
+  const picked: string[] = [];
+  for (const needle of SUGGESTED_PINS) {
+    const match = apps.find(
+      (app) => app.name.toLowerCase().includes(needle) && !picked.includes(app.path),
+    );
+    if (match) picked.push(match.path);
+  }
+  return picked;
+}
+
+/**
+ * Asks Windows for `wanted`, then reports what Windows says afterwards.
+ *
+ * The registry run key is the truth and `config.autostart` is a mirror of it —
+ * the rule Settings works by — so the value written to the config is the one
+ * read back at the end, never the checkbox. A request a policy silently ignores
+ * therefore leaves the config saying "off", which is what the machine will do.
+ */
+async function reconcileAutostart(wanted: boolean, fallback: boolean): Promise<boolean> {
+  let current: boolean | null = null;
+  try {
+    current = await isEnabled();
+  } catch (e) {
+    console.error("flux: could not read autostart state", e);
+  }
+
+  // Only touched when it disagrees: disabling something never enabled is a
+  // registry delete of a value that is not there.
+  if (current !== wanted) {
+    try {
+      await (wanted ? enable() : disable());
+    } catch (e) {
+      console.error("flux: autostart request failed", e);
+    }
+  }
+
+  try {
+    return await isEnabled();
+  } catch (e) {
+    console.error("flux: could not re-read autostart state", e);
+    return current ?? fallback;
+  }
+}
+
+interface OnboardingProps {
+  config: FluxConfig;
+  /** `useConfig().update`; owned by App so there is one write queue. */
+  onUpdate: UseConfig["update"];
+  /**
+   * Called once the setup is on disk. App latches `onboarded` at show time, so
+   * without this the finished wizard would sit there until the next Ctrl+Space;
+   * re-snapshotting hands over to the overlay in place.
+   */
+  onFinished: () => void;
+}
+
+export function Onboarding({ config, onUpdate, onFinished }: OnboardingProps) {
+  const [step, setStep] = useState(0);
+  // Which way the next pane travels. -1 after Back, so the slide reads as
+  // going back rather than as another page forward.
+  const [direction, setDirection] = useState(1);
+  const [apps, setApps] = useState<AppEntry[]>([]);
+  const [pins, setPins] = useState<string[]>([]);
+  const [draft, setDraft] = useState<WorkspaceDraft>({
+    name: "",
+    icon: DEFAULT_WORKSPACE_ICON,
+    apps: [],
+  });
+  const [startup, setStartup] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const reduceMotion = useReducedMotion();
+
+  // Stable, so an armed capture's window listener is not torn down and
+  // reinstalled on every render of the wizard around it.
+  const commitHotkey = useCallback((hotkey: string) => onUpdate({ hotkey }), [onUpdate]);
+
+  const patchDraft = useCallback((patch: Partial<WorkspaceDraft>) => {
+    setDraft((prev) => ({ ...prev, ...patch }));
+    setProblem(null);
+  }, []);
+
+  useEffect(() => {
+    let live = true;
+    indexApps().then(
+      (list) => {
+        if (!live) return;
+        setApps(list);
+        // Seeded from the index in the tick it arrives. The pins step cannot
+        // have been touched yet, so there is no user choice to overwrite and no
+        // second effect that could clobber one later.
+        setPins(suggestPins(list));
+      },
+      (e) => console.error("flux: app index failed", e),
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const go = (to: number) => {
+    setDirection(to > step ? 1 : -1);
+    setProblem(null);
+    setStep(to);
+  };
+
+  const finish = async (withWorkspace: boolean) => {
+    if (saving) return;
+
+    const name = draft.name.trim();
+    let workspaces = config.workspaces;
+
+    // Skip and an untouched fourth step come to the same thing: nothing to make.
+    if (withWorkspace && (name || draft.apps.length > 0)) {
+      if (!name) {
+        setProblem("Give the workspace a name, or skip this step.");
+        return;
+      }
+      // Names are how a workspace is referred to everywhere else, so the same
+      // uniqueness rule as the Settings editor applies to the first one too.
+      if (config.workspaces.some((w) => key(w.name) === key(name))) {
+        setProblem("There is already a workspace with that name.");
+        return;
+      }
+      workspaces = [...config.workspaces, { name, icon: draft.icon, apps: draft.apps }];
+    }
+
+    setSaving(true);
+    setProblem(null);
+    const autostart = await reconcileAutostart(startup, config.autostart);
+
+    // One write for the whole wizard: a failure here leaves `onboarded` false,
+    // so the user comes back to setup rather than to a half-built Flux.
+    const saved = await onUpdate({ onboarded: true, pins, workspaces, autostart });
+    setSaving(false);
+    if (!saved) {
+      setProblem("Your setup could not be saved — the reason is at the top of the window.");
+      return;
+    }
+    onFinished();
+  };
+
+  const dx = reduceMotion ? 0 : SLIDE_PX;
+  const last = step === STEPS.length - 1;
+
+  return (
+    <div className="flex h-full items-center justify-center p-6">
+      <Card className="flex w-[680px] flex-col">
+        <div role="group" aria-label="Set up Flux" className="overflow-hidden">
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={step}
+              initial={{ opacity: 0, x: direction * dx }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: direction * -dx }}
+              transition={{ duration: reduceMotion ? 0 : SLIDE_S, ease: "easeOut" }}
+              // A floor and a ceiling, so the card neither snaps to a new height
+              // between steps nor grows past the screen on the two long ones.
+              className="max-h-[60vh] min-h-[320px] overflow-y-auto px-1 py-1"
+            >
+              {step === 0 && <Welcome />}
+              {step === 1 && <HotkeyStep hotkey={config.hotkey} onCommit={commitHotkey} />}
+              {step === 2 && <PinsStep apps={apps} pins={pins} onChange={setPins} />}
+              {step === 3 && (
+                <WorkspaceStep
+                  apps={apps}
+                  draft={draft}
+                  onDraft={patchDraft}
+                  startup={startup}
+                  onStartup={setStartup}
+                />
+              )}
+            </motion.div>
+          </AnimatePresence>
+        </div>
+
+        {problem && (
+          <p role="alert" className="mt-3 text-xs text-red-300">
+            {problem}
+          </p>
+        )}
+
+        <footer className="mt-5 flex items-center gap-3 border-t border-white/10 pt-4">
+          <div aria-hidden="true" className="flex items-center gap-1.5">
+            {STEPS.map((label, i) => (
+              <span
+                key={label}
+                className={`h-1.5 rounded-full transition-all ${
+                  i === step ? "w-5 bg-[var(--accent)]" : "w-1.5 bg-white/20"
+                }`}
+              />
+            ))}
+          </div>
+          {/* The dots are decoration; this is the same thing in words. */}
+          <span className="text-xs text-white/35">
+            Step {step + 1} of {STEPS.length} — {STEPS[step]}
+          </span>
+
+          <div className="ml-auto flex items-center gap-2">
+            {step > 0 && (
+              <button
+                type="button"
+                aria-label={`Back to ${STEPS[step - 1]}`}
+                disabled={saving}
+                onClick={() => go(step - 1)}
+                className="rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-white/70 transition hover:bg-white/10 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+              >
+                Back
+              </button>
+            )}
+            {last && (
+              <button
+                type="button"
+                aria-label="Skip the workspace and finish"
+                disabled={saving}
+                onClick={() => void finish(false)}
+                className="rounded-lg px-3 py-1.5 text-xs text-white/45 transition hover:text-white/80 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+              >
+                Skip
+              </button>
+            )}
+            <button
+              type="button"
+              aria-label={last ? "Finish setup" : `Continue to ${STEPS[step + 1]}`}
+              disabled={saving}
+              onClick={() => (last ? void finish(true) : go(step + 1))}
+              className="rounded-lg border border-[var(--accent)] bg-[var(--accent-soft)] px-4 py-1.5 text-xs text-white/90 transition hover:bg-[var(--accent-glow)] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            >
+              {saving ? "Saving…" : NEXT_LABEL[step]}
+            </button>
+          </div>
+        </footer>
+      </Card>
+    </div>
+  );
+}
+
+export default Onboarding;

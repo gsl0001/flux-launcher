@@ -1,0 +1,142 @@
+import { useMemo, useState, type KeyboardEvent } from "react";
+
+import AppIcon from "../AppIcon";
+import { fuzzy } from "../../lib/fuzzy";
+import type { AppEntry } from "../../lib/commands";
+
+/**
+ * The wizard's app picker: type to narrow, click a tile to take it or drop it.
+ *
+ * Not Settings' `AppPicker`, which is a one-at-a-time row list that adds to a
+ * list rendered somewhere else. Here the selection *is* the list — the user has
+ * to see all of it, in the order it will be saved in, and be able to undo a
+ * suggestion — so it is tiles, with the chosen ones held at the front. Selected
+ * tiles stay on screen whatever the query says: a preselected app the user
+ * never searched for could otherwise not be deselected.
+ */
+
+/** Tiles offered at a time — enough to browse, few enough to scan. */
+const TILE_LIMIT = 18;
+
+interface AppGridProps {
+  apps: AppEntry[];
+  /** Paths, in the order they were chosen, which is the order they are saved in. */
+  selected: string[];
+  onChange: (next: string[]) => void;
+  /** Hard cap; past it the unselected tiles go inert rather than disappearing. */
+  max: number;
+  label: string;
+  /** Reads as "3 of 9 pinned". */
+  noun: string;
+}
+
+export function AppGrid({ apps, selected, onChange, max, label, noun }: AppGridProps) {
+  const [query, setQuery] = useState("");
+  const byPath = useMemo(() => new Map(apps.map((app) => [app.path, app])), [apps]);
+  const chosen = useMemo(() => new Set(selected), [selected]);
+  const full = selected.length >= max;
+
+  const results = useMemo(() => {
+    const q = query.trim();
+    const pool = q ? fuzzy(q, apps, (app) => app.name) : apps;
+    return pool.filter((app) => !chosen.has(app.path)).slice(0, TILE_LIMIT);
+  }, [query, apps, chosen]);
+
+  // Anything chosen that is no longer in the index is dropped from the display
+  // but kept in `selected`; the wizard only ever selects from this index, so
+  // that is a defensive branch rather than a state a user can reach.
+  const front = selected
+    .map((path) => byPath.get(path))
+    .filter((app): app is AppEntry => Boolean(app));
+
+  const toggle = (app: AppEntry) => {
+    if (chosen.has(app.path)) {
+      onChange(selected.filter((path) => path !== app.path));
+      return;
+    }
+    if (full) return;
+    onChange([...selected, app.path]);
+  };
+
+  return (
+    <div>
+      <div className="flex items-center gap-3">
+        <input
+          type="text"
+          aria-label={label}
+          autoComplete="off"
+          spellCheck={false}
+          placeholder="Search installed apps…"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
+            // Clear the box rather than letting Esc reach App and hide the
+            // window out from under a search in progress.
+            if (e.key === "Escape" && query) {
+              e.stopPropagation();
+              setQuery("");
+            }
+          }}
+          className="h-9 flex-1 rounded-lg border border-white/10 bg-black/25 px-3 text-sm text-white placeholder:text-white/30 focus-visible:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+        />
+        <span
+          // Polite, not an alert: it changes on every click, and the button's
+          // own label already says what the click did.
+          role="status"
+          className={`shrink-0 text-xs ${full ? "text-[var(--accent)]" : "text-white/35"}`}
+        >
+          {selected.length} of {max} {noun}
+        </span>
+      </div>
+
+      {apps.length === 0 ? (
+        <p className="mt-3 text-sm text-white/35">Still going through your Start menu…</p>
+      ) : front.length + results.length === 0 ? (
+        <p className="mt-3 text-sm text-white/35">No app matches that.</p>
+      ) : (
+        <ul className="mt-3 grid grid-cols-6 gap-2">
+          {[...front, ...results].map((app) => {
+            const on = chosen.has(app.path);
+            const order = on ? selected.indexOf(app.path) + 1 : 0;
+            return (
+              <li key={app.path}>
+                <button
+                  type="button"
+                  aria-pressed={on}
+                  // `aria-disabled`, not `disabled`: a capped grid still has to
+                  // be reachable by Tab, because the way out of the cap is to
+                  // deselect one of the tiles beside it.
+                  aria-disabled={!on && full}
+                  aria-label={on ? `${app.name}, choice ${order} — remove` : `Choose ${app.name}`}
+                  onClick={() => toggle(app)}
+                  className={`relative flex w-full flex-col items-center gap-2 rounded-xl border px-1.5 py-3 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                    on
+                      ? "border-[var(--accent)] bg-[var(--accent-soft)]"
+                      : full
+                        ? "border-white/10 opacity-40"
+                        : "border-white/10 bg-white/5 hover:border-white/25 hover:bg-white/10"
+                  }`}
+                >
+                  {on && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute left-1 top-1 flex h-4 w-4 items-center justify-center rounded-full bg-[var(--accent)] text-[10px] font-semibold text-black"
+                    >
+                      {order}
+                    </span>
+                  )}
+                  <AppIcon name={app.name} icon={app.icon} size={30} />
+                  <span className="w-full truncate text-center text-[11px] text-white/70">
+                    {app.name}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+export default AppGrid;

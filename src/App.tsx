@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import Card from "./components/Card";
+import Onboarding from "./views/Onboarding";
 import Overlay from "./views/Overlay";
 import Settings from "./views/Settings";
 import hide from "./lib/hide";
@@ -59,13 +60,38 @@ function useDismiss(onEscape: () => void) {
   }, []);
 }
 
-/** Placeholder owned by Task 14; inline so that task creates the real file. */
-function OnboardingStub() {
+/**
+ * A save that did not land, reported without taking the window away.
+ *
+ * `useConfig` uses one `error` for both directions, but the two are not the
+ * same event: a failed *load* means there is no config to draw anything from,
+ * while a failed *save* leaves a perfectly good config on screen with one
+ * rejected change rolled back. Answering the second with the full-screen card
+ * below would throw away the user's work — a disk-full at the end of
+ * onboarding would eat the whole wizard — so it gets a strip instead.
+ *
+ * Dismissible because the failure is already reflected in the UI (the change
+ * reverted), so once it has been read it is only in the way.
+ */
+function SaveError({ message, onDismiss }: { message: string; onDismiss: () => void }) {
   return (
-    <div className="flex h-full items-center justify-center p-6">
-      <Card title="Welcome to Flux" className="w-[420px] text-sm text-white/60">
-        <p>Onboarding — Task 14.</p>
-      </Card>
+    <div
+      data-flux-surface=""
+      role="alert"
+      className="pointer-events-auto absolute inset-x-0 top-0 z-40 flex items-start gap-3 border-b border-red-400/30 bg-red-950/80 px-4 py-2 backdrop-blur-xl"
+    >
+      <p className="min-w-0 flex-1 text-xs text-red-200">
+        <span className="font-semibold">That change was not saved. </span>
+        {message}
+      </p>
+      <button
+        type="button"
+        aria-label="Dismiss the save error"
+        onClick={onDismiss}
+        className="shrink-0 rounded-md px-2 py-0.5 text-xs text-red-200/70 transition hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+      >
+        Dismiss
+      </button>
     </div>
   );
 }
@@ -106,8 +132,24 @@ function App() {
   const latest = useRef(config);
   latest.current = config;
 
+  // The message the user has already read and closed. Cleared whenever the
+  // config goes healthy again, so a later failure with the same text — the same
+  // disk still full — is reported rather than swallowed as "already dismissed".
+  const [dismissed, setDismissed] = useState<string | null>(null);
+  useEffect(() => {
+    if (!error) setDismissed(null);
+  }, [error]);
+
   const openSettings = useCallback(() => setView("settings"), []);
   const back = useCallback(() => setView("overlay"), []);
+
+  // The one place the latch is deliberately re-taken mid-showing. Onboarding
+  // calls this after its setup is on disk: the flag it just wrote would
+  // otherwise stay latched until the next Ctrl+Space, leaving the user looking
+  // at a finished wizard. Re-snapshotting hands straight over to the overlay,
+  // which is safe here and not in Settings because setup has actually ended —
+  // there is no view being pulled out from under a pointer.
+  const finishOnboarding = useCallback(() => setOnboarded(true), []);
 
   useDismiss(view === "settings" ? back : hide);
 
@@ -160,14 +202,25 @@ function App() {
         style={{ background: "rgb(var(--dim-rgb) / var(--dim))" }}
       />
       <div className="relative h-full">
-        {error ? (
-          <ConfigError message={error} />
-        ) : !config || onboarded === null ? null : !onboarded ? (
-          <OnboardingStub />
-        ) : view === "settings" ? (
-          <Settings config={config} onUpdate={update} onBack={back} />
-        ) : (
-          <Overlay config={config} onUpdate={update} onOpenSettings={openSettings} />
+        {!config ? (
+          // No config at all: either still loading, or a load that failed and
+          // must not be papered over with defaults.
+          error ? (
+            <ConfigError message={error} />
+          ) : null
+        ) : onboarded === null ? null : (
+          <>
+            {error !== null && error !== dismissed && (
+              <SaveError message={error} onDismiss={() => setDismissed(error)} />
+            )}
+            {!onboarded ? (
+              <Onboarding config={config} onUpdate={update} onFinished={finishOnboarding} />
+            ) : view === "settings" ? (
+              <Settings config={config} onUpdate={update} onBack={back} />
+            ) : (
+              <Overlay config={config} onUpdate={update} onOpenSettings={openSettings} />
+            )}
+          </>
         )}
       </div>
     </div>
