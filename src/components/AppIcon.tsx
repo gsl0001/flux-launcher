@@ -2,7 +2,11 @@ import { useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 
 interface AppIconProps {
-  /** Drives the fallback letter, and labels the image for screen readers. */
+  /**
+   * Drives the fallback letter. Deliberately not used as alt text: every caller
+   * renders the name as visible text beside the icon, so the image is purely
+   * decorative and `alt=""` keeps it from being announced twice.
+   */
   name: string;
   /** Absolute path to a cached PNG, a data URL, or `null` when extraction failed. */
   icon: string | null;

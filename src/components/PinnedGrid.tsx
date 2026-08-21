@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent }
 import AppIcon from "./AppIcon";
 import Card from "./Card";
 import hide from "../lib/hide";
+import { useRefresh } from "../lib/RefreshProvider";
 import { launchApp, type AppEntry } from "../lib/commands";
 
 /** Everything a tile needs; `app` is null when the pinned path left the index. */
@@ -22,22 +23,22 @@ interface PinnedGridProps {
   pins: string[];
   /** Persists through useConfig; rejected writes roll the UI back there. */
   onPinsChange: (pins: string[]) => void;
-  /** Digit shortcuts stay off while the user is composing a search. */
-  searchQuery: string;
   addMode: boolean;
-  onStartAdd: () => void;
+  /** Toggles add-mode, so a second press on "+ Add" backs out of it. */
+  onToggleAdd: () => void;
 }
 
 export function PinnedGrid({
   apps,
   pins,
   onPinsChange,
-  searchQuery,
   addMode,
-  onStartAdd,
+  onToggleAdd,
 }: PinnedGridProps) {
   const [menuAt, setMenuAt] = useState<number | null>(null);
   const tileRefs = useRef(new Map<number, HTMLButtonElement>());
+  const addRef = useRef<HTMLButtonElement>(null);
+  const refreshKey = useRefresh();
 
   const byPath = useMemo(() => new Map(apps.map((app) => [app.path, app])), [apps]);
 
@@ -61,26 +62,35 @@ export function PinnedGrid({
   }, []);
 
   /**
-   * 1-9 launches by position. Deliberately inert while any text field has
-   * focus — the search bar is autofocused on every show, so without that guard
-   * typing "1Password" would launch pin 1 on the first keystroke.
+   * Alt+1-9 launches by position. The modifier is what makes this safe to leave
+   * armed everywhere: a bare digit would be swallowed by the search bar (which
+   * is autofocused on every show), and guarding on "no input focused" instead
+   * would make the shortcut unreachable in the one state users are always in.
    */
   useEffect(() => {
     const onKeyDown = (e: globalThis.KeyboardEvent) => {
-      if (e.ctrlKey || e.altKey || e.metaKey || searchQuery) return;
-      if (!/^[1-9]$/.test(e.key)) return;
-      const target = e.target;
-      if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return;
-      if (target instanceof HTMLElement && target.isContentEditable) return;
+      if (!e.altKey || e.ctrlKey || e.metaKey) return;
+      if (menuAt !== null) return; // the popover owns the keyboard while open
 
-      const tile = tiles[Number(e.key) - 1];
+      // `code` is the physical key the badge names, so it is preferred, but it
+      // arrives empty from input that carries no scan code (remapping tools,
+      // on-screen keyboards, automation). Falling back to `key` keeps the
+      // shortcut working for those rather than silently doing nothing.
+      const digit = /^Digit([1-9])$/.exec(e.code)?.[1] ?? (/^[1-9]$/.test(e.key) ? e.key : null);
+      if (!digit) return;
+
+      const tile = tiles[Number(digit) - 1];
       if (!tile?.app) return; // an unresolved pin has nothing to launch
       e.preventDefault();
       void launch(tile.path);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [tiles, searchQuery, launch]);
+  }, [tiles, menuAt, launch]);
+
+  // Showing the overlay is a fresh invocation; a popover left open when it was
+  // dismissed should not still be hanging there on the way back in.
+  useEffect(() => setMenuAt(null), [refreshKey]);
 
   // A click anywhere else dismisses the popover, the way a native one behaves.
   useEffect(() => {
@@ -111,6 +121,13 @@ export function PinnedGrid({
   const unpin = (index: number) => {
     onPinsChange(pins.filter((_, i) => i !== index));
     setMenuAt(null);
+    // The tile that had focus is gone. Land on whatever slid into its slot, or
+    // on "+ Add" when the removed tile was the last one, rather than dropping
+    // focus to the body and stranding keyboard users.
+    requestAnimationFrame(() => {
+      const next = tileRefs.current.get(index);
+      (next ?? addRef.current)?.focus();
+    });
   };
 
   const onTileKeyDown = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
@@ -122,9 +139,13 @@ export function PinnedGrid({
   };
 
   return (
+    // z-20 lifts the whole card above the Recent card below it. Each Card is
+    // its own stacking context (backdrop-filter does that), so a z-index on the
+    // popover alone cannot get it out from under a later sibling. Stays below
+    // the search dropdown's z-30.
     <Card
       title="Pinned"
-      className="shrink-0"
+      className="relative z-20 shrink-0"
       action={<span className="text-xs text-white/30">Right-click a tile to reorder</span>}
     >
       <div className="grid grid-cols-6 gap-3">
@@ -139,9 +160,10 @@ export function PinnedGrid({
               // Not `disabled`: a disabled button swallows contextmenu, and the
               // popover is the only way to unpin something that went missing.
               aria-disabled={!tile.app}
+              title={tile.app && index < 9 ? `${tile.name} (Alt+${index + 1})` : undefined}
               aria-label={
                 tile.app
-                  ? `Launch ${tile.name}`
+                  ? `Launch ${tile.name}${index < 9 ? `, Alt+${index + 1}` : ""}`
                   : `${tile.name} — no longer installed, open pin options`
               }
               onClick={() => (tile.app ? void launch(tile.path) : setMenuAt(index))}
@@ -184,9 +206,10 @@ export function PinnedGrid({
 
         <button
           type="button"
+          ref={addRef}
           aria-label="Pin an app"
           aria-pressed={addMode}
-          onClick={onStartAdd}
+          onClick={onToggleAdd}
           className={`flex aspect-square w-full flex-col items-center justify-center gap-1 rounded-xl border border-dashed text-xs transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
             addMode
               ? "border-[var(--accent)] bg-[var(--accent-soft)] text-white/80"
@@ -215,39 +238,69 @@ function TileMenu({
   onMove: (step: number) => void;
   onClose: () => void;
 }) {
-  const first = useRef<HTMLButtonElement>(null);
+  const itemRefs = useRef(new Map<number, HTMLButtonElement>());
 
-  useEffect(() => first.current?.focus(), []);
-
-  const items: [string, () => void, boolean][] = [
-    ["Unpin", onUnpin, false],
-    ["Move left", () => onMove(-1), index === 0],
-    ["Move right", () => onMove(1), index === last],
+  const items: { label: string; run: () => void; disabled: boolean }[] = [
+    { label: "Unpin", run: onUnpin, disabled: false },
+    { label: "Move left", run: () => onMove(-1), disabled: index === 0 },
+    { label: "Move right", run: () => onMove(1), disabled: index === last },
   ];
+
+  useEffect(() => itemRefs.current.get(0)?.focus(), []);
+
+  const focusItem = (at: number) => {
+    const wrapped = (at + items.length) % items.length;
+    itemRefs.current.get(wrapped)?.focus();
+  };
+
+  const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>, at: number) => {
+    if (e.key === "Escape") {
+      // Esc must not reach App's window listener, or dismissing the menu would
+      // take the whole overlay with it.
+      e.stopPropagation();
+      onClose();
+      return;
+    }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      focusItem(at + (e.key === "ArrowDown" ? 1 : -1));
+    }
+  };
 
   return (
     <div
       data-flux-pin-menu=""
       role="menu"
       aria-label="Pin options"
-      // Esc must not reach App's window listener, or dismissing the menu would
-      // take the whole overlay with it.
-      onKeyDown={(e) => {
-        if (e.key !== "Escape") return;
-        e.stopPropagation();
-        onClose();
+      // Tabbing out is a dismissal like any other. `relatedTarget` is the
+      // element about to receive focus, so a move *within* the menu is ignored.
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) onClose();
       }}
       className="absolute left-1 top-full z-30 mt-1 w-32 overflow-hidden rounded-lg border border-white/10 bg-[#0d0d10]/95 py-1 shadow-2xl backdrop-blur-xl"
     >
-      {items.map(([label, run, disabled], i) => (
+      {items.map(({ label, run, disabled }, i) => (
         <button
           key={label}
           type="button"
           role="menuitem"
-          ref={i === 0 ? first : undefined}
-          disabled={disabled}
-          onClick={run}
-          className="block w-full px-3 py-1.5 text-left text-xs text-white/75 transition hover:bg-white/10 focus-visible:bg-white/10 focus-visible:outline-none disabled:opacity-30 disabled:hover:bg-transparent"
+          ref={(el) => {
+            if (el) itemRefs.current.set(i, el);
+            else itemRefs.current.delete(i);
+          }}
+          // Roving focus, per the ARIA menu pattern: arrows move between items,
+          // and because no item is in the tab order, Tab leaves the menu
+          // entirely — which the blur handler above reads as a dismissal.
+          tabIndex={-1}
+          // `aria-disabled` rather than `disabled`: a disabled button is skipped
+          // by focus() and never announced, so the option would silently vanish
+          // instead of being presented as unavailable.
+          aria-disabled={disabled}
+          onClick={disabled ? undefined : run}
+          onKeyDown={(e) => onKeyDown(e, i)}
+          className={`block w-full px-3 py-1.5 text-left text-xs transition focus-visible:bg-white/10 focus-visible:outline-none ${
+            disabled ? "text-white/25" : "text-white/75 hover:bg-white/10"
+          }`}
         >
           {label}
         </button>

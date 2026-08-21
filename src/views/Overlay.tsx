@@ -106,7 +106,7 @@ function Footer({ version }: { version: string }) {
       <span>
         Pro tip: press{" "}
         <kbd className="rounded border border-white/15 bg-white/10 px-1.5 py-0.5 text-[10px] text-white/60">
-          1-9
+          Alt+1-9
         </kbd>{" "}
         to launch pinned items
       </span>
@@ -160,16 +160,33 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
     setAddMode(false);
   }, [refreshKey]);
 
-  const startAdd = useCallback(() => {
-    setAddMode(true);
+  const toggleAdd = useCallback(() => {
+    setAddMode((on) => !on);
     setQuery("");
     searchInput.current?.focus();
   }, []);
 
-  const cancelAdd = useCallback(() => {
-    setAddMode(false);
-    setQuery("");
-  }, []);
+  /**
+   * Esc leaves add-mode from anywhere, not just from the search bar.
+   *
+   * The banner promises "press Esc to cancel", so handling this only on the
+   * input would break that promise the moment focus moved to a tile — Esc
+   * would reach App's window listener and hide the whole overlay instead.
+   * Capture phase runs before that bubble-phase listener, so stopping
+   * propagation here keeps the overlay up.
+   */
+  useEffect(() => {
+    if (!addMode) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      setAddMode(false);
+      setQuery("");
+      searchInput.current?.focus();
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [addMode]);
 
   const setPins = useCallback(
     (pins: string[]) => {
@@ -206,7 +223,6 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
               onQueryChange={setQuery}
               addMode={addMode}
               onPin={pin}
-              onCancelAdd={cancelAdd}
               onOpenSettings={onOpenSettings}
               inputRef={searchInput}
             />
@@ -215,9 +231,8 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
               apps={apps}
               pins={config.pins}
               onPinsChange={setPins}
-              searchQuery={query}
               addMode={addMode}
-              onStartAdd={startAdd}
+              onToggleAdd={toggleAdd}
             />
 
             <RecentFiles files={recents} />

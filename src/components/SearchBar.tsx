@@ -39,7 +39,6 @@ interface SearchBarProps {
   /** While true, picking an app pins it instead of launching it. */
   addMode: boolean;
   onPin: (path: string) => void;
-  onCancelAdd: () => void;
   onOpenSettings: () => void;
   /** Owned by Overlay so the "+ Add" pin tile can focus the bar. */
   inputRef: RefObject<HTMLInputElement | null>;
@@ -52,7 +51,6 @@ export function SearchBar({
   onQueryChange,
   addMode,
   onPin,
-  onCancelAdd,
   onOpenSettings,
   inputRef,
 }: SearchBarProps) {
@@ -158,16 +156,13 @@ export function SearchBar({
       void pick(result);
       return;
     }
-    if (e.key === "Escape") {
-      // Only an already-empty bar falls through to App's window listener,
-      // which is what actually hides the overlay.
-      if (addMode) {
-        e.stopPropagation();
-        onCancelAdd();
-      } else if (query) {
-        e.stopPropagation();
-        onQueryChange("");
-      }
+    if (e.key === "Escape" && query) {
+      // Add-mode Esc never reaches here: Overlay swallows it in the capture
+      // phase, so cancelling works even when focus has left the bar. What is
+      // left is the plain case — clear the text. Only an already-empty bar
+      // falls through to App's window listener, which hides the overlay.
+      e.stopPropagation();
+      onQueryChange("");
     }
   };
 
@@ -189,6 +184,7 @@ export function SearchBar({
         role="combobox"
         aria-label={addMode ? "Search for an app to pin" : "Search apps, files and tools"}
         aria-expanded={open}
+        aria-autocomplete="list"
         aria-controls="flux-search-results"
         aria-activedescendant={open ? `flux-result-${active}` : undefined}
         autoComplete="off"
