@@ -1170,7 +1170,13 @@ Below the existing shortcut row, add another `HotkeyCapture` bound to the missio
 />
 ```
 
-Check `HotkeyCapture`'s real prop names first and match them; `slot` is the prop added in Task 2. If the component hardcodes any launcher-specific copy ("Shortcut is now…"), make that text come from a prop rather than duplicating the component.
+Check `HotkeyCapture`'s real prop names first and match them; `slot`, `label` and `hint` are the props added in Task 2.
+
+- [ ] **Step 1b: Show which shortcuts are actually live**
+
+Task 2's review surfaced a gap this row would otherwise ship into. A combo can be in the config but hold no registration — another app won the race at startup, or the two slots aliased and the launcher won — and `get_config` reports *intent*, not reality. Without this, Settings renders a shortcut that does nothing and offers the user no way to find out.
+
+Add a `get_hotkey_status() -> HotkeyStatus { launcher: bool, mission: bool }` command in `lib.rs` reporting whether each slot currently holds a registration (the slots are `Option<Shortcut>`, so this is reading whether each is `Some`). Wrap it in `commands.ts`, call it from the General section on mount and after every successful rebind, and when a slot reads false show an inline note beside that row — "Windows gave this shortcut to another app. Pick a different one." — rather than leaving the field looking healthy.
 
 - [ ] **Step 2: Verify**
 
