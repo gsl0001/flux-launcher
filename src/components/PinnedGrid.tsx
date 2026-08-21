@@ -291,15 +291,13 @@ export function PinnedGrid({
                   {tile.name}
                 </span>
               </span>
-              {/* ponytail: `--danger` measures ~3.2:1 on the panel, which is a
-                  non-text-grade colour used as text. It is the token the review
-                  asked for and a large step up from the 9px white/40 it
-                  replaces; a lighter `--danger-text` sibling belongs in
-                  theme.css, which this round does not own. */}
+              {/* `--danger-text`, not `--danger`: the fill colour measures
+                  ~3.2:1 on the panel, and a warning that is a word has to be
+                  readable as text. */}
               {tile.missing && (
                 <span
                   style={{ fontSize: "var(--text-badge)" }}
-                  className="font-semibold uppercase text-[var(--danger)]"
+                  className="font-semibold uppercase text-[var(--danger-text)]"
                 >
                   missing
                 </span>

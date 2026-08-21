@@ -87,6 +87,16 @@
    */
   --danger: #dc2626;
   --danger-soft: rgb(220 38 38 / 0.28);
+
+  /* The same meaning at a luminance that survives being read.
+   *
+   * `--danger` is a fill and border colour, measured against a panel it sits on
+   * top of; as text it lands near 3.2:1, which is a non-text-grade colour doing
+   * text's job. This clears 9:1 on the panel, so a warning that is a *word* —
+   * the "missing" badge on a pin whose app is gone, an inline error — reads as
+   * urgently as it is meant to. Same split as `--accent` and `--accent-text`.
+   */
+  --danger-text: #fca5a5;
 }
 
 /* The six accents. Amber is byte-identical to the single accent that came
