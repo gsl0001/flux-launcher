@@ -321,6 +321,69 @@ pub(crate) fn start(path: &str) -> Result<(), String> {
         .map_err(|e| format!("failed to launch {path}: {e}"))
 }
 
+/// Hands the target to Explorer, which is the shell's own "open this" entry
+/// point and takes its argument as one opaque string.
+///
+/// `arg`, deliberately, not `raw_arg`: `explorer.exe` parses its command line by
+/// the ordinary C runtime rules that `Command::arg` quotes for, so nothing
+/// re-parses the target after we hand it over. That is the whole point — no
+/// `cmd` means no `%VAR%` expansion to mangle a percent-encoded URL and no
+/// delayed-expansion `!` stripping to mangle an AUMID.
+pub(crate) fn open_with_explorer(target: &str) -> Result<(), String> {
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    use std::os::windows::process::CommandExt;
+
+    std::process::Command::new("explorer")
+        .arg(target)
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("failed to launch {target}: {e}"))
+}
+
+/// True for targets that must not be routed through `cmd`.
+///
+/// Two shapes qualify. A URL is percent-encoded, and `cmd` expands `%…%` even
+/// inside quotes, so every multi-word web search — `%20` in the query string —
+/// is either mangled or refused outright by `launch_command_line`'s guard. A
+/// packaged app's AUMID contains a `!`, which `cmd` strips when the user has
+/// DelayedExpansion enabled under `HKCU\Software\Microsoft\Command Processor`.
+///
+/// Everything else — plain file paths and `.lnk` shortcuts — keeps the proven
+/// `cmd /C start` route, which is what gets a shortcut's arguments and working
+/// directory right.
+pub(crate) fn needs_explorer(target: &str) -> bool {
+    if packaged::is_packaged_aumid(target) {
+        return true;
+    }
+    let lower = target.to_lowercase();
+    if lower.starts_with("shell:") {
+        return true;
+    }
+    // A URL scheme, as opposed to a drive letter: a scheme is letters, digits
+    // and `+-.` only, and at least two characters — a single letter before a
+    // colon is `C:`, and `C://x` is a path Windows normalises, not a URL.
+    match target.split_once("://") {
+        Some((scheme, _)) => {
+            scheme.len() > 1
+                && scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+                && scheme
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+        }
+        None => false,
+    }
+}
+
+/// Opens whatever `target` names, picking the launcher that will not mangle it.
+/// Shared by `launch_app` and `recent::open_path`.
+pub(crate) fn open(target: &str) -> Result<(), String> {
+    if needs_explorer(target) {
+        return open_with_explorer(target);
+    }
+    start(target)
+}
+
 /// Launches an indexed app, whichever source it came from.
 ///
 /// Routed on the shape of `path` rather than an extra parameter, so the frontend
@@ -329,9 +392,9 @@ pub(crate) fn start(path: &str) -> Result<(), String> {
 #[tauri::command]
 pub fn launch_app(path: String) -> Result<(), String> {
     if packaged::is_packaged_aumid(&path) {
-        return start(&format!("shell:AppsFolder\\{path}"));
+        return open_with_explorer(&format!("shell:AppsFolder\\{path}"));
     }
-    start(&path)
+    open(&path)
 }
 
 #[cfg(test)]
@@ -473,6 +536,33 @@ mod tests {
         assert!(launch_command_line(r#"C:\a" & calc.exe"#).is_err());
         // cmd expands %VAR% even inside quotes, so a literal % cannot be passed through
         assert!(launch_command_line(r"C:\Apps\100%.lnk").is_err());
+    }
+
+    /// The two shapes `cmd` cannot carry intact. Both were live bugs: a
+    /// multi-word web search reached `launch_command_line` as `%20`-encoded and
+    /// was refused outright, and an AUMID's `!` is stripped when the user has
+    /// DelayedExpansion on.
+    #[test]
+    fn urls_and_aumids_route_around_cmd() {
+        assert!(
+            needs_explorer("https://www.google.com/search?q=budget%20spreadsheet%20notes"),
+            "a multi-word web search is percent-encoded and cmd would eat it"
+        );
+        assert!(needs_explorer("http://example.com/a+b"));
+        assert!(
+            needs_explorer("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"),
+            "a packaged AUMID carries a bare !"
+        );
+        assert!(needs_explorer(
+            r"shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"
+        ));
+
+        // Plain paths keep the cmd route, which is what gets a .lnk's arguments
+        // and working directory right.
+        assert!(!needs_explorer(r"C:\Apps\Some App.lnk"));
+        assert!(!needs_explorer(r"C:\Users\me\quarterly report.docx"));
+        assert!(!needs_explorer(r"\\server\share\notes.txt"));
+        assert!(!needs_explorer("C://not-a-scheme"));
     }
 
     #[test]

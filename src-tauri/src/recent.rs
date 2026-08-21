@@ -96,13 +96,13 @@ pub fn get_recent_files() -> Result<Vec<RecentFile>, String> {
     Ok(recent_from_dir(&dir, LIMIT))
 }
 
-/// Opens a recent file with its associated program, through the same
-/// `cmd /C start` launcher `launch_app` uses. Identical to `apps::launch_app`
-/// today; kept separate because opening a document and launching an app are
-/// different intents that may need to diverge.
+/// Opens a recent file with its associated program, through the same launcher
+/// `launch_app` uses. Also the route the search bar's web-search fallback takes,
+/// which is why it must go through `apps::open` rather than `apps::start`: a URL
+/// cannot survive `cmd`'s `%VAR%` expansion.
 #[tauri::command]
 pub fn open_path(path: String) -> Result<(), String> {
-    apps::start(&path)
+    apps::open(&path)
 }
 
 #[cfg(test)]
