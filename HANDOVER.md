@@ -44,7 +44,7 @@ Subagent shells may not have cargo on PATH — prepend %USERPROFILE%\.cargo\bin.
 - [x] 10 center panel (95777ae + 89e8e28; Alt+1-9 launches pins; asset protocol enabled scoped to $APPDATA/icons; NOTE: ChatGPT desktop also binds Ctrl+Space on this machine — default hotkey contended, mention in onboarding/Task 13)
 - [x] 11 right panel (124fb3e + c1c89c7; flux:visibility event architecture — Rust emits on show/hide, hide.ts DOM event for frontend hides, useVisibility()/useVisiblePoll(fn,ms) are the ONLY correct show/hide signals; onFocusChanged is unreliable under WebView2, never reintroduce it)
 - [x] 12 bottom row (1e2183c + 3d1a24c; Wi-Fi tile dropped by design; ConfirmDialog = one at a time, Enter activates focused button)
-- [ ] 13 settings view
+- [x] 13 settings view (a961345 + 4bfe0eb; live hotkey rebind w/ Rust retry path; onboarded latched at show time; BOM fix in config load; tray-Settings→Settings-view routing still a ponytail note in lib.rs)
 - [ ] 14 onboarding
 - [ ] 15 animation polish
 - [ ] 16 final assembly (icon, tests, release build, README)
