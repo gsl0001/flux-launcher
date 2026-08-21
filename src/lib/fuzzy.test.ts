@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { fuzzy } from "./fuzzy";
+import { fuzzy, fuzzyScored } from "./fuzzy";
 
 const self = (s: string) => s;
 
@@ -77,5 +77,34 @@ describe("fuzzy", () => {
     const items = ["Notepad", "Code"];
     fuzzy("o", items, self);
     expect(items).toEqual(["Notepad", "Code"]);
+  });
+});
+
+describe("fuzzyScored", () => {
+  const items = ["Visual Studio Code", "Discord", "Paste"];
+
+  it("returns each surviving item with the score that ranked it", () => {
+    const scored = fuzzyScored("code", items, (s) => s);
+    expect(scored).toHaveLength(1);
+    expect(scored[0].item).toBe("Visual Studio Code");
+    expect(scored[0].score).toBeGreaterThan(0);
+  });
+
+  it("orders by score, best first", () => {
+    const scored = fuzzyScored("st", ["Paste", "Visual Studio"], (s) => s);
+    expect(scored.map((s) => s.item)).toEqual(["Visual Studio", "Paste"]);
+    expect(scored[0].score).toBeGreaterThan(scored[1].score);
+  });
+
+  it("passes everything through at score 0 for an empty query", () => {
+    // Score 0 rather than a match score: nothing was matched, so a later
+    // frecency boost is the only thing that should order these.
+    const scored = fuzzyScored("  ", items, (s) => s);
+    expect(scored.map((s) => s.item)).toEqual(items);
+    expect(scored.every((s) => s.score === 0)).toBe(true);
+  });
+
+  it("still backs fuzzy(), which keeps returning bare items", () => {
+    expect(fuzzy("code", items, (s) => s)).toEqual(["Visual Studio Code"]);
   });
 });

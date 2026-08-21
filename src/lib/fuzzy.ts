@@ -47,6 +47,33 @@ function score(query: string, haystack: string): number | null {
   return Math.max(preferred, greedy);
 }
 
+export interface Scored<T> {
+  item: T;
+  score: number;
+}
+
+/**
+ * Ranks `items` like `fuzzy`, but hands back the score that did the ranking.
+ *
+ * Frecency blends a usage boost into these numbers, so they have to survive the
+ * call. An empty query scores everything 0 rather than dropping out early —
+ * that leaves the original order intact while still letting a caller add a
+ * boost on top, which is what ranks a bare search box by what you use most.
+ */
+export function fuzzyScored<T>(
+  query: string,
+  items: T[],
+  key: (item: T) => string,
+): Scored<T>[] {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return items.map((item) => ({ item, score: 0 }));
+
+  return items
+    .map((item) => ({ item, score: score(needle, key(item)) }))
+    .filter((scored): scored is Scored<T> => scored.score !== null)
+    .sort((a, b) => b.score - a.score);
+}
+
 /**
  * Ranks `items` by how well `key(item)` matches `query`, best first. Items the
  * query is not a subsequence of are dropped; an empty query passes everything
@@ -57,12 +84,5 @@ export function fuzzy<T>(
   items: T[],
   key: (item: T) => string,
 ): T[] {
-  const needle = query.trim().toLowerCase();
-  if (!needle) return [...items];
-
-  return items
-    .map((item) => ({ item, score: score(needle, key(item)) }))
-    .filter((scored): scored is { item: T; score: number } => scored.score !== null)
-    .sort((a, b) => b.score - a.score)
-    .map((scored) => scored.item);
+  return fuzzyScored(query, items, key).map((scored) => scored.item);
 }
