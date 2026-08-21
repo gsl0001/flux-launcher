@@ -128,12 +128,22 @@ fn clipboard_history() -> Result<(), String> {
         key(VK_V, true),
         key(VK_LWIN, true),
     ];
-    let sent = unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) };
+    let size = std::mem::size_of::<INPUT>() as i32;
+    let sent = unsafe { SendInput(&inputs, size) };
     if sent as usize == inputs.len() {
-        Ok(())
-    } else {
-        Err("SendInput was blocked (UIPI or another app is holding input)".into())
+        return Ok(());
     }
+
+    // A partial send is the dangerous case: the down events landed but the ups
+    // did not, so Windows thinks the user is still holding Win — every
+    // subsequent keystroke becomes a shortcut. Best-effort release both keys.
+    // Nothing useful is left to do if this send is blocked too.
+    if sent > 0 {
+        let release = [key(VK_V, true), key(VK_LWIN, true)];
+        unsafe { SendInput(&release, size) };
+    }
+
+    Err("SendInput was blocked (UIPI or another app is holding input)".into())
 }
 
 #[tauri::command(async)]
@@ -215,12 +225,22 @@ pub fn get_audio_state() -> Result<AudioState, String> {
     }
 }
 
+/// The API rejects anything outside 0..=1 with a bare E_INVALIDARG, so a slider
+/// that overshoots by a rounding error is clamped rather than refused. NaN is a
+/// different animal: `clamp` passes it straight through (it panics on a NaN
+/// bound but not a NaN input), and the endpoint would then accept it and leave
+/// the volume in an undefined state. That one is refused.
+fn sanitize_level(level: f32) -> Result<f32, String> {
+    if !level.is_finite() {
+        return Err(format!("volume must be a finite number, got {level}"));
+    }
+    Ok(level.clamp(0.0, 1.0))
+}
+
 #[tauri::command(async)]
 pub fn set_volume(level: f32) -> Result<(), String> {
+    let level = sanitize_level(level)?;
     let _com = ComGuard::new();
-    // The API rejects anything outside 0..=1 with a bare E_INVALIDARG, so a
-    // slider that overshoots by a rounding error is clamped rather than refused.
-    let level = level.clamp(0.0, 1.0);
     unsafe {
         endpoint_volume(eRender)
             .map_err(|e| format!("no output device: {e}"))?
@@ -280,6 +300,19 @@ mod tests {
         // surfacing rather than guessing at.
         assert!(resolve("Lock").is_err());
         assert!(resolve(" lock").is_err());
+    }
+
+    #[test]
+    fn sanitize_level_clamps_the_finite_and_refuses_the_rest() {
+        assert_eq!(sanitize_level(0.42).unwrap(), 0.42);
+        assert_eq!(sanitize_level(-0.5).unwrap(), 0.0);
+        assert_eq!(sanitize_level(1.5).unwrap(), 1.0);
+        assert_eq!(sanitize_level(0.0).unwrap(), 0.0);
+        assert_eq!(sanitize_level(1.0).unwrap(), 1.0);
+
+        for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            assert!(sanitize_level(bad).is_err(), "{bad} should be refused");
+        }
     }
 
     #[test]
