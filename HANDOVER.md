@@ -13,6 +13,14 @@ the first unchecked task below using superpowers:subagent-driven-development
 - Full scope v1: launcher, recents, stats, workspaces, quick actions, active apps, settings UI, onboarding, animations.
 - Execution mode: subagent-driven, Opus workers, controller orchestrates. Working on master (greenfield repo).
 
+## Environment note (2026-08-20)
+
+Machine lacked Rust + MSVC C++ workload + Windows SDK (VS Build Tools was an
+empty shell install). Fix in progress: winget VS Build Tools with VCTools
+workload, then Rustlang.Rustup; verify `cargo -V` and that `link.exe` exists
+under VC\Tools\MSVC before re-running Task 1. Prefer `cargo add windows`
+(0.6x line) over the plan's 0.58 pin if versions clash with Tauri.
+
 ## Task progress
 
 - [ ] 1 Scaffold
