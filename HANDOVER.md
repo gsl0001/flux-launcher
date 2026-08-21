@@ -155,6 +155,94 @@ Decisions worth not relearning:
   pricing the jsdom setup before the next feature, rather than after another
   round of manual-only verification. (Raised in Task 6's review.)
 
+## Search improvements (2026-08-21)
+
+Third feature, planned in
+`docs/superpowers/plans/2026-08-21-search-improvements.md` against
+`docs/superpowers/specs/2026-08-21-search-improvements-design.md`. Six tasks, all
+done. Results from every source are ranked in one pool by match quality plus a
+capped usage boost, Store apps join the index, and a web search is offered when
+nothing matches.
+
+Test state at the documentation commit: `cargo test` 57 passed / 7 ignored,
+`cargo clippy --all-targets -- -D warnings` clean, `npm test` 76 passed,
+`npm run build` clean.
+
+Decisions worth not relearning:
+
+- **One ranked pool, not three groups.** The old order — every matching app,
+  then tools, then recent files — was never a ranking decision. It was an
+  artifact of the three sources being built and concatenated separately, and it
+  meant a recent file the query matched perfectly sat below an app the query
+  barely matched. `buildResults` (`src/lib/buildResults.ts`, pure and tested)
+  now scores all three into one `Scored<Result>[]` and hands it to
+  `rankByFrecency`. Per-kind caps went with the grouping: `LIMITS` is a single
+  `total`, because a per-kind limit would quietly re-impose the ordering the
+  merge exists to remove. Adding a fourth source means adding its
+  `Scored<Result>[]` to the merge and nothing else.
+- **`fuzzy` delegates to `fuzzyScored`.** The scorer always computed a score per
+  item and then threw it away; frecency has to blend that number with a usage
+  boost, so it now comes out. `fuzzy` is `fuzzyScored(...).map(s => s.item)` —
+  one code path, so the scored and unscored callers can never rank differently.
+  An empty query scores everything **0** rather than returning early: nothing was
+  matched, so the boost alone should order it.
+- **`BOOST_CAP = 8`, and the cap is the whole feature.** The fuzzy scorer pays
+  +8 for a word-boundary start, +4 for a consecutive character and +2 per matched
+  character, so the cap is worth exactly one word-boundary hit. That is enough to
+  break a tie between comparable matches — which is what "rank by what I actually
+  use" means — and never enough to overturn a clearly better match. Without a cap
+  a heavily-used app wins queries it barely matches and the search bar starts
+  ignoring what you typed, which reads as broken rather than smart. Recency is
+  bucketed (`decay`: same day 1, week 0.7, month 0.4, older 0.15) because the
+  precision a continuous curve would buy is not precision anyone can perceive,
+  and a future timestamp is clamped to "brand new" so a clock that ran backwards
+  cannot produce a negative age.
+- **Usage lives outside the config on purpose.** `usage.json` sits beside
+  `flux.config.json` in `%APPDATA%\com.flux.launcher`, not inside it. The config
+  is a file the user is invited to hand-edit and holds their pins and
+  workspaces; usage is rewritten on every single launch. Churning that file — and
+  putting pins one bad counter write away from the corrupt-file path — is a bad
+  trade for a ranking hint. Every failure in `usage.rs` collapses to "no history"
+  for the same reason: losing the ordering is invisible, failing a launch because
+  a counter file went bad would not be. Both files share `config::write_atomic`,
+  so neither can drift from the other's write discipline, and `record_at` holds a
+  process-wide `USAGE_LOCK` across the whole read-modify-write — two `(async)`
+  commands genuinely overlap, and without the lock they share a temp file and can
+  rename interleaved bytes over `usage.json`, losing every count the user has.
+  Pruning keeps the 500 most recent entries so one-off files cannot grow it
+  forever.
+- **A packaged app is keyed by its AUMID, with `target` set to the AUMID too and
+  no icon.** `shell:AppsFolder` gives a name and an AppUserModelID and nothing
+  else — there is no executable behind a packaged app, so there is no path to put
+  in `target` and nothing for `systemicons` to extract an icon from. `path` and
+  `target` are both the AUMID (the dedup pass keys on `target`, and the AUMID is
+  what makes it unique), `icon` is `None` so the letter avatar draws, and
+  `buildResults` shows "Store app" as the detail line rather than repeating the
+  AUMID. Reading the logo out of the package manifest is the upgrade path and is
+  marked `// ponytail:` at the merge site in `apps.rs`. `is_packaged_aumid` — a
+  `!` with a non-empty side each and no path separator — is what tells a packaged
+  entry from the Win32 ones `shell:AppsFolder` also lists, and it is tested
+  independently of the COM enumeration it guards.
+- **URLs and AUMIDs must never go back through the `cmd` launcher.**
+  `apps::start` builds a `cmd /C start "" "<path>"` line by hand and refuses any
+  path containing `"` or `%`, because `cmd` expands `%…%` even inside quotes.
+  Every multi-word web search is percent-encoded (`%20` in the query string), so
+  the web fallback was refused outright by that guard; and `cmd` strips `!` when
+  DelayedExpansion is enabled under `HKCU\Software\Microsoft\Command Processor`,
+  which mangles every AUMID. `needs_shell_open` routes those two shapes — plus
+  anything starting `shell:` — to `shell_open`, which is `tauri_plugin_opener`
+  and therefore one `ShellExecuteExW` call taking the target as a single opaque
+  wide string that nothing parses again. The obvious cheaper answer,
+  `Command::new("explorer").arg(target)`, was tried and is wrong: verified on
+  this machine, `explorer.exe` opens the Documents folder for any URL carrying a
+  query string. Ordinary file paths and `.lnk` shortcuts keep the `cmd /C start`
+  route, which is what gets a shortcut's arguments and working directory right.
+- **`index_apps` is `(async)` and had to become so.** The Start Menu walk with
+  icon extraction plus a full `shell:AppsFolder` COM enumeration (~0.86s
+  measured, 96 packaged apps on this machine) runs on every showing; a
+  synchronous command is called inline on the thread WebView2 raises IPC on, and
+  it stalled the message pump — UI and tray with it.
+
 The 7-Zip blank-icon quirk is FIXED, not documented around: `apps::is_blank_png`
 fails an all-transparent extraction so the letter avatar draws. It needed
 `image` as a direct dependency, but that crate was already in the tree via

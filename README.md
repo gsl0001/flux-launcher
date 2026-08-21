@@ -11,8 +11,12 @@ along the bottom. Pick something, and it gets out of the way again.
 
 ## Features
 
-- **Fuzzy search** over Start Menu apps, recent files and Flux's own tools, with
-  keyboard-only navigation and Enter to launch.
+- **Fuzzy search** over Start Menu apps, Store apps, recent files and Flux's own
+  tools, with keyboard-only navigation and Enter to launch. All four sources are
+  ranked in one pool by how well they match what you typed *and* how often and
+  recently you launch them, so the thing you actually use rises to the top
+  between comparable matches. When nothing matches at all, the only row offered
+  is a web search for the query on Google.
 - **Pinned grid** of up to nine apps, launchable directly with `Alt+1`–`Alt+9`
   and reorderable from the tile's right-click menu.
 - **Recent files** read from the Windows Recent folder, newest first, with dead
@@ -132,6 +136,18 @@ Extracted app icons are
 cached next to it in `%APPDATA%\com.flux.launcher\icons`; deleting that folder is
 safe and it refills itself.
 
+Search ranking history lives beside the settings in
+`%APPDATA%\com.flux.launcher\usage.json`: one entry per thing you have launched
+from the search bar, keyed the way the result list keys it (`app:<path or
+AUMID>`, `file:<path>`, `tool:<id>`, `web`), each holding a launch `count` and a
+`last_used_ms` timestamp. It is deliberately *not* part of `flux.config.json` —
+it is rewritten on every launch, and a counter file going bad should never be
+able to cost you your pins. Nothing but result ordering reads it, so deleting it
+is free: search goes back to ranking on match quality alone and the file rebuilds
+itself as you launch things. It is capped at 500 entries, the least recently used
+dropped first, so it cannot grow forever on one-off files. Pinning an app in
+add-mode is not a launch and is not recorded.
+
 ## Known issues
 
 - **Hotkey contention.** Both defaults are popular — `Ctrl+Space` goes to IME
@@ -151,9 +167,20 @@ safe and it refills itself.
   tile's final state, not a thumbnail still loading. Minimized windows are never
   captured at all — there is nothing on screen to copy — so they are listed with
   a "Minimized" badge and the same icon card; clicking one still restores it.
-- **Win32 apps only.** The index reads `.lnk` shortcuts from the Start Menu, so
-  Store/UWP apps do not appear, and neither do MSI advertised shortcuts that
-  carry their target only as a shell item list.
+- **Advertised shortcuts are missed.** Store/UWP apps now come from
+  `shell:AppsFolder` and appear normally — Notepad and Calculator among them —
+  but the Start Menu half of the index still reads `.lnk` files itself, and a
+  shortcut that carries its target only as a shell item list rather than a path
+  resolves to nothing and is skipped. MSI advertised shortcuts are the usual
+  case, and Windows' own `System Tools\Command Prompt.lnk` is one: it is on disk,
+  it opens fine from Explorer, and Flux does not list it. Walking the ItemIDList
+  is the fix.
+- **Store apps show a letter, not their real icon.** Deliberate: `systemicons`
+  extracts an icon from a file path, and a packaged app is identified by an
+  AppUserModelID with no executable behind it, so there is nothing to extract
+  from. Those rows get the same letter avatar any icon-less entry gets, and their
+  second line reads "Store app". Reading the logo out of the package manifest is
+  the upgrade path.
 - **Elevated windows are skipped.** The active-apps switcher cannot read the
   executable path of a process running as administrator, so those windows are
   left out rather than listed blank.
