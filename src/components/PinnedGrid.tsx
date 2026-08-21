@@ -16,9 +16,18 @@ interface Tile {
   app: AppEntry | null;
 }
 
-/** "…\Start Menu\Programs\Foo.lnk" → "Foo", for pins that no longer resolve. */
-const basename = (path: string) =>
-  path.split(/[\\/]/).pop()?.replace(/\.[^.]+$/, "") || path;
+/**
+ * "…\Start Menu\Programs\Foo.lnk" → "Foo", for pins that no longer resolve.
+ *
+ * Only a real path gets the extension stripped. A pinned Store app's path is its
+ * AUMID — `Microsoft.WindowsCalculator_8wekyb3d8bbwe!App` — and the dots in that
+ * are package-name separators, so stripping past the last one displayed it as
+ * "Microsoft".
+ */
+const basename = (path: string) => {
+  if (!/[\\/]/.test(path)) return path;
+  return path.split(/[\\/]/).pop()?.replace(/\.[^.]+$/, "") || path;
+};
 
 interface PinnedGridProps {
   apps: AppEntry[];
