@@ -9,11 +9,20 @@ import { AnimatePresence, motion } from "framer-motion";
 
 import AppIcon from "./AppIcon";
 import Card from "./Card";
-import { fuzzy } from "../lib/fuzzy";
+import { fuzzyScored, type Scored } from "../lib/fuzzy";
+import { rankByFrecency } from "../lib/frecency";
 import hide from "../lib/hide";
 import { dropdown } from "../lib/motion";
 import { useRefresh } from "../lib/RefreshProvider";
-import { openPath, runAction, launchApp, type AppEntry, type RecentFile } from "../lib/commands";
+import {
+  openPath,
+  recordLaunch,
+  runAction,
+  launchApp,
+  type AppEntry,
+  type RecentFile,
+  type Usage,
+} from "../lib/commands";
 
 /** One row of the dropdown, whatever it was built from. */
 interface Result {
@@ -30,12 +39,25 @@ interface Result {
   keepOpen?: boolean;
 }
 
-/** How many of each kind survive into the dropdown, and the overall cap. */
-const LIMITS = { app: 6, tool: 3, file: 4, total: 8 };
+/** How many rows survive into the dropdown. One pool, so one cap: per-kind
+ *  limits would re-impose the grouping the frecency merge exists to remove. */
+const LIMITS = { total: 8 };
+
+/** ponytail: Google, hardcoded. A config field is the upgrade if it ever matters. */
+const webSearch = (query: string): Result => ({
+  key: "web",
+  kind: "tool",
+  name: `Search the web for "${query.trim()}"`,
+  detail: "google.com",
+  icon: null,
+  run: () => openPath(`https://www.google.com/search?q=${encodeURIComponent(query.trim())}`),
+});
 
 interface SearchBarProps {
   apps: AppEntry[];
   recents: RecentFile[];
+  /** Launch history from `get_usage`; `{}` ranks by match score alone. */
+  usage: Usage;
   query: string;
   onQueryChange: (query: string) => void;
   /** While true, picking an app pins it instead of launching it. */
@@ -49,6 +71,7 @@ interface SearchBarProps {
 export function SearchBar({
   apps,
   recents,
+  usage,
   query,
   onQueryChange,
   addMode,
@@ -92,35 +115,50 @@ export function SearchBar({
   const results = useMemo<Result[]>(() => {
     if (!query.trim()) return [];
 
-    const appRows = fuzzy(query, apps, (a) => a.name)
-      .slice(0, LIMITS.app)
-      .map<Result>((app) => ({
-        key: `app:${app.path}`,
+    // One pool, ranked by match score plus a capped usage boost: the old
+    // apps-then-tools-then-files order was an artifact of the three sources
+    // being built separately, not a decision about what you meant.
+    const appRows = fuzzyScored(query, apps, (a) => a.name).map<Scored<Result>>((scored) => ({
+      score: scored.score,
+      item: {
+        key: `app:${scored.item.path}`,
         kind: "app",
-        name: app.name,
-        detail: app.target,
-        icon: app.icon,
-        pinPath: app.path,
-        run: () => launchApp(app.path),
-      }));
+        name: scored.item.name,
+        // A packaged app's target is just its AUMID again, so it says nothing.
+        detail: scored.item.kind === "packaged" ? "Store app" : scored.item.target,
+        icon: scored.item.icon,
+        pinPath: scored.item.path,
+        run: () => launchApp(scored.item.path),
+      },
+    }));
+
+    const rank = (rows: Scored<Result>[]) =>
+      rankByFrecency(rows, (result) => result.key, usage, Date.now()).slice(0, LIMITS.total);
 
     // Add-mode can only pin apps, so the other kinds would be dead rows.
-    if (addMode) return appRows.slice(0, LIMITS.total);
+    if (addMode) return rank(appRows);
 
-    const toolRows = fuzzy(query, tools, (t) => t.name).slice(0, LIMITS.tool);
-    const fileRows = fuzzy(query, recents, (f) => f.name)
-      .slice(0, LIMITS.file)
-      .map<Result>((file) => ({
-        key: `file:${file.path}`,
+    const toolRows = fuzzyScored(query, tools, (t) => t.name);
+
+    const fileRows = fuzzyScored(query, recents, (f) => f.name).map<Scored<Result>>((scored) => ({
+      score: scored.score,
+      item: {
+        key: `file:${scored.item.path}`,
         kind: "file",
-        name: file.name,
-        detail: file.path,
+        name: scored.item.name,
+        detail: scored.item.path,
         icon: null,
-        run: () => openPath(file.path),
-      }));
+        run: () => openPath(scored.item.path),
+      },
+    }));
 
-    return [...appRows, ...toolRows, ...fileRows].slice(0, LIMITS.total);
-  }, [query, apps, recents, tools, addMode]);
+    const merged = rank([...appRows, ...toolRows, ...fileRows]);
+
+    // Only when nothing else matched: a permanent row at the bottom of every
+    // result list would be clutter, and this is a fallback, not a feature.
+    if (merged.length === 0) return [webSearch(query)];
+    return merged;
+  }, [query, apps, recents, tools, addMode, usage]);
 
   // A shrinking result list must not leave the highlight past the end, where
   // Enter would silently do nothing.
@@ -128,6 +166,7 @@ export function SearchBar({
 
   const pick = async (result: Result) => {
     if (addMode) {
+      // Pinning is not launching, so it must not colour the ranking.
       if (result.pinPath) onPin(result.pinPath);
       return;
     }
@@ -140,6 +179,11 @@ export function SearchBar({
       console.error("flux: could not run search result", result.key, e);
       return;
     }
+    // Deliberately not awaited: a ranking hint is never worth delaying — or
+    // failing — a launch that already succeeded.
+    void recordLaunch(result.key).catch((e) =>
+      console.error("flux: could not record launch", result.key, e),
+    );
     if (!result.keepOpen) hide();
   };
 

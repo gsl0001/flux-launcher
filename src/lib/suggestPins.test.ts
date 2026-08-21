@@ -8,6 +8,7 @@ const app = (name: string, path = `C:\\${name}.lnk`): AppEntry => ({
   path,
   target: path,
   icon: null,
+  kind: "win32",
 });
 
 describe("suggestPins", () => {

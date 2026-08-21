@@ -18,11 +18,13 @@ import type { UseConfig } from "../lib/useConfig";
 import {
   getActiveApps,
   getRecentFiles,
+  getUsage,
   indexApps,
   type ActiveApp,
   type AppEntry,
   type FluxConfig,
   type RecentFile,
+  type Usage,
 } from "../lib/commands";
 
 /**
@@ -130,6 +132,7 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
   const [version, setVersion] = useState("");
   const [apps, setApps] = useState<AppEntry[]>([]);
   const [recents, setRecents] = useState<RecentFile[]>([]);
+  const [usage, setUsage] = useState<Usage>({});
   const [activeApps, setActiveApps] = useState<ActiveApp[]>([]);
   const [query, setQuery] = useState("");
   const [addMode, setAddMode] = useState(false);
@@ -153,6 +156,12 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
     getRecentFiles().then(
       (list) => live && setRecents(list),
       (e) => console.error("flux: recent files failed", e),
+    );
+    // Re-read per showing so a launch from the last showing already counts.
+    // Failing leaves `{}`, which ranks by match score alone — the old order.
+    getUsage().then(
+      (history) => live && setUsage(history),
+      (e) => console.error("flux: usage history failed", e),
     );
     return () => {
       live = false;
@@ -255,6 +264,7 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
               <SearchBar
                 apps={apps}
                 recents={recents}
+                usage={usage}
                 query={query}
                 onQueryChange={setQuery}
                 addMode={addMode}

@@ -1,5 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 
+import type { Usage } from "./frecency";
+
 // Field names mirror the Rust structs exactly: they are plain serde
 // serialisations with no rename, so snake_case crosses the bridge as-is.
 
@@ -20,12 +22,18 @@ export interface FluxConfig {
   workspaces: Workspace[];
 }
 
+export type AppKind = "win32" | "packaged";
+
+/** A packaged app's `path` is its AppUserModelID and `icon` is always null —
+ *  see the launcher, which routes on that shape. `target` repeats the AUMID for
+ *  the same reason, so it is not worth showing as a detail line. */
 export interface AppEntry {
   name: string;
   path: string;
   target: string;
   /** Data URL or cached PNG path; `null` when icon extraction failed. */
   icon: string | null;
+  kind: AppKind;
 }
 
 export interface RecentFile {
@@ -113,6 +121,17 @@ export const launchApp = (path: string) => invoke<void>("launch_app", { path });
 export const openPath = (path: string) => invoke<void>("open_path", { path });
 
 export const getRecentFiles = () => invoke<RecentFile[]>("get_recent_files");
+
+// Usage --------------------------------------------------------------------
+
+export type { Usage, UsageEntry } from "./frecency";
+
+/** How often and how recently each result key was launched. Rejects only when
+ *  the app data dir cannot be resolved; a missing or corrupt file reads empty. */
+export const getUsage = () => invoke<Usage>("get_usage");
+
+/** Fire-and-forget: ranking history is never worth failing a launch for. */
+export const recordLaunch = (key: string) => invoke<void>("record_launch", { key });
 
 // System -------------------------------------------------------------------
 
