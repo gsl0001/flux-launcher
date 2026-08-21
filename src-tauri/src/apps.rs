@@ -164,7 +164,10 @@ fn normalize(path: &Path) -> PathBuf {
 
 /// Extracts the target's icon once per target path and returns the cached PNG.
 /// Every failure mode collapses to `None`; the frontend draws a letter avatar.
-fn cache_icon(target: &str, cache: &Path) -> Option<String> {
+///
+/// Shared with `windows_list`, which keys it on a running process's exe path —
+/// the same cache directory, so an app already indexed costs nothing there.
+pub(crate) fn cache_icon(target: &str, cache: &Path) -> Option<String> {
     let mut hasher = DefaultHasher::new();
     target.to_lowercase().hash(&mut hasher);
     let file = cache.join(format!("{:016x}.png", hasher.finish()));

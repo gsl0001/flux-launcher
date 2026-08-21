@@ -3,6 +3,7 @@ mod apps;
 mod config;
 mod recent;
 mod stats;
+mod windows_list;
 
 use tauri::{
     menu::{Menu, MenuItem},
@@ -63,7 +64,9 @@ pub fn run() {
             actions::run_action,
             actions::get_audio_state,
             actions::set_volume,
-            actions::toggle_mic_mute
+            actions::toggle_mic_mute,
+            windows_list::get_active_apps,
+            windows_list::focus_window
         ])
         .setup(|app| {
             // The CPU reading is a delta between two refreshes of the same probe,
