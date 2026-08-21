@@ -170,7 +170,12 @@ export function MissionControl({ onBack }: MissionControlProps) {
     if (!tile) return;
     tile.focus({ preventScroll: true });
     tile.scrollIntoView({ block: "nearest" });
-  }, [activeHwnd]);
+    // `rows` is a dependency because a filter keystroke that changes which
+    // window leads a row remounts that row's tiles. The held window can survive
+    // the filter and still lose DOM focus to `<body>` that way, splitting the
+    // two cursors again. Re-asserting is free: `focus()` on an already-focused
+    // element fires nothing, and `nearest` no-ops when the tile is on screen.
+  }, [activeHwnd, rows]);
 
   const focus = useCallback(
     async (target: ActiveApp) => {
@@ -264,12 +269,16 @@ export function MissionControl({ onBack }: MissionControlProps) {
         }
         return;
       }
+      // Everything below edits the filter, so a focused control gets first
+      // refusal on all of it — not just on Enter and Space. Backspace typed
+      // while "Back to launcher" has focus should not quietly eat a filter
+      // character, and a text field added here later must not see every
+      // keystroke twice.
+      if (onControl) return;
       if (e.key === "Backspace") {
         setQuery((prev) => prev.slice(0, -1));
         return;
       }
-      // Typing anywhere filters, with no input to click into first.
-      if (e.key === " " && onControl) return;
       // AltGr is Ctrl+Alt on Windows, so a plain `!ctrlKey && !altKey` test
       // silently drops `@` and `€` on German and Polish layouts. Both modifiers
       // together is a character; one of them on its own is a shortcut.

@@ -62,7 +62,12 @@ function Tile({ window, shot, selected, onFocus, onHover }: WindowTileProps) {
           : "border-white/10 hover:border-white/25"
       }`}
     >
-      <div className="relative flex aspect-video w-full items-center justify-center overflow-hidden bg-black/40">
+      {/* `shrink-0` is what keeps the thumbnail 16:9. As a flex child it is
+          shrinkable by default, and `overflow-hidden` drops its automatic
+          minimum size to zero — so whenever a tile's height was constrained,
+          this box was the only thing that could give, and it gave all the way
+          to nothing. Past forty windows that left a grid of bare labels. */}
+      <div className="relative flex aspect-video w-full shrink-0 items-center justify-center overflow-hidden bg-black/40">
         {shot ? (
           <img src={shot} alt="" draggable={false} className="h-full w-full object-cover" />
         ) : (
