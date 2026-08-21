@@ -24,6 +24,11 @@ interface AppPickerProps {
   onAdd: (path: string) => void;
   label: string;
   placeholder?: string;
+  /**
+   * Set when the target list is at its limit: the box is replaced by this note
+   * rather than left to accept an entry the caller would have to refuse.
+   */
+  full?: string;
 }
 
 export function AppPicker({
@@ -32,6 +37,7 @@ export function AppPicker({
   onAdd,
   label,
   placeholder = "Search installed apps…",
+  full,
 }: AppPickerProps) {
   const [query, setQuery] = useState("");
 
@@ -64,6 +70,10 @@ export function AppPicker({
       setQuery("");
     }
   };
+
+  if (full) {
+    return <p className="text-xs text-white/45">{full}</p>;
+  }
 
   return (
     <div>

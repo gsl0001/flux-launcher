@@ -102,7 +102,10 @@ Every field has a default, so a partial file is filled in rather than rejected â
 which also means a misspelled key is ignored rather than reported. The file must
 be UTF-8; a BOM is tolerated, a UTF-16 save from an editor is not. A file that
 does not parse is moved aside to `flux.config.json.bak` and defaults are used, so
-a bad hand-edit costs you the settings but never the app. Extracted app icons are
+a bad hand-edit costs you the settings but never the app. There is one backup
+slot: if a `.bak` already exists it is kept, and the newly corrupted file is left
+where it is for the next save to replace â€” the older, likelier-good copy wins.
+Extracted app icons are
 cached next to it in `%APPDATA%\com.flux.launcher\icons`; deleting that folder is
 safe and it refills itself.
 

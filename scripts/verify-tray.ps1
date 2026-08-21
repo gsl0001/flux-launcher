@@ -9,6 +9,7 @@ using System.Runtime.InteropServices;
 public class M {
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, IntPtr e);
+  [DllImport("shcore.dll")] public static extern int SetProcessDpiAwareness(int v);
   public const uint RD = 0x08, RU = 0x10, LD = 0x02, LU = 0x04;
   public static void Click(int x, int y, bool right) {
     SetCursorPos(x, y);
@@ -20,8 +21,12 @@ public class M {
 }
 '@
 Add-Type -TypeDefinition $src
+# UI Automation reports physical pixels; without this, SetCursorPos re-scales
+# them and the right-click lands beside the tray icon on a scaled display.
+try { [M]::SetProcessDpiAwareness(2) | Out-Null } catch {}
 
 $shots = Join-Path $env:TEMP 'flux-verify'
+New-Item -ItemType Directory -Force $shots | Out-Null
 
 # Scoped to the taskbar and the overflow flyout: an unscoped tree walk matches
 # "Flux" in unrelated app windows.
@@ -87,9 +92,13 @@ if ($menu) {
             [System.Windows.Automation.Condition]::TrueCondition)) {
         "menu item: '$($mi.Current.Name)' [$($mi.Current.ControlType.ProgrammaticName)]"
     }
-    $quit = $menu.FindFirst([System.Windows.Automation.TreeScope]::Descendants,
-        (New-Object System.Windows.Automation.PropertyCondition(
-            [System.Windows.Automation.AutomationElement]::NameProperty, 'Quit')))
+    # Matched by prefix, not equality: the item reads "Quit Flux" (lib.rs), and
+    # an exact PropertyCondition on 'Quit' silently finds nothing.
+    $quit = $null
+    foreach ($mi in $menu.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+            [System.Windows.Automation.Condition]::TrueCondition)) {
+        if ($mi.Current.Name -like 'Quit*') { $quit = $mi; break }
+    }
     if ($quit) {
         $qp = $quit.GetClickablePoint()
         [M]::Click([int]$qp.X, [int]$qp.Y, $false)

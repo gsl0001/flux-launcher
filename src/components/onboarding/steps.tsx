@@ -4,6 +4,7 @@ import AppGrid from "./AppGrid";
 import HotkeyCapture from "../HotkeyCapture";
 import { formatHotkey } from "../../lib/hotkey";
 import { WORKSPACE_ICON_KEYS, WorkspaceIcon } from "../../lib/workspaceIcons";
+import { MAX_PINS, MAX_WORKSPACE_APPS } from "../../lib/limits";
 import type { AppEntry } from "../../lib/commands";
 
 /**
@@ -15,11 +16,6 @@ import type { AppEntry } from "../../lib/commands";
  * exactly as they left them and an abandoned run costs nothing.
  */
 
-/** How many apps the overlay grid shows, and so how many pins are useful. */
-export const MAX_PINS = 9;
-
-/** A workspace launches everything in it at once; past a dozen that is a fork bomb with a name. */
-export const MAX_WORKSPACE_APPS = 12;
 
 /** The workspace the last step is building, before it is real. */
 export interface WorkspaceDraft {

@@ -13,6 +13,7 @@ import WorkspaceBar from "../components/WorkspaceBar";
 import useVisiblePoll from "../lib/useVisiblePoll";
 import { useRefresh } from "../lib/RefreshProvider";
 import { section } from "../lib/motion";
+import { MAX_PINS } from "../lib/limits";
 import type { UseConfig } from "../lib/useConfig";
 import {
   getActiveApps,
@@ -223,6 +224,8 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
       // Re-pinning would put the same app in two slots and shift every digit
       // shortcut after it, so a duplicate is a no-op rather than an append.
       if (config.pins.includes(path)) return;
+      // A tenth pin would have no Alt shortcut; the grid says so instead.
+      if (config.pins.length >= MAX_PINS) return;
       void onUpdate({ pins: [...config.pins, path] });
     },
     [config.pins, onUpdate],

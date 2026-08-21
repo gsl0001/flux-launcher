@@ -5,6 +5,7 @@ import AppIcon from "../AppIcon";
 import AppPicker from "./AppPicker";
 import Card from "../Card";
 import { layoutTransition } from "../../lib/motion";
+import { MAX_PINS } from "../../lib/limits";
 import type { AppEntry, FluxConfig } from "../../lib/commands";
 import type { UseConfig } from "../../lib/useConfig";
 
@@ -94,7 +95,14 @@ export function Pins({ config, update, apps }: PinsProps) {
           apps={apps}
           chosen={config.pins}
           label="Search for an app to pin"
-          onAdd={(path) => void update({ pins: [...config.pins, path] })}
+          full={
+            config.pins.length >= MAX_PINS
+              ? `All ${MAX_PINS} slots are taken — remove a pin to add another.`
+              : undefined
+          }
+          onAdd={(path) =>
+            void update({ pins: [...config.pins, path].slice(0, MAX_PINS) })
+          }
         />
       </Card>
     </div>

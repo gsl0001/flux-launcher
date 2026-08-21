@@ -9,6 +9,7 @@ import {
   WORKSPACE_ICON_KEYS,
   WorkspaceIcon,
 } from "../../lib/workspaceIcons";
+import { MAX_WORKSPACE_APPS } from "../../lib/limits";
 import type { AppEntry, FluxConfig, Workspace } from "../../lib/commands";
 import type { UseConfig } from "../../lib/useConfig";
 
@@ -342,6 +343,11 @@ function WorkspaceCard({
           chosen={workspace.apps}
           label={`Search for an app to add to ${workspace.name}`}
           placeholder="Add an app…"
+          full={
+            workspace.apps.length >= MAX_WORKSPACE_APPS
+              ? `A workspace holds ${MAX_WORKSPACE_APPS} apps — remove one to add another.`
+              : undefined
+          }
           onAdd={onAddApp}
         />
       </div>
