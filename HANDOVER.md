@@ -249,3 +249,65 @@ fails an all-transparent extraction so the letter avatar draws. It needed
 `systemicons`, so the lock file gained exactly one line and no new crates.
 Blank PNGs already sitting in the icon cache were removed once so they would be
 re-extracted; three came back as zero-byte sentinels, as intended.
+
+## Design system (2026-08-21)
+
+Fourth feature, planned in
+`docs/superpowers/plans/2026-08-21-design-system.md` against
+`docs/superpowers/specs/2026-08-21-design-system-design.md`. Seven tasks, all
+done. Accent, surface treatment and motion are three independent user choices
+with a live preview in Settings and the first two offered during onboarding.
+
+- **`motion.ts` is a builder, not a set of constants.** It exports
+  `MOTION_PRESETS` and `buildMotion(preset)`; the vocabulary reaches components
+  through `MotionProvider` and `useMotion()`. Adding an animated component
+  therefore means calling the hook — there is no constant left to import, and an
+  import of one would be a compile error rather than a component quietly stuck on
+  one preset. `App` renders the provider, so anything in `App` itself that wants
+  the vocabulary has to be a child component (`Entrance` exists for exactly
+  that reason). The provider nests: the onboarding preview wraps its miniature in
+  a second `MotionProvider` fed by the pending choice, because the app's provider
+  reads `config.motion` and the wizard has not written anything yet.
+- **`Card`, the overlay rail and the Settings nav read `--panel-*`.** Panel
+  background, border and blur are `--panel-bg`, `--panel-border` and
+  `--panel-blur`, selected by `data-surface` on the root, so changing panel
+  treatment is one setting rather than an edit in every component. Hardcoding
+  `bg-white/5 backdrop-blur-xl` into a new panel is the way to make it the one
+  thing in the app that ignores the surface setting. `--popover` stays opaque on
+  its own: a menu floating over a panel has to stay readable whatever the panel
+  underneath is doing.
+- **`data-flux-surface` and `data-surface` are unrelated.** The first is the
+  click-away contract — App treats a mousedown outside anything carrying it as a
+  click on the dim and hides. The second selects the visual treatment above.
+  Nothing reads one expecting the other; the name collision is the trap, and both
+  are commented at their definitions.
+- **The 500ms entrance budget is enforced by a test, not by review.**
+  `src/lib/motion.test.ts` asserts that entrance duration plus the stagger across
+  the seven overlay sections stays under 500ms for every preset. That test earned
+  its keep immediately: the plan's original preset numbers failed it, because
+  seven staggers cost more than the durations do and scaling both put
+  `cinematic` near a second. The fix was to give each preset an *absolute*
+  stagger rather than a scaled one, so a fuller preset buys longer per-section
+  motion and pays for it with a tighter cascade — the sections overlap more,
+  which reads as one sweep rather than a queue. Change a preset and run the test;
+  do not eyeball it.
+- **Resolvers own every fallback.** `resolveAccent`, `resolveSurface`,
+  `resolveMotion`/`resolveMotionName` map legacy and unknown values to a default,
+  and they are called at the point of use rather than at load, so a hand-edited
+  config still paints and nothing has to be migrated. The config fields stay
+  plain `String` in Rust for the same reason: an unknown value must deserialise.
+- **Onboarding is five steps and still one write.** Appearance sits after
+  Welcome; its accent and motion join `onboarded`, `pins`, `workspaces` and
+  `autostart` in the single `update` Finish makes. The pending accent is shown by
+  writing `data-accent` on the root element — a DOM attribute, not a config
+  write — and put back on unmount, so an abandoned run still leaves the config
+  untouched. The hotkey step remains the one sanctioned exception, because a
+  global shortcut is registered with Windows the moment it is accepted.
+- **The pickers live in `src/components/AppearancePickers.tsx`.** Settings and
+  the wizard render the same `AccentSwatches` and `MotionPicker` with different
+  `onChange`s, so an accent added to `appearance.ts` appears in both and neither
+  can offer a choice the other does not know about.
+
+Test state at the documentation commit: `cargo test` 57 passed / 7 ignored,
+`cargo clippy --all-targets -- -D warnings` clean, `npm test` 87 passed,
+`npm run build` clean.

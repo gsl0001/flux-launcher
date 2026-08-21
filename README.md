@@ -32,10 +32,15 @@ along the bottom. Pick something, and it gets out of the way again.
 - **Mission Control**: a second global shortcut opens a full-screen grid of every
   open window, each captured as a thumbnail. Type to filter, arrow keys to move,
   Enter or a click to switch and dismiss.
-- **Settings** for the hotkey, autostart, accent colour, background dim, pins and
+- **Appearance**, three separate choices rather than one bundled theme: six
+  **accent** colours, three **surface** treatments for how panels are drawn
+  (glass, solid, minimal) and four **motion** presets from `instant` to
+  `cinematic`, with a live preview in Settings that replays under whatever is
+  selected.
+- **Settings** for the hotkey, autostart, appearance, background dim, pins and
   workspaces, all applied live.
-- **First-run onboarding**: four steps that set the hotkey, pick pins and build
-  an optional first workspace.
+- **First-run onboarding**: five steps that pick an accent and a motion preset,
+  set the hotkey, pick pins and build an optional first workspace.
 
 ## Keys
 
@@ -117,7 +122,9 @@ Settings live at `%APPDATA%\com.flux.launcher\flux.config.json`:
   "onboarded": true,
   "hotkey": "Ctrl+Space",
   "mission_hotkey": "Ctrl+Alt+Space",
-  "accent": "orange",
+  "accent": "amber",
+  "surface": "glass",
+  "motion": "subtle",
   "autostart": false,
   "opacity": 0.85,
   "pins": ["C:\\Path\\To\\App.lnk"],
@@ -135,6 +142,39 @@ where it is for the next save to replace — the older, likelier-good copy wins.
 Extracted app icons are
 cached next to it in `%APPDATA%\com.flux.launcher\icons`; deleting that folder is
 safe and it refills itself.
+
+### Appearance
+
+Three independent fields, each resolved when it is read rather than validated
+when it is written:
+
+| Field | Values | Default |
+| --- | --- | --- |
+| `accent` | `amber`, `violet`, `cyan`, `emerald`, `rose`, `slate` | `amber` |
+| `surface` | `glass`, `solid`, `minimal` | `glass` |
+| `motion` | `instant`, `subtle`, `smooth`, `cinematic` | `subtle` |
+
+`accent` also still accepts the two names it had before there were six colours:
+`orange` reads as `amber` and `purple` as `violet`, so an existing file keeps
+working and no migration is written — which is why a config Flux writes from
+scratch still says `orange` and still paints amber. An unrecognised value on any of the three
+falls back to that axis's default rather than breaking the UI — a hand-edited
+`"chartreuse"` paints amber, not an untokenised overlay.
+
+`surface` is how a panel is drawn: `glass` is translucent and blurred, `solid`
+is opaque with no blur (for legibility over busy wallpapers, and for machines
+where backdrop blur is expensive), `minimal` is an outline with no fill.
+
+`motion` scales the whole animation vocabulary. `subtle` is exactly the
+behaviour Flux had before presets existed, so an existing install moves
+identically until it is changed; `instant` removes animation entirely. Every
+preset is held inside a 500ms end-to-end entrance budget, because a launcher
+that makes you wait is broken however good the wait looks.
+
+**Asking Windows for less motion overrides all of this.** The OS reduced-motion
+preference collapses transforms and layout animation whatever preset is
+selected; `instant` exists for people who want the same result without setting
+an OS-wide preference.
 
 Search ranking history lives beside the settings in
 `%APPDATA%\com.flux.launcher\usage.json`: one entry per thing you have launched
