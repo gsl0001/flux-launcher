@@ -11,6 +11,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import Card from "./components/Card";
 import { shell } from "./lib/motion";
+import MissionControl from "./views/MissionControl";
 import Onboarding from "./views/Onboarding";
 import Overlay from "./views/Overlay";
 import Settings from "./views/Settings";
@@ -21,7 +22,7 @@ import {
   type FluxBranch,
   type FluxView,
 } from "./lib/openView";
-import { useIsShowing, useRefresh } from "./lib/RefreshProvider";
+import { useIsShowing, useRecheckVisibility, useRefresh } from "./lib/RefreshProvider";
 import { useConfig } from "./lib/useConfig";
 
 /**
@@ -135,6 +136,7 @@ function App() {
   const [view, setView] = useState<FluxView>("overlay");
   const refreshKey = useRefresh();
   const isShowing = useIsShowing();
+  const recheckVisibility = useRecheckVisibility();
 
   // Which branch to draw is decided from a snapshot taken when the window is
   // shown, not from `config.onboarded` live. "Re-run onboarding" lives inside
@@ -250,6 +252,13 @@ function App() {
         // unconditionally would leave the ref pointing at a view no showing
         // asked for, waiting to surface at the next one.
         pendingView.current = action.view;
+        // Both of these branches mean "this press changed nothing visible", and
+        // that is also exactly what a lost `flux:visibility` looks like: the app
+        // believes it is hidden, Rust sees a visible window and will not show
+        // it, and the hotkey has no way out. Asking the window directly heals
+        // the divergence on the next press — and when there is no divergence it
+        // is a single cheap call that resolves to what is already true.
+        recheckVisibility();
         break;
       case "switch":
         setView(action.view);
@@ -258,6 +267,7 @@ function App() {
         hide();
         break;
       case "ignore":
+        recheckVisibility();
         break;
     }
   });
@@ -333,13 +343,7 @@ function App() {
             ) : view === "settings" ? (
               <Settings config={config} onUpdate={update} onBack={back} />
             ) : view === "mission" ? (
-              // Placeholder, so the whole hotkey path is verifiable before the
-              // grid exists. Replaced by the real view in Task 5.
-              <div className="flex h-full items-center justify-center p-6">
-                <Card title="Mission Control" className="w-[520px]">
-                  <p className="text-sm text-white/50">Window grid — Task 5.</p>
-                </Card>
-              </div>
+              <MissionControl onBack={back} />
             ) : (
               <Overlay config={config} onUpdate={update} onOpenSettings={openSettings} />
             )}

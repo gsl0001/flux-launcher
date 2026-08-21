@@ -47,12 +47,14 @@ interface Showing {
 
 interface Refresh extends Showing {
   isShowing: () => boolean;
+  recheck: () => void;
 }
 
 const RefreshContext = createContext<Refresh>({
   refreshKey: 0,
   visible: false,
   isShowing: () => false,
+  recheck: () => {},
 });
 
 /** A counter bumped every time the overlay is shown. */
@@ -83,6 +85,21 @@ export function useIsShowing(): () => boolean {
   return useContext(RefreshContext).isShowing;
 }
 
+/**
+ * Ask the window what it actually is, and correct the app if it disagrees.
+ *
+ * The frontend is the only thing that can hide, so a `flux:visibility` emit that
+ * never arrives leaves `showing` false while the window is genuinely up — and
+ * then neither side can get out: Rust reads the window as visible and refuses to
+ * show it, the frontend reads it as hidden and only stages a pending view, so
+ * the hotkey does nothing at all. Re-running the mount-time probe on the two
+ * request outcomes that mean "nothing visibly happened" heals that on the next
+ * keypress, at the cost of one `isVisible()` call per press.
+ */
+export function useRecheckVisibility(): () => void {
+  return useContext(RefreshContext).recheck;
+}
+
 export function RefreshProvider({ children }: { children: ReactNode }) {
   // The window is created hidden (`visible: false` in tauri.conf), so this is
   // the honest starting point even though the webview mounts at app start.
@@ -92,6 +109,10 @@ export function RefreshProvider({ children }: { children: ReactNode }) {
   // synchronous answer to "is the overlay up".
   const showing = useRef(false);
   const isShowing = useCallback(() => showing.current, []);
+  // Set by the effect below, which owns the `live` flag the probe needs. A no-op
+  // before mount and after unmount rather than a probe nothing would apply.
+  const probe = useRef<() => void>(() => {});
+  const recheck = useCallback(() => probe.current(), []);
 
   useEffect(() => {
     let live = true;
@@ -123,23 +144,31 @@ export function RefreshProvider({ children }: { children: ReactNode }) {
 
     // A showing that beat the listener into place would otherwise leave the app
     // convinced it is hidden until the next one, so the window is asked once.
-    getCurrentWindow()
-      .isVisible()
-      .then(
-        (now) => now && apply(true),
-        (e) => console.error("flux: visibility probe failed", e),
-      );
+    // Only a `true` is applied: this corrects "the app thinks it is hidden while
+    // the window is up", which is the direction a lost signal can strand, and it
+    // must not race an in-flight hide the app has already announced.
+    const ask = () => {
+      getCurrentWindow()
+        .isVisible()
+        .then(
+          (now) => now && apply(true),
+          (e) => console.error("flux: visibility probe failed", e),
+        );
+    };
+    probe.current = ask;
+    ask();
 
     return () => {
       live = false;
+      probe.current = () => {};
       window.removeEventListener(VISIBILITY_EVENT, onLocal);
       unlisten?.();
     };
   }, []);
 
   const value = useMemo(
-    () => ({ refreshKey: state.refreshKey, visible: state.visible, isShowing }),
-    [state.refreshKey, state.visible, isShowing],
+    () => ({ refreshKey: state.refreshKey, visible: state.visible, isShowing, recheck }),
+    [state.refreshKey, state.visible, isShowing, recheck],
   );
 
   return <RefreshContext.Provider value={value}>{children}</RefreshContext.Provider>;
