@@ -37,7 +37,7 @@ Subagent shells may not have cargo on PATH — prepend %USERPROFILE%\.cargo\bin.
 - [x] 3 apps.rs (12b90f5 + cc5b30e; 119 apps indexed; launch_command_line rejects `"` and `%`)
 - [x] 4 recent.rs (8e0896f + 38b8417; field is last_used_ms, bounded 100-probe scan)
 - [x] 5 stats.rs (d8042d6 + 48d796a; Stats = {cpu_pct, ram_pct, disk_pct, wifi_ssid} — NO connected field, Task 11 derives from wifi_ssid null-ness = "wifi associated" not "online")
-- [ ] 6 actions.rs
+- [x] 6 actions.rs (19fc4b1 + db920a3; calculator: URI not calc:; Task 12 MUST hide overlay before run_action("clipboard"); audio = get_audio_state/set_volume/toggle_mic_mute)
 - [ ] 7 windows_list.rs
 - [ ] 8 frontend lib (commands/config/fuzzy)
 - [ ] 9 theme + overlay shell
