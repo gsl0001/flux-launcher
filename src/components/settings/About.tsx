@@ -60,8 +60,8 @@ export function About({ update }: AboutProps) {
 
       <Card title="Onboarding">
         <p className="text-sm text-white/60">
-          Walk through the first-run setup again. Nothing is erased — the tour
-          simply reappears the next time Flux draws.
+          Walk through the first-run setup again. Nothing is erased, and this
+          window stays as it is — the tour appears the next time you open Flux.
         </p>
         <button
           type="button"

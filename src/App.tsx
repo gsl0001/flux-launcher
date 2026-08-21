@@ -94,6 +94,18 @@ function App() {
   const [view, setView] = useState<"overlay" | "settings">("overlay");
   const refreshKey = useRefresh();
 
+  // Which branch to draw is decided from a snapshot taken when the window is
+  // shown, not from `config.onboarded` live. "Re-run onboarding" lives inside
+  // Settings, and reading the flag live would swap Settings out for the
+  // onboarding view under the pointer that just clicked the button — a view
+  // with no way back, so the only way out would be editing the config by hand.
+  // Latching means the flip takes effect the next time Flux is opened, which is
+  // what the button says it does. `null` means "not decided yet": nothing is
+  // drawn rather than one frame of the wrong branch.
+  const [onboarded, setOnboarded] = useState<boolean | null>(null);
+  const latest = useRef(config);
+  latest.current = config;
+
   const openSettings = useCallback(() => setView("settings"), []);
   const back = useCallback(() => setView("overlay"), []);
 
@@ -102,7 +114,17 @@ function App() {
   // Showing the overlay is a fresh invocation, not a resumed session: reopening
   // on whatever view was up when it was dismissed surprises people who expect
   // Ctrl+Space to land on the launcher. `refreshKey` is the show signal.
-  useEffect(() => setView("overlay"), [refreshKey]);
+  useEffect(() => {
+    setView("overlay");
+    setOnboarded(latest.current?.onboarded ?? null);
+  }, [refreshKey]);
+
+  // First load: the config arrives after mount, so the show above had nothing
+  // to snapshot. Take the first value it carries and then leave it alone —
+  // later writes are latched until the next show.
+  useEffect(() => {
+    setOnboarded((prev) => (prev === null && config ? config.onboarded : prev));
+  }, [config]);
 
   /**
    * Click-away. Unlike hide-on-blur this stays on in dev — it only fires on a
@@ -140,7 +162,7 @@ function App() {
       <div className="relative h-full">
         {error ? (
           <ConfigError message={error} />
-        ) : !config ? null : !config.onboarded ? (
+        ) : !config || onboarded === null ? null : !onboarded ? (
           <OnboardingStub />
         ) : view === "settings" ? (
           <Settings config={config} onUpdate={update} onBack={back} />

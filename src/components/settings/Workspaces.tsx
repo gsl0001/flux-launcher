@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useState, type KeyboardEvent } from "react";
 
 import AppIcon from "../AppIcon";
 import AppPicker from "./AppPicker";
@@ -26,6 +26,9 @@ const basename = (path: string) =>
   path.split(/[\\/]/).pop()?.replace(/\.[^.]+$/, "") || path;
 
 const key = (name: string) => name.trim().toLowerCase();
+
+/** Icon keys are lowercase identifiers; screen readers read them as labels. */
+const capitalize = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
 
 /** The reason `name` cannot be used, or `null` when it can. */
 function nameProblem(name: string, workspaces: Workspace[], except: number): string | null {
@@ -173,15 +176,17 @@ function IconPicker({
   label: string;
 }) {
   return (
-    <div role="radiogroup" aria-label={label} className="flex flex-wrap items-center gap-1">
+    // Toggle buttons rather than a radio group: a real radiogroup owes the user
+    // roving-tabindex arrow navigation, and these are the same "one of a row is
+    // lit" control as the accent swatches, which announce with `aria-pressed`.
+    <div role="group" aria-label={label} className="flex flex-wrap items-center gap-1">
       {WORKSPACE_ICON_KEYS.map((name) => (
         <button
           key={name}
           type="button"
-          role="radio"
-          aria-checked={value === name}
-          aria-label={name}
-          title={name}
+          aria-pressed={value === name}
+          aria-label={capitalize(name)}
+          title={capitalize(name)}
           onClick={() => onChange(name)}
           className={`flex h-8 w-8 items-center justify-center rounded-lg border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
             value === name
@@ -216,7 +221,6 @@ function WorkspaceCard({
 }) {
   const [draft, setDraft] = useState(workspace.name);
   const [problem, setProblem] = useState<string | null>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
 
   // Follow the committed name: a rejected save rolls the config back, and the
   // field must not keep showing a name that never landed.
@@ -241,6 +245,11 @@ function WorkspaceCard({
       return;
     }
     if (e.key === "Escape") {
+      // Only an edit in progress is worth an Esc. On an untouched field there
+      // is nothing to abandon, so the key belongs to Settings and its "back to
+      // the overlay" — swallowing it there would make Esc do nothing at all
+      // wherever this field happened to hold focus.
+      if (draft === workspace.name && !problem) return;
       // Abandon the edit rather than walking out of Settings. Focus stays in
       // the field: blurring here would run `commit` against the draft this
       // render still closes over — the rejected name — and put the error
@@ -269,7 +278,6 @@ function WorkspaceCard({
     >
       <div className="flex flex-wrap items-center gap-3">
         <input
-          ref={inputRef}
           type="text"
           aria-label={`Rename workspace ${workspace.name}`}
           autoComplete="off"

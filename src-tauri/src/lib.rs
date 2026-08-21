@@ -94,6 +94,10 @@ fn show_overlay<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
 /// No handler is passed: the plugin falls back to the one installed on the
 /// Builder, which toggles on any registered shortcut. Exactly one is ever
 /// registered, so "any" is this one.
+///
+/// Deliberately not `async`: `RegisterHotKey` binds the combo to the calling
+/// thread's message queue, so it has to run on the message-pumping main thread
+/// that Tauri gives a synchronous command.
 #[tauri::command]
 fn set_hotkey(app: AppHandle, current: State<'_, Hotkey>, hotkey: String) -> Result<(), String> {
     let mut registered = current

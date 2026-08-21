@@ -57,7 +57,11 @@ pub fn load(path: &Path) -> Result<FluxConfig, String> {
     match serde_json::from_slice(bytes) {
         Ok(cfg) => Ok(cfg),
         Err(e) => {
-            eprintln!("flux: {} is not valid config JSON: {e}", path.display());
+            eprintln!(
+                "flux: {} is not valid config JSON (it must be UTF-8; a UTF-16 \
+                 save from an editor will not parse): {e}",
+                path.display()
+            );
             back_up_corrupt(path);
             Ok(FluxConfig::default())
         }

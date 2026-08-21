@@ -49,6 +49,7 @@ export function HotkeyCapture({ hotkey, onCommit }: HotkeyCaptureProps) {
   const [status, setStatus] = useState<Status>(null);
   const [hint, setHint] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setHint(false);
@@ -68,10 +69,13 @@ export function HotkeyCapture({ hotkey, onCommit }: HotkeyCaptureProps) {
   const apply = useCallback(
     async (next: string) => {
       setArming(false);
-      if (next === hotkey) {
-        setStatus({ tone: "ok", text: `${formatHotkey(next)} is already the shortcut.` });
-        return;
-      }
+      // Picking the combo already in the config still goes to Rust. Rust treats
+      // "already registered" as a no-op that costs microseconds, but it checks
+      // the plugin rather than the config — so when startup lost the combo to
+      // another app, re-picking it retries the registration. Short-circuiting
+      // here would make that retry unreachable and answer a broken hotkey with
+      // a green "already the shortcut".
+      const unchanged = next === hotkey;
 
       setBusy(true);
       try {
@@ -89,6 +93,13 @@ export function HotkeyCapture({ hotkey, onCommit }: HotkeyCaptureProps) {
         return;
       } finally {
         setBusy(false);
+      }
+
+      // The registration held and the config already says so; there is nothing
+      // to write.
+      if (unchanged) {
+        setStatus({ tone: "ok", text: `${formatHotkey(next)} is the shortcut.` });
+        return;
       }
 
       // Rust has the new combo; if the file write fails the two disagree until
@@ -136,8 +147,24 @@ export function HotkeyCapture({ hotkey, onCommit }: HotkeyCaptureProps) {
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [arming, apply]);
 
+  // An armed field owns the keyboard, so leaving it armed while the user is
+  // clicking something else in Settings means their next keystroke is read as a
+  // chord. A click anywhere outside the control stands down. Capture phase, so
+  // it lands before whatever was clicked reacts.
+  useEffect(() => {
+    if (!arming) return;
+
+    const onPointerDown = (e: PointerEvent) => {
+      if (rootRef.current?.contains(e.target as Node)) return;
+      setArming(false);
+    };
+
+    window.addEventListener("pointerdown", onPointerDown, true);
+    return () => window.removeEventListener("pointerdown", onPointerDown, true);
+  }, [arming]);
+
   return (
-    <div>
+    <div ref={rootRef}>
       <div className="flex items-center gap-3">
         <button
           type="button"
