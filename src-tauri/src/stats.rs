@@ -9,8 +9,11 @@ pub struct Stats {
     pub cpu_pct: f32,
     pub ram_pct: f32,
     pub disk_pct: f32,
+    /// `None` means no associated Wi-Fi network, which is not the same as being
+    /// offline — an Ethernet machine reports `None` while perfectly online. This
+    /// is deliberately the only connectivity signal: a companion `connected` flag
+    /// derived from it reads as "has internet" and would be wrong on every desktop.
     pub wifi_ssid: Option<String>,
-    pub connected: bool,
 }
 
 /// The probes that must outlive a single poll. sysinfo derives CPU usage from the
@@ -115,8 +118,11 @@ fn wifi_ssid() -> Option<String> {
 /// One poll. Refreshes only CPU usage, RAM and disk storage — never `refresh_all`,
 /// which would walk every process on the machine twice a second.
 ///
+/// The SSID arrives already resolved because reading it spawns a process and waits
+/// on it; that wait must not happen while the lock this needs is held.
+///
 /// Split out from the command so the smoke test can drive it without a Tauri app.
-fn sample(monitor: &mut Monitor) -> Stats {
+fn sample(monitor: &mut Monitor, wifi_ssid: Option<String>) -> Stats {
     monitor.system.refresh_cpu_usage();
     monitor
         .system
@@ -127,20 +133,26 @@ fn sample(monitor: &mut Monitor) -> Stats {
         .disks
         .refresh_specifics(true, DiskRefreshKind::nothing().with_storage());
 
-    let wifi_ssid = wifi_ssid();
     Stats {
         cpu_pct: monitor.system.global_cpu_usage(),
         ram_pct: used_pct(monitor.system.used_memory(), monitor.system.total_memory()),
         disk_pct: disk_pct(&monitor.disks, &system_drive()),
-        connected: wifi_ssid.is_some(),
         wifi_ssid,
     }
 }
 
-#[tauri::command]
+/// `(async)` matters more than it looks: a plain sync command runs on the main
+/// thread, so the netsh wait below would stall the event loop every two seconds —
+/// precisely while the overlay is on screen and animating. This form hands the work
+/// to Tauri's thread pool instead.
+#[tauri::command(async)]
 pub fn get_stats(monitor: State<'_, Mutex<Monitor>>) -> Result<Stats, String> {
+    // Resolved before the lock is taken: netsh spawns a process and waits tens of
+    // milliseconds for it, and holding the Monitor across that would serialise
+    // every other poll behind it.
+    let wifi_ssid = wifi_ssid();
     let mut monitor = monitor.lock().map_err(|e| format!("stats lock: {e}"))?;
-    Ok(sample(&mut monitor))
+    Ok(sample(&mut monitor, wifi_ssid))
 }
 
 #[cfg(test)]
@@ -249,13 +261,13 @@ There is 1 interface on the system:
     #[ignore]
     fn live_stats_are_in_range() {
         let mut monitor = Monitor::new();
-        let _first = sample(&mut monitor);
+        let _first = sample(&mut monitor, wifi_ssid());
         std::thread::sleep(sysinfo::MINIMUM_CPU_UPDATE_INTERVAL);
-        let stats = sample(&mut monitor);
+        let stats = sample(&mut monitor, wifi_ssid());
 
         println!(
-            "cpu {:.1}%  ram {:.1}%  disk {:.1}%  ssid {:?}  connected {}",
-            stats.cpu_pct, stats.ram_pct, stats.disk_pct, stats.wifi_ssid, stats.connected
+            "cpu {:.1}%  ram {:.1}%  disk {:.1}%  ssid {:?}",
+            stats.cpu_pct, stats.ram_pct, stats.disk_pct, stats.wifi_ssid
         );
 
         assert!(
@@ -272,11 +284,6 @@ There is 1 interface on the system:
             (0.0..=100.0).contains(&stats.disk_pct),
             "disk_pct out of range: {}",
             stats.disk_pct
-        );
-        assert_eq!(
-            stats.connected,
-            stats.wifi_ssid.is_some(),
-            "connected must track the SSID"
         );
     }
 }
