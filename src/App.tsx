@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type MouseEvent } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import Card from "./components/Card";
 import Overlay from "./views/Overlay";
-import { RefreshProvider } from "./lib/RefreshProvider";
+import { useRefresh } from "./lib/RefreshProvider";
 import { useConfig } from "./lib/useConfig";
 
 const hide = () => {
@@ -13,7 +13,10 @@ const hide = () => {
 };
 
 /**
- * Esc and click-away both dismiss the overlay.
+ * Esc and losing focus dismiss the overlay. Clicking the dimmed background is
+ * handled separately in `App`: the overlay covers the whole screen, so a click
+ * on "the desktop" lands on the transparent webview and never blurs the window
+ * — only Alt-Tab and friends get here.
  *
  * ponytail: hide-on-blur, make configurable if it annoys.
  *
@@ -101,11 +104,29 @@ function ConfigError({ message }: { message: string }) {
 function App() {
   const { config, error } = useConfig();
   const [view, setView] = useState<"overlay" | "settings">("overlay");
+  const refreshKey = useRefresh();
 
   useDismiss();
 
   const openSettings = useCallback(() => setView("settings"), []);
   const back = useCallback(() => setView("overlay"), []);
+
+  // Showing the overlay is a fresh invocation, not a resumed session: reopening
+  // on whatever view was up when it was dismissed surprises people who expect
+  // Ctrl+Space to land on the launcher. `refreshKey` is the show signal.
+  useEffect(() => setView("overlay"), [refreshKey]);
+
+  /**
+   * Click-away. Unlike hide-on-blur this stays on in dev — it only fires on a
+   * click the user aimed at the dim, which is never how you reach devtools.
+   * Every panel marks itself `data-flux-surface`, so anything not inside one
+   * is background.
+   */
+  const onBackgroundMouseDown = useCallback((e: MouseEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    if ((e.target as HTMLElement).closest("[data-flux-surface]")) return;
+    hide();
+  }, []);
 
   // Accent lives on <html> so the token cascade reaches every view, including
   // the error card rendered when there is no config at all.
@@ -123,25 +144,23 @@ function App() {
   }, [config?.opacity]);
 
   return (
-    <RefreshProvider>
+    <div className="relative h-full" onMouseDown={onBackgroundMouseDown}>
+      <div
+        className="pointer-events-none absolute inset-0"
+        style={{ background: "rgb(var(--dim-rgb) / var(--dim))" }}
+      />
       <div className="relative h-full">
-        <div
-          className="pointer-events-none absolute inset-0"
-          style={{ background: "rgb(6 6 8 / var(--dim))" }}
-        />
-        <div className="relative h-full">
-          {error ? (
-            <ConfigError message={error} />
-          ) : !config ? null : !config.onboarded ? (
-            <OnboardingStub />
-          ) : view === "settings" ? (
-            <SettingsStub onBack={back} />
-          ) : (
-            <Overlay onOpenSettings={openSettings} />
-          )}
-        </div>
+        {error ? (
+          <ConfigError message={error} />
+        ) : !config ? null : !config.onboarded ? (
+          <OnboardingStub />
+        ) : view === "settings" ? (
+          <SettingsStub onBack={back} />
+        ) : (
+          <Overlay onOpenSettings={openSettings} />
+        )}
       </div>
-    </RefreshProvider>
+    </div>
   );
 }
 

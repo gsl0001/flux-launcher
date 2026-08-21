@@ -32,14 +32,21 @@ const RAIL = [
 /** Left icon rail. Buttons are inert until Tasks 10-13 wire their targets. */
 function IconRail({ onOpenSettings }: { onOpenSettings: () => void }) {
   return (
-    <nav className="flex w-14 flex-col items-center gap-2 rounded-2xl border border-white/10 bg-white/5 py-3 backdrop-blur-xl">
+    <nav
+      aria-label="Sections"
+      data-flux-surface=""
+      className="flex w-14 flex-col items-center gap-2 rounded-2xl border border-white/10 bg-white/5 py-3 backdrop-blur-xl"
+    >
       {RAIL.map((item) => (
         <button
           key={item.key}
           type="button"
           title={item.title}
+          aria-label={item.title}
           onClick={item.key === "settings" ? onOpenSettings : undefined}
-          className="flex h-9 w-9 items-center justify-center rounded-lg text-white/45 transition hover:bg-white/10 hover:text-white"
+          // Tasks 10-13 copy this button: keep the focus-visible ring on every
+          // control, it is the only keyboard affordance the overlay has.
+          className="flex h-9 w-9 items-center justify-center rounded-lg text-white/45 transition hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
         >
           <svg
             viewBox="0 0 24 24"
@@ -60,7 +67,10 @@ function IconRail({ onOpenSettings }: { onOpenSettings: () => void }) {
 
 function Footer({ version }: { version: string }) {
   return (
-    <footer className="flex items-center justify-between px-1 text-xs text-white/40">
+    <footer
+      data-flux-surface=""
+      className="flex items-center justify-between px-1 text-xs text-white/40"
+    >
       <div className="flex items-center gap-4">
         <span className="flex items-center gap-2">
           <span
@@ -137,7 +147,7 @@ export function Overlay({ onOpenSettings }: { onOpenSettings: () => void }) {
         </div>
 
         {/* Right column: tools and system stats. */}
-        <div className="flex w-[340px] shrink-0 flex-col gap-4">
+        <div className="flex w-[clamp(280px,26vw,340px)] shrink-0 flex-col gap-4">
           <Card title="Tools">
             <div className="grid grid-cols-3 gap-3">
               {Array.from({ length: 6 }, (_, i) => (

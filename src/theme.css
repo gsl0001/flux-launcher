@@ -13,7 +13,11 @@
   --accent-strong: #d97706;
   --accent-soft: rgb(245 158 11 / 0.15);
   --accent-glow: rgb(245 158 11 / 0.35);
+
+  /* Colour channels rather than a colour, so the alpha stays swappable. */
+  --dim-rgb: 6 6 8;
   --dim: 0.85;
+  --fg: #f5f5f5;
 }
 
 :root[data-accent="purple"] {

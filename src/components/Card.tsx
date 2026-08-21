@@ -10,10 +10,17 @@ interface CardProps {
   children?: ReactNode;
 }
 
-/** The one dark-glass surface recipe every Flux panel is built from. */
+/**
+ * The one dark-glass surface recipe every Flux panel is built from.
+ *
+ * `data-flux-surface` marks it as chrome rather than background: it is how
+ * App's click-away dismissal tells "clicked a panel" from "clicked the dim".
+ * Anything interactive outside a Card must carry the same attribute.
+ */
 export function Card({ title, action, className = "", children }: CardProps) {
   return (
     <div
+      data-flux-surface=""
       className={`rounded-2xl border border-white/10 bg-white/5 p-4 backdrop-blur-xl ${className}`}
     >
       {title && (
