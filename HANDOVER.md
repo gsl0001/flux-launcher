@@ -74,6 +74,87 @@ image tooling needed) into `src-tauri/icons/flux-source.png`; `npm run tauri
 icon` generates the set. The mobile icon output it also writes was deleted —
 Windows-only app.
 
+## Mission Control (2026-08-21)
+
+Second feature, planned in `docs/superpowers/plans/2026-08-21-mission-control.md`
+against `docs/superpowers/specs/2026-08-21-mission-control-design.md`. Seven
+tasks, all done. A second global shortcut (`Ctrl+Alt+Space` by default,
+rebindable) opens a full-screen grid of every open window, each captured as a
+JPEG thumbnail; type to filter, arrows to move, Enter or click to focus and
+dismiss.
+
+Test state at the documentation commit: `cargo test` 48 passed / 6 ignored,
+`cargo clippy --all-targets -- -D warnings` clean, `npm test` 54 passed,
+`npm run build` clean.
+
+Decisions worth not relearning:
+
+- **Two hotkey slots, and the plugin handler routes by which combo fired.**
+  `Hotkeys { launcher, mission }` in `lib.rs` holds `Option<Shortcut>` per slot,
+  not strings: the plugin keys its registry on the chord (`Shortcut::id()`), so
+  "Ctrl+Space" and "Control+Space" are one registration and a string comparison
+  would let one slot release the other's key. `None` means the slot owns no
+  registration — lost to another app, or refused as a duplicate of the other
+  slot — so it can never match a fired chord and must never be unregistered; a
+  later rebind of that slot is a first registration, not a swap. The old handler
+  toggled the overlay on *any* registered shortcut, which was only correct while
+  exactly one existed; it now looks the fired chord up with `slot_for` and
+  ignores anything neither slot holds. `get_hotkey_status` exposes which slots
+  are live, because `get_config` reports intent and Settings needs reality.
+- **`flux:open-view` is what lets a hotkey open a specific view.** Rust emits
+  the view name (`overlay` / `mission` / `settings`) immediately *before* it
+  shows the window, so the frontend has it in hand by the time the visibility
+  bump asks it to draw. Rust keeps no copy of the current view — the frontend
+  owns it, and only it can tell "switch to Mission Control" from "Mission
+  Control is already up, put it away", which is the half of each hotkey that
+  makes it a toggle (`resolveViewRequest` in `src/lib/openView.ts`, pure and
+  tested). `request_view` runs inside the global-shortcut plugin's handler, so
+  its body must only emit and show: calling `global_shortcut()` there deadlocks
+  on the plugin's registry lock, deterministically. This also retired the
+  tray-Settings ponytail note from Task 13 — tray → Settings opens Settings now,
+  and the marker is gone rather than left stale.
+- **Thumbnails are snapshots, not live.** One capture per window per showing,
+  `PrintWindow` with `PW_RENDERFULLCONTENT` into a GDI bitmap, `StretchBlt`
+  (HALFTONE) down to 400px *before* the readback, then JPEG q70 as a data URL.
+  Downscaling in GDI is the point: a 4K window is 33 MB of BGRA to read back
+  otherwise, and the grid runs four captures at once. Live previews would need
+  `Windows.Graphics.Capture` (WinRT, per-window capture sessions, a frame pool
+  per tile) — that is the upgrade path if live ever matters, and it is a
+  substantially bigger machine than this one. Blank frames (protected content,
+  exclusive fullscreen) are `Ok(None)` and the tile keeps its icon; that is an
+  ordinary outcome, not an error.
+- **The grid needs `gridAutoRows: max-content`.** Not `auto`, and above all not
+  a `minmax()` floor. The grid has a definite height, and a `minmax(min, max)`
+  track only grows from its base by taking a share of the container's *leftover*
+  free space — once the rows fill the viewport there is none, so every row stays
+  pinned at its base and the tiles crop: a 9rem floor produced 3.4:1 letterboxed
+  slivers with the titles pushed out of the tile entirely. Plain `auto` is
+  worse, because its base is the content-based minimum and `overflow-hidden`
+  drops that to nearly zero, collapsing the thumbnails into a grid of bare
+  labels. A single keyword sets base and growth limit alike, so a row is simply
+  its natural height and the grid overflows and scrolls.
+
+### Standing debt (both app-wide, both unfixed on purpose)
+
+- **Every `eprintln!` in the Rust side is invisible in a release build.**
+  `main.rs` sets `windows_subsystem = "windows"` and no console is attached, so
+  nothing that is written to stderr goes anywhere. Several of those lines are
+  the only record of a hotkey registration silently diverging from what the
+  config claims, so in a shipped build the honest answer to "does every failure
+  path leave a trace" is no. `tauri-plugin-log` writing to the app-data
+  directory is the fix, and it wants doing before the next feature adds more of
+  them. (Found in Task 2's review; app-wide rather than Mission Control's, which
+  is why it was not fixed there.)
+- **There is no component-test setup at all.** Every frontend test lives in
+  `src/lib` and covers a pure function; nothing renders a component. That was a
+  deliberate early call — jsdom plus testing-library is roughly fifty packages —
+  but the untested surface now includes logic whose correctness arguments are
+  subtle enough to need one, notably `HotkeyCapture`'s `finally`-placed
+  `onSettled` (a success-only guard there is exactly the bug Task 6 fixed, and
+  nothing would catch its return) and Mission Control's keyboard handler. Worth
+  pricing the jsdom setup before the next feature, rather than after another
+  round of manual-only verification. (Raised in Task 6's review.)
+
 The 7-Zip blank-icon quirk is FIXED, not documented around: `apps::is_blank_png`
 fails an all-transparent extraction so the letter avatar draws. It needed
 `image` as a direct dependency, but that crate was already in the tree via

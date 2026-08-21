@@ -25,6 +25,9 @@ along the bottom. Pick something, and it gets out of the way again.
   screenshot, microphone mute and volume. The destructive ones ask first.
 - **Workspaces**: name a set of apps and launch them together.
 - **Active apps**: every visible top-level window, click to focus it.
+- **Mission Control**: a second global shortcut opens a full-screen grid of every
+  open window, each captured as a thumbnail. Type to filter, arrow keys to move,
+  Enter or a click to switch and dismiss.
 - **Settings** for the hotkey, autostart, accent colour, background dim, pins and
   workspaces, all applied live.
 - **First-run onboarding**: four steps that set the hotkey, pick pins and build
@@ -35,9 +38,28 @@ along the bottom. Pick something, and it gets out of the way again.
 | Key | Does |
 | --- | --- |
 | `Ctrl+Space` | Show or hide the overlay (rebindable in Settings) |
+| `Ctrl+Alt+Space` | Show or hide Mission Control (rebindable in Settings) |
 | `Alt+1` … `Alt+9` | Launch the pin in that slot |
 | `Esc` | Clear the search query, or dismiss the overlay when it is already empty |
 | `↑` `↓` `Enter` | Move through search results and launch |
+
+Either shortcut is a toggle: pressing it while its own view is on screen puts
+Flux away, and pressing it while the other view is up switches between them
+without hiding.
+
+Inside the Mission Control grid:
+
+| Key | Does |
+| --- | --- |
+| `←` `→` | Move one tile, wrapping around the whole list |
+| `↑` `↓` | Move one row, stopping rather than wrapping at the top and bottom |
+| `Enter` | Switch to the selected window and dismiss Flux |
+| any character | Filter the grid by window title and executable name |
+| `Backspace` | Delete the last character of the filter |
+| `Esc` | Clear the filter, or dismiss Flux when the filter is already empty |
+
+Clicking a tile does what Enter does, and hovering one moves the selection.
+"Back to launcher" in the header returns to the overlay without hiding.
 
 ## Development
 
@@ -90,6 +112,7 @@ Settings live at `%APPDATA%\com.flux.launcher\flux.config.json`:
 {
   "onboarded": true,
   "hotkey": "Ctrl+Space",
+  "mission_hotkey": "Ctrl+Alt+Space",
   "accent": "orange",
   "autostart": false,
   "opacity": 0.85,
@@ -111,10 +134,23 @@ safe and it refills itself.
 
 ## Known issues
 
-- **Hotkey contention.** `Ctrl+Space` is popular — IME switching, ChatGPT
-  Desktop and several editors all want it, and whoever registers it first wins.
-  If Flux's hotkey does nothing, rebind it under Settings → General → Shortcut;
-  the change takes effect immediately, no restart.
+- **Hotkey contention.** Both defaults are popular — `Ctrl+Space` goes to IME
+  switching, ChatGPT Desktop and several editors, and `Ctrl+Alt+Space` is taken
+  by its share of apps too — and whoever registers a combination first wins.
+  Flux cannot take one that is already gone, so that shortcut simply does
+  nothing. Settings → General → Shortcuts says so inline underneath the row
+  rather than leaving the field looking healthy, and rebinding takes effect
+  immediately, with no restart. Losing one shortcut never costs you the other,
+  and the tray icon is always a way in. The two must also differ from each
+  other: give them the same combination and Mission Control is left unbound,
+  because the launcher is registered first.
+- **Some windows cannot be captured.** Protected or DRM content and some
+  exclusive-fullscreen games hand back a blank frame, and Flux would rather show
+  you nothing than a black rectangle: a capture that comes back one flat colour
+  is discarded and the tile falls back to the app's icon and title. That is the
+  tile's final state, not a thumbnail still loading. Minimized windows are never
+  captured at all — there is nothing on screen to copy — so they are listed with
+  a "Minimized" badge and the same icon card; clicking one still restores it.
 - **Win32 apps only.** The index reads `.lnk` shortcuts from the Start Menu, so
   Store/UWP apps do not appear, and neither do MSI advertised shortcuts that
   carry their target only as a shell item list.
@@ -137,9 +173,14 @@ The Rust side is small and split by concern — `config` (load and atomic save),
 `apps` (Start Menu indexing, shortcut resolution, icon extraction and caching),
 `recent` (the Recent folder), `stats` (CPU/RAM/disk via sysinfo, SSID via
 netsh), `actions` (power, capture, audio endpoints), `windows_list` (window
-enumeration and focus), with `lib.rs` owning the tray, the global shortcut and
-the show/hide lifecycle. The frontend reaches Rust only through the commands
-registered there.
+enumeration and focus), `thumbs` (window capture to a JPEG data URL, via
+`PrintWindow` and a GDI `StretchBlt` downscale), with `lib.rs` owning the tray,
+both global shortcuts and the show/hide lifecycle. The frontend reaches Rust
+only through the commands registered there.
+
+Which view a showing draws is Rust's to name: `lib.rs` emits `flux:open-view`
+just before it shows the window, so the Mission Control shortcut and the tray's
+Settings item land on their own view rather than always on the launcher.
 
 Frontend: React 19, Tailwind v4, framer-motion, Vite. Reduced motion is honoured
 through `MotionConfig reducedMotion="user"`.
