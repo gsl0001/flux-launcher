@@ -3,7 +3,7 @@ import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 
 import Card from "../Card";
 import HotkeyCapture from "../HotkeyCapture";
-import type { FluxConfig } from "../../lib/commands";
+import { getHotkeyStatus, type FluxConfig, type HotkeyStatus } from "../../lib/commands";
 import type { UseConfig } from "../../lib/useConfig";
 
 /** The two palettes `theme.css` defines, with a swatch each. */
@@ -114,22 +114,76 @@ function Autostart({ config, update }: SectionProps) {
   );
 }
 
+/**
+ * Says so when a shortcut in the config owns no key.
+ *
+ * The element is always rendered so the live region exists before it has
+ * something to say; a `role="status"` inserted at the same moment as its text is
+ * the announcement screen readers are most likely to miss. `empty:hidden` keeps
+ * the silent case from reserving a line.
+ */
+function RegistrationNote({ live }: { live: boolean | undefined }) {
+  return (
+    <p role="status" className="mt-2 text-xs text-amber-200/75 empty:hidden">
+      {live === false
+        ? "Windows gave this shortcut to another app. Pick a different one."
+        : ""}
+    </p>
+  );
+}
+
 export function General({ config, update }: SectionProps) {
+  // `null` until the first read answers — and after a failed one. The note only
+  // appears on a definite false, so an unknown state never accuses a working
+  // shortcut of being taken.
+  const [live, setLive] = useState<HotkeyStatus | null>(null);
+
+  const refreshLive = useCallback(() => {
+    getHotkeyStatus().then(setLive, (e) => {
+      console.error("flux: could not read which shortcuts are registered", e);
+    });
+  }, []);
+
+  useEffect(refreshLive, [refreshLive]);
+
   const commitHotkey = useCallback(
     (hotkey: string) => update({ hotkey }),
     [update],
   );
 
+  const commitMissionHotkey = useCallback(
+    (hotkey: string) => update({ mission_hotkey: hotkey }),
+    [update],
+  );
+
   return (
     <div className="flex flex-col gap-4">
-      <Card title="Shortcut">
-        <HotkeyCapture
-          slot="launcher"
-          label="launcher shortcut"
-          hint="Opens and closes the overlay"
-          hotkey={config.hotkey}
-          onCommit={commitHotkey}
-        />
+      <Card title="Shortcuts">
+        <div className="flex flex-col gap-4">
+          <div>
+            <HotkeyCapture
+              slot="launcher"
+              label="launcher shortcut"
+              hint="Opens and closes the overlay"
+              hotkey={config.hotkey}
+              onCommit={commitHotkey}
+              onRegistered={refreshLive}
+            />
+            <RegistrationNote live={live?.launcher} />
+          </div>
+
+          <div>
+            <HotkeyCapture
+              slot="mission"
+              label="Mission Control shortcut"
+              hint="Opens the grid of open windows"
+              hotkey={config.mission_hotkey}
+              onCommit={commitMissionHotkey}
+              onRegistered={refreshLive}
+            />
+            <RegistrationNote live={live?.mission} />
+          </div>
+        </div>
       </Card>
 
       <Card title="Startup">

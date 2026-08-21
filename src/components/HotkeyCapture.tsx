@@ -55,9 +55,25 @@ interface HotkeyCaptureProps {
   hotkey: string;
   /** Persists the accepted combo; `false` means the write did not land. */
   onCommit: (hotkey: string) => Promise<boolean>;
+  /**
+   * Called after Rust accepts a registration, whether or not the combo changed.
+   *
+   * Separate from `onCommit` because re-picking the combo already in the config
+   * is the one way to retry a registration startup lost, and that path has
+   * nothing to persist — but it does change which shortcuts are live, which is
+   * what the caller's readout is showing.
+   */
+  onRegistered?: () => void;
 }
 
-export function HotkeyCapture({ slot, label, hint, hotkey, onCommit }: HotkeyCaptureProps) {
+export function HotkeyCapture({
+  slot,
+  label,
+  hint,
+  hotkey,
+  onCommit,
+  onRegistered,
+}: HotkeyCaptureProps) {
   const [arming, setArming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<Status>(null);
@@ -109,6 +125,8 @@ export function HotkeyCapture({ slot, label, hint, hotkey, onCommit }: HotkeyCap
         setBusy(false);
       }
 
+      onRegistered?.();
+
       // The registration held and the config already says so; there is nothing
       // to write.
       if (unchanged) {
@@ -130,7 +148,7 @@ export function HotkeyCapture({ slot, label, hint, hotkey, onCommit }: HotkeyCap
             },
       );
     },
-    [slot, label, hotkey, onCommit],
+    [slot, label, hotkey, onCommit, onRegistered],
   );
 
   useEffect(() => {

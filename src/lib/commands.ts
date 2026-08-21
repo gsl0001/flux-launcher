@@ -90,6 +90,20 @@ export type HotkeySlot = "launcher" | "mission";
 export const setHotkey = (slot: HotkeySlot, hotkey: string) =>
   invoke<void>("set_hotkey", { slot, hotkey });
 
+/** Whether each slot currently holds an OS registration. */
+export interface HotkeyStatus {
+  launcher: boolean;
+  mission: boolean;
+}
+
+/**
+ * Which shortcuts are actually live, as opposed to which ones the config asks
+ * for. The two differ whenever a registration was lost — another app held the
+ * combo at startup, or both slots named the same chord — and only this says so;
+ * `get_config` reports the request, not the outcome.
+ */
+export const getHotkeyStatus = () => invoke<HotkeyStatus>("get_hotkey_status");
+
 // Apps and files -----------------------------------------------------------
 
 export const indexApps = () => invoke<AppEntry[]>("index_apps");

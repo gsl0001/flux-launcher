@@ -97,6 +97,26 @@ impl Hotkeys {
             Slot::Mission => self.mission = value,
         }
     }
+
+    fn status(&self) -> HotkeyStatus {
+        HotkeyStatus {
+            launcher: self.launcher.is_some(),
+            mission: self.mission.is_some(),
+        }
+    }
+}
+
+/// Whether each slot currently holds a registration.
+///
+/// The answer `get_config` cannot give: the config records which combo the user
+/// asked for, and a slot can hold that intent while holding no key — another app
+/// won the race at startup, or the two slots aliased and Mission Control went
+/// without. Settings needs the difference to avoid drawing a dead shortcut as a
+/// healthy one.
+#[derive(serde::Serialize, Clone, Copy, PartialEq, Debug)]
+struct HotkeyStatus {
+    launcher: bool,
+    mission: bool,
 }
 
 /// Which slot a fired chord belongs to, or `None` for one Flux does not hold.
@@ -323,6 +343,17 @@ fn set_hotkey(
     }
 }
 
+/// Reports which slots are live, for the note Settings shows beside a shortcut
+/// that owns nothing.
+///
+/// Reads the tracked state rather than asking the plugin, because the state is
+/// what the handler routes on: a chord the plugin considers registered but this
+/// state does not hold is one Flux would ignore anyway.
+#[tauri::command]
+fn get_hotkey_status(current: State<'_, HotkeyState>) -> HotkeyStatus {
+    lock_hotkeys(&current.0).status()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -378,7 +409,8 @@ pub fn run() {
             windows_list::get_active_apps,
             windows_list::focus_window,
             thumbs::capture_window,
-            set_hotkey
+            set_hotkey,
+            get_hotkey_status
         ])
         .setup(|app| {
             // The CPU reading is a delta between two refreshes of the same probe,
@@ -597,6 +629,37 @@ mod tests {
 
         keys.set(Slot::Mission, None);
         assert_eq!(keys, Hotkeys::EMPTY);
+    }
+
+    /// The whole point of the readout: a slot holding nothing reads false, even
+    /// though the config still names a combo for it.
+    #[test]
+    fn status_reports_a_slot_that_holds_nothing() {
+        assert_eq!(
+            bound("Ctrl+Space", "Ctrl+Alt+Space").status(),
+            HotkeyStatus {
+                launcher: true,
+                mission: true
+            }
+        );
+        assert_eq!(
+            Hotkeys {
+                launcher: Some(chord("Ctrl+Space")),
+                mission: None,
+            }
+            .status(),
+            HotkeyStatus {
+                launcher: true,
+                mission: false
+            }
+        );
+        assert_eq!(
+            Hotkeys::EMPTY.status(),
+            HotkeyStatus {
+                launcher: false,
+                mission: false
+            }
+        );
     }
 
     #[test]
