@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 import { createPortal } from "react-dom";
 import { motion, useReducedMotion } from "framer-motion";
 
@@ -15,6 +15,11 @@ import { motion, useReducedMotion } from "framer-motion";
  * handler sees clicks on this dialog — hence `data-flux-surface`, which marks
  * both the backdrop and the panel as chrome and leaves dismissal to the
  * handlers below.
+ *
+ * One at a time. Every instance installs the same capture-phase key listener,
+ * so with two on screen both would answer a single Esc and the one mounted
+ * first would answer it first — the question underneath, not the one the user
+ * is looking at. Callers open a dialog only from a state that has none.
  */
 
 const SCALE_IN_S = 0.16;
@@ -37,6 +42,7 @@ export function ConfirmDialog({
 }: ConfirmDialogProps) {
   const cancelRef = useRef<HTMLButtonElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
+  const messageId = useId();
   const reduceMotion = useReducedMotion();
 
   // Cancel, not Confirm: the dialog only ever guards something you cannot undo,
@@ -53,20 +59,26 @@ export function ConfirmDialog({
    * the focus trap, which with two buttons is just "go to the other one" — is
    * handled in this listener rather than on the element.
    *
-   * Enter confirms from anywhere in the dialog, including while Cancel holds
-   * focus. That is the contract Flux advertises for this dialog; `preventDefault`
-   * keeps the browser from also synthesising a click on the focused button,
-   * which would answer twice.
+   * Enter activates whichever button holds focus, which for a dialog that opens
+   * focused on Cancel means a reflexive Enter is a cancel — the safe answer to a
+   * question about shutting the machine down. Enter from anywhere else in the
+   * dialog confirms, so the advertised "Enter confirms" still holds for a user
+   * who has tabbed away from the buttons. `preventDefault` keeps the browser
+   * from also synthesising a click on the focused button, which would answer
+   * twice, and auto-repeat is dropped so a held key cannot fire the action
+   * again behind the closing dialog.
    */
   useEffect(() => {
     const onKeyDown = (e: globalThis.KeyboardEvent) => {
       e.stopPropagation();
+      if (e.repeat) return;
       if (e.key === "Escape") {
         e.preventDefault();
         onCancel();
       } else if (e.key === "Enter") {
         e.preventDefault();
-        onConfirm();
+        if (document.activeElement === cancelRef.current) onCancel();
+        else onConfirm();
       } else if (e.key === "Tab") {
         e.preventDefault();
         const other = document.activeElement === cancelRef.current ? confirmRef : cancelRef;
@@ -90,13 +102,19 @@ export function ConfirmDialog({
         data-flux-surface=""
         role="alertdialog"
         aria-modal="true"
-        aria-label={message}
+        // The canonical alertdialog pairing: a short name for the thing, and the
+        // question itself as the description, so the message is announced from
+        // the element that renders it rather than duplicated into a label.
+        aria-label="Confirm"
+        aria-describedby={messageId}
         initial={{ opacity: 0, scale: 0.96 }}
         animate={{ opacity: 1, scale: 1 }}
         transition={{ duration: reduceMotion ? 0 : SCALE_IN_S, ease: "easeOut" }}
         className="w-[360px] rounded-2xl border border-white/10 bg-[#0d0d10]/95 p-5 shadow-2xl backdrop-blur-xl"
       >
-        <p className="text-sm text-white/85">{message}</p>
+        <p id={messageId} className="text-sm text-white/85">
+          {message}
+        </p>
         <div className="mt-5 flex justify-end gap-2">
           <button
             type="button"

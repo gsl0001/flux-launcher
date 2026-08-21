@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useRef, useState } from "react";
 
 import Card from "./Card";
 import hide from "../lib/hide";
@@ -45,6 +45,15 @@ export function WorkspaceBar({
   activeApps,
   onOpenSettings,
 }: WorkspaceBarProps) {
+  const [launching, setLaunching] = useState(false);
+  /**
+   * The same flag as `launching`, read synchronously. State lands a render
+   * later, and the whole loop below can run inside one impatient double click —
+   * two presses would each see an unchanged `running` set and spawn the group
+   * twice.
+   */
+  const inFlight = useRef(false);
+
   const byPath = useMemo(() => new Map(apps.map((app) => [app.path, app])), [apps]);
 
   const running = useMemo(
@@ -65,6 +74,10 @@ export function WorkspaceBar({
    * existing instance, so the failure mode is a re-launch, not a duplicate.
    */
   const open = async (workspace: Workspace) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setLaunching(true);
+
     const missing = workspace.apps.filter((path) => {
       const target = byPath.get(path)?.target ?? path;
       return !running.has(filename(target));
@@ -72,29 +85,44 @@ export function WorkspaceBar({
 
     // Sequential, not Promise.all: a burst of ShellExecute calls has the later
     // windows fighting the earlier ones for the foreground.
+    let launched = 0;
     for (const path of missing) {
       try {
         await launchApp(path);
+        launched += 1;
       } catch (e) {
         console.error("flux: workspace launch failed", path, e);
       }
     }
-    hide();
+
+    inFlight.current = false;
+    setLaunching(false);
+
+    // Dismissing on a press that opened nothing would look like it worked, so
+    // the overlay only steps aside once something is on its way up — or when
+    // there was nothing to start because the whole group was already running.
+    if (missing.length === 0 || launched > 0) hide();
   };
 
   return (
     <Card title="Workspaces">
       <div className="flex flex-wrap items-center gap-2">
-        {workspaces.map((workspace) => (
+        {workspaces.map((workspace, index) => (
           <button
-            key={workspace.name}
+            // Names are the user's to repeat; the position disambiguates them.
+            key={`${index}-${workspace.name}`}
             type="button"
             aria-label={`Open workspace ${workspace.name}`}
             title={`${workspace.name} — ${workspace.apps.length} app${
               workspace.apps.length === 1 ? "" : "s"
             }`}
+            disabled={launching}
             onClick={() => void open(workspace)}
-            className="flex h-10 items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 text-white/70 transition hover:border-white/20 hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            className={`flex h-10 items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 text-white/70 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+              launching
+                ? "cursor-not-allowed opacity-50"
+                : "hover:border-white/20 hover:bg-white/10 hover:text-white"
+            }`}
           >
             <svg
               viewBox="0 0 24 24"

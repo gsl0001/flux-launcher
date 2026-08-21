@@ -37,11 +37,12 @@ const CLIPBOARD_FOCUS_HANDOVER_MS = 150;
 const AUDIO_POLL_MS = 2000;
 
 /**
- * How long a slider write owns the displayed level. The endpoint takes a moment
- * to settle and a poll landing mid-drag would yank the thumb back to where the
- * volume *was*, so readings are ignored for a beat after the user moves it.
+ * How long a write owns the value it wrote. The endpoint takes a moment to
+ * settle, so a poll landing right after a change still reports the old reading:
+ * it would yank the slider's thumb back to where the volume *was*, and flash the
+ * mic button back to its pre-toggle state for a whole poll period.
  */
-const VOLUME_SETTLE_MS = 1200;
+const WRITE_SETTLE_MS = 1200;
 
 interface PowerAction {
   key: ActionId;
@@ -90,7 +91,8 @@ export function QuickActions() {
   const [micUnavailable, setMicUnavailable] = useState(false);
   const [volumeOpen, setVolumeOpen] = useState(false);
   const [confirming, setConfirming] = useState<PowerAction | null>(null);
-  const lastWrite = useRef(0);
+  const volumeWrite = useRef(0);
+  const micWrite = useRef(0);
   const volumeButton = useRef<HTMLButtonElement>(null);
   const confirmTrigger = useRef<HTMLButtonElement | null>(null);
   const refreshKey = useRefresh();
@@ -104,8 +106,14 @@ export function QuickActions() {
       setAudio(null);
       throw e; // stops the loop until the next showing
     }
-    setAudio(state);
-    if (Date.now() - lastWrite.current > VOLUME_SETTLE_MS) {
+    // A just-toggled mic keeps the state the toggle reported until the endpoint
+    // has caught up; everything else in the reading is taken as it comes.
+    setAudio((prev) =>
+      prev && Date.now() - micWrite.current <= WRITE_SETTLE_MS
+        ? { ...state, mic_muted: prev.mic_muted }
+        : state,
+    );
+    if (Date.now() - volumeWrite.current > WRITE_SETTLE_MS) {
       setLevel(Math.round(state.volume * 100));
     }
   }, []);
@@ -156,7 +164,7 @@ export function QuickActions() {
 
   const commitVolume = (pct: number) => {
     setLevel(pct);
-    lastWrite.current = Date.now();
+    volumeWrite.current = Date.now();
     // Written on every step of the drag rather than on release: a volume slider
     // that only takes effect when you let go is impossible to aim by ear.
     setSystemVolume(pct / 100).catch((e) => console.error("flux: set volume failed", e));
@@ -165,6 +173,7 @@ export function QuickActions() {
   const onMic = async () => {
     try {
       const muted = await toggleMicMute();
+      micWrite.current = Date.now();
       setAudio((prev) => (prev ? { ...prev, mic_muted: muted } : prev));
     } catch (e) {
       // The machine may simply have no capture device — `get_audio_state`
@@ -176,7 +185,17 @@ export function QuickActions() {
   };
 
   const micMuted = audio?.mic_muted ?? false;
-  const micOff = micUnavailable || !audio;
+  // Two different silences: nothing has been read yet (the first poll is in
+  // flight, or it failed) versus a toggle that came back "no input device".
+  // Both disable the button, and saying which is which is the difference
+  // between "wait a moment" and "this machine has no microphone".
+  const micLabel = micUnavailable
+    ? "Microphone unavailable"
+    : !audio
+      ? "Microphone"
+      : micMuted
+        ? "Unmute microphone"
+        : "Mute microphone";
 
   return (
     // z-10 so the volume popover, which overhangs the top of this card, is not
@@ -193,16 +212,10 @@ export function QuickActions() {
         ))}
 
         <IconButton
-          label={
-            micOff
-              ? "Microphone unavailable"
-              : micMuted
-                ? "Unmute microphone"
-                : "Mute microphone"
-          }
+          label={micLabel}
           d={MIC_D}
           slashed={micMuted}
-          disabled={micOff}
+          disabled={micUnavailable || !audio}
           tone={micMuted ? "alert" : "normal"}
           onClick={() => void onMic()}
         />
