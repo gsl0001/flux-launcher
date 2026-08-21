@@ -1,12 +1,27 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 
 import Card from "../components/Card";
+import PinnedGrid from "../components/PinnedGrid";
+import RecentFiles from "../components/RecentFiles";
+import SearchBar from "../components/SearchBar";
+import { useRefresh } from "../lib/RefreshProvider";
+import type { UseConfig } from "../lib/useConfig";
+import {
+  getRecentFiles,
+  indexApps,
+  type AppEntry,
+  type FluxConfig,
+  type RecentFile,
+} from "../lib/commands";
 
 /**
- * The overlay shell: every region of the blueprint is laid out here, but the
- * regions are still empty. Tasks 10-12 replace each `<Slot>` with the real
- * component; nothing in this file fetches data.
+ * The overlay shell. The centre column is live (Task 10); the right column and
+ * bottom row are still `<Slot>` holes for Tasks 11-12.
+ *
+ * The app index and the recent-file list are fetched here rather than in the
+ * components, because the search bar and the pinned grid both read the index
+ * and two copies would mean two Start Menu scans per showing.
  */
 
 /** A labelled hole in the layout, so the shell reads honestly while empty. */
@@ -99,14 +114,82 @@ function Footer({ version }: { version: string }) {
   );
 }
 
-export function Overlay({ onOpenSettings }: { onOpenSettings: () => void }) {
+interface OverlayProps {
+  config: FluxConfig;
+  /** `useConfig().update`; owned by App so there is one write queue. */
+  onUpdate: UseConfig["update"];
+  onOpenSettings: () => void;
+}
+
+export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
   const [version, setVersion] = useState("");
+  const [apps, setApps] = useState<AppEntry[]>([]);
+  const [recents, setRecents] = useState<RecentFile[]>([]);
+  const [query, setQuery] = useState("");
+  const [addMode, setAddMode] = useState(false);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const refreshKey = useRefresh();
 
   useEffect(() => {
     // Outside a Tauri window (plain `npm run dev`) this rejects; the badge then
     // just omits the version rather than breaking the shell.
     getVersion().then(setVersion, () => setVersion(""));
   }, []);
+
+  useEffect(() => {
+    // Both lists are cheap to re-read and stale ones are worse than a blank
+    // frame: a launcher that offers an app you uninstalled is a dead end.
+    let live = true;
+    indexApps().then(
+      (list) => live && setApps(list),
+      (e) => console.error("flux: app index failed", e),
+    );
+    getRecentFiles().then(
+      (list) => live && setRecents(list),
+      (e) => console.error("flux: recent files failed", e),
+    );
+    return () => {
+      live = false;
+    };
+  }, [refreshKey]);
+
+  // Showing the overlay is a fresh invocation (App resets the view for the same
+  // reason), so neither a stale query nor a half-finished add-mode survives it.
+  useEffect(() => {
+    setQuery("");
+    setAddMode(false);
+  }, [refreshKey]);
+
+  const startAdd = useCallback(() => {
+    setAddMode(true);
+    setQuery("");
+    searchInput.current?.focus();
+  }, []);
+
+  const cancelAdd = useCallback(() => {
+    setAddMode(false);
+    setQuery("");
+  }, []);
+
+  const setPins = useCallback(
+    (pins: string[]) => {
+      void onUpdate({ pins });
+    },
+    [onUpdate],
+  );
+
+  const pin = useCallback(
+    (path: string) => {
+      setAddMode(false);
+      setQuery("");
+      searchInput.current?.focus();
+      // Re-pinning would put the same app in two slots and shift every digit
+      // shortcut after it, so a duplicate is a no-op rather than an append.
+      if (config.pins.includes(path)) return;
+      void onUpdate({ pins: [...config.pins, path] });
+    },
+    [config.pins, onUpdate],
+  );
 
   return (
     <div className="mx-auto flex h-full max-w-[1500px] flex-col gap-4 p-6">
@@ -116,33 +199,28 @@ export function Overlay({ onOpenSettings }: { onOpenSettings: () => void }) {
           <IconRail onOpenSettings={onOpenSettings} />
 
           <div className="flex min-w-0 flex-1 flex-col gap-4">
-            <Card title="Search">
-              <Slot label="SearchBar — Task 10" className="h-12" />
-            </Card>
+            <SearchBar
+              apps={apps}
+              recents={recents}
+              query={query}
+              onQueryChange={setQuery}
+              addMode={addMode}
+              onPin={pin}
+              onCancelAdd={cancelAdd}
+              onOpenSettings={onOpenSettings}
+              inputRef={searchInput}
+            />
 
-            <Card title="Pinned" className="shrink-0">
-              <div className="grid grid-cols-6 gap-3">
-                {Array.from({ length: 6 }, (_, i) => (
-                  <Slot
-                    key={i}
-                    label={i === 0 ? "PinnedGrid — Task 10" : ""}
-                    className="aspect-square"
-                  />
-                ))}
-              </div>
-            </Card>
+            <PinnedGrid
+              apps={apps}
+              pins={config.pins}
+              onPinsChange={setPins}
+              searchQuery={query}
+              addMode={addMode}
+              onStartAdd={startAdd}
+            />
 
-            <Card title="Recent" className="flex min-h-0 flex-1 flex-col">
-              <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden">
-                {Array.from({ length: 5 }, (_, i) => (
-                  <Slot
-                    key={i}
-                    label={i === 0 ? "RecentFiles — Task 10" : ""}
-                    className="h-11 shrink-0"
-                  />
-                ))}
-              </div>
-            </Card>
+            <RecentFiles files={recents} />
           </div>
         </div>
 

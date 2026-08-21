@@ -3,14 +3,9 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import Card from "./components/Card";
 import Overlay from "./views/Overlay";
+import hide from "./lib/hide";
 import { useRefresh } from "./lib/RefreshProvider";
 import { useConfig } from "./lib/useConfig";
-
-const hide = () => {
-  getCurrentWindow()
-    .hide()
-    .catch((e) => console.error("flux: hide failed", e));
-};
 
 /**
  * Esc and losing focus dismiss the overlay. Clicking the dimmed background is
@@ -102,7 +97,7 @@ function ConfigError({ message }: { message: string }) {
 }
 
 function App() {
-  const { config, error } = useConfig();
+  const { config, error, update } = useConfig();
   const [view, setView] = useState<"overlay" | "settings">("overlay");
   const refreshKey = useRefresh();
 
@@ -157,7 +152,7 @@ function App() {
         ) : view === "settings" ? (
           <SettingsStub onBack={back} />
         ) : (
-          <Overlay onOpenSettings={openSettings} />
+          <Overlay config={config} onUpdate={update} onOpenSettings={openSettings} />
         )}
       </div>
     </div>
