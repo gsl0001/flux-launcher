@@ -74,6 +74,13 @@ export const getConfig = () => invoke<FluxConfig>("get_config");
 
 export const setConfig = (cfg: FluxConfig) => invoke<void>("set_config", { cfg });
 
+/**
+ * Rebinds the global toggle shortcut, live. Rejects when the combo is malformed
+ * or already owned by another app — the old one is still in force in that case,
+ * so callers must leave `config.hotkey` alone.
+ */
+export const setHotkey = (hotkey: string) => invoke<void>("set_hotkey", { hotkey });
+
 // Apps and files -----------------------------------------------------------
 
 export const indexApps = () => invoke<AppEntry[]>("index_apps");

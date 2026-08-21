@@ -2,30 +2,16 @@ import { useMemo, useRef, useState } from "react";
 
 import Card from "./Card";
 import hide from "../lib/hide";
+import { WorkspaceIcon } from "../lib/workspaceIcons";
 import { launchApp, type ActiveApp, type AppEntry, type Workspace } from "../lib/commands";
 
 /**
  * Saved app groups, one pill each: press it and everything in the group that is
  * not already running comes up.
  *
- * Editing lives in Settings (Task 13); the "+" pill is a signpost to it rather
- * than a second editor.
+ * Editing lives in Settings; the "+" pill is a signpost to it rather than a
+ * second editor.
  */
-
-/** The icon vocabulary a workspace's `icon` string picks from. */
-const ICONS: Record<string, string> = {
-  code: "M8.5 8.5 5 12l3.5 3.5M15.5 8.5 19 12l-3.5 3.5M13.5 6l-3 12",
-  design: "M12 4 4 19h16zM8.5 13h7",
-  web: "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16Zm0 0c-2.2 2-3.2 4.7-3.2 8s1 6 3.2 8m0-16c2.2 2 3.2 4.7 3.2 8s-1 6-3.2 8M4.4 9.5h15.2M4.4 14.5h15.2",
-  work: "M4 8h16v11H4zM9 8V6a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2",
-  media: "M6 5.5 19 12 6 18.5z",
-  chat: "M4 6a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H9l-5 4z",
-  game: "M7.5 8h9a4.5 4.5 0 0 1 0 9h-9a4.5 4.5 0 0 1 0-9ZM6 12.5h3M7.5 11v3M15 11.5h.01M17 13.5h.01",
-  folder: "M4 6a1 1 0 0 1 1-1h4l2 2h8a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z",
-};
-
-/** Anything the config names that this build has no glyph for. */
-const FALLBACK_ICON = "M5 5h6v6H5zM13 5h6v6h-6zM5 13h6v6H5zM13 13h6v6h-6z";
 
 /** "…\Code.lnk" → "code.lnk"; kept with its extension so exes compare exactly. */
 const filename = (path: string) => path.split(/[\\/]/).pop()?.toLowerCase() ?? "";
@@ -124,18 +110,7 @@ export function WorkspaceBar({
                 : "hover:border-white/20 hover:bg-white/10 hover:text-white"
             }`}
           >
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-              className="h-[18px] w-[18px] shrink-0"
-            >
-              <path d={ICONS[workspace.icon] ?? FALLBACK_ICON} />
-            </svg>
+            <WorkspaceIcon name={workspace.icon} />
             <span className="max-w-[9rem] truncate text-xs">{workspace.name}</span>
           </button>
         ))}

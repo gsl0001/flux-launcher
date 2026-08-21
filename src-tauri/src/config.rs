@@ -49,7 +49,12 @@ pub fn load(path: &Path) -> Result<FluxConfig, String> {
         Err(e) => return Err(format!("failed to read {}: {e}", path.display())),
     };
 
-    match serde_json::from_slice(&bytes) {
+    // Notepad and Windows PowerShell both write a UTF-8 BOM, and serde_json
+    // reads those three bytes as a syntax error — so a config someone opened to
+    // fix a typo would come back "corrupt" and be replaced by defaults.
+    let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(&bytes);
+
+    match serde_json::from_slice(bytes) {
         Ok(cfg) => Ok(cfg),
         Err(e) => {
             eprintln!("flux: {} is not valid config JSON: {e}", path.display());
@@ -96,7 +101,9 @@ pub fn save(path: &Path, cfg: &FluxConfig) -> Result<(), String> {
     std::fs::rename(&tmp, path).map_err(|e| e.to_string())
 }
 
-fn config_path(app: &AppHandle) -> Result<PathBuf, String> {
+/// Where the config lives. Also read at startup by `lib.rs`, which needs the
+/// hotkey before any window or command exists.
+pub fn config_path(app: &AppHandle) -> Result<PathBuf, String> {
     app.path()
         .app_data_dir()
         .map(|dir| dir.join(CONFIG_FILE))
@@ -222,6 +229,25 @@ mod tests {
         assert!(
             !dir.join("flux.config.json.bak").exists(),
             "a partial config is valid, not corrupt"
+        );
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn utf8_bom_is_not_corruption() {
+        let dir = temp_dir("bom");
+        let path = dir.join("flux.config.json");
+        let mut bytes = vec![0xEF, 0xBB, 0xBF];
+        bytes.extend_from_slice(br#"{"hotkey": "Alt+Space"}"#);
+        std::fs::write(&path, &bytes).unwrap();
+
+        let cfg = load(&path).unwrap();
+
+        assert_eq!(cfg.hotkey, "Alt+Space");
+        assert!(
+            !dir.join("flux.config.json.bak").exists(),
+            "a BOM is how Notepad saves, not corruption"
         );
 
         std::fs::remove_dir_all(&dir).unwrap();

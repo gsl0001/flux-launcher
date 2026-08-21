@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState, type MouseEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import Card from "./components/Card";
 import Overlay from "./views/Overlay";
+import Settings from "./views/Settings";
 import hide from "./lib/hide";
 import { useRefresh } from "./lib/RefreshProvider";
 import { useConfig } from "./lib/useConfig";
@@ -17,13 +18,22 @@ import { useConfig } from "./lib/useConfig";
  *
  * Hide-on-blur is skipped in dev because opening devtools blurs the window, so
  * with it on the overlay would vanish the moment you tried to inspect it.
+ *
+ * Esc is not always a dismissal. Settings is a view swap inside this same
+ * window, so from there Esc means "back to the overlay" — hiding outright would
+ * make the way out of Settings also the way out of Flux, and there would be no
+ * way to see the overlay reflect a setting you just changed. Anything with a
+ * stronger claim on the key — the hotkey capture while armed, ConfirmDialog, a
+ * text field with something in it — takes it in the capture phase, so it never
+ * reaches this bubble-phase listener at all.
  */
-function useDismiss() {
+function useDismiss(onEscape: () => void) {
+  const escape = useRef(onEscape);
+  escape.current = onEscape;
+
   useEffect(() => {
-    // ponytail: Task 12's ConfirmDialog will need to swallow Esc before this
-    // sees it (capture-phase listener or a "modal open" flag).
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") hide();
+      if (e.key === "Escape") escape.current();
     };
     window.addEventListener("keydown", onKeyDown);
 
@@ -49,24 +59,7 @@ function useDismiss() {
   }, []);
 }
 
-/** Placeholders owned by Tasks 13 and 14; inline so those tasks create the real files. */
-function SettingsStub({ onBack }: { onBack: () => void }) {
-  return (
-    <div className="flex h-full items-center justify-center p-6">
-      <Card title="Settings" className="w-[420px] text-sm text-white/60">
-        <p>Settings — Task 13.</p>
-        <button
-          type="button"
-          onClick={onBack}
-          className="mt-4 rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-white/70 transition hover:bg-white/10"
-        >
-          Back
-        </button>
-      </Card>
-    </div>
-  );
-}
-
+/** Placeholder owned by Task 14; inline so that task creates the real file. */
 function OnboardingStub() {
   return (
     <div className="flex h-full items-center justify-center p-6">
@@ -101,10 +94,10 @@ function App() {
   const [view, setView] = useState<"overlay" | "settings">("overlay");
   const refreshKey = useRefresh();
 
-  useDismiss();
-
   const openSettings = useCallback(() => setView("settings"), []);
   const back = useCallback(() => setView("overlay"), []);
+
+  useDismiss(view === "settings" ? back : hide);
 
   // Showing the overlay is a fresh invocation, not a resumed session: reopening
   // on whatever view was up when it was dismissed surprises people who expect
@@ -150,7 +143,7 @@ function App() {
         ) : !config ? null : !config.onboarded ? (
           <OnboardingStub />
         ) : view === "settings" ? (
-          <SettingsStub onBack={back} />
+          <Settings config={config} onUpdate={update} onBack={back} />
         ) : (
           <Overlay config={config} onUpdate={update} onOpenSettings={openSettings} />
         )}
