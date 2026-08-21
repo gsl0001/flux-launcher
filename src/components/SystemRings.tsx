@@ -1,28 +1,39 @@
-import { useEffect, useState } from "react";
-import { getCurrentWindow } from "@tauri-apps/api/window";
-import { motion } from "framer-motion";
+import { useState } from "react";
+import { motion, useReducedMotion } from "framer-motion";
 
 import Card from "./Card";
+import useVisiblePoll from "../lib/useVisiblePoll";
 import { getStats, type Stats } from "../lib/commands";
 
 /**
- * CPU / RAM / SSD rings plus a Wi-Fi row, polled only while the overlay is on
- * screen — see the note on the effect below for why that is harder than it
- * sounds in this window.
+ * CPU / RAM / SSD rings plus a Wi-Fi row, sampled only while the overlay is on
+ * screen — `useVisiblePoll` owns that half of the problem.
  */
 
 const POLL_MS = 2000;
 
 /**
+ * How fast the CPU ring is re-sampled while it still has nothing real to show.
  * The Rust `Monitor` lives as long as the process and takes its CPU baseline on
- * the first sample, so that one reads 0% no matter how busy the machine is.
- * Module scope, not component state: the flag is about the backend's lifetime,
- * and this component remounts whenever the view switches to Settings and back.
+ * the first sample, so that one reads 0% however busy the machine is; sysinfo
+ * needs ~200ms before the next refresh means anything.
+ */
+const PRIME_MS = 300;
+
+/** Above this the SSD ring turns red rather than amber. */
+const SSD_ALARM_PCT = 80;
+
+const CPU_COLOR = "var(--accent)";
+const RAM_COLOR = "#3b82f6";
+const SSD_COLOR = "#f59e0b";
+const SSD_ALARM_COLOR = "#ef4444";
+
+/**
+ * Module scope, not component state: the baseline belongs to the backend's
+ * lifetime, and this component remounts every time the view switches to
+ * Settings and back.
  */
 let cpuPrimed = false;
-
-/** sysinfo needs ~200ms between refreshes; 300 buys the baseline a real successor. */
-const PRIME_MS = 300;
 
 interface Sample {
   stats: Stats;
@@ -30,99 +41,30 @@ interface Sample {
   cpuKnown: boolean;
 }
 
-/**
- * How fast a showing is noticed. Each beat costs one `is_visible` call and
- * nothing else while the overlay is down; the stats poll — which shells out to
- * `netsh` on the Rust side — only runs when the answer is yes.
- */
-const HEARTBEAT_MS = 400;
-
 export function SystemRings() {
   const [sample, setSample] = useState<Sample | null>(null);
   const [failed, setFailed] = useState(false);
 
-  /**
-   * Poll `get_stats` every two seconds — but only while the overlay is up.
-   *
-   * Flux is resident: the window lives for the whole session and is hidden for
-   * nearly all of it, so a plain interval would spawn a process every two
-   * seconds forever. What makes that awkward is that nothing here reliably says
-   * when the overlay comes and goes. Measured live on this window: `isFocused()`
-   * reads false even while Flux is the foreground window and `onFocusChanged`
-   * fires on some showings and not others (the WebView2 child HWND holds the
-   * keyboard, so the window winit watches barely sees focus at all);
-   * `document.visibilityState` and `document.hasFocus()` stay stuck on
-   * "visible"/true after `hide()`; and even `requestAnimationFrame` keeps
-   * delivering frames to the hidden window. `isVisible()` is the one call that
-   * tells the truth, so it is asked on a heartbeat and gates the real poll.
-   *
-   * ponytail: a `flux://visibility` event emitted from `toggle_overlay` would
-   * replace the heartbeat outright, and would give `RefreshProvider` a signal
-   * that fires every time instead of most times.
-   */
-  useEffect(() => {
-    let live = true;
-    let prime: ReturnType<typeof setTimeout> | undefined;
-    let onScreen = false;
-    let stopped = false;
-    let lastPoll = 0;
+  const poll = async () => {
+    let stats: Stats;
+    try {
+      stats = await getStats();
+    } catch (e) {
+      console.error("flux: stats poll failed", e);
+      setFailed(true);
+      // Rethrown on purpose: it stops the loop until the next showing.
+      throw e;
+    }
+    const baseline = !cpuPrimed;
+    cpuPrimed = true;
+    setSample({ stats, cpuKnown: !baseline });
+    setFailed(false);
+  };
 
-    const tick = async () => {
-      try {
-        const stats = await getStats();
-        if (!live) return;
-        const baseline = !cpuPrimed;
-        cpuPrimed = true;
-        setSample({ stats, cpuKnown: !baseline });
-        // Don't leave CPU showing "—" for a whole poll period on first open.
-        if (baseline) prime = setTimeout(() => void tick(), PRIME_MS);
-      } catch (e) {
-        // A backend that rejects now will reject in two seconds too: one dead
-        // poll is enough, and the next showing gets to try again.
-        console.error("flux: stats poll failed", e);
-        if (!live) return;
-        setFailed(true);
-        stopped = true;
-      }
-    };
-
-    const beat = async () => {
-      let visible = false;
-      try {
-        visible = await getCurrentWindow().isVisible();
-      } catch (e) {
-        // Outside a Tauri window (plain `npm run dev`) there is nothing to poll.
-        console.error("flux: visibility probe failed", e);
-      }
-      if (!live) return;
-
-      if (!visible) {
-        onScreen = false;
-        return;
-      }
-      if (!onScreen) {
-        // A fresh showing: forget a previous failure and sample immediately.
-        onScreen = true;
-        stopped = false;
-        setFailed(false);
-        lastPoll = 0;
-      }
-      if (stopped) return;
-      const now = performance.now();
-      if (lastPoll !== 0 && now - lastPoll < POLL_MS) return;
-      lastPoll = now;
-      await tick();
-    };
-
-    const heartbeat = setInterval(() => void beat(), HEARTBEAT_MS);
-    void beat();
-
-    return () => {
-      live = false;
-      clearInterval(heartbeat);
-      clearTimeout(prime);
-    };
-  }, []);
+  // Until the baseline has a successor the CPU ring reads "—", so it is chased
+  // at PRIME_MS instead of leaving a hole on screen for a whole poll period.
+  // Slowing back down restarts the loop, which is one extra sample, once.
+  useVisiblePoll(poll, sample?.cpuKnown ? POLL_MS : PRIME_MS);
 
   const stats = failed ? null : sample?.stats;
   const cpu = sample?.cpuKnown ? stats?.cpu_pct : undefined;
@@ -130,8 +72,8 @@ export function SystemRings() {
   return (
     <Card title="System" className="shrink-0">
       <div className="grid grid-cols-3 gap-2">
-        <Ring label="CPU" pct={cpu} color="var(--accent)" />
-        <Ring label="RAM" pct={stats?.ram_pct} color="#3b82f6" />
+        <Ring label="CPU" pct={cpu} color={CPU_COLOR} />
+        <Ring label="RAM" pct={stats?.ram_pct} color={RAM_COLOR} />
         <Ring label="SSD" pct={stats?.disk_pct} color={ssdColor(stats?.disk_pct)} />
       </div>
       <WifiRow ssid={stats?.wifi_ssid ?? null} failed={failed} />
@@ -140,21 +82,30 @@ export function SystemRings() {
 }
 
 /** Amber until the drive is nearly full, then red — the one ring worth alarming about. */
-const ssdColor = (pct: number | undefined) => (pct !== undefined && pct > 80 ? "#ef4444" : "#f59e0b");
+const ssdColor = (pct: number | undefined) =>
+  pct !== undefined && pct > SSD_ALARM_PCT ? SSD_ALARM_COLOR : SSD_COLOR;
 
-const R = 28;
-const CIRCUMFERENCE = 2 * Math.PI * R;
+const RING_RADIUS = 28;
+const CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
 /** `pct` is undefined while the value is unknown (first sample, or a failed poll). */
 function Ring({ label, pct, color }: { label: string; pct: number | undefined; color: string }) {
+  const reduceMotion = useReducedMotion();
   const known = pct !== undefined && Number.isFinite(pct);
   const clamped = known ? Math.min(100, Math.max(0, pct)) : 0;
-  const text = known ? `${Math.round(clamped)}%` : "—";
+  const rounded = Math.round(clamped);
+  const text = known ? `${rounded}%` : "—";
 
   return (
     <div
-      role="img"
-      aria-label={known ? `${label} ${Math.round(clamped)} percent` : `${label} unavailable`}
+      // A meter, not an image: it reads out as a value in a range, and screen
+      // readers announce the new number when it moves.
+      role="meter"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={known ? rounded : undefined}
+      aria-valuetext={known ? undefined : "unavailable"}
+      aria-label={label}
       className="flex flex-col items-center gap-1"
     >
       <div className="relative w-full max-w-[86px]">
@@ -162,7 +113,7 @@ function Ring({ label, pct, color }: { label: string; pct: number | undefined; c
           <circle
             cx="32"
             cy="32"
-            r={R}
+            r={RING_RADIUS}
             fill="none"
             stroke="currentColor"
             strokeWidth="6"
@@ -171,7 +122,7 @@ function Ring({ label, pct, color }: { label: string; pct: number | undefined; c
           <motion.circle
             cx="32"
             cy="32"
-            r={R}
+            r={RING_RADIUS}
             fill="none"
             stroke={color}
             strokeWidth="6"
@@ -181,7 +132,9 @@ function Ring({ label, pct, color }: { label: string; pct: number | undefined; c
             transform="rotate(-90 32 32)"
             initial={{ strokeDashoffset: CIRCUMFERENCE }}
             animate={{ strokeDashoffset: CIRCUMFERENCE * (1 - clamped / 100) }}
-            transition={{ type: "spring", stiffness: 260, damping: 30 }}
+            // MotionConfig's reduced-motion handling does not reach an SVG
+            // presentation attribute, so this transition is switched by hand.
+            transition={reduceMotion ? { duration: 0 } : { type: "spring", stiffness: 260, damping: 30 }}
           />
         </svg>
         <span
@@ -214,7 +167,11 @@ function WifiRow({ ssid, failed }: { ssid: string | null; failed: boolean }) {
       />
       <span
         className="min-w-0 flex-1 truncate text-xs text-white/70"
-        title={on ? undefined : "No Wi-Fi network is associated. Wired connections are not reported."}
+        title={
+          on || failed
+            ? undefined
+            : "No Wi-Fi network is associated. Wired connections are not reported."
+        }
       >
         {failed ? "Stats unavailable" : on ? ssid : "No Wi-Fi"}
       </span>

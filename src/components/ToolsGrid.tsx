@@ -41,6 +41,9 @@ export function ToolsGrid({ onOpenSettings }: { onOpenSettings: () => void }) {
     if (id === "clipboard") {
       hide();
       setTimeout(() => {
+        // Unlike the tiles below, a rejection here is only logged, deliberately:
+        // the overlay is already gone, so there is no surface left to report it
+        // on, and popping Flux back up to complain would be worse than silence.
         runAction(id).catch((e) => console.error("flux: clipboard history failed", e));
       }, CLIPBOARD_FOCUS_HANDOVER_MS);
       return;

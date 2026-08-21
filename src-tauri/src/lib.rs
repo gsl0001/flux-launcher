@@ -8,7 +8,7 @@ mod windows_list;
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
-    Manager,
+    Emitter, Manager,
 };
 use tauri_plugin_autostart::MacosLauncher;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
@@ -18,21 +18,49 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 // Upgrade path: read it from the config store (task 2) and re-register on change.
 const TOGGLE_SHORTCUT: &str = "Ctrl+Space";
 
+/// Announces every show and hide the overlay goes through, payload `true` when
+/// it is now on screen.
+///
+/// The frontend has no reliable way to work this out for itself: focus events
+/// fire for this window on some showings and not others (the WebView2 child
+/// window holds the keyboard, so the window winit watches barely sees focus),
+/// `is_focused` reads false even while Flux is the foreground window, and the
+/// webview's own `document.visibilityState` and `requestAnimationFrame` carry
+/// on as if nothing happened after `hide()`. Rust always knows, so Rust says so
+/// — which is what lets the stats poll stop dead while the overlay is down.
+///
+/// Hides started by the frontend re-announce themselves from `lib/hide.ts`;
+/// this covers every transition Rust initiates (hotkey, tray Open, tray
+/// Settings), because they all come through the two helpers below.
+pub const VISIBILITY_EVENT: &str = "flux:visibility";
+
+/// Show or hide the overlay and announce it. Announcing only on success keeps
+/// the frontend's idea of the window in step with the window.
+fn set_overlay_visible<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>, visible: bool) {
+    let moved = if visible {
+        window.show().is_ok()
+    } else {
+        window.hide().is_ok()
+    };
+    if !moved {
+        return;
+    }
+    if visible {
+        let _ = window.set_focus();
+    }
+    let _ = window.emit(VISIBILITY_EVENT, visible);
+}
+
 fn toggle_overlay<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     if let Some(window) = app.get_webview_window("main") {
-        if window.is_visible().unwrap_or(false) {
-            let _ = window.hide();
-        } else {
-            let _ = window.show();
-            let _ = window.set_focus();
-        }
+        let showing = window.is_visible().unwrap_or(false);
+        set_overlay_visible(&window, !showing);
     }
 }
 
 fn show_overlay<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     if let Some(window) = app.get_webview_window("main") {
-        let _ = window.show();
-        let _ = window.set_focus();
+        set_overlay_visible(&window, true);
     }
 }
 
