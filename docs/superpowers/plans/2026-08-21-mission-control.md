@@ -1204,6 +1204,8 @@ Add Mission Control to the feature list, add `Ctrl+Alt+Space` and the grid's key
 
 Add a Mission Control section under BUILD COMPLETE recording: the two-slot hotkey state and that the plugin handler now routes by which combo fired; the `flux:open-view` event and that it is what lets a hotkey open a specific view (and that it retired the tray-Settings ponytail note); the snapshot-not-live-thumbnails decision and that `Windows.Graphics.Capture` is the upgrade path if live ever matters.
 
+Also record this standing debt, found during Task 2's review and deliberately not fixed there because it is app-wide rather than Mission Control's: **every `eprintln!` in the Rust side is invisible in a release build**, because `main.rs` sets `windows_subsystem = "windows"` and no console is attached. Several of those lines are the only record of a hotkey registration silently diverging from what the config claims, so in a shipped build the honest answer to "does every failure path leave a trace" is no. `tauri-plugin-log` writing to the app-data directory is the fix, and it wants doing before the next feature adds more of them.
+
 - [ ] **Step 3: Full test pass**
 
 Run and paste the output of all four:
