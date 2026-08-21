@@ -41,7 +41,7 @@ Subagent shells may not have cargo on PATH — prepend %USERPROFILE%\.cargo\bin.
 - [x] 7 windows_list.rs (a91a13e + ff260cc; elevated-process windows skipped by design; focus_window errs on stale hwnd)
 - [x] 8 frontend lib (37023ce + 7f9ab6c; update() returns Promise<boolean>, serialized write queue; fuzzy dual-pass — DP/fzf-for-js is the marked upgrade if ranking feels off)
 - [x] 9 theme + overlay shell (9d0f9fa + ae566f0; data-flux-surface = click-away contract on Card/rail/footer; view resets on show via refreshKey; seeded dev config at %APPDATA%\com.flux.launcher (onboarded:true) — Task 14 must reset it; dev-verify tip: find window by title via EnumWindows not MainWindowHandle, capture via DPI-aware BitBlt)
-- [ ] 10 center panel
+- [x] 10 center panel (95777ae + 89e8e28; Alt+1-9 launches pins; asset protocol enabled scoped to $APPDATA/icons; NOTE: ChatGPT desktop also binds Ctrl+Space on this machine — default hotkey contended, mention in onboarding/Task 13)
 - [ ] 11 right panel
 - [ ] 12 bottom row
 - [ ] 13 settings view
