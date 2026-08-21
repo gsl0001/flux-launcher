@@ -43,7 +43,7 @@ Subagent shells may not have cargo on PATH — prepend %USERPROFILE%\.cargo\bin.
 - [x] 9 theme + overlay shell (9d0f9fa + ae566f0; data-flux-surface = click-away contract on Card/rail/footer; view resets on show via refreshKey; seeded dev config at %APPDATA%\com.flux.launcher (onboarded:true) — Task 14 must reset it; dev-verify tip: find window by title via EnumWindows not MainWindowHandle, capture via DPI-aware BitBlt)
 - [x] 10 center panel (95777ae + 89e8e28; Alt+1-9 launches pins; asset protocol enabled scoped to $APPDATA/icons; NOTE: ChatGPT desktop also binds Ctrl+Space on this machine — default hotkey contended, mention in onboarding/Task 13)
 - [x] 11 right panel (124fb3e + c1c89c7; flux:visibility event architecture — Rust emits on show/hide, hide.ts DOM event for frontend hides, useVisibility()/useVisiblePoll(fn,ms) are the ONLY correct show/hide signals; onFocusChanged is unreliable under WebView2, never reintroduce it)
-- [ ] 12 bottom row
+- [x] 12 bottom row (1e2183c + 3d1a24c; Wi-Fi tile dropped by design; ConfirmDialog = one at a time, Enter activates focused button)
 - [ ] 13 settings view
 - [ ] 14 onboarding
 - [ ] 15 animation polish
