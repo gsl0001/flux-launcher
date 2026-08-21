@@ -172,11 +172,22 @@ pub(crate) fn cache_icon(target: &str, cache: &Path) -> Option<String> {
     target.to_lowercase().hash(&mut hasher);
     let file = cache.join(format!("{:016x}.png", hasher.finish()));
 
-    if file.exists() {
-        return Some(file.to_string_lossy().into_owned());
+    // A zero-byte file is the negative cache. Extraction is the expensive part and
+    // it fails the same way every time for a given target, so a failure is
+    // remembered rather than retried forever — `windows_list` calls this once per
+    // visible window every time the overlay opens.
+    match std::fs::metadata(&file) {
+        Ok(meta) if meta.len() == 0 => return None,
+        Ok(_) => return Some(file.to_string_lossy().into_owned()),
+        Err(_) => {}
     }
     std::fs::create_dir_all(cache).ok()?;
-    let png = systemicons::get_icon(target, 64).ok()?;
+    let Ok(png) = systemicons::get_icon(target, 64) else {
+        // No temp-and-rename here: nothing ever reads a sentinel's contents, so a
+        // racing or interrupted write cannot leave a misleading file behind.
+        let _ = std::fs::write(&file, b"");
+        return None;
+    };
 
     // Two indexing passes racing on the same PNG would interleave their writes and
     // the half-written file would then be served from cache forever. Write to a
@@ -357,6 +368,38 @@ mod tests {
 
         assert_eq!(entries.len(), 1, "uninstaller should be skipped");
         assert_eq!(entries[0].name, "Some Vendor");
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Covers both sides of the icon cache: a real extraction is served from disk
+    /// on the second call, and the zero-byte sentinel a failed extraction leaves
+    /// behind reads back as "no icon" instead of an empty PNG or a fresh attempt.
+    ///
+    /// The sentinel is written by hand because `systemicons::get_icon` cannot be
+    /// made to fail from a test — it answers every malformed or missing path with
+    /// the shell's generic icon rather than an error.
+    #[test]
+    fn a_zero_byte_cache_entry_reads_back_as_no_icon() {
+        let dir = temp_dir("icon");
+        let notepad = r"C:\Windows\System32\notepad.exe";
+
+        let cached = cache_icon(notepad, &dir).expect("notepad should yield an icon");
+        assert!(
+            std::fs::metadata(&cached).unwrap().len() > 0,
+            "a real extraction is not empty"
+        );
+        assert_eq!(
+            cache_icon(notepad, &dir).as_deref(),
+            Some(cached.as_str()),
+            "the second call is served from the cache"
+        );
+
+        std::fs::write(&cached, b"").unwrap();
+        assert!(
+            cache_icon(notepad, &dir).is_none(),
+            "a zero-byte entry is a remembered failure, not a usable icon"
+        );
 
         std::fs::remove_dir_all(&dir).unwrap();
     }

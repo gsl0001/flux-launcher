@@ -49,16 +49,36 @@ fn keep_window(facts: &WindowFacts, self_pid: u32) -> bool {
         && facts.pid != self_pid
 }
 
+/// Reads the two cheap local flags first and gives up on anything they already
+/// rule out. EnumWindows yields several hundred handles every time the overlay
+/// opens and most of them are invisible, so the DWM round-trip and the title
+/// copy — the only calls here that leave the process — are paid for by the
+/// handful of windows that can still survive the filter.
+///
+/// The cloak query stays ahead of the title fetch: `GetWindowTextW` sends
+/// WM_GETTEXT to another process and blocks if that process is hung, so a
+/// suspended UWP ghost is better dropped before we ever ask it for its name.
 fn window_facts(hwnd: HWND) -> WindowFacts {
-    let mut pid = 0u32;
     // SAFETY: `hwnd` came straight from EnumWindows. Every call here tolerates a
     // window that died in between, reporting zero/false rather than faulting.
     unsafe {
-        let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
+        let visible = IsWindowVisible(hwnd).as_bool();
+        let tool_window = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 != 0;
+        if !visible || tool_window {
+            return WindowFacts {
+                visible,
+                tool_window,
+                cloaked: false,
+                title: String::new(),
+                pid: 0,
+            };
+        }
+
+        let mut pid = 0u32;
         GetWindowThreadProcessId(hwnd, Some(&mut pid));
         WindowFacts {
-            visible: IsWindowVisible(hwnd).as_bool(),
-            tool_window: ex_style & WS_EX_TOOLWINDOW.0 != 0,
+            visible,
+            tool_window,
             cloaked: is_cloaked(hwnd),
             title: window_title(hwnd),
             pid,
