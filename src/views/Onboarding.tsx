@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 
@@ -11,6 +11,7 @@ import {
   type WorkspaceDraft,
 } from "../components/onboarding/steps";
 import { DEFAULT_WORKSPACE_ICON } from "../lib/workspaceIcons";
+import { suggestPins } from "../lib/suggestPins";
 import { indexApps, type AppEntry, type FluxConfig } from "../lib/commands";
 import type { UseConfig } from "../lib/useConfig";
 
@@ -44,29 +45,44 @@ const SLIDE_S = 0.22;
 const SLIDE_PX = 28;
 
 /**
- * Best-effort first pins, in the order they are offered. Matched loosely
- * against the index because Windows names these differently across versions
- * ("Visual Studio Code", "Google Chrome", "Windows Terminal"); anything not
- * installed is skipped rather than leaving a dead tile.
+ * The steps and the button that leaves each one, in one list.
+ *
+ * Kept as records rather than two parallel arrays because a fifth step added to
+ * a names-only list would leave the button reading `undefined` — the sort of
+ * break nothing catches until it is on screen.
  */
-const SUGGESTED_PINS = ["visual studio code", "chrome", "terminal"];
+const STEPS = [
+  { title: "Welcome", next: "Get Started" },
+  { title: "Shortcut", next: "Next" },
+  { title: "Pins", next: "Next" },
+  { title: "Workspace", next: "Finish" },
+] as const;
 
-const STEPS = ["Welcome", "Shortcut", "Pins", "Workspace"] as const;
+/**
+ * The pane slides in from the side it is arriving from and leaves towards the
+ * side it is going to, and `direction` says which.
+ *
+ * Variants rather than literal `initial`/`animate`/`exit` objects because
+ * AnimatePresence keeps rendering the outgoing pane after the state that
+ * produced it has moved on: it holds the element as it last rendered, so a
+ * literal `exit` would carry the direction of the *previous* move and Back
+ * after Next would push the old pane out the way it came in. As functions of
+ * the `custom` value — passed to both AnimatePresence and the pane — the exit
+ * is resolved against the direction of the move actually happening.
+ */
+const slide = {
+  enter: ({ direction, dx }: Slide) => ({ opacity: 0, x: direction * dx }),
+  center: { opacity: 1, x: 0 },
+  exit: ({ direction, dx }: Slide) => ({ opacity: 0, x: direction * -dx }),
+};
 
-const NEXT_LABEL = ["Get Started", "Next", "Next", "Finish"];
+interface Slide {
+  direction: number;
+  /** Zero under reduced motion: the cross-fade stays, the travel goes. */
+  dx: number;
+}
 
 const key = (name: string) => name.trim().toLowerCase();
-
-function suggestPins(apps: AppEntry[]): string[] {
-  const picked: string[] = [];
-  for (const needle of SUGGESTED_PINS) {
-    const match = apps.find(
-      (app) => app.name.toLowerCase().includes(needle) && !picked.includes(app.path),
-    );
-    if (match) picked.push(match.path);
-  }
-  return picked;
-}
 
 /**
  * Asks Windows for `wanted`, then reports what Windows says afterwards.
@@ -129,7 +145,14 @@ export function Onboarding({ config, onUpdate, onFinished }: OnboardingProps) {
   const [startup, setStartup] = useState(true);
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  // Set when Windows disagreed with the startup checkbox. The setup is saved by
+  // then, so this holds the wizard open on one last note rather than handing
+  // over to the overlay with the disagreement unmentioned.
+  const [startupRefused, setStartupRefused] = useState(false);
   const reduceMotion = useReducedMotion();
+
+  // Where focus goes when the control that had it leaves with the step.
+  const nextRef = useRef<HTMLButtonElement>(null);
 
   // Stable, so an armed capture's window listener is not torn down and
   // reinstalled on every render of the wizard around it.
@@ -157,6 +180,27 @@ export function Onboarding({ config, onUpdate, onFinished }: OnboardingProps) {
       live = false;
     };
   }, []);
+
+  /**
+   * Catches focus when the step change took the focused control with it.
+   *
+   * Everything inside the pane unmounts on a step change, and so does Skip on
+   * the way off the last step; a browser answers that by dropping focus to
+   * `<body>`, where the next Tab starts from the top of the window and nothing
+   * is announced. Only the dropped case is handled — if focus is still on a
+   * control that survived (Next and Back both do), it is left where the user
+   * put it.
+   */
+  const catchFocus = useCallback(() => {
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    nextRef.current?.focus();
+  }, []);
+
+  // Two moments, because the footer and the pane go at different times: the
+  // footer's Skip disappears with the state change, while the outgoing pane is
+  // held on screen by AnimatePresence until its exit finishes.
+  useEffect(catchFocus, [step, catchFocus]);
 
   const go = (to: number) => {
     setDirection(to > step ? 1 : -1);
@@ -197,23 +241,38 @@ export function Onboarding({ config, onUpdate, onFinished }: OnboardingProps) {
       setProblem("Your setup could not be saved — the reason is at the top of the window.");
       return;
     }
+
+    // A startup request Windows refused — a policy, or another tool holding the
+    // run key — used to pass in silence, leaving the checkbox saying one thing
+    // and the machine doing another. The config already records what Windows
+    // reports, so the only thing missing was telling the user.
+    if (autostart !== startup) {
+      setStartupRefused(true);
+      return;
+    }
     onFinished();
   };
 
   const dx = reduceMotion ? 0 : SLIDE_PX;
   const last = step === STEPS.length - 1;
+  const custom: Slide = { direction, dx };
 
   return (
     <div className="flex h-full items-center justify-center p-6">
       <Card className="flex w-[680px] flex-col">
         <div role="group" aria-label="Set up Flux" className="overflow-hidden">
-          <AnimatePresence mode="wait" initial={false}>
+          <AnimatePresence mode="wait" initial={false} custom={custom} onExitComplete={catchFocus}>
             <motion.div
               key={step}
-              initial={{ opacity: 0, x: direction * dx }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: direction * -dx }}
-              transition={{ duration: reduceMotion ? 0 : SLIDE_S, ease: "easeOut" }}
+              custom={custom}
+              variants={slide}
+              initial="enter"
+              animate="center"
+              exit="exit"
+              // The duration survives reduced motion; `dx` is what goes to
+              // zero. A cross-fade still reads as one pane replacing another,
+              // where an instant swap reads as the card glitching.
+              transition={{ duration: SLIDE_S, ease: "easeOut" }}
               // A floor and a ceiling, so the card neither snaps to a new height
               // between steps nor grows past the screen on the two long ones.
               className="max-h-[60vh] min-h-[320px] overflow-y-auto px-1 py-1"
@@ -240,35 +299,54 @@ export function Onboarding({ config, onUpdate, onFinished }: OnboardingProps) {
           </p>
         )}
 
+        {startupRefused && (
+          <p role="status" className="mt-3 text-xs text-amber-300/85">
+            {startup
+              ? "Windows declined the startup request, so Flux will not launch when you sign in."
+              : "Windows kept Flux in startup, so it will still launch when you sign in."}{" "}
+            Everything else is saved; you can try again from Settings.
+          </p>
+        )}
+
         <footer className="mt-5 flex items-center gap-3 border-t border-white/10 pt-4">
           <div aria-hidden="true" className="flex items-center gap-1.5">
-            {STEPS.map((label, i) => (
+            {STEPS.map((s, i) => (
               <span
-                key={label}
+                key={s.title}
                 className={`h-1.5 rounded-full transition-all ${
                   i === step ? "w-5 bg-[var(--accent)]" : "w-1.5 bg-white/20"
                 }`}
               />
             ))}
           </div>
-          {/* The dots are decoration; this is the same thing in words. */}
-          <span className="text-xs text-white/35">
-            Step {step + 1} of {STEPS.length} — {STEPS[step]}
+          {/*
+            The dots are decoration; this is the same thing in words — and,
+            being polite-live, the announcement that the step changed at all.
+            The pane's own heading is never focused, so without this a keyboard
+            user moving between steps hears nothing about where they landed.
+          */}
+          <span aria-live="polite" className="text-xs text-white/35">
+            Step {step + 1} of {STEPS.length} — {STEPS[step].title}
           </span>
 
           <div className="ml-auto flex items-center gap-2">
-            {step > 0 && (
-              <button
-                type="button"
-                aria-label={`Back to ${STEPS[step - 1]}`}
-                disabled={saving}
-                onClick={() => go(step - 1)}
-                className="rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-white/70 transition hover:bg-white/10 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-              >
-                Back
-              </button>
-            )}
-            {last && (
+            {/*
+              Disabled at the first step rather than unmounted. A button that
+              vanishes under the pointer moves everything beside it, and if it
+              had focus — the ordinary way to arrive back here is pressing it —
+              focus falls to <body> and the next Tab restarts from the top of
+              the window. Disabled, it stays put and stays explained.
+            */}
+            <button
+              type="button"
+              aria-label={step > 0 ? `Back to ${STEPS[step - 1].title}` : "Back"}
+              disabled={saving || step === 0 || startupRefused}
+              onClick={() => go(step - 1)}
+              className="rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-white/70 transition hover:bg-white/10 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            >
+              Back
+            </button>
+            {last && !startupRefused && (
               <button
                 type="button"
                 aria-label="Skip the workspace and finish"
@@ -280,13 +358,22 @@ export function Onboarding({ config, onUpdate, onFinished }: OnboardingProps) {
               </button>
             )}
             <button
+              ref={nextRef}
               type="button"
-              aria-label={last ? "Finish setup" : `Continue to ${STEPS[step + 1]}`}
+              aria-label={
+                startupRefused
+                  ? "Close setup"
+                  : last
+                    ? "Finish setup"
+                    : `Continue to ${STEPS[step + 1].title}`
+              }
               disabled={saving}
-              onClick={() => (last ? void finish(true) : go(step + 1))}
+              onClick={() =>
+                startupRefused ? onFinished() : last ? void finish(true) : go(step + 1)
+              }
               className="rounded-lg border border-[var(--accent)] bg-[var(--accent-soft)] px-4 py-1.5 text-xs text-white/90 transition hover:bg-[var(--accent-glow)] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
             >
-              {saving ? "Saving…" : NEXT_LABEL[step]}
+              {saving ? "Saving…" : startupRefused ? "Done" : STEPS[step].next}
             </button>
           </div>
         </footer>

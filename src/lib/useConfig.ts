@@ -61,6 +61,14 @@ export function useConfig(): UseConfig {
     // `next` is built when this write reaches the front of the queue, not when
     // it is enqueued, so it merges onto whatever the previous write committed.
     const run = queue.current.then(async () => {
+      // Every attempt starts from "no error", so a failure is always a new
+      // event even when it carries the same message as the last one. Consumers
+      // latch a dismissed error by its text; without this clear, a second
+      // disk-full with no successful save in between would set `error` to a
+      // string it already held, React would see no change, and the strip the
+      // failing view points at would never reappear.
+      setError(null);
+
       const previous = latest.current;
       if (!previous) {
         setError("config is not loaded yet, refusing to overwrite it");

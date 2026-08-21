@@ -44,9 +44,11 @@ export function Welcome() {
       >
         F
       </div>
-      <h1 className="text-2xl font-semibold tracking-tight text-white/90">
+      {/* h2, not h1: the wizard is a card inside the overlay window, not a
+          document, so it starts the heading tree below the top level. */}
+      <h2 className="text-2xl font-semibold tracking-tight text-white/90">
         Launch. Switch. Control.
-      </h1>
+      </h2>
       <p className="max-w-[26rem] text-sm text-white/50">
         Flux is one overlay for the apps you open, the workspaces you work in and the
         switches you keep hunting for. Three questions and it is yours.
@@ -58,7 +60,7 @@ export function Welcome() {
 function Step({ title, lead, children }: { title: string; lead: string; children: ReactNode }) {
   return (
     <div className="py-2">
-      <h1 className="text-xl font-semibold tracking-tight text-white/90">{title}</h1>
+      <h2 className="text-xl font-semibold tracking-tight text-white/90">{title}</h2>
       <p className="mb-5 mt-1 text-sm text-white/50">{lead}</p>
       {children}
     </div>

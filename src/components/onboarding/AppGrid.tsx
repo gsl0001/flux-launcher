@@ -1,6 +1,7 @@
 import { useMemo, useState, type KeyboardEvent } from "react";
 
 import AppIcon from "../AppIcon";
+import { toggleSelection } from "./selection";
 import { fuzzy } from "../../lib/fuzzy";
 import type { AppEntry } from "../../lib/commands";
 
@@ -50,12 +51,10 @@ export function AppGrid({ apps, selected, onChange, max, label, noun }: AppGridP
     .filter((app): app is AppEntry => Boolean(app));
 
   const toggle = (app: AppEntry) => {
-    if (chosen.has(app.path)) {
-      onChange(selected.filter((path) => path !== app.path));
-      return;
-    }
-    if (full) return;
-    onChange([...selected, app.path]);
+    const next = toggleSelection(selected, app.path, max);
+    // Identical list means the cap turned the click away; not reporting it
+    // keeps a dead click from looking like a state change upstream.
+    if (next !== selected) onChange(next);
   };
 
   return (
