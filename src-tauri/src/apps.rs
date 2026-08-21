@@ -5,7 +5,18 @@ use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
 
-// ponytail: Win32 .lnk apps only, add UWP via shell:AppsFolder enumeration if missed
+use crate::packaged;
+
+/// Where an entry came from, which is also what says how to launch it.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum AppKind {
+    /// Found as a Start Menu `.lnk`; `path` is the shortcut, `target` the exe.
+    Win32,
+    /// Found in shell:AppsFolder; `path` is the AppUserModelID and there is no
+    /// target — a packaged app has no exe to point at.
+    Packaged,
+}
 
 #[derive(Serialize, Clone)]
 pub struct AppEntry {
@@ -13,6 +24,7 @@ pub struct AppEntry {
     pub path: String,
     pub target: String,
     pub icon: Option<String>,
+    pub kind: AppKind,
 }
 
 /// Scans `dir` recursively for `.lnk` shortcuts. `icon_cache` is the directory
@@ -64,6 +76,7 @@ fn parse_shortcut(path: &Path, icon_cache: Option<&Path>) -> Option<AppEntry> {
         path: path.to_string_lossy().into_owned(),
         target,
         icon,
+        kind: AppKind::Win32,
     })
 }
 
@@ -236,8 +249,9 @@ fn start_menu_roots() -> Vec<PathBuf> {
         .collect()
 }
 
-/// Indexes both Start Menu trees. Duplicates (an app pinned in both the per-user
-/// and machine-wide tree) are collapsed on target path, first scan winning.
+/// Indexes both Start Menu trees, then the shell's packaged apps. Duplicates (an
+/// app pinned in both the per-user and machine-wide tree) are collapsed on target
+/// path, first scan winning.
 #[tauri::command]
 pub fn index_apps(app: AppHandle) -> Result<Vec<AppEntry>, String> {
     let cache = app.path().app_data_dir().map(|dir| dir.join("icons")).ok();
@@ -252,6 +266,25 @@ pub fn index_apps(app: AppHandle) -> Result<Vec<AppEntry>, String> {
         }
     }
 
+    // ponytail: packaged apps get the letter avatar — `systemicons` resolves
+    // icons from file paths and an AUMID has none. Upgrade path is reading the
+    // logo out of the package manifest.
+    //
+    // A shell that will not enumerate costs the user their Store apps, not their
+    // search, so this logs and leaves the Start Menu index alone.
+    match packaged::list() {
+        Ok(found) => entries.extend(found.into_iter().map(|app| AppEntry {
+            name: app.name,
+            path: app.aumid.clone(),
+            target: app.aumid,
+            icon: None,
+            kind: AppKind::Packaged,
+        })),
+        Err(e) => eprintln!("flux: could not list Store apps ({e}); Start Menu apps only"),
+    }
+
+    // Sorted after the merge so the two sources interleave rather than reading
+    // as two blocks.
     entries.sort_by_key(|e| e.name.to_lowercase());
     Ok(entries)
 }
@@ -288,11 +321,16 @@ pub(crate) fn start(path: &str) -> Result<(), String> {
         .map_err(|e| format!("failed to launch {path}: {e}"))
 }
 
-/// Identical to `recent::open_path` today. The two are kept apart because they
-/// mean different things to the caller — launching an app versus opening a
-/// document — and are the natural place for per-kind behaviour to land.
+/// Launches an indexed app, whichever source it came from.
+///
+/// Routed on the shape of `path` rather than an extra parameter, so the frontend
+/// does not have to know the difference: a packaged app has no path to start and
+/// the shell launches it by AUMID instead.
 #[tauri::command]
 pub fn launch_app(path: String) -> Result<(), String> {
+    if packaged::is_packaged_aumid(&path) {
+        return start(&format!("shell:AppsFolder\\{path}"));
+    }
     start(&path)
 }
 

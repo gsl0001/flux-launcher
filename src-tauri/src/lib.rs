@@ -1,6 +1,7 @@
 mod actions;
 mod apps;
 mod config;
+mod packaged;
 mod recent;
 mod stats;
 mod thumbs;
