@@ -4,19 +4,21 @@ import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 
 import Card from "../components/Card";
 import {
+  AppearanceStep,
   HotkeyStep,
   PinsStep,
   Welcome,
   WorkspaceStep,
   type WorkspaceDraft,
 } from "../components/onboarding/steps";
+import { resolveAccent, resolveMotionName } from "../lib/appearance";
 import { DEFAULT_WORKSPACE_ICON } from "../lib/workspaceIcons";
 import { suggestPins } from "../lib/suggestPins";
 import { indexApps, type AppEntry, type FluxConfig } from "../lib/commands";
 import type { UseConfig } from "../lib/useConfig";
 
 /**
- * First run: four steps that end in one write.
+ * First run: five steps that end in one write.
  *
  * Everything the wizard collects is held here and committed by Finish in a
  * single `update`, so an abandoned run leaves the config exactly as it was —
@@ -53,6 +55,7 @@ const SLIDE_PX = 28;
  */
 const STEPS = [
   { title: "Welcome", next: "Get Started" },
+  { title: "Appearance", next: "Next" },
   { title: "Shortcut", next: "Next" },
   { title: "Pins", next: "Next" },
   { title: "Workspace", next: "Finish" },
@@ -136,6 +139,11 @@ export function Onboarding({ config, onUpdate, onFinished }: OnboardingProps) {
   // going back rather than as another page forward.
   const [direction, setDirection] = useState(1);
   const [apps, setApps] = useState<AppEntry[]>([]);
+  // Seeded from the config so the wizard opens on what the app is already
+  // painting — the defaults, on a genuine first run.
+  const [accent, setAccent] = useState(() => resolveAccent(config.accent));
+  // `motionName`, not `motion`: framer-motion's `motion` is imported above.
+  const [motionName, setMotionName] = useState(() => resolveMotionName(config.motion));
   const [pins, setPins] = useState<string[]>([]);
   const [draft, setDraft] = useState<WorkspaceDraft>({
     name: "",
@@ -157,6 +165,28 @@ export function Onboarding({ config, onUpdate, onFinished }: OnboardingProps) {
   // Stable, so an armed capture's window listener is not torn down and
   // reinstalled on every render of the wizard around it.
   const commitHotkey = useCallback((hotkey: string) => onUpdate({ hotkey }), [onUpdate]);
+
+  /**
+   * The pending accent, painted onto the root element so the wizard's own
+   * chrome — its buttons, focus rings and the Welcome mark — recolours the
+   * moment a swatch is clicked.
+   *
+   * A DOM attribute, not a config write: the wizard's contract is that nothing
+   * reaches disk until Finish, and `data-accent` is only how the token cascade
+   * is selected. App writes the same attribute from `config.accent` and its
+   * effect only runs when that value changes, so there is nothing to fight over
+   * while the wizard is up; Finish then writes the same accent and App arrives
+   * at the value already on screen. The cleanup puts the config's accent back,
+   * so a run that ends without saving leaves no trace of what was tried.
+   */
+  const savedAccent = useRef(config.accent);
+  savedAccent.current = config.accent;
+  useEffect(() => {
+    document.documentElement.dataset.accent = accent;
+    return () => {
+      document.documentElement.dataset.accent = resolveAccent(savedAccent.current);
+    };
+  }, [accent]);
 
   const patchDraft = useCallback((patch: Partial<WorkspaceDraft>) => {
     setDraft((prev) => ({ ...prev, ...patch }));
@@ -216,7 +246,7 @@ export function Onboarding({ config, onUpdate, onFinished }: OnboardingProps) {
     const name = draft.name.trim();
     let workspaces = config.workspaces;
 
-    // Skip and an untouched fourth step come to the same thing: nothing to make.
+    // Skip and an untouched last step come to the same thing: nothing to make.
     if (withWorkspace && (name || draft.apps.length > 0)) {
       if (!name) {
         setProblem("Give the workspace a name, or skip this step.");
@@ -237,7 +267,14 @@ export function Onboarding({ config, onUpdate, onFinished }: OnboardingProps) {
 
     // One write for the whole wizard: a failure here leaves `onboarded` false,
     // so the user comes back to setup rather than to a half-built Flux.
-    const saved = await onUpdate({ onboarded: true, pins, workspaces, autostart });
+    const saved = await onUpdate({
+      onboarded: true,
+      pins,
+      workspaces,
+      autostart,
+      accent,
+      motion: motionName,
+    });
     setSaving(false);
     if (!saved) {
       setProblem("Your setup could not be saved — the reason is at the top of the window.");
@@ -283,9 +320,17 @@ export function Onboarding({ config, onUpdate, onFinished }: OnboardingProps) {
               inert={startupRefused || undefined}
             >
               {step === 0 && <Welcome />}
-              {step === 1 && <HotkeyStep hotkey={config.hotkey} onCommit={commitHotkey} />}
-              {step === 2 && <PinsStep apps={apps} pins={pins} onChange={setPins} />}
-              {step === 3 && (
+              {step === 1 && (
+                <AppearanceStep
+                  accent={accent}
+                  onAccent={setAccent}
+                  motion={motionName}
+                  onMotion={setMotionName}
+                />
+              )}
+              {step === 2 && <HotkeyStep hotkey={config.hotkey} onCommit={commitHotkey} />}
+              {step === 3 && <PinsStep apps={apps} pins={pins} onChange={setPins} />}
+              {step === 4 && (
                 <WorkspaceStep
                   apps={apps}
                   draft={draft}

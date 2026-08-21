@@ -2,13 +2,18 @@ import { type KeyboardEvent, type ReactNode } from "react";
 
 import AppGrid from "./AppGrid";
 import HotkeyCapture from "../HotkeyCapture";
+import { AccentSwatches, MotionPicker } from "../AppearancePickers";
+import MotionPreview from "../settings/MotionPreview";
+import { MotionProvider } from "../../lib/MotionProvider";
 import { formatHotkey } from "../../lib/hotkey";
 import { WORKSPACE_ICON_KEYS, WorkspaceIcon } from "../../lib/workspaceIcons";
 import { MAX_PINS, MAX_WORKSPACE_APPS } from "../../lib/limits";
+import type { Accent } from "../../lib/appearance";
+import type { MotionName } from "../../lib/motion";
 import type { AppEntry } from "../../lib/commands";
 
 /**
- * The four panes of the first-run wizard.
+ * The five panes of the first-run wizard.
  *
  * Every one of them is a pure view of state `Onboarding` owns: nothing here
  * writes to the config except the hotkey control, which has to (see
@@ -47,7 +52,7 @@ export function Welcome() {
       </h2>
       <p className="max-w-[26rem] text-sm text-white/50">
         Flux is one overlay for the apps you open, the workspaces you work in and the
-        switches you keep hunting for. Three questions and it is yours.
+        switches you keep hunting for. Four questions and it is yours.
       </p>
     </div>
   );
@@ -60,6 +65,64 @@ function Step({ title, lead, children }: { title: string; lead: string; children
       <p className="mb-5 mt-1 text-sm text-white/50">{lead}</p>
       {children}
     </div>
+  );
+}
+
+/**
+ * Accent and motion, picked before anything functional is set up.
+ *
+ * Surface is deliberately absent: three panel treatments is one decision too
+ * many at first run, and it is a click away in Settings afterwards.
+ *
+ * The preview is wrapped in its own `MotionProvider` fed by the pending choice
+ * rather than by the config. The app's provider reads `config.motion`, which is
+ * still the old value all the way through the wizard — nothing is written until
+ * Finish — so without a nested provider every preset would demonstrate itself
+ * as `subtle`. A nested provider is how the vocabulary was built to be
+ * overridden, and it keeps the preview honest without giving `MotionPreview` a
+ * second way to be told which preset to use.
+ *
+ * The accent has no equivalent problem: `Onboarding` paints the pending accent
+ * onto the root element, which is a DOM attribute rather than a config write,
+ * so the whole wizard recolours as the swatch is clicked.
+ */
+export function AppearanceStep({
+  accent,
+  onAccent,
+  motion,
+  onMotion,
+}: {
+  accent: Accent;
+  onAccent: (accent: Accent) => void;
+  motion: MotionName;
+  onMotion: (motion: MotionName) => void;
+}) {
+  return (
+    <Step
+      title="Make it yours"
+      lead="An accent colour and how much Flux moves. Both are in Settings later, along with a few more."
+    >
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,15rem)] lg:items-start">
+        <div className="flex min-w-0 flex-col gap-5">
+          <div>
+            <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-white/40">
+              Accent
+            </h3>
+            <AccentSwatches value={accent} onChange={onAccent} />
+          </div>
+          <div>
+            <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-white/40">
+              Motion
+            </h3>
+            <MotionPicker value={motion} onChange={onMotion} />
+          </div>
+        </div>
+
+        <MotionProvider name={motion}>
+          <MotionPreview replay={motion} />
+        </MotionProvider>
+      </div>
+    </Step>
   );
 }
 
