@@ -1137,6 +1137,7 @@ name = "flux"
 version = "0.1.0"
 dependencies = [
  "dirs 6.0.0",
+ "image",
  "lnk",
  "serde",
  "serde_json",

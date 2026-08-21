@@ -189,6 +189,15 @@ pub(crate) fn cache_icon(target: &str, cache: &Path) -> Option<String> {
         return None;
     };
 
+    // For a handful of executables (7-Zip's 7zFM.exe among them) the shell hands
+    // back a valid PNG whose every pixel is transparent. Caching that paints an
+    // empty tile forever, which reads as a bug; the letter avatar is the better
+    // answer, so a blank extraction is failed and remembered like any other.
+    if is_blank_png(&png) {
+        let _ = std::fs::write(&file, b"");
+        return None;
+    }
+
     // Two indexing passes racing on the same PNG would interleave their writes and
     // the half-written file would then be served from cache forever. Write to a
     // per-process temp name and rename, which is atomic within a volume.
@@ -203,6 +212,19 @@ pub(crate) fn cache_icon(target: &str, cache: &Path) -> Option<String> {
         }
     }
     Some(file.to_string_lossy().into_owned())
+}
+
+/// True when `png` carries no visible pixels — every pixel fully transparent —
+/// or when it does not decode at all. Undecodable bytes count as blank because
+/// there is nothing useful to serve from them either.
+///
+/// Decoding 64x64 is negligible next to the shell icon extraction that produced
+/// it, and this runs once per target thanks to the on-disk cache.
+fn is_blank_png(png: &[u8]) -> bool {
+    match image::load_from_memory_with_format(png, image::ImageFormat::Png) {
+        Ok(img) => img.to_rgba8().pixels().all(|px| px.0[3] == 0),
+        Err(_) => true,
+    }
 }
 
 fn start_menu_roots() -> Vec<PathBuf> {
@@ -455,6 +477,32 @@ mod tests {
             normalize(Path::new(r"C:\Apps\.\app.exe")),
             PathBuf::from(r"C:\Apps\app.exe")
         );
+    }
+
+    fn encode_png(pixels: image::RgbaImage) -> Vec<u8> {
+        let mut out = std::io::Cursor::new(Vec::new());
+        pixels
+            .write_to(&mut out, image::ImageFormat::Png)
+            .expect("png encode");
+        out.into_inner()
+    }
+
+    #[test]
+    fn blank_png_detection_separates_empty_icons_from_real_ones() {
+        let transparent = encode_png(image::RgbaImage::new(8, 8));
+        assert!(
+            is_blank_png(&transparent),
+            "a fully transparent icon is what the shell returns for 7zFM.exe and friends"
+        );
+
+        let mut drawn = image::RgbaImage::new(8, 8);
+        drawn.put_pixel(3, 3, image::Rgba([0, 0, 0, 1]));
+        assert!(
+            !is_blank_png(&encode_png(drawn)),
+            "a single barely-visible pixel is still an icon"
+        );
+
+        assert!(is_blank_png(b"not a png"), "garbage is not servable either");
     }
 
     /// Hits the real Start Menu, so it is opt-in: `cargo test -- --ignored`.

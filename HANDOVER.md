@@ -47,4 +47,36 @@ Subagent shells may not have cargo on PATH — prepend %USERPROFILE%\.cargo\bin.
 - [x] 13 settings view (a961345 + 4bfe0eb; live hotkey rebind w/ Rust retry path; onboarded latched at show time; BOM fix in config load; tray-Settings→Settings-view routing still a ponytail note in lib.rs)
 - [x] 14 onboarding (eabc1ab + 457a766 + inline minors; 4 steps, ONE update on Finish, onFinished re-snapshots App's onboarded latch so the overlay takes over in place; HotkeyCapture reused and still writes its own config by design; autostart truth-first via isEnabled(); AppGrid is a wizard-local tile picker, Settings' AppPicker stays the row-list; App's `error` split — full-screen ConfigError only when config is null, dismissible strip for failed saves; wizard state survives hide/show because the branch does not remount)
 - [x] 15 animation polish (731fabd + inline minors; motion vocabulary in src/lib/motion.ts; MotionConfig reducedMotion="user"; --popover opaque surfaces; .flux-scroll recipe)
-- [ ] 16 final assembly (icon, tests, release build, README)
+- [x] 16 final assembly (icon, tests, release build, README)
+
+## BUILD COMPLETE (2026-08-21)
+
+All 16 tasks done. Flux v0.1.0 builds, installs and runs.
+
+Release artifacts (regenerate with `npm run tauri build`):
+
+- `src-tauri\target\release\flux.exe`
+- `src-tauri\target\release\bundle\msi\Flux_0.1.0_x64_en-US.msi`
+- `src-tauri\target\release\bundle\nsis\Flux_0.1.0_x64-setup.exe`
+
+Live verification of the release exe: tray icon present (orange "F", parked in
+the hidden-icons flyout), Ctrl+Space shows the overlay, search returns app and
+file hits with icons, the first Esc clears the query and the second dismisses,
+Settings opens via the "Flux Settings" search command, tray → Quit Flux exits
+cleanly. The user's config at %APPDATA%\com.flux.launcher\flux.config.json was
+byte-identical before and after.
+
+Test state at the final commit: `cargo test` 31 passed / 5 ignored, `npm test`
+33 passed, `npm run build` clean.
+
+Icon: `scripts/make-icon.ps1` draws the 512px source with System.Drawing (no
+image tooling needed) into `src-tauri/icons/flux-source.png`; `npm run tauri
+icon` generates the set. The mobile icon output it also writes was deleted —
+Windows-only app.
+
+The 7-Zip blank-icon quirk is FIXED, not documented around: `apps::is_blank_png`
+fails an all-transparent extraction so the letter avatar draws. It needed
+`image` as a direct dependency, but that crate was already in the tree via
+`systemicons`, so the lock file gained exactly one line and no new crates.
+Blank PNGs already sitting in the icon cache were removed once so they would be
+re-extracted; three came back as zero-byte sentinels, as intended.
