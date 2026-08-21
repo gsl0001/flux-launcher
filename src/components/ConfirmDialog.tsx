@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef } from "react";
 import { createPortal } from "react-dom";
-import { motion, useReducedMotion } from "framer-motion";
+import { motion } from "framer-motion";
+
+import { SCALE_IN_S } from "../lib/motion";
 
 /**
  * The modal Flux asks a destructive question with — shutdown and restart today,
@@ -22,8 +24,6 @@ import { motion, useReducedMotion } from "framer-motion";
  * is looking at. Callers open a dialog only from a state that has none.
  */
 
-const SCALE_IN_S = 0.16;
-
 interface ConfirmDialogProps {
   /** The question, phrased so "Confirm" is an answer to it. */
   message: string;
@@ -43,7 +43,6 @@ export function ConfirmDialog({
   const cancelRef = useRef<HTMLButtonElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
   const messageId = useId();
-  const reduceMotion = useReducedMotion();
 
   // Cancel, not Confirm: the dialog only ever guards something you cannot undo,
   // so the button that lands under a stray Space is the harmless one.
@@ -109,7 +108,9 @@ export function ConfirmDialog({
         aria-describedby={messageId}
         initial={{ opacity: 0, scale: 0.96 }}
         animate={{ opacity: 1, scale: 1 }}
-        transition={{ duration: reduceMotion ? 0 : SCALE_IN_S, ease: "easeOut" }}
+        // MotionConfig's reducedMotion reaches through the portal and snaps the
+        // scale on its own; zeroing the duration here would kill the fade too.
+        transition={{ duration: SCALE_IN_S, ease: "easeOut" }}
         className="w-[360px] rounded-2xl border border-white/10 bg-[var(--popover)] p-5 shadow-2xl"
       >
         <p id={messageId} className="text-sm text-white/85">

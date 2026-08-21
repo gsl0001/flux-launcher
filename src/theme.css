@@ -25,8 +25,8 @@
    * read as glass; a popover is a layer *above* one, and at 95% the card, the
    * dim and the desktop all showed through its text — worst on a bright
    * wallpaper, where the menu label and whatever was behind it competed. It is
-   * a token rather than a literal so the three surfaces that use it (the pin
-   * menu, the search dropdown, the volume popover) cannot drift apart.
+   * a token rather than a literal so the surfaces that use it (the pin menu,
+   * the search dropdown, the volume popover, ConfirmDialog) cannot drift apart.
    */
   --popover: #101015;
 }

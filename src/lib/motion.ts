@@ -66,7 +66,12 @@ export const layoutTransition: Transition = { duration: REORDER_S, ease: EASE };
 /** The search dropdown, which rises the 4px it drops back down on the way out. */
 export const dropdown = {
   initial: { opacity: 0, y: 4 },
-  animate: { opacity: 1, y: 0 },
-  exit: { opacity: 0, y: 4 },
+  animate: { opacity: 1, y: 0, pointerEvents: "auto" as const },
+  // pointerEvents dies with the fade so a click racing the exit can't launch
+  // a result the query no longer shows.
+  exit: { opacity: 0, y: 4, pointerEvents: "none" as const },
   transition: { duration: DROPDOWN_S, ease: EASE } satisfies Transition,
 };
+
+/** ConfirmDialog scale-in; reduced motion snaps the scale, keeps the fade. */
+export const SCALE_IN_S = 0.16;
