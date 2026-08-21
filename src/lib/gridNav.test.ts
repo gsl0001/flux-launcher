@@ -35,4 +35,15 @@ describe("moveSelection", () => {
     const none = { count: 0, columns: 3 };
     expect(moveSelection(0, none, "ArrowRight")).toBe(0);
   });
+
+  it("lands in range even when handed an index the list has outgrown", () => {
+    // Filtering shrinks the grid before the selection is clamped, so an index
+    // past the end is reachable; every key must still answer with a real tile.
+    for (const key of ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"] as const) {
+      const landed = moveSelection(10, grid, key);
+      expect(landed).toBeGreaterThanOrEqual(0);
+      expect(landed).toBeLessThan(grid.count);
+    }
+    expect(moveSelection(-3, grid, "ArrowRight")).toBe(1);
+  });
 });

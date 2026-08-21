@@ -16,19 +16,24 @@ export interface Grid {
 export function moveSelection(index: number, { count, columns }: Grid, key: ArrowKey): number {
   if (count <= 0) return 0;
   const cols = Math.max(1, columns);
+  // The caller's index can outlive the list it indexed — filtering shrinks the
+  // grid, and the selection is only clamped afterwards, in an effect. Landing
+  // somewhere valid is this function's whole job, so it clamps on the way in
+  // rather than trusting that the caller got there first.
+  const from = Math.min(Math.max(0, index), count - 1);
 
   switch (key) {
     case "ArrowRight":
-      return (index + 1) % count;
+      return (from + 1) % count;
     case "ArrowLeft":
-      return (index - 1 + count) % count;
+      return (from - 1 + count) % count;
     case "ArrowDown": {
-      const next = index + cols;
-      return next < count ? next : index;
+      const next = from + cols;
+      return next < count ? next : from;
     }
     case "ArrowUp": {
-      const next = index - cols;
-      return next >= 0 ? next : index;
+      const next = from - cols;
+      return next >= 0 ? next : from;
     }
   }
 }
