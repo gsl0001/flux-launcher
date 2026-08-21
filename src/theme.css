@@ -59,6 +59,25 @@
   --text-secondary: rgb(255 255 255 / 0.68);
   --text-tertiary: rgb(255 255 255 / 0.52);
 
+  /* The type scale.
+   *
+   * Before this there were tokens for colour, accent and surface and none at
+   * all for type, so every size and weight was written inline at the call site.
+   * That produced nine sizes across the app, and a resting overlay whose
+   * largest glyph was the `+` on an Add tile — the search field, the reason the
+   * user pressed the hotkey, sat at the same 14px as a filename.
+   *
+   * Six steps, each with a job. `--text-input` is deliberately the largest
+   * thing in the resting overlay: whatever else is on screen, the type-in
+   * target should be unmistakable before any colour is applied.
+   */
+  --text-input: 1.125rem; /* 18px — the search field, and only the search field */
+  --text-title: 1.125rem; /* 18px — a view's name: Settings, Mission Control */
+  --text-body: 0.875rem; /* 14px — names, values, anything you read */
+  --text-label: 0.75rem; /* 12px — secondary lines, paths, hints */
+  --text-eyebrow: 0.6875rem; /* 11px — the caps section headings */
+  --text-badge: 0.6875rem; /* 11px — pin digits, status chips. Nothing smaller. */
+
   /* Destructive, and deliberately not derived from `--accent`.
    *
    * Semantic colour has to survive an accent change: with the rose accent the
@@ -180,6 +199,34 @@
   --panel-bg: rgb(6 6 8 / 0.45);
   --panel-border: rgb(255 255 255 / 0.14);
   --panel-blur: 8px;
+}
+
+/* The caps section heading, as one recipe.
+ *
+ * There were five variants of this single visual idea — differing in size,
+ * weight, tracking *and* opacity — with nothing semantic separating them.
+ *
+ * `--eyebrow-quiet` is the second rank, and it exists because the overlay's
+ * eight panel headings all shouted at identical volume, telling the user that
+ * Search and Active Apps are peers when one of them is the app and seven are
+ * shelves. Primary sections keep `.flux-eyebrow`; ambient ones take the quiet
+ * variant, and the difference is what makes the overlay read as a launcher
+ * rather than as a dashboard.
+ */
+.flux-eyebrow {
+  font-size: var(--text-eyebrow);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: var(--text-secondary);
+}
+
+.flux-eyebrow-quiet {
+  font-size: var(--text-eyebrow);
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--text-tertiary);
 }
 
 /* Destructive affordances, as a recipe rather than utilities, because one of
