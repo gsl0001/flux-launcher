@@ -3,6 +3,7 @@ mod apps;
 mod config;
 mod recent;
 mod stats;
+mod thumbs;
 mod windows_list;
 
 use std::sync::Mutex;
@@ -163,6 +164,7 @@ pub fn run() {
             actions::toggle_mic_mute,
             windows_list::get_active_apps,
             windows_list::focus_window,
+            thumbs::capture_window,
             set_hotkey
         ])
         .setup(|app| {

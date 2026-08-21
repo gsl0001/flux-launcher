@@ -23,6 +23,9 @@ pub struct ActiveApp {
     pub title: String,
     pub exe: String,
     pub icon: Option<String>,
+    /// Minimized windows are listed but never captured — `PrintWindow` has
+    /// nothing on screen to copy — so the grid labels them instead.
+    pub minimized: bool,
 }
 
 /// Everything the keep/drop decision needs, read off a window in one pass.
@@ -156,7 +159,8 @@ fn active_windows() -> Result<Vec<ActiveApp>, String> {
     let self_pid = std::process::id();
     let mut out = Vec::new();
     for hwnd in enumerate_hwnds()? {
-        let facts = window_facts(HWND(hwnd as *mut c_void));
+        let handle = HWND(hwnd as *mut c_void);
+        let facts = window_facts(handle);
         if !keep_window(&facts, self_pid) {
             continue;
         }
@@ -168,6 +172,9 @@ fn active_windows() -> Result<Vec<ActiveApp>, String> {
             title: facts.title,
             exe,
             icon: None,
+            // SAFETY: `handle` survived the filter above, so it was live a moment
+            // ago; a window closed since reports false rather than faulting.
+            minimized: unsafe { IsIconic(handle) }.as_bool(),
         });
     }
     Ok(out)
