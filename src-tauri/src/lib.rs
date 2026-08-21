@@ -1,3 +1,5 @@
+mod config;
+
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
@@ -46,6 +48,10 @@ pub fn run() {
                 })
                 .build(),
         )
+        .invoke_handler(tauri::generate_handler![
+            config::get_config,
+            config::set_config
+        ])
         .setup(|app| {
             // Ctrl+Space is contended on Windows (IMEs, other launchers). Losing that
             // race must not take the app down; the tray stays as the way in.
