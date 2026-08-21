@@ -13,6 +13,11 @@ interface WindowTileProps {
   window: ActiveApp;
   /** A data URL, or null while it is still being captured or if it never will be. */
   shot: string | null;
+  /** Whether a capture for this window is still in flight. The two `shot: null`
+   *  states look identical otherwise — a queued window and one that will never
+   *  produce a shot — and with more windows than workers most of the grid sits
+   *  in the first state for a second. */
+  pending: boolean;
   selected: boolean;
   /** Handed the window rather than closing over it, so the grid can pass the
    *  same two functions to every tile and let `memo` do its job. */
@@ -25,7 +30,9 @@ interface WindowTileProps {
  *
  * The icon is not a loading state. A minimized window is never captured, and
  * protected content comes back blank, so for some windows the icon is the final
- * answer — which is why there is no spinner anywhere in here.
+ * answer — which is why the waiting state is a wash *over* the icon rather than
+ * a spinner instead of it, and why it is driven by `pending` rather than by the
+ * absence of a shot. A bare icon means settled.
  *
  * A `gridcell` rather than a plain button, and only the selected one is a tab
  * stop: the grid is one control with an internal cursor, so Tab moves past it
@@ -33,7 +40,7 @@ interface WindowTileProps {
  * because thumbnails land one at a time — twenty windows would otherwise
  * re-render every tile twenty times over as the grid fills in.
  */
-function Tile({ window, shot, selected, onFocus, onHover }: WindowTileProps) {
+function Tile({ window, shot, pending, selected, onFocus, onHover }: WindowTileProps) {
   // Called here rather than passed in as a prop: the vocabulary's identity
   // changes when the preset changes, which is exactly when this memoised tile
   // should re-render, and a prop would have to be added to the comparison.
@@ -45,6 +52,9 @@ function Tile({ window, shot, selected, onFocus, onHover }: WindowTileProps) {
       data-flux-surface=""
       // The grid finds the selected tile through this to move focus onto it.
       data-flux-tile={window.hwnd}
+      // The filter input keeps DOM focus while the arrows move the selection, so
+      // it points at this through `aria-activedescendant` — which needs a real id.
+      id={`flux-tile-${window.hwnd}`}
       role="gridcell"
       aria-selected={selected}
       tabIndex={selected ? 0 : -1}
@@ -74,11 +84,48 @@ function Tile({ window, shot, selected, onFocus, onHover }: WindowTileProps) {
           constrains a tile's height would collapse the thumbnail to nothing
           rather than overflowing — which is the bug this view already had once. */}
       <div className="relative flex aspect-video w-full shrink-0 items-center justify-center overflow-hidden bg-black/40">
-        {shot ? (
-          <img src={shot} alt="" draggable={false} className="h-full w-full object-cover" />
-        ) : (
-          <AppIcon name={window.title} icon={window.icon} size={48} />
+        {/* The icon is never swapped out, only covered. Captures land one at a
+            time across about a second, and replacing twenty icons with twenty
+            images the instant each arrives is twenty separate flickers — the
+            first thing anyone sees of this view. Keeping the icon underneath
+            also means a capture that fails after all has nothing to fall back
+            *to*: it is already there. */}
+        <AppIcon name={window.title} icon={window.icon} size={48} />
+
+        {/* A capture still queued, distinguished from one that settled with
+            nothing. Only ever drawn over the icon, so it disappears the moment
+            the shot lands rather than pulsing under it. */}
+        {!shot && pending && (
+          <motion.span
+            aria-hidden
+            className="absolute inset-0 bg-white/10"
+            initial={{ opacity: 0.25 }}
+            animate={{ opacity: [0.25, 0.6, 0.25] }}
+            transition={{ duration: 1.2, repeat: Infinity, ease: "easeInOut" }}
+          />
         )}
+
+        {shot && (
+          // `object-contain`, not `cover`: a portrait or square window — a
+          // calculator, a character map, anything on a rotated monitor — is
+          // cropped by `cover` to a middle slice with its title bar and chrome
+          // gone, which is exactly what identifies it. The box is already
+          // `bg-black/40`, so the letterboxing reads as deliberate.
+          //
+          // Absolute rather than in flow so it lies over the icon and can fade
+          // in. Opacity is the one thing reduced motion leaves alone, so this
+          // cross-fade improves that path rather than being suppressed on it.
+          <motion.img
+            src={shot}
+            alt=""
+            draggable={false}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: 0.16, ease: "easeOut" }}
+            className="absolute inset-0 h-full w-full object-contain"
+          />
+        )}
+
         {window.minimized && (
           <span className="absolute right-1.5 top-1.5 rounded bg-black/70 px-1.5 py-0.5 text-[10px] text-white/70">
             Minimized

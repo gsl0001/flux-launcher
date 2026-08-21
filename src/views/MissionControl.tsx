@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
 
+import Card from "../components/Card";
 import WindowTile, { exeName } from "../components/WindowTile";
 import { moveSelection, resolveSelection, type ArrowKey } from "../lib/gridNav";
 import { fuzzy } from "../lib/fuzzy";
@@ -18,15 +19,28 @@ import { useMotion } from "../lib/MotionProvider";
  * otherwise stall on the captures before showing anything at all.
  */
 
-/** Wide enough to recognise a window, small enough to encode quickly. */
-const THUMB_WIDTH = 400;
+/** Wide enough to recognise a window, small enough to encode quickly.
+ *
+ *  480 rather than 400 because a tile is up to 360 CSS px wide and this display
+ *  is at 183% scaling: 400 was already being upscaled to a visibly soft image
+ *  before the tiles were capped, and worse when they were ~483px each. */
+const THUMB_WIDTH = 480;
 
 /** How many captures are in flight at once. Each one is tens of milliseconds of
  *  another process's window being copied; all of them at once buys nothing and
  *  makes the first tile arrive later. */
 const CONCURRENCY = 4;
 
-const COLUMNS = 4;
+/** Tile width: never narrower than a window is recognisable at, never wider
+ *  than a 480px capture can fill without going soft. How many fit is the
+ *  screen's business, not a constant's — see `columns` below. */
+const TILE_MIN = 280;
+const TILE_MAX = 360;
+
+/** What the grid is assumed to be until it has been measured once, on the very
+ *  first paint. Only the accessibility row grouping and the arrow keys read it,
+ *  and both are corrected in the same frame. */
+const COLUMNS_FALLBACK = 4;
 
 interface MissionControlProps {
   onBack: () => void;
@@ -36,6 +50,9 @@ export function MissionControl({ onBack }: MissionControlProps) {
   const { section } = useMotion();
   const [windows, setWindows] = useState<ActiveApp[]>([]);
   const [shots, setShots] = useState<Map<number, string>>(new Map());
+  // The hwnds whose capture is queued or running. A tile with neither a shot nor
+  // a place in here has settled without one, and says so by sitting still.
+  const [pending, setPending] = useState<Set<number>>(new Set());
   const [query, setQuery] = useState("");
   // Whether the window list has come back at all, as opposed to having come back
   // empty. Without it "No open windows." is on screen for the third of a second
@@ -43,6 +60,8 @@ export function MissionControl({ onBack }: MissionControlProps) {
   const [loaded, setLoaded] = useState(false);
   // The selection is a window, not a position in the grid. See `resolveSelection`.
   const [selectedHwnd, setSelectedHwnd] = useState<number | null>(null);
+  // Measured, not chosen — the grid's track count is now the browser's answer.
+  const [columns, setColumns] = useState(COLUMNS_FALLBACK);
   const refreshKey = useRefresh();
   const visible = useVisibility();
 
@@ -76,6 +95,7 @@ export function MissionControl({ onBack }: MissionControlProps) {
   useEffect(() => {
     if (visible) return;
     setShots(new Map());
+    setPending(new Set());
     setWindows([]);
     setQuery("");
     setSelectedHwnd(null);
@@ -94,7 +114,17 @@ export function MissionControl({ onBack }: MissionControlProps) {
     let live = true;
     setShots(new Map());
     const targets = windows.filter((w) => !w.minimized).map((w) => w.hwnd);
+    // Every target is pending before a single worker starts, so no tile spends
+    // its first frame claiming to have settled.
+    setPending(new Set(targets));
     let cursor = 0;
+
+    const settle = (hwnd: number) =>
+      setPending((prev) => {
+        const next = new Set(prev);
+        next.delete(hwnd);
+        return next;
+      });
 
     // ponytail: a hung window parks its worker for the rest of the showing —
     // `captureWindow` has no deadline, so three quarters of the grid fills in
@@ -114,6 +144,10 @@ export function MissionControl({ onBack }: MissionControlProps) {
           // A window that closed mid-capture is ordinary too, and routine while
           // the grid fills in. Never left to reject unhandled.
           console.error("flux: capture failed", e);
+        } finally {
+          // Settled either way: a failed capture is as final as a blank one, and
+          // a tile that kept pulsing after it would be the same lie in reverse.
+          if (live) settle(hwnd);
         }
       }
     };
@@ -143,11 +177,51 @@ export function MissionControl({ onBack }: MissionControlProps) {
   // containing `row`s containing `gridcell`s costs nothing on screen.
   const rows = useMemo(() => {
     const out: ActiveApp[][] = [];
-    for (let i = 0; i < shown.length; i += COLUMNS) out.push(shown.slice(i, i + COLUMNS));
+    for (let i = 0; i < shown.length; i += columns) out.push(shown.slice(i, i + columns));
     return out;
-  }, [shown]);
+  }, [shown, columns]);
 
   const gridRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  /**
+   * How many columns the grid actually rendered.
+   *
+   * The track count is the browser's answer now, not ours — `auto-fit` decides
+   * it from the width — and two things downstream have to agree with it or the
+   * view breaks in ways nothing would catch: `moveSelection` needs the real
+   * column count or Down jumps the wrong distance, and the `row` grouping above
+   * would describe a shape the screen reader's user is not looking at.
+   *
+   * Read back off `getComputedStyle` rather than recomputed from the width,
+   * because gaps, padding and the scrollbar are all in the browser's arithmetic
+   * and none of them are in ours. Collapsed `auto-fit` tracks report `0px`, and
+   * dropping them is what makes this the number of columns in *use* — six
+   * windows in a grid eight tracks wide is a six-column grid, and Down from the
+   * first tile should stay put.
+   */
+  const measure = useCallback(() => {
+    const grid = gridRef.current;
+    if (!grid) return;
+    const tracks = getComputedStyle(grid)
+      .gridTemplateColumns.split(" ")
+      .filter((t) => parseFloat(t) > 0);
+    setColumns(Math.max(1, tracks.length));
+  }, []);
+
+  useEffect(() => {
+    const grid = gridRef.current;
+    if (!grid) return;
+    measure();
+    // The window is full-screen and does not resize in normal use, but the
+    // display can change scaling underneath it and a second monitor can arrive.
+    const observer = new ResizeObserver(measure);
+    observer.observe(grid);
+    return () => observer.disconnect();
+    // `shown.length` because `auto-fit` collapses the tracks nothing is in: the
+    // grid's own width never changes when the filter drops half the windows, so
+    // a ResizeObserver alone would never hear about it.
+  }, [measure, shown.length]);
 
   /**
    * The selection and the keyboard focus are one cursor, not two.
@@ -162,6 +236,13 @@ export function MissionControl({ onBack }: MissionControlProps) {
    * `focus()` scroll: `nearest` does nothing at all when the tile is already
    * fully visible, which matters because the pointer moves this cursor too and a
    * grid that shifted under the mouse would be unusable.
+   *
+   * The filter input is the one thing this will not take focus from, and it has
+   * to be: pulling focus onto a tile on the keystroke that filtered the grid
+   * would make the field impossible to type a second character into. While it
+   * holds focus the cursor is still one thing — the input carries it as
+   * `aria-activedescendant`, and the scroll below still happens — so the arrow
+   * keys reach a tile below the fold exactly as they did before.
    */
   useEffect(() => {
     if (activeHwnd === null) return;
@@ -169,7 +250,7 @@ export function MissionControl({ onBack }: MissionControlProps) {
       `[data-flux-tile="${activeHwnd}"]`,
     );
     if (!tile) return;
-    tile.focus({ preventScroll: true });
+    if (document.activeElement !== inputRef.current) tile.focus({ preventScroll: true });
     tile.scrollIntoView({ block: "nearest" });
     // `rows` is a dependency because a filter keystroke that changes which
     // window leads a row remounts that row's tiles. The held window can survive
@@ -177,6 +258,13 @@ export function MissionControl({ onBack }: MissionControlProps) {
     // two cursors again. Re-asserting is free: `focus()` on an already-focused
     // element fires nothing, and `nearest` no-ops when the tile is on screen.
   }, [activeHwnd, rows]);
+
+  // Declared after the effect above so it wins the first commit: on a showing
+  // the filter is where the keyboard should land, and the tile effect steps
+  // aside for it from then on.
+  useEffect(() => {
+    inputRef.current?.focus();
+  }, [refreshKey]);
 
   const focus = useCallback(
     async (target: ActiveApp) => {
@@ -201,13 +289,15 @@ export function MissionControl({ onBack }: MissionControlProps) {
   const activate = useCallback((target: ActiveApp) => void focus(target), [focus]);
 
   // Read by the keyboard listener, which is registered once and so must not
-  // close over a render-old list, selection or query.
+  // close over a render-old list, selection, query or column count.
   const selectedRef = useRef(selectedHwnd);
   selectedRef.current = selectedHwnd;
   const shownRef = useRef(shown);
   shownRef.current = shown;
   const queryRef = useRef(query);
   queryRef.current = query;
+  const columnsRef = useRef(columns);
+  columnsRef.current = columns;
 
   /**
    * The grid's keyboard, live only while the grid is on screen.
@@ -216,6 +306,12 @@ export function MissionControl({ onBack }: MissionControlProps) {
    * outlived this branch would eat every keystroke the launcher's search bar is
    * waiting for. Capture phase because Esc has to be decided before App's
    * bubble-phase dismissal sees it — same reason as Overlay's add-mode Esc.
+   *
+   * Only three keys now. The filter used to be assembled here out of raw
+   * `keydown` — character by character, Backspace included — because there was
+   * no field to type into; there is one now, and a real `<input>` does all of
+   * that better than this ever could, IME and dead keys and AltGr and all.
+   * What is left is what belongs to the grid rather than to the text.
    */
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -227,34 +323,35 @@ export function MissionControl({ onBack }: MissionControlProps) {
       const list = shownRef.current;
       const at = () => resolveSelection(list.map((w) => w.hwnd), selectedRef.current);
 
-      const el = e.target instanceof HTMLElement ? e.target : null;
-      // A tile is this grid's own cursor, not chrome. The keys below act on the
-      // selection, which the focused tile *is*, so letting the browser press it
-      // as well would activate it twice.
-      const onTile = el?.closest("[data-flux-tile]") != null;
-      // Anything else focusable owns the keys that press or edit it — without
-      // this, tabbing to "Back to launcher" and hitting Enter would switch to
-      // the selected *window* instead. There is no text field in this view yet;
-      // when one arrives, every keystroke would otherwise land in it and in the
-      // filter both.
-      const onControl =
-        !onTile && el?.closest("button, input, textarea, [contenteditable]") != null;
-
       if (e.key.startsWith("Arrow") && list.length > 0) {
+        // Unconditional, and that is the point: the arrows move the grid from
+        // wherever focus happens to be, including from inside the filter, which
+        // is where it usually is. `preventDefault` is what stops the input
+        // swallowing them into caret movement.
         e.preventDefault();
         const next = moveSelection(
           at(),
-          { count: list.length, columns: COLUMNS },
+          { count: list.length, columns: columnsRef.current },
           e.key as ArrowKey,
         );
         setSelectedHwnd(list[next].hwnd);
         return;
       }
       if (e.key === "Enter") {
+        const el = e.target instanceof HTMLElement ? e.target : null;
+        // A tile is this grid's own cursor, not chrome, and so is the filter:
+        // Enter in either means "switch to the selected window". Any other
+        // focusable owns the key that presses it — without this, tabbing to
+        // "Back to launcher" and pressing Enter would switch windows instead of
+        // going back. On a tile the `preventDefault` below is also what stops
+        // the browser pressing it natively underneath, activating it twice.
+        const onControl =
+          el !== inputRef.current &&
+          el?.closest("[data-flux-tile]") == null &&
+          el?.closest("button, input, textarea, [contenteditable]") != null;
         if (onControl) return;
         const target = list[at()];
         if (target) {
-          // Also what stops the focused tile activating natively underneath.
           e.preventDefault();
           void focus(target);
         }
@@ -263,33 +360,14 @@ export function MissionControl({ onBack }: MissionControlProps) {
       if (e.key === "Escape") {
         // Two-stage, the way the launcher's search box behaves: clear what you
         // typed first, leave only when there is nothing left to clear. With an
-        // empty filter the key falls through to App, which hides.
+        // empty filter the key falls through to App, which hides. Handled here
+        // rather than on the input so it works with focus on a tile too, which
+        // is where Tab and a click both leave it.
         if (queryRef.current) {
           e.stopPropagation();
           setQuery("");
+          inputRef.current?.focus();
         }
-        return;
-      }
-      // Everything below edits the filter, so a focused control gets first
-      // refusal on all of it — not just on Enter and Space. Backspace typed
-      // while "Back to launcher" has focus should not quietly eat a filter
-      // character, and a text field added here later must not see every
-      // keystroke twice.
-      if (onControl) return;
-      if (e.key === "Backspace") {
-        setQuery((prev) => prev.slice(0, -1));
-        return;
-      }
-      // AltGr is Ctrl+Alt on Windows, so a plain `!ctrlKey && !altKey` test
-      // silently drops `@` and `€` on German and Polish layouts. Both modifiers
-      // together is a character; one of them on its own is a shortcut.
-      const altGraph = e.getModifierState("AltGraph") || (e.ctrlKey && e.altKey);
-      const shortcut = e.metaKey || (!altGraph && (e.ctrlKey || e.altKey));
-      if (e.key.length === 1 && !shortcut) {
-        // Space scrolls the grid, and it is a perfectly ordinary character to
-        // want in a window title.
-        e.preventDefault();
-        setQuery((prev) => prev + e.key);
       }
     };
 
@@ -298,31 +376,67 @@ export function MissionControl({ onBack }: MissionControlProps) {
   }, [focus]);
 
   return (
-    <motion.div variants={section} className="flex h-full w-full flex-col gap-4 p-10">
-      <header data-flux-surface="" className="flex items-baseline gap-3">
-        <h2 className="text-lg font-medium text-white/90">Mission Control</h2>
-        <span className="text-xs text-white/40">
+    <motion.div variants={section} className="flex h-full w-full flex-col gap-4 p-6">
+      <header data-flux-surface="" className="flex items-center gap-4">
+        <h2 className="shrink-0 text-lg font-medium text-white/90">Mission Control</h2>
+
+        {/* A real field, with a caret and a placeholder, because the grid is
+            typeable and nothing else on screen says so. It used to be a 10px
+            grey chip beside the count, built out of raw keystrokes: a stray
+            key dropped most of the desktop and left that chip to explain it.
+            A live region is no longer needed alongside it — the input is its
+            own accessible name and value — but the count below is one, so the
+            result of typing is spoken rather than only shown. */}
+        <div className="relative w-64 min-w-0 shrink">
+          <input
+            ref={inputRef}
+            type="text"
+            // Not a combobox: there is no popup and no list of options, just a
+            // grid that shrinks. `aria-activedescendant` alone is what keeps the
+            // selected tile spoken while the field holds focus and the arrows
+            // move the ring somewhere else on screen.
+            aria-label="Filter windows"
+            aria-controls="flux-mission-grid"
+            aria-activedescendant={activeHwnd === null ? undefined : `flux-tile-${activeHwnd}`}
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="Type to filter windows"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            className="h-9 w-full rounded-lg border border-white/10 bg-black/25 pl-3 pr-8 text-sm text-white placeholder:text-white/30 focus-visible:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          />
+          {query && (
+            <button
+              type="button"
+              // Focus goes back to the field rather than staying on a button
+              // that has just vanished, which would drop it to <body> and leave
+              // the next keystroke nowhere.
+              onClick={() => {
+                setQuery("");
+                inputRef.current?.focus();
+              }}
+              aria-label="Clear the filter"
+              className="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-white/40 transition hover:bg-white/10 hover:text-white/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            >
+              ×
+            </button>
+          )}
+        </div>
+
+        <span role="status" aria-live="polite" className="shrink-0 text-xs text-white/40">
           {shown.length} {shown.length === 1 ? "window" : "windows"}
         </span>
-        {/* Always in the tree, empty or not: a live region announces changes to
-            its own contents, so one that appears along with the first keystroke
-            has nothing to announce. There is no visible input in this view, so
-            without this the filter is invisible to a screen reader — the grid
-            would simply lose most of its windows with no explanation. */}
-        <span role="status" aria-live="polite" className="text-xs">
-          {query && (
-            <span className="rounded bg-white/10 px-2 py-0.5 text-white/70">
-              <span className="sr-only">Filtering by </span>
-              {query}
-            </span>
-          )}
-        </span>
+
         <button
           type="button"
           onClick={onBack}
           data-flux-surface=""
           aria-label="Back to launcher"
-          className="ml-auto rounded-lg px-2 py-1 text-xs text-white/50 hover:text-white/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          // `ml-auto` rather than letting the field grow into the gap: a filter
+          // box as wide as a 4K screen is a worse target than a short one, and
+          // the way out of the view belongs at the far edge where it has always
+          // been.
+          className="ml-auto shrink-0 rounded-lg px-2 py-1 text-xs text-white/50 hover:text-white/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
         >
           Back to launcher
         </button>
@@ -332,17 +446,14 @@ export function MissionControl({ onBack }: MissionControlProps) {
         // Nothing at all until the list is in: an enumeration in flight is not
         // an empty desktop, and saying so for a third of a second every time
         // reads as a bug.
-        loaded && (
-          <p data-flux-surface="" className="text-sm text-white/40">
-            {windows.length === 0 ? "No open windows." : "No window matches that."}
-          </p>
-        )
+        loaded && <EmptyState query={query} />
       ) : (
         <div
           ref={gridRef}
+          id="flux-mission-grid"
           role="grid"
           aria-label="Open windows"
-          className="flux-scroll grid flex-1 content-start gap-4 overflow-y-auto pt-1"
+          className="flux-scroll grid flex-1 gap-4 overflow-y-auto pt-1"
           // `max-content` rather than `auto` or a `minmax()` floor, and the
           // difference is the whole reason this view is usable when full.
           //
@@ -360,9 +471,31 @@ export function MissionControl({ onBack }: MissionControlProps) {
           // simply its natural height, no free-space step involved: the tiles
           // stay 16:9 at any window count and the grid overflows and scrolls,
           // which is what it should have been doing all along.
+          //
+          // The columns, by contrast, are no longer ours to fix. Four of them
+          // with no cap made each tile ~483 CSS px at 4K — upscaled from a
+          // 400px capture and visibly soft — while six windows filled two rows
+          // and left the bottom 45% of the screen bare. A track range lets the
+          // screen decide how many fit and refuses to grow any of them past the
+          // width their capture can actually fill.
+          //
+          // `auto-fit` rather than `auto-fill`, because centring is the other
+          // half of this: `auto-fill` keeps the tracks nothing is in, at full
+          // width, so three windows would sit in a ten-track grid with no free
+          // space left to centre and would strand themselves at the left edge
+          // anyway. `auto-fit` collapses the empty ones, and what is left
+          // centres.
+          //
+          // `safe center` on both axes rather than plain `center`: safe
+          // alignment falls back to start the moment the content overflows its
+          // box, which is the difference between a full grid scrolling normally
+          // and one whose first row is centred off the top edge where no amount
+          // of scrolling reaches it.
           style={{
-            gridTemplateColumns: `repeat(${COLUMNS}, minmax(0, 1fr))`,
+            gridTemplateColumns: `repeat(auto-fit, minmax(${TILE_MIN}px, ${TILE_MAX}px))`,
             gridAutoRows: "max-content",
+            justifyContent: "safe center",
+            alignContent: "safe center",
           }}
         >
           {rows.map((row) => (
@@ -372,6 +505,7 @@ export function MissionControl({ onBack }: MissionControlProps) {
                   key={w.hwnd}
                   window={w}
                   shot={shots.get(w.hwnd) ?? null}
+                  pending={pending.has(w.hwnd)}
                   selected={w.hwnd === activeHwnd}
                   onFocus={activate}
                   onHover={select}
@@ -382,6 +516,61 @@ export function MissionControl({ onBack }: MissionControlProps) {
         </div>
       )}
     </motion.div>
+  );
+}
+
+/**
+ * What the grid area says when it has nothing to draw.
+ *
+ * It was one grey sentence in a flex column, which on a 4K screen is a line of
+ * 14px text alone against the desktop showing straight through — indistinguishable
+ * from the app having crashed, and a state a demo reaches by mistyping. A panel
+ * makes it look like an answer rather than a failure, and the recovery is spelled
+ * out in words because this view has no footer to document its Esc the way the
+ * launcher does.
+ */
+function EmptyState({ query }: { query: string }) {
+  const filtered = query.trim().length > 0;
+
+  return (
+    <div className="flex flex-1 items-center justify-center">
+      <Card className="max-w-sm text-center">
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.25"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className="mx-auto mb-3 h-8 w-8 text-white/25"
+        >
+          <rect x="3" y="4" width="18" height="16" rx="2" />
+          <path d="M3 9h18" />
+          {filtered && <path d="M9 13.5h6" />}
+        </svg>
+
+        <h3 className="text-sm font-medium text-white/80">
+          {filtered ? (
+            <>
+              No window matches{" "}
+              {/* The word they typed, given back to them: the difference between
+                  "nothing matched" and "nothing matched *this*" is whether the
+                  user knows a filter is on at all. */}
+              <span className="text-white">{query.trim()}</span>
+            </>
+          ) : (
+            "Nothing is open yet"
+          )}
+        </h3>
+
+        <p className="mt-1.5 text-sm text-white/40">
+          {filtered
+            ? "Press Esc to clear the filter and see every open window."
+            : "Mission Control shows every open window. Open something, or head back to the launcher."}
+        </p>
+      </Card>
+    </div>
   );
 }
 
