@@ -14,6 +14,14 @@ interface Tile {
   name: string;
   icon: string | null;
   app: AppEntry | null;
+  /**
+   * Whether the pin is known not to be installed, which is a narrower thing than
+   * `app === null`: an index that has not come back yet resolves nothing, and
+   * calling every pin missing for the length of the Start Menu scan — greyed
+   * out, shortcut dead, click opening the unpin menu — was the first thing a
+   * user saw on every single showing.
+   */
+  missing: boolean;
 }
 
 /**
@@ -31,6 +39,8 @@ const basename = (path: string) => {
 
 interface PinnedGridProps {
   apps: AppEntry[];
+  /** True while the app index is still being read; see `Tile.missing`. */
+  indexing: boolean;
   pins: string[];
   /** Persists through useConfig; rejected writes roll the UI back there. */
   onPinsChange: (pins: string[]) => void;
@@ -41,6 +51,7 @@ interface PinnedGridProps {
 
 export function PinnedGrid({
   apps,
+  indexing,
   pins,
   onPinsChange,
   addMode,
@@ -58,9 +69,17 @@ export function PinnedGrid({
     () =>
       pins.map((path) => {
         const app = byPath.get(path) ?? null;
-        return { path, app, name: app?.name ?? basename(path), icon: app?.icon ?? null };
+        return {
+          path,
+          app,
+          // `basename` was written for pins the index had dropped; mid-scan it
+          // is also a perfectly good name for a pin the index has not reached.
+          name: app?.name ?? basename(path),
+          icon: app?.icon ?? null,
+          missing: app === null && !indexing,
+        };
       }),
-    [pins, byPath],
+    [pins, byPath, indexing],
   );
 
   const launch = useCallback(async (path: string) => {
@@ -92,7 +111,11 @@ export function PinnedGrid({
       if (!digit) return;
 
       const tile = tiles[Number(digit) - 1];
-      if (!tile?.app) return; // an unresolved pin has nothing to launch
+      // A pin that is known to be gone has nothing to launch. One the index has
+      // simply not reached yet does: launching is by path, and the path is what
+      // the config stores, so the shortcut works from the first frame rather
+      // than doing nothing for the length of the scan.
+      if (!tile || tile.missing) return;
       e.preventDefault();
       void launch(tile.path);
     };
@@ -183,14 +206,14 @@ export function PinnedGrid({
               }}
               // Not `disabled`: a disabled button swallows contextmenu, and the
               // popover is the only way to unpin something that went missing.
-              aria-disabled={!tile.app}
-              title={tile.app && index < 9 ? `${tile.name} (Alt+${index + 1})` : undefined}
+              aria-disabled={tile.missing}
+              title={!tile.missing && index < 9 ? `${tile.name} (Alt+${index + 1})` : undefined}
               aria-label={
-                tile.app
-                  ? `Launch ${tile.name}${index < 9 ? `, Alt+${index + 1}` : ""}`
-                  : `${tile.name} — no longer installed, open pin options`
+                tile.missing
+                  ? `${tile.name} — no longer installed, open pin options`
+                  : `Launch ${tile.name}${index < 9 ? `, Alt+${index + 1}` : ""}`
               }
-              onClick={() => (tile.app ? void launch(tile.path) : setMenuAt(index))}
+              onClick={() => (tile.missing ? setMenuAt(index) : void launch(tile.path))}
               onContextMenu={(e) => {
                 e.preventDefault();
                 setMenuAt(index);
@@ -200,7 +223,7 @@ export function PinnedGrid({
               // that one includes `transform`, which would put a CSS easing on
               // top of the hover lift framer is already animating.
               className={`relative flex aspect-square w-full flex-col items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/5 p-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
-                tile.app ? "hover:border-white/20 hover:bg-white/10" : "opacity-40"
+                tile.missing ? "opacity-40" : "hover:border-white/20 hover:bg-white/10"
               }`}
             >
               {/* Inside the button rather than beside it, so the badge lifts
@@ -217,7 +240,7 @@ export function PinnedGrid({
               <span className="w-full truncate text-center text-[11px] text-white/70">
                 {tile.name}
               </span>
-              {!tile.app && <span className="text-[9px] uppercase text-white/40">missing</span>}
+              {tile.missing && <span className="text-[9px] uppercase text-white/40">missing</span>}
             </motion.button>
 
             {menuAt === index && (

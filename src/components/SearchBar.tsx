@@ -28,6 +28,9 @@ interface SearchBarProps {
   recents: RecentFile[];
   /** Launch history from `get_usage`; `{}` ranks by match score alone. */
   usage: Usage;
+  /** True while the app index is still being read, so an empty result pool is
+   *  "not yet" rather than "nothing" — see `buildResults`. */
+  indexing: boolean;
   query: string;
   onQueryChange: (query: string) => void;
   /** While true, picking an app pins it instead of launching it. */
@@ -42,6 +45,7 @@ export function SearchBar({
   apps,
   recents,
   usage,
+  indexing,
   query,
   onQueryChange,
   addMode,
@@ -94,11 +98,12 @@ export function SearchBar({
         tools,
         usage,
         addMode,
+        indexing,
         now: Date.now(),
         launchApp,
         openPath,
       }),
-    [query, apps, recents, tools, addMode, usage],
+    [query, apps, recents, tools, addMode, indexing, usage],
   );
 
   // A shrinking result list must not leave the highlight past the end, where
@@ -106,6 +111,10 @@ export function SearchBar({
   useEffect(() => setActive(0), [query, addMode]);
 
   const pick = async (result: Result) => {
+    // "Indexing apps…" is a status line that happens to be shaped like a row.
+    // Falling through would clear the query the user is waiting on an answer to
+    // and then hide the overlay on a `run` that does nothing.
+    if (result.hint) return;
     if (addMode) {
       // Pinning is not launching, so it must not colour the ranking.
       if (result.pinPath) onPin(result.pinPath);
@@ -214,6 +223,9 @@ export function SearchBar({
                 <button
                   type="button"
                   tabIndex={-1}
+                  // Both lines truncate, and for two files deep in the same tree
+                  // the truncated part is the only part that tells them apart.
+                  title={result.title ?? result.name}
                   // mousedown would blur the input before the click lands, and
                   // the bar losing focus mid-launch reads as the overlay
                   // glitching.

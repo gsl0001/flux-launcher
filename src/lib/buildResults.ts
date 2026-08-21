@@ -7,15 +7,36 @@ export interface Result {
   key: string;
   kind: "app" | "file" | "tool";
   name: string;
-  /** Dim second line: a path for apps and files, a category for tools. */
+  /** Dim second line: a containing folder for apps and files, a category for
+   *  tools. Never the full path — the row above it already names the file, so a
+   *  full path is mostly a longer copy of it, and the truncation then hides the
+   *  one part that tells two deep paths apart. */
   detail: string;
+  /** Tooltip: the full path the `detail` line abbreviates. Tools have none. */
+  title?: string;
   icon: string | null;
   /** Set on apps only — the value stored in `config.pins`. */
   pinPath?: string;
   run: () => void | Promise<void>;
   /** Flux Settings swaps the view instead of launching, so the overlay stays. */
   keepOpen?: boolean;
+  /** A status row, not an action: picking it must do nothing at all. */
+  hint?: boolean;
 }
+
+/**
+ * "D:\vids\gola\mini-ready\foo.m4v" → "D:\vids\gola\mini-ready".
+ *
+ * A path with no separator — a Store app's AUMID — is its own answer, and a file
+ * sitting in a drive root keeps the trailing slash so it reads as "C:\" and not
+ * as the drive letter on its own.
+ */
+export const dirname = (path: string) => {
+  const cut = Math.max(path.lastIndexOf("\\"), path.lastIndexOf("/"));
+  if (cut <= 0) return path;
+  const dir = path.slice(0, cut);
+  return dir.endsWith(":") ? `${dir}\\` : dir;
+};
 
 /** How many rows survive into the dropdown. One pool, so one cap: per-kind
  *  limits would re-impose the grouping the frecency merge exists to remove. */
@@ -42,6 +63,24 @@ export const webSearch = (
   run: () => openPath(`https://www.google.com/search?q=${encodeURIComponent(query.trim())}`),
 });
 
+/**
+ * The stand-in for the web fallback while the Start Menu scan is still running.
+ *
+ * Without it the first few hundred milliseconds of every showing answer "chrome"
+ * with "Search the web for chrome" — an empty index matches nothing, so the
+ * fallback fires on a search that was never actually performed. This row says so
+ * instead, and it is inert: there is nothing to run yet.
+ */
+export const indexingRow = (): Result => ({
+  key: "indexing",
+  kind: "tool",
+  name: "Indexing apps…",
+  detail: "Reading the Start Menu",
+  icon: null,
+  hint: true,
+  run: () => {},
+});
+
 export interface BuildResultsInput {
   query: string;
   apps: AppEntry[];
@@ -52,6 +91,9 @@ export interface BuildResultsInput {
   usage: Usage;
   /** While true, only apps are offered — the only thing that can be pinned. */
   addMode: boolean;
+  /** True until the app index has come back. An index in flight is not an index
+   *  that matched nothing, so the fallbacks below must not treat it as one. */
+  indexing: boolean;
   now: number;
   /** Injected so this stays pure and testable without a Tauri bridge. */
   launchApp: (path: string) => void | Promise<void>;
@@ -73,6 +115,7 @@ export function buildResults({
   tools,
   usage,
   addMode,
+  indexing,
   now,
   launchApp,
   openPath,
@@ -86,7 +129,12 @@ export function buildResults({
       kind: "app",
       name: scored.item.name,
       // A packaged app's target is just its AUMID again, so it says nothing.
-      detail: scored.item.kind === "packaged" ? "Store app" : scored.item.target,
+      detail:
+        scored.item.kind === "packaged" ? "Store app" : dirname(scored.item.target),
+      title:
+        scored.item.kind === "packaged"
+          ? scored.item.name
+          : `${scored.item.name}\n${scored.item.target}`,
       icon: scored.item.icon,
       pinPath: scored.item.path,
       run: () => launchApp(scored.item.path),
@@ -96,8 +144,13 @@ export function buildResults({
   const rank = (rows: Scored<Result>[]) =>
     rankByFrecency(rows, (result) => result.key, usage, now).slice(0, LIMITS.total);
 
-  // Add-mode can only pin apps, so the other kinds would be dead rows.
-  if (addMode) return rank(appRows);
+  // Add-mode can only pin apps, so the other kinds would be dead rows. An empty
+  // list mid-scan reads as "you own no apps by that name", which is a lie.
+  if (addMode) {
+    const pinnable = rank(appRows);
+    if (pinnable.length === 0 && indexing) return [indexingRow()];
+    return pinnable;
+  }
 
   const toolRows = fuzzyScored(query, tools, (t) => t.name);
 
@@ -107,7 +160,8 @@ export function buildResults({
       key: `file:${scored.item.path}`,
       kind: "file",
       name: scored.item.name,
-      detail: scored.item.path,
+      detail: dirname(scored.item.path),
+      title: `${scored.item.name}\n${scored.item.path}`,
       icon: null,
       run: () => openPath(scored.item.path),
     },
@@ -116,7 +170,11 @@ export function buildResults({
   const merged = rank([...appRows, ...toolRows, ...fileRows]);
 
   // Only when nothing else matched: a permanent row at the bottom of every
-  // result list would be clutter, and this is a fallback, not a feature.
-  if (merged.length === 0) return [webSearch(query, openPath)];
+  // result list would be clutter, and this is a fallback, not a feature. And
+  // only once the index has genuinely answered — offering the web while the
+  // scan is still running sends people off to Google for an app they have.
+  if (merged.length === 0) {
+    return [indexing ? indexingRow() : webSearch(query, openPath)];
+  }
   return merged;
 }

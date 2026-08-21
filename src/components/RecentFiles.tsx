@@ -3,6 +3,7 @@ import { useState } from "react";
 import AppIcon from "./AppIcon";
 import Card from "./Card";
 import hide from "../lib/hide";
+import { dirname } from "../lib/buildResults";
 import { openPath, type RecentFile } from "../lib/commands";
 
 const MINUTE = 60_000;
@@ -25,7 +26,33 @@ function timeAgo(ms: number): string {
 const COLLAPSED = 5;
 const EXPANDED = 20;
 
-export function RecentFiles({ files }: { files: RecentFile[] }) {
+/**
+ * The card while the scan is in flight.
+ *
+ * Rows rather than nothing at all, unlike MissionControl's blank: the card's
+ * height is fixed by the layout either way, so an empty one is a hole that the
+ * files then drop into, while these are already the right shape and say
+ * "coming". Decorative — the list they stand in for is announced when it lands.
+ */
+function Skeleton() {
+  return (
+    <ul aria-hidden="true" className="flex flex-col gap-1">
+      {Array.from({ length: COLLAPSED }, (_, i) => (
+        <li key={i} className="h-[42px] animate-pulse rounded-lg bg-white/5" />
+      ))}
+    </ul>
+  );
+}
+
+interface RecentFilesProps {
+  files: RecentFile[];
+  /** Whether the scan has come back at all, as opposed to having come back
+   *  empty. Without it "No recent files." is on screen for the length of every
+   *  scan, on every showing — the same trap MissionControl's `loaded` avoids. */
+  loaded: boolean;
+}
+
+export function RecentFiles({ files, loaded }: RecentFilesProps) {
   const [expanded, setExpanded] = useState(false);
 
   const open = async (path: string) => {
@@ -60,7 +87,7 @@ export function RecentFiles({ files }: { files: RecentFile[] }) {
       }
     >
       {shown.length === 0 ? (
-        <p className="text-xs text-white/30">No recent files.</p>
+        loaded ? <p className="text-xs text-white/30">No recent files.</p> : <Skeleton />
       ) : (
         <ul className="flux-scroll flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
           {shown.map((file) => (
@@ -68,12 +95,20 @@ export function RecentFiles({ files }: { files: RecentFile[] }) {
               <button
                 type="button"
                 onClick={() => void open(file.path)}
+                // Both lines truncate, and the full path is the only thing that
+                // tells two files with the same name in different trees apart.
+                title={`${file.name}\n${file.path}`}
                 className="flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left transition hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
               >
                 <AppIcon name={file.name} icon={null} size={28} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm text-white/85">{file.name}</span>
-                  <span className="block truncate text-xs text-white/30">{file.path}</span>
+                  {/* The folder, not the path: the path ends in the name on the
+                      line above, so it was mostly a longer copy of it — and the
+                      truncation hid the part that was not. */}
+                  <span className="block truncate text-xs text-white/30">
+                    {dirname(file.path)}
+                  </span>
                 </span>
                 <span className="shrink-0 text-xs text-white/30">{timeAgo(file.last_used_ms)}</span>
               </button>

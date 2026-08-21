@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { buildResults, LIMITS, type Result } from "./buildResults";
+import { buildResults, dirname, LIMITS, type Result } from "./buildResults";
 import type { Usage } from "./frecency";
 import type { AppEntry, RecentFile } from "./commands";
 
@@ -38,6 +38,7 @@ const build = (over: Partial<Parameters<typeof buildResults>[0]> = {}) =>
     tools: [],
     usage: {},
     addMode: false,
+    indexing: false,
     now: NOW,
     launchApp: () => {},
     openPath: () => {},
@@ -91,6 +92,53 @@ describe("buildResults", () => {
 
     const something = build({ query: "note", apps: [app("Notepad")] });
     expect(something.map((r) => r.key)).not.toContain("web");
+  });
+
+  it("says it is still indexing rather than offering the web mid-scan", () => {
+    // The bug: typing "chrome" in the first frames of a showing hit an index
+    // that was still empty, and the fallback then offered to google an app the
+    // user has installed.
+    const results = build({ query: "chrome", indexing: true });
+
+    expect(results.map((r) => r.key)).toEqual(["indexing"]);
+    expect(results[0].hint).toBe(true);
+  });
+
+  it("keeps the rows it can already answer with while indexing", () => {
+    // Only the fallback is held back: a recent file or a tool that matches is a
+    // real answer whatever the app scan is doing.
+    const results = build({
+      query: "notes",
+      indexing: true,
+      recents: [file("budget notes.md")],
+    });
+
+    expect(results.map((r) => r.key)).toEqual(["file:C:\\Docs\\budget notes.md"]);
+  });
+
+  it("falls back to the web once the index has genuinely matched nothing", () => {
+    expect(build({ query: "zzzqqq", indexing: false }).map((r) => r.key)).toEqual(["web"]);
+  });
+
+  it("offers the indexing row in add-mode too, where the web never applies", () => {
+    expect(build({ query: "chrome", addMode: true, indexing: true }).map((r) => r.key)).toEqual([
+      "indexing",
+    ]);
+    expect(build({ query: "chrome", addMode: true, indexing: false })).toEqual([]);
+  });
+
+  it("shows the containing folder, not a second copy of the name", () => {
+    const [row] = build({ query: "gola", recents: [file("gola.m4v", "D:\\vids\\mini\\gola.m4v")] });
+
+    expect(row.detail).toBe("D:\\vids\\mini");
+    expect(row.title).toBe("gola.m4v\nD:\\vids\\mini\\gola.m4v");
+  });
+
+  it("keeps the drive root readable and leaves a separatorless path alone", () => {
+    expect(dirname("C:\\notes.txt")).toBe("C:\\");
+    expect(dirname("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App")).toBe(
+      "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App",
+    );
   });
 
   it("percent-encodes the whole multi-word query into the fallback URL", () => {

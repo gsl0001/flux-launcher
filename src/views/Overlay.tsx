@@ -143,7 +143,15 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
   const { section } = useMotion();
   const [version, setVersion] = useState("");
   const [apps, setApps] = useState<AppEntry[]>([]);
+  // Whether each list has come back at all, as opposed to having come back
+  // empty — the same distinction MissionControl draws for its window list. An
+  // index in flight is not an index without your apps in it, and every consumer
+  // below drew the wrong conclusion from the empty array: the pinned grid called
+  // nine installed apps "missing" and the search bar offered the web instead of
+  // Chrome, for the few hundred milliseconds the Start Menu scan takes.
+  const [indexing, setIndexing] = useState(true);
   const [recents, setRecents] = useState<RecentFile[]>([]);
+  const [recentsLoaded, setRecentsLoaded] = useState(false);
   const [usage, setUsage] = useState<Usage>({});
   const [activeApps, setActiveApps] = useState<ActiveApp[]>([]);
   const [query, setQuery] = useState("");
@@ -161,13 +169,32 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
     // Both lists are cheap to re-read and stale ones are worse than a blank
     // frame: a launcher that offers an app you uninstalled is a dead end.
     let live = true;
+    setIndexing(true);
+    setRecentsLoaded(false);
+    // A rejected scan clears the flag too. The flag means "still waiting", and a
+    // failed index is not waiting — leaving it set would mean a pin that really
+    // did go missing was never allowed to say so.
     indexApps().then(
-      (list) => live && setApps(list),
-      (e) => console.error("flux: app index failed", e),
+      (list) => {
+        if (!live) return;
+        setApps(list);
+        setIndexing(false);
+      },
+      (e) => {
+        console.error("flux: app index failed", e);
+        if (live) setIndexing(false);
+      },
     );
     getRecentFiles().then(
-      (list) => live && setRecents(list),
-      (e) => console.error("flux: recent files failed", e),
+      (list) => {
+        if (!live) return;
+        setRecents(list);
+        setRecentsLoaded(true);
+      },
+      (e) => {
+        console.error("flux: recent files failed", e);
+        if (live) setRecentsLoaded(true);
+      },
     );
     // Re-read per showing so a launch from the last showing already counts.
     // Failing leaves `{}`, which ranks by match score alone — the old order.
@@ -277,6 +304,7 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
                 apps={apps}
                 recents={recents}
                 usage={usage}
+                indexing={indexing}
                 query={query}
                 onQueryChange={setQuery}
                 addMode={addMode}
@@ -291,6 +319,7 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
             <motion.div variants={section} className="relative z-20 shrink-0">
               <PinnedGrid
                 apps={apps}
+                indexing={indexing}
                 pins={config.pins}
                 onPinsChange={setPins}
                 addMode={addMode}
@@ -299,7 +328,7 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
             </motion.div>
 
             <motion.div variants={section} className="flex min-h-0 flex-1 flex-col">
-              <RecentFiles files={recents} />
+              <RecentFiles files={recents} loaded={recentsLoaded} />
             </motion.div>
           </div>
         </div>
