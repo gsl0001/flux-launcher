@@ -34,7 +34,7 @@ Subagent shells may not have cargo on PATH — prepend %USERPROFILE%\.cargo\bin.
 
 - [x] 1 Scaffold (df2a365 + review fixes 1a93776; both reviews approved)
 - [x] 2 config.rs (3df1d33 + a00a8bc; atomic save, load->Result. NOTE for Task 8: invoke("get_config") can reject — surface the error, do NOT fall back to defaults in UI or the overwrite risk returns)
-- [ ] 3 apps.rs
+- [x] 3 apps.rs (12b90f5 + cc5b30e; 119 apps indexed; launch_command_line rejects `"` and `%`)
 - [ ] 4 recent.rs
 - [ ] 5 stats.rs
 - [ ] 6 actions.rs
