@@ -97,17 +97,25 @@ fn back_up_corrupt(path: &Path) {
     }
 }
 
+/// Writes `bytes` to `path` without ever leaving a half-written file there.
+///
+/// The write lands on a temp file first and is renamed into place, because a
+/// process that dies mid-write would otherwise truncate the real one — and the
+/// next read would treat that as corruption and move it aside.
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("could not create {parent:?}: {e}"))?;
+    }
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, bytes).map_err(|e| format!("could not write {tmp:?}: {e}"))?;
+    std::fs::rename(&tmp, path).map_err(|e| format!("could not replace {path:?}: {e}"))
+}
+
 /// Writes via a temp file and renames over the target, so an interrupted write
 /// cannot leave a truncated config behind.
 pub fn save(path: &Path, cfg: &FluxConfig) -> Result<(), String> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
     let json = serde_json::to_string_pretty(cfg).map_err(|e| e.to_string())?;
-
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, json).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, path).map_err(|e| e.to_string())
+    write_atomic(path, json.as_bytes())
 }
 
 /// Where the config lives. Also read at startup by `lib.rs`, which needs the

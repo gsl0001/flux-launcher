@@ -4,6 +4,7 @@ mod config;
 mod recent;
 mod stats;
 mod thumbs;
+mod usage;
 mod windows_list;
 
 use std::sync::Mutex;
@@ -409,6 +410,8 @@ pub fn run() {
             windows_list::get_active_apps,
             windows_list::focus_window,
             thumbs::capture_window,
+            usage::get_usage,
+            usage::record_launch,
             set_hotkey,
             get_hotkey_status
         ])
