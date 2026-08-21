@@ -134,11 +134,17 @@ struct HotkeyState(Mutex<Hotkeys>);
 /// handler would drop every keypress from then on and `set_hotkey` would fail for
 /// the rest of the session, so the user could not even rebind their way out.
 ///
-/// Not for the main thread once the app is up: `set_hotkey` holds this across
-/// `register`, which blocks until the main thread runs the registration, so a
-/// main-thread caller blocking on the lock would deadlock the pair. The plugin
-/// handler uses `try_lock` for exactly that reason. `setup` is the exception, and
-/// only because it runs before any command can be invoked.
+/// Every caller blocks on it, and none of them ever waits. `setup`, `set_hotkey`
+/// and the plugin handler all run on the main thread — a synchronous
+/// `#[tauri::command]` is called inline from the IPC handler, which WebView2
+/// raises on the thread that created it — and `WM_HOTKEY` is *posted*, so the
+/// handler only runs when the event loop pumps it, never re-entrantly inside a
+/// rebind. One thread cannot contend with itself.
+///
+/// Keep the critical sections short anyway, for the reasons on `request_view`:
+/// the plugin holds its own registry lock across the handler, and the main thread
+/// is the message pump. That is a reason not to do slow work under this lock, not
+/// a reason to avoid taking it.
 fn lock_hotkeys(state: &Mutex<Hotkeys>) -> std::sync::MutexGuard<'_, Hotkeys> {
     state.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -324,20 +330,16 @@ pub fn run() {
                     let Some(state) = app.try_state::<HotkeyState>() else {
                         return;
                     };
-                    // `try_lock`, not a blocking take. This runs on the main
-                    // thread inside the hotkey window procedure, and `set_hotkey`
-                    // holds this lock on a command thread while it waits for the
-                    // main thread to do the registering — so blocking here would
-                    // deadlock the two against each other, permanently. Failing
-                    // to take it means a rebind is in flight this instant, and
-                    // dropping that keypress is the honest answer anyway.
-                    // Poisoning is stepped over for the reason on `lock_hotkeys`.
-                    let slot = match state.0.try_lock() {
-                        Ok(keys) => slot_for(&keys, shortcut),
-                        Err(std::sync::TryLockError::Poisoned(e)) => {
-                            slot_for(&e.into_inner(), shortcut)
-                        }
-                        Err(std::sync::TryLockError::WouldBlock) => return,
+                    // Copied out and the guard dropped before `request_view` runs.
+                    // Not for fear of deadlock — this and `set_hotkey` are both on
+                    // the main thread and `WM_HOTKEY` is posted rather than sent,
+                    // so they cannot interleave and this lock is never contended —
+                    // but because the plugin holds its registry lock across this
+                    // whole call and the main thread is the message pump. Short is
+                    // the habit worth keeping; see `request_view`.
+                    let slot = {
+                        let keys = lock_hotkeys(&state.0);
+                        slot_for(&keys, shortcut)
                     };
                     let view = match slot {
                         Some(Slot::Launcher) => VIEW_OVERLAY,

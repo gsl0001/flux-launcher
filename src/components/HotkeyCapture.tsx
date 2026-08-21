@@ -126,7 +126,7 @@ export function HotkeyCapture({ slot, label, hint, hotkey, onCommit }: HotkeyCap
           ? { tone: "ok", text: `The ${label} is now ${formatHotkey(next)}.` }
           : {
               tone: "error",
-              text: `${formatHotkey(next)} is active but could not be saved; it will revert on restart.`,
+              text: `${formatHotkey(next)} is active as the ${label} but could not be saved; it will revert on restart.`,
             },
       );
     },
