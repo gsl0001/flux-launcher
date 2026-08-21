@@ -1,3 +1,4 @@
+mod actions;
 mod apps;
 mod config;
 mod recent;
@@ -58,7 +59,11 @@ pub fn run() {
             apps::launch_app,
             recent::get_recent_files,
             recent::open_path,
-            stats::get_stats
+            stats::get_stats,
+            actions::run_action,
+            actions::get_audio_state,
+            actions::set_volume,
+            actions::toggle_mic_mute
         ])
         .setup(|app| {
             // The CPU reading is a delta between two refreshes of the same probe,
