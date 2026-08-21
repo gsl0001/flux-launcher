@@ -47,12 +47,17 @@ export function Welcome() {
       </div>
       {/* h2, not h1: the wizard is a card inside the overlay window, not a
           document, so it starts the heading tree below the top level. */}
-      <h2 className="text-2xl font-semibold tracking-tight text-white/90">
+      <h2 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
         Launch. Switch. Control.
       </h2>
-      <p className="max-w-[26rem] text-sm text-white/50">
+      {/* No count in the copy. It used to promise "Four questions" directly
+          above a footer reading "Step 1 of 5", so the first thing the wizard
+          did was contradict itself; the progress line is already the place that
+          says how far there is to go, and it cannot fall out of step with
+          `STEPS`. */}
+      <p className="max-w-[26rem] text-sm text-[var(--text-secondary)]">
         Flux is one overlay for the apps you open, the workspaces you work in and the
-        switches you keep hunting for. Four questions and it is yours.
+        switches you keep hunting for. A few quick questions and it is yours.
       </p>
     </div>
   );
@@ -61,8 +66,8 @@ export function Welcome() {
 function Step({ title, lead, children }: { title: string; lead: string; children: ReactNode }) {
   return (
     <div className="py-2">
-      <h2 className="text-xl font-semibold tracking-tight text-white/90">{title}</h2>
-      <p className="mb-5 mt-1 text-sm text-white/50">{lead}</p>
+      <h2 className="text-xl font-semibold tracking-tight text-[var(--text-primary)]">{title}</h2>
+      <p className="mb-5 mt-1 text-sm text-[var(--text-secondary)]">{lead}</p>
       {children}
     </div>
   );
@@ -105,15 +110,19 @@ export function AppearanceStep({
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,15rem)] lg:items-start">
         <div className="flex min-w-0 flex-col gap-5">
           <div>
-            <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-white/40">
-              Accent
-            </h3>
+            <h3 className="flux-eyebrow mb-2">Accent</h3>
             <AccentSwatches value={accent} onChange={onAccent} />
           </div>
           <div>
-            <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-white/40">
-              Motion
-            </h3>
+            <h3 className="flux-eyebrow mb-2">Motion</h3>
+            {/* ponytail: the four preset tiles are laid out by `MotionPicker` in
+                `AppearancePickers.tsx` with `sm:grid-cols-4` — a *viewport*
+                breakpoint, which is always true inside this fixed-width card,
+                so the tiles were 4-up in a ~370px column and every multi-word
+                label wrapped. Widening the card buys the room, but the column
+                count should be container-relative (`@container`, or 2-up by
+                default with the 4-up reserved for Settings' wider pane) and
+                that file belongs to someone else this round. */}
             <MotionPicker value={motion} onChange={onMotion} />
           </div>
         </div>
@@ -150,7 +159,7 @@ export function HotkeyStep({
         hotkey={hotkey}
         onCommit={onCommit}
       />
-      <p className="mt-4 text-xs text-white/35">
+      <p className="mt-4 text-xs text-[var(--text-tertiary)]">
         Keep the default or press it and pick your own — and either way you can change
         it later in Settings.
       </p>
@@ -219,7 +228,7 @@ export function WorkspaceStep({
               onDraft({ name: "" });
             }
           }}
-          className="h-9 w-48 rounded-lg border border-white/10 bg-black/25 px-3 text-sm text-white placeholder:text-white/30 focus-visible:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          className="h-9 w-48 rounded-lg border border-white/10 bg-black/25 px-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus-visible:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
         />
 
         {/* Toggle buttons rather than a radio group, matching Settings' picker. */}
@@ -234,8 +243,8 @@ export function WorkspaceStep({
               onClick={() => onDraft({ icon: option })}
               className={`flex h-8 w-8 items-center justify-center rounded-lg border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
                 draft.icon === option
-                  ? "border-[var(--accent)] bg-[var(--accent-soft)] text-white/85"
-                  : "border-white/10 text-white/40 hover:border-white/25 hover:text-white/70"
+                  ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text-primary)]"
+                  : "border-white/10 text-[var(--text-tertiary)] hover:border-white/25 hover:text-[var(--text-primary)]"
               }`}
             >
               <WorkspaceIcon name={option} />
@@ -255,7 +264,7 @@ export function WorkspaceStep({
         />
       </div>
 
-      <label className="mt-5 flex flex-wrap items-center gap-3 text-sm text-white/80">
+      <label className="mt-5 flex flex-wrap items-center gap-3 text-sm text-[var(--text-primary)]">
         <input
           type="checkbox"
           checked={startup}
@@ -263,7 +272,7 @@ export function WorkspaceStep({
           className="h-4 w-4 accent-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
         />
         Launch Flux at startup
-        <span className="text-xs text-white/35">
+        <span className="text-xs text-[var(--text-tertiary)]">
           It waits in the tray, so the shortcut works straight after you log in.
         </span>
       </label>

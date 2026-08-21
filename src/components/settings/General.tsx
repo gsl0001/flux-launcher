@@ -75,8 +75,11 @@ function Autostart({ config, update }: SectionProps) {
   return (
     <div className="flex items-center justify-between gap-4">
       <div>
-        <p className="text-sm text-white/85">Start Flux with Windows</p>
-        <p className="text-xs text-white/35">
+        <p className="text-sm text-[var(--text-primary)]">Start Flux with Windows</p>
+        {/* Secondary rather than the quietest tier: this line carries the error
+            when the registry read fails, and a failure the user has to act on
+            cannot be the faintest thing in the panel. */}
+        <p className="text-xs text-[var(--text-secondary)]">
           {on === null ? "Checking…" : error ?? "Runs in the tray, ready for the shortcut."}
         </p>
       </div>

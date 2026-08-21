@@ -94,22 +94,29 @@ export function AppGrid({ apps, selected, onChange, max, label, noun }: AppGridP
               setQuery("");
             }
           }}
-          className="h-9 flex-1 rounded-lg border border-white/10 bg-black/25 px-3 text-sm text-white placeholder:text-white/30 focus-visible:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          className="h-9 flex-1 rounded-lg border border-white/10 bg-black/25 px-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus-visible:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
         />
         <span
           // Polite, not an alert: it changes on every click, and the button's
           // own label already says what the click did.
           role="status"
-          className={`shrink-0 text-xs ${full ? "text-[var(--accent)]" : "text-white/35"}`}
+          className={`shrink-0 text-xs ${
+            full ? "text-[var(--accent-text)]" : "text-[var(--text-tertiary)]"
+          }`}
         >
           {selected.length} of {max} {noun}
         </span>
       </div>
 
+      {/* Secondary, not tertiary: an empty grid is the one moment the user is
+          reading this area rather than clicking in it, so the only text on
+          screen must not also be the quietest. */}
       {apps.length === 0 ? (
-        <p className="mt-3 text-sm text-white/35">Still going through your Start menu…</p>
+        <p className="mt-3 text-sm text-[var(--text-secondary)]">
+          Still going through your Start menu…
+        </p>
       ) : front.length + results.length === 0 ? (
-        <p className="mt-3 text-sm text-white/35">No app matches that.</p>
+        <p className="mt-3 text-sm text-[var(--text-secondary)]">No app matches that.</p>
       ) : (
         <ul className="mt-3 grid grid-cols-6 gap-2">
           {[...front, ...results].map((app) => {
@@ -143,7 +150,7 @@ export function AppGrid({ apps, selected, onChange, max, label, noun }: AppGridP
                     </span>
                   )}
                   <AppIcon name={app.name} icon={app.icon} size={30} />
-                  <span className="w-full truncate text-center text-[11px] text-white/70">
+                  <span className="w-full truncate text-center text-[11px] text-[var(--text-secondary)]">
                     {app.name}
                   </span>
                 </button>

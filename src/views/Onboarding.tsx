@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 
@@ -12,6 +12,7 @@ import {
   type WorkspaceDraft,
 } from "../components/onboarding/steps";
 import { resolveAccent, resolveMotionName } from "../lib/appearance";
+import { buildMotion, resolveMotion } from "../lib/motion";
 import { DEFAULT_WORKSPACE_ICON } from "../lib/workspaceIcons";
 import { suggestPins } from "../lib/suggestPins";
 import { indexApps, type AppEntry, type FluxConfig } from "../lib/commands";
@@ -43,7 +44,6 @@ import type { UseConfig } from "../lib/useConfig";
  * during setup.
  */
 
-const SLIDE_S = 0.22;
 const SLIDE_PX = 28;
 
 /**
@@ -54,7 +54,9 @@ const SLIDE_PX = 28;
  * break nothing catches until it is on screen.
  */
 const STEPS = [
-  { title: "Welcome", next: "Get Started" },
+  // Sentence case, like every other button in the product. `Get Started` was
+  // the one Title-Case label in Flux, on the first button a new user presses.
+  { title: "Welcome", next: "Get started" },
   { title: "Appearance", next: "Next" },
   { title: "Shortcut", next: "Next" },
   { title: "Pins", next: "Next" },
@@ -214,8 +216,8 @@ export function Onboarding({ config, onUpdate, onFinished }: OnboardingProps) {
   /**
    * Catches focus when the step change took the focused control with it.
    *
-   * Everything inside the pane unmounts on a step change, and so does Skip on
-   * the way off the last step; a browser answers that by dropping focus to
+   * Everything inside the pane unmounts on a step change, and so does Skip when
+   * the startup note takes the footer over; a browser answers that by dropping focus to
    * `<body>`, where the next Tab starts from the top of the window and nothing
    * is announced. Only the dropped case is handled — if focus is still on a
    * control that survived (Next and Back both do), it is left where the user
@@ -228,8 +230,8 @@ export function Onboarding({ config, onUpdate, onFinished }: OnboardingProps) {
   }, []);
 
   // Two moments, because the footer and the pane go at different times: the
-  // footer's Skip disappears with the state change, while the outgoing pane is
-  // held on screen by AnimatePresence until its exit finishes.
+  // footer re-renders with the state change, while the outgoing pane is held on
+  // screen by AnimatePresence until its exit finishes.
   // `startupRefused` is a dep because flipping it unmounts Skip with no step
   // change and no pane exit — the one focus drop the other two hooks miss.
   useEffect(catchFocus, [step, startupRefused, catchFocus]);
@@ -263,7 +265,12 @@ export function Onboarding({ config, onUpdate, onFinished }: OnboardingProps) {
 
     setSaving(true);
     setProblem(null);
-    const autostart = await reconcileAutostart(startup, config.autostart);
+    // The startup checkbox lives on the last step, so skipping out before it
+    // asks Windows for whatever the config already says rather than for the
+    // checkbox's default: a user who left at step 2 never saw the question, and
+    // answering it for them is how a launcher ends up in the run key uninvited.
+    const wanted = step === STEPS.length - 1 ? startup : config.autostart;
+    const autostart = await reconcileAutostart(wanted, config.autostart);
 
     // One write for the whole wizard: a failure here leaves `onboarded` false,
     // so the user comes back to setup rather than to a half-built Flux.
@@ -285,7 +292,10 @@ export function Onboarding({ config, onUpdate, onFinished }: OnboardingProps) {
     // run key — used to pass in silence, leaving the checkbox saying one thing
     // and the machine doing another. The config already records what Windows
     // reports, so the only thing missing was telling the user.
-    if (autostart !== startup) {
+    // Against `wanted`, not the checkbox: a skip that asked for nothing cannot
+    // be refused, and comparing to the unseen checkbox would hold the wizard
+    // open on a note about a request it never made.
+    if (autostart !== wanted) {
       setStartupRefused(true);
       return;
     }
@@ -294,11 +304,29 @@ export function Onboarding({ config, onUpdate, onFinished }: OnboardingProps) {
 
   const dx = reduceMotion ? 0 : SLIDE_PX;
   const last = step === STEPS.length - 1;
+  /**
+   * The pane slide, taken from the vocabulary and built from the *pending*
+   * preset rather than from `config.motion`.
+   *
+   * Built here rather than read from `useMotion()` for the same reason the
+   * preview has its own provider: nothing is written until Finish, so the app's
+   * vocabulary is still the old preset all the way through the wizard. Pick
+   * `cinematic`, watch the preview demonstrate it, press Next — and the pane
+   * used to slide at the hardcoded 220ms whatever was chosen, on the very
+   * screen where the choice is made.
+   */
+  const { paneSlide } = useMemo(() => buildMotion(resolveMotion(motionName)), [motionName]);
   const custom: Slide = { direction, dx };
 
   return (
     <div className="flex h-full items-center justify-center p-6">
-      <Card className="flex w-[680px] flex-col">
+      {/* Wider than the old fixed 680px, and elastic. The motion presets are
+          laid out four across, which at 680px left each tile a ~90px column and
+          broke "No animation" and "Fuller movement" across two lines with
+          ragged tile heights; a fixed width also left a five-step first-run
+          wizard occupying under a third of a 4K display. The clamp keeps the
+          old width as the floor on a small screen. */}
+      <Card className="flex w-[clamp(680px,52vw,860px)] flex-col">
         <div role="group" aria-label="Set up Flux" className="overflow-hidden">
           <AnimatePresence mode="wait" initial={false} custom={custom} onExitComplete={catchFocus}>
             <motion.div
@@ -310,8 +338,10 @@ export function Onboarding({ config, onUpdate, onFinished }: OnboardingProps) {
               exit="exit"
               // The duration survives reduced motion; `dx` is what goes to
               // zero. A cross-fade still reads as one pane replacing another,
-              // where an instant swap reads as the card glitching.
-              transition={{ duration: SLIDE_S, ease: "easeOut" }}
+              // where an instant swap reads as the card glitching. `instant` is
+              // the exception, and deliberately: that preset is the user asking
+              // for no animation, not the OS asking for less.
+              transition={paneSlide}
               // A floor and a ceiling, so the card neither snaps to a new height
               // between steps nor grows past the screen on the two long ones.
               className="flux-scroll max-h-[60vh] min-h-[320px] overflow-y-auto px-1 py-1"
@@ -351,9 +381,15 @@ export function Onboarding({ config, onUpdate, onFinished }: OnboardingProps) {
 
         {startupRefused && (
           <p role="status" className="mt-3 text-xs text-amber-300/85">
-            {startup
-              ? "Windows declined the startup request, so Flux will not launch when you sign in."
-              : "Windows kept Flux in startup, so it will still launch when you sign in."}{" "}
+            {/* Worded from the saved value rather than from the checkbox,
+                because a skip asks for what the config already said rather than
+                for what the (unseen) checkbox holds. The saved value is what
+                Windows reports, and the hold only happens when that is the
+                opposite of what was asked, so it says which way it went either
+                way round. */}
+            {config.autostart
+              ? "Windows kept Flux in startup, so it will still launch when you sign in."
+              : "Windows declined the startup request, so Flux will not launch when you sign in."}{" "}
             Everything else is saved; you can try again from Settings.
           </p>
         )}
@@ -375,7 +411,7 @@ export function Onboarding({ config, onUpdate, onFinished }: OnboardingProps) {
             The pane's own heading is never focused, so without this a keyboard
             user moving between steps hears nothing about where they landed.
           */}
-          <span aria-live="polite" className="text-xs text-white/35">
+          <span aria-live="polite" className="text-xs text-[var(--text-tertiary)]">
             Step {step + 1} of {STEPS.length} — {STEPS[step].title}
           </span>
 
@@ -392,19 +428,31 @@ export function Onboarding({ config, onUpdate, onFinished }: OnboardingProps) {
               aria-label={step > 0 ? `Back to ${STEPS[step - 1].title}` : "Back"}
               disabled={saving || step === 0 || startupRefused}
               onClick={() => go(step - 1)}
-              className="rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-white/70 transition hover:bg-white/10 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+              className="rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-[var(--text-secondary)] transition hover:bg-white/10 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
             >
               Back
             </button>
-            {last && !startupRefused && (
+            {/*
+              On every step, not only the last. Skip used to be gated on `last`,
+              so steps 1–4 offered Back and Next and nothing else, and Esc —
+              which belongs to App and means "hide the window" — brought the
+              user back to the same step. A first-run wizard is exactly where
+              someone wants a way out, and it took four screens to offer one.
+
+              It is the same `finish` the last step's Skip calls, so there is
+              still one write and one exit: whatever has been chosen so far is
+              saved, the suggested pins included, and `onboarded` goes true so
+              setup does not reappear. Nothing else changes about it.
+            */}
+            {!startupRefused && (
               <button
                 type="button"
-                aria-label="Skip the workspace and finish"
+                aria-label={last ? "Skip the workspace and finish" : "Skip the rest of setup"}
                 disabled={saving}
                 onClick={() => void finish(false)}
-                className="rounded-lg px-3 py-1.5 text-xs text-white/45 transition hover:text-white/80 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                className="rounded-lg px-3 py-1.5 text-xs text-[var(--text-tertiary)] transition hover:text-[var(--text-primary)] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
               >
-                Skip
+                {last ? "Skip" : "Skip setup"}
               </button>
             )}
             <button
@@ -421,7 +469,7 @@ export function Onboarding({ config, onUpdate, onFinished }: OnboardingProps) {
               onClick={() =>
                 startupRefused ? onFinished() : last ? void finish(true) : go(step + 1)
               }
-              className="rounded-lg border border-[var(--accent)] bg-[var(--accent-soft)] px-4 py-1.5 text-xs text-white/90 transition hover:bg-[var(--accent-glow)] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+              className="rounded-lg border border-[var(--accent)] bg-[var(--accent-soft)] px-4 py-1.5 text-xs text-[var(--text-primary)] transition hover:bg-[var(--accent-glow)] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
             >
               {saving ? "Saving…" : startupRefused ? "Done" : STEPS[step].next}
             </button>

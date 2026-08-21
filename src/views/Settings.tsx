@@ -63,26 +63,45 @@ export function Settings({ config, onUpdate, onBack }: SettingsProps) {
           type="button"
           aria-label="Back to the overlay"
           onClick={onBack}
-          className="flex h-9 items-center gap-2 rounded-lg border border-white/10 bg-white/5 px-3 text-xs text-white/70 transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          className="flex h-9 items-center gap-2 rounded-lg border border-white/10 bg-white/5 px-3 text-xs text-[var(--text-secondary)] transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
         >
           <span aria-hidden="true">←</span>
           Back
         </button>
-        <h1 className="text-sm font-semibold uppercase tracking-[0.14em] text-white/50">
+        {/* The page title, in Mission Control's treatment rather than a caps
+            eyebrow. Caps eyebrows are the *section* rank — the Card headings
+            below are the same idea — so a page announcing itself in the same
+            style at 2px larger left the two ranks indistinguishable, and made
+            the app's two full-screen views look like two products. */}
+        <h1
+          className="shrink-0 font-medium text-[var(--text-primary)]"
+          style={{ fontSize: "var(--text-title)" }}
+        >
           Settings
         </h1>
-        <span className="ml-auto text-xs text-white/30">
+        <span
+          className="ml-auto text-[var(--text-tertiary)]"
+          style={{ fontSize: "var(--text-label)" }}
+        >
           Esc returns to the overlay
         </span>
       </header>
 
       <div className="flex min-h-0 flex-1 gap-4">
         {/* Reads the panel tokens for the same reason `Card` does: a surface
-            setting that visibly skipped the nav would look like a bug. */}
+            setting that visibly skipped the nav would look like a bug.
+
+            `self-start` is load-bearing: stretched to the row's height, five
+            items sat in a panel as tall as the display, so its bottom corners
+            were off-screen and the rounded glass read as sheared off — on a 4K
+            screen a ~1000px rail beside ~200px of content. Height-to-content
+            keeps all four corners on screen and the two columns in proportion.
+            The pane beside it still stretches, which is what bounds its
+            scroll. */}
         <nav
           aria-label="Settings sections"
           data-flux-surface=""
-          className="flex w-44 shrink-0 flex-col gap-1 rounded-2xl border p-2"
+          className="flex w-44 shrink-0 self-start flex-col gap-1 rounded-2xl border p-2"
           style={{
             background: "var(--panel-bg)",
             borderColor: "var(--panel-border)",
@@ -97,8 +116,8 @@ export function Settings({ config, onUpdate, onBack }: SettingsProps) {
               onClick={() => setSection(item.id)}
               className={`rounded-lg px-3 py-2 text-left text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
                 section === item.id
-                  ? "bg-[var(--accent-soft)] text-white/90"
-                  : "text-white/50 hover:bg-white/10 hover:text-white/80"
+                  ? "bg-[var(--accent-soft)] text-[var(--text-primary)]"
+                  : "text-[var(--text-secondary)] hover:bg-white/10 hover:text-[var(--text-primary)]"
               }`}
             >
               {item.label}

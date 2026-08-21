@@ -78,7 +78,11 @@ export function Workspaces({ config, update, apps }: WorkspacesProps) {
     <div className="flex flex-col gap-4">
       {workspaces.length === 0 && (
         <Card title="Workspaces">
-          <p className="text-sm text-white/40">
+          {/* Secondary, not tertiary. An empty state is the only thing on
+              screen and the reason the user is looking at this pane, so it is
+              the last text that should be dimmed — at /40 it was failing AA
+              while doing the pane's whole job. The wording is untouched. */}
+          <p className="text-sm text-[var(--text-secondary)]">
             No workspaces yet. A workspace is a group of apps the overlay opens in
             one press.
           </p>
@@ -134,7 +138,7 @@ export function Workspaces({ config, update, apps }: WorkspacesProps) {
                 setError(null);
               }
             }}
-            className="h-9 w-48 rounded-lg border border-white/10 bg-black/25 px-3 text-sm text-white placeholder:text-white/30 focus-visible:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            className="h-9 w-48 rounded-lg border border-white/10 bg-black/25 px-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus-visible:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
           />
 
           <IconPicker value={icon} onChange={setIcon} label="Icon for the new workspace" />
@@ -142,7 +146,7 @@ export function Workspaces({ config, update, apps }: WorkspacesProps) {
           <button
             type="button"
             onClick={create}
-            className="rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-white/75 transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            className="rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-[var(--text-secondary)] transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
           >
             Create
           </button>
@@ -191,8 +195,8 @@ function IconPicker({
           onClick={() => onChange(name)}
           className={`flex h-8 w-8 items-center justify-center rounded-lg border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
             value === name
-              ? "border-[var(--accent)] bg-[var(--accent-soft)] text-white/85"
-              : "border-white/10 text-white/40 hover:border-white/25 hover:text-white/70"
+              ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text-primary)]"
+              : "border-white/10 text-[var(--text-tertiary)] hover:border-white/25 hover:text-[var(--text-primary)]"
           }`}
         >
           <WorkspaceIcon name={name} />
@@ -271,7 +275,7 @@ function WorkspaceCard({
           type="button"
           aria-label={`Delete workspace ${workspace.name}`}
           onClick={onDelete}
-          className="rounded-md px-2 py-1 text-xs text-white/40 transition hover:bg-red-500/20 hover:text-red-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          className="rounded-md px-2 py-1 text-xs text-[var(--text-secondary)] transition hover:bg-red-500/20 hover:text-red-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
         >
           Delete
         </button>
@@ -290,7 +294,7 @@ function WorkspaceCard({
           }}
           onBlur={commit}
           onKeyDown={onKeyDown}
-          className="h-9 w-48 rounded-lg border border-white/10 bg-black/25 px-3 text-sm text-white focus-visible:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          className="h-9 w-48 rounded-lg border border-white/10 bg-black/25 px-3 text-sm text-[var(--text-primary)] focus-visible:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
         />
         <IconPicker
           value={workspace.icon}
@@ -307,7 +311,7 @@ function WorkspaceCard({
 
       <ul className="mt-3 flex flex-col gap-2">
         {workspace.apps.length === 0 && (
-          <li className="text-xs text-white/35">No apps in this workspace yet.</li>
+          <li className="text-xs text-[var(--text-secondary)]">No apps in this workspace yet.</li>
         )}
         {workspace.apps.map((path) => {
           const app = byPath.get(path) ?? null;
@@ -320,15 +324,15 @@ function WorkspaceCard({
               }`}
             >
               <AppIcon name={name} icon={app?.icon ?? null} size={20} />
-              <span className="min-w-0 flex-1 truncate text-sm text-white/80">
+              <span className="min-w-0 flex-1 truncate text-sm text-[var(--text-primary)]">
                 {name}
-                {!app && <span className="ml-2 text-[10px] uppercase text-white/40">missing</span>}
+                {!app && <span className="ml-2 uppercase text-[var(--text-secondary)]" style={{ fontSize: "var(--text-badge)" }}>missing</span>}
               </span>
               <button
                 type="button"
                 aria-label={`Remove ${name} from ${workspace.name}`}
                 onClick={() => onRemoveApp(path)}
-                className="rounded-md px-2 py-0.5 text-xs text-white/40 transition hover:bg-red-500/20 hover:text-red-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                className="rounded-md px-2 py-0.5 text-xs text-[var(--text-secondary)] transition hover:bg-red-500/20 hover:text-red-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
               >
                 Remove
               </button>

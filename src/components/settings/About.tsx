@@ -40,18 +40,18 @@ export function About({ update }: AboutProps) {
       <Card title="About Flux">
         <dl className="flex flex-col gap-3 text-sm">
           <div className="flex items-baseline gap-3">
-            <dt className="w-24 shrink-0 text-xs uppercase tracking-wider text-white/35">
-              Version
-            </dt>
-            <dd className="font-mono text-white/80">{version || "unavailable"}</dd>
+            <dt className="flux-eyebrow-quiet w-24 shrink-0">Version</dt>
+            <dd className="font-mono text-[var(--text-primary)]">{version || "unavailable"}</dd>
           </div>
           <div className="flex items-baseline gap-3">
-            <dt className="w-24 shrink-0 text-xs uppercase tracking-wider text-white/35">
-              Settings
-            </dt>
+            <dt className="flux-eyebrow-quiet w-24 shrink-0">Settings</dt>
             {/* `break-all`: a Windows path has no spaces to wrap at, and letting
-                it overflow would push the whole pane sideways. */}
-            <dd className="min-w-0 break-all font-mono text-xs text-white/60">
+                it overflow would push the whole pane sideways.
+
+                Secondary, not tertiary: this is a path the user came here to
+                read and copy, so it is the reason the pane is open rather than
+                background detail. */}
+            <dd className="min-w-0 break-all font-mono text-xs text-[var(--text-secondary)]">
               {path || "unavailable"}
             </dd>
           </div>
@@ -59,14 +59,14 @@ export function About({ update }: AboutProps) {
       </Card>
 
       <Card title="Onboarding">
-        <p className="text-sm text-white/60">
+        <p className="text-sm text-[var(--text-secondary)]">
           Walk through the first-run setup again. Nothing is erased, and this
           window stays as it is — the tour appears the next time you open Flux.
         </p>
         <button
           type="button"
           onClick={() => void update({ onboarded: false })}
-          className="mt-3 rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-white/75 transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          className="mt-3 rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-[var(--text-secondary)] transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
         >
           Re-run onboarding
         </button>
