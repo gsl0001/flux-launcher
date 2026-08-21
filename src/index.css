@@ -1,0 +1,18 @@
+@import "tailwindcss";
+
+/* Flux renders as a transparent full-screen overlay: the OS compositor shows
+   the desktop behind it, so nothing in the tree may paint an opaque backdrop. */
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  background: transparent;
+}
+
+body {
+  color: #f5f5f5;
+  font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  overflow: hidden;
+  user-select: none;
+}
