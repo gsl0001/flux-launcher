@@ -1,0 +1,24 @@
+/* Flux design tokens.
+ *
+ * Kept in its own file (imported by index.css) so the palette is readable in
+ * one place; Tailwind utilities reference these through arbitrary values like
+ * `text-[var(--accent)]`.
+ *
+ * `--dim` is the alpha of the full-screen dim layer and is written from React
+ * out of `config.opacity` (see App.tsx); the value here is only the pre-config
+ * paint, matching the Rust default so the first frame does not flash.
+ */
+:root {
+  --accent: #f59e0b;
+  --accent-strong: #d97706;
+  --accent-soft: rgb(245 158 11 / 0.15);
+  --accent-glow: rgb(245 158 11 / 0.35);
+  --dim: 0.85;
+}
+
+:root[data-accent="purple"] {
+  --accent: #8b5cf6;
+  --accent-strong: #7c3aed;
+  --accent-soft: rgb(139 92 246 / 0.15);
+  --accent-glow: rgb(139 92 246 / 0.35);
+}
