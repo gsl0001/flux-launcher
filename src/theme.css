@@ -7,13 +7,12 @@
  * `--dim` is the alpha of the full-screen dim layer and is written from React
  * out of `config.opacity` (see App.tsx); the value here is only the pre-config
  * paint, matching the Rust default so the first frame does not flash.
+ *
+ * Accent and surface are two independent axes, each selected by a `data-`
+ * attribute App writes onto <html> from the resolved config. The bare `:root`
+ * in each set is the pre-config paint for the same reason as `--dim`.
  */
 :root {
-  --accent: #f59e0b;
-  --accent-strong: #d97706;
-  --accent-soft: rgb(245 158 11 / 0.15);
-  --accent-glow: rgb(245 158 11 / 0.35);
-
   /* Colour channels rather than a colour, so the alpha stays swappable. */
   --dim-rgb: 6 6 8;
   --dim: 0.85;
@@ -27,13 +26,77 @@
    * wallpaper, where the menu label and whatever was behind it competed. It is
    * a token rather than a literal so the surfaces that use it (the pin menu,
    * the search dropdown, the volume popover, ConfirmDialog) cannot drift apart.
+   *
+   * Deliberately outside the surface sets below: a menu floating above a panel
+   * has to stay readable whatever the panel underneath is doing, so "minimal"
+   * thins the panels and leaves the popover alone.
    */
   --popover: #101015;
 }
 
-:root[data-accent="purple"] {
+/* The six accents. Amber is byte-identical to the single accent that came
+   before them, so an existing install looks unchanged. */
+:root,
+:root[data-accent="amber"] {
+  --accent: #f59e0b;
+  --accent-strong: #d97706;
+  --accent-soft: rgb(245 158 11 / 0.15);
+  --accent-glow: rgb(245 158 11 / 0.35);
+}
+
+:root[data-accent="violet"] {
   --accent: #8b5cf6;
   --accent-strong: #7c3aed;
   --accent-soft: rgb(139 92 246 / 0.15);
   --accent-glow: rgb(139 92 246 / 0.35);
+}
+
+:root[data-accent="cyan"] {
+  --accent: #22d3ee;
+  --accent-strong: #0891b2;
+  --accent-soft: rgb(34 211 238 / 0.15);
+  --accent-glow: rgb(34 211 238 / 0.35);
+}
+
+:root[data-accent="emerald"] {
+  --accent: #34d399;
+  --accent-strong: #059669;
+  --accent-soft: rgb(52 211 153 / 0.15);
+  --accent-glow: rgb(52 211 153 / 0.35);
+}
+
+:root[data-accent="rose"] {
+  --accent: #fb7185;
+  --accent-strong: #e11d48;
+  --accent-soft: rgb(251 113 133 / 0.15);
+  --accent-glow: rgb(251 113 133 / 0.35);
+}
+
+:root[data-accent="slate"] {
+  --accent: #94a3b8;
+  --accent-strong: #64748b;
+  --accent-soft: rgb(148 163 184 / 0.15);
+  --accent-glow: rgb(148 163 184 / 0.35);
+}
+
+/* How a panel is drawn. `Card` reads these rather than hardcoding its recipe,
+   so the treatment is one setting rather than an edit in every component.
+   Glass reproduces the previous hardcoded recipe exactly. */
+:root,
+:root[data-surface="glass"] {
+  --panel-bg: rgb(255 255 255 / 0.05);
+  --panel-border: rgb(255 255 255 / 0.1);
+  --panel-blur: 24px;
+}
+
+:root[data-surface="solid"] {
+  --panel-bg: #121216;
+  --panel-border: rgb(255 255 255 / 0.12);
+  --panel-blur: 0px;
+}
+
+:root[data-surface="minimal"] {
+  --panel-bg: transparent;
+  --panel-border: rgb(255 255 255 / 0.08);
+  --panel-blur: 0px;
 }

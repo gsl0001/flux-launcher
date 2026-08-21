@@ -16,12 +16,22 @@ interface CardProps {
  * `data-flux-surface` marks it as chrome rather than background: it is how
  * App's click-away dismissal tells "clicked a panel" from "clicked the dim".
  * Anything interactive outside a Card must carry the same attribute.
+ *
+ * `data-flux-surface` and `data-surface` are unrelated despite the name: the
+ * first is that click-away contract, the second is the visual treatment the
+ * user picked, and it lives on <html> rather than here. The `--panel-*` tokens
+ * below are what carries the treatment down to this panel.
  */
 export function Card({ title, action, className = "", children }: CardProps) {
   return (
     <div
       data-flux-surface=""
-      className={`rounded-2xl border border-white/10 bg-white/5 p-4 backdrop-blur-xl ${className}`}
+      className={`rounded-2xl border p-4 ${className}`}
+      style={{
+        background: "var(--panel-bg)",
+        borderColor: "var(--panel-border)",
+        backdropFilter: "blur(var(--panel-blur))",
+      }}
     >
       {title && (
         <div className="mb-3 flex items-center justify-between">
