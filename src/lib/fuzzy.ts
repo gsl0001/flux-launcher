@@ -1,25 +1,50 @@
 // ponytail: hand-rolled scorer, swap for fzf-for-js if ranking feels off
 
-const isBoundary = (haystack: string, i: number) =>
-  i === 0 || /[\s\-_./\\]/.test(haystack[i - 1]);
+const isBoundary = (hay: string, i: number) =>
+  i === 0 || /[\s\-_./\\]/.test(hay[i - 1]);
 
-/** Score of `query` against `haystack`, or `null` when it is not a subsequence. */
-function score(query: string, haystack: string): number | null {
-  const hay = haystack.toLowerCase();
+/** First occurrence of `char` at/after `from` that starts a word, or -1. */
+function boundaryIndexOf(hay: string, char: string, from: number): number {
+  for (let i = hay.indexOf(char, from); i !== -1; i = hay.indexOf(char, i + 1)) {
+    if (isBoundary(hay, i)) return i;
+  }
+  return -1;
+}
+
+/** One greedy pass; `preferBoundary` skips ahead to a word start when there is one. */
+function walk(query: string, hay: string, preferBoundary: boolean): number | null {
   let total = 0;
   let at = 0;
   let previous = -1;
 
   for (const char of query) {
-    const found = hay.indexOf(char, at);
+    const boundary = preferBoundary ? boundaryIndexOf(hay, char, at) : -1;
+    const found = boundary === -1 ? hay.indexOf(char, at) : boundary;
     if (found === -1) return null;
     total += 2;
-    if (isBoundary(haystack, found)) total += 8;
+    if (isBoundary(hay, found)) total += 8;
     if (found === previous + 1) total += 4;
     previous = found;
     at = found + 1;
   }
   return total;
+}
+
+/**
+ * Score of `query` against `haystack`, or `null` when it is not a subsequence.
+ *
+ * Both passes run because neither dominates: plain greedy misses word starts
+ * (for "st" it takes the `s` inside "Visual" over the "St" in "Studio"), while
+ * the boundary-preferring pass can skip past the only characters that complete
+ * the match. Whichever succeeds wins; when both do, the better score wins.
+ */
+function score(query: string, haystack: string): number | null {
+  const hay = haystack.toLowerCase();
+  const preferred = walk(query, hay, true);
+  const greedy = walk(query, hay, false);
+  if (preferred === null) return greedy;
+  if (greedy === null) return preferred;
+  return Math.max(preferred, greedy);
 }
 
 /**

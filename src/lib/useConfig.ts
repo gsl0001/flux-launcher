@@ -7,8 +7,11 @@ export interface UseConfig {
   config: FluxConfig | null;
   /** Message from the last failed load or save; `null` while healthy. */
   error: string | null;
-  /** Merges `patch` into the config and persists it, rolling back if the save fails. */
-  update: (patch: Partial<FluxConfig>) => Promise<void>;
+  /**
+   * Merges `patch` into the config and persists it, rolling back if the save
+   * fails. Resolves `true` once the patch is on disk, `false` if it was not.
+   */
+  update: (patch: Partial<FluxConfig>) => Promise<boolean>;
 }
 
 /** Tauri rejects with a plain string; anything else is defensive. */
@@ -23,25 +26,29 @@ const message = (e: unknown): string =>
  * destroy the user's real settings.
  */
 export function useConfig(): UseConfig {
-  const [config, setLoaded] = useState<FluxConfig | null>(null);
+  const [config, setConfigState] = useState<FluxConfig | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // Mirrors `config` so `update` can read the latest value without being
-  // recreated on every change.
-  const latest = useRef<FluxConfig | null>(config);
-  latest.current = config;
+  // The newest config, readable without re-creating `update` on every change.
+  const latest = useRef<FluxConfig | null>(null);
+  // Writes run one at a time. Overlapping saves could otherwise land on disk
+  // out of order, or roll back to a snapshot taken before a sibling update
+  // committed — both leave the file disagreeing with what the UI shows.
+  const queue = useRef<Promise<boolean>>(Promise.resolve(true));
 
   useEffect(() => {
     let live = true;
     getConfig().then(
       (cfg) => {
         if (!live) return;
-        setLoaded(cfg);
+        latest.current = cfg;
+        setConfigState(cfg);
         setError(null);
       },
       (e) => {
         if (!live) return;
-        setLoaded(null);
+        latest.current = null;
+        setConfigState(null);
         setError(message(e));
       },
     );
@@ -50,25 +57,34 @@ export function useConfig(): UseConfig {
     };
   }, []);
 
-  const update = useCallback(async (patch: Partial<FluxConfig>) => {
-    const previous = latest.current;
-    if (!previous) {
-      setError("config is not loaded yet, refusing to overwrite it");
-      return;
-    }
+  const update = useCallback((patch: Partial<FluxConfig>) => {
+    // `next` is built when this write reaches the front of the queue, not when
+    // it is enqueued, so it merges onto whatever the previous write committed.
+    const run = queue.current.then(async () => {
+      const previous = latest.current;
+      if (!previous) {
+        setError("config is not loaded yet, refusing to overwrite it");
+        return false;
+      }
 
-    const next = { ...previous, ...patch };
-    latest.current = next;
-    setLoaded(next);
+      const next = { ...previous, ...patch };
+      latest.current = next;
+      setConfigState(next);
 
-    try {
-      await setConfig(next);
-      setError(null);
-    } catch (e) {
-      latest.current = previous;
-      setLoaded(previous);
-      setError(message(e));
-    }
+      try {
+        await setConfig(next);
+        setError(null);
+        return true;
+      } catch (e) {
+        latest.current = previous;
+        setConfigState(previous);
+        setError(message(e));
+        return false;
+      }
+    });
+
+    queue.current = run;
+    return run;
   }, []);
 
   return { config, error, update };

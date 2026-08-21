@@ -40,6 +40,21 @@ describe("fuzzy", () => {
     ]);
   });
 
+  it("finds the word-boundary match even when an earlier one exists", () => {
+    // Greedy first-occurrence matching takes the `s` inside "Visual" and scores
+    // "Visual Studio" below "Paste"; the "St" in "Studio" is the real match.
+    expect(fuzzy("st", ["Paste", "Visual Studio"], self)).toEqual([
+      "Visual Studio",
+      "Paste",
+    ]);
+  });
+
+  it("still matches when skipping to a word boundary would break the match", () => {
+    // The only `b` that completes "ab" follows the mid-word `a` in "Grab";
+    // jumping to the boundary `a` in "Alt" would dead-end.
+    expect(fuzzy("ab", ["Grab Alt"], self)).toEqual(["Grab Alt"]);
+  });
+
   it("ranks consecutive matches above scattered ones", () => {
     // Neither match starts a word, so only the adjacency bonus separates them:
     // "Runner" has "un" adjacent, "Ruination" spells it u-i-n.
