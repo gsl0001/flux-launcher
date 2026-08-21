@@ -1,0 +1,282 @@
+use serde::Serialize;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use sysinfo::{DiskRefreshKind, Disks, MemoryRefreshKind, System};
+use tauri::State;
+
+#[derive(Serialize, Clone, Debug)]
+pub struct Stats {
+    pub cpu_pct: f32,
+    pub ram_pct: f32,
+    pub disk_pct: f32,
+    pub wifi_ssid: Option<String>,
+    pub connected: bool,
+}
+
+/// The probes that must outlive a single poll. sysinfo derives CPU usage from the
+/// delta between two refreshes of the *same* `System`, so a fresh instance per call
+/// would report 0% forever; `Disks` rides along so the per-volume storage read is
+/// the only work each poll does, without re-probing disk *kind* (an IOCTL per
+/// device) the way a freshly built list would.
+pub struct Monitor {
+    system: System,
+    disks: Disks,
+}
+
+impl Monitor {
+    fn new() -> Self {
+        Self {
+            // Nothing is refreshed at construction: the first poll takes the CPU
+            // baseline and so reads 0%, every poll after it is real.
+            system: System::new(),
+            disks: Disks::new(),
+        }
+    }
+}
+
+/// Built here rather than in `lib.rs` so the managed type stays this module's business.
+pub fn init_state() -> Mutex<Monitor> {
+    Mutex::new(Monitor::new())
+}
+
+/// `used / total` as a percentage, with an unreadable device (total 0) reading 0
+/// rather than dividing by zero.
+fn used_pct(used: u64, total: u64) -> f32 {
+    if total == 0 {
+        return 0.0;
+    }
+    (used as f64 / total as f64 * 100.0) as f32
+}
+
+/// `C:\` on all but the most unusual installs, but Windows will boot from another
+/// letter perfectly happily and the mount point has to match exactly below.
+fn system_drive() -> PathBuf {
+    let drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".to_string());
+    PathBuf::from(format!("{}\\", drive.trim_end_matches('\\')))
+}
+
+/// Usage of the volume Windows is installed on. sysinfo reports *available* space,
+/// so used is the difference. A mount point that is not in the list reads 0, which
+/// the ring draws as empty — better than failing a whole poll over one of four
+/// numbers.
+fn disk_pct(disks: &Disks, mount: &Path) -> f32 {
+    disks
+        .list()
+        .iter()
+        .find(|d| d.mount_point() == mount)
+        .map(|d| {
+            let total = d.total_space();
+            used_pct(total.saturating_sub(d.available_space()), total)
+        })
+        .unwrap_or(0.0)
+}
+
+/// Pulls the connected network name out of `netsh wlan show interfaces`.
+///
+/// The scan is line-based and keyed on the label left of the first colon, because
+/// an SSID may itself contain a colon and because neighbouring labels end in the
+/// same four letters — `BSSID` and `AP BSSID` both have to lose to `SSID`.
+/// Disconnected and adapter-less machines print no `SSID` label at all.
+///
+/// ponytail: netsh parse, swap to WlanQueryInterface if locale breaks it
+pub fn parse_ssid(output: &str) -> Option<String> {
+    for line in output.lines() {
+        let Some((label, value)) = line.split_once(':') else {
+            continue;
+        };
+        if !label.trim().eq_ignore_ascii_case("SSID") {
+            continue;
+        }
+        let value = value.trim();
+        if !value.is_empty() {
+            return Some(value.to_string());
+        }
+    }
+    None
+}
+
+fn wifi_ssid() -> Option<String> {
+    // Without CREATE_NO_WINDOW a console flashes over the overlay every poll.
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    use std::os::windows::process::CommandExt;
+
+    let out = std::process::Command::new("netsh")
+        .args(["wlan", "show", "interfaces"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()?;
+
+    // netsh writes in the console code page, not UTF-8. Lossy is the right call: a
+    // mangled byte in an exotic SSID beats dropping the row, and the labels the
+    // parser keys on are ASCII either way.
+    parse_ssid(&String::from_utf8_lossy(&out.stdout))
+}
+
+/// One poll. Refreshes only CPU usage, RAM and disk storage — never `refresh_all`,
+/// which would walk every process on the machine twice a second.
+///
+/// Split out from the command so the smoke test can drive it without a Tauri app.
+fn sample(monitor: &mut Monitor) -> Stats {
+    monitor.system.refresh_cpu_usage();
+    monitor
+        .system
+        .refresh_memory_specifics(MemoryRefreshKind::nothing().with_ram());
+    // `true` drops volumes that have gone away, so an ejected drive cannot leave a
+    // frozen reading behind.
+    monitor
+        .disks
+        .refresh_specifics(true, DiskRefreshKind::nothing().with_storage());
+
+    let wifi_ssid = wifi_ssid();
+    Stats {
+        cpu_pct: monitor.system.global_cpu_usage(),
+        ram_pct: used_pct(monitor.system.used_memory(), monitor.system.total_memory()),
+        disk_pct: disk_pct(&monitor.disks, &system_drive()),
+        connected: wifi_ssid.is_some(),
+        wifi_ssid,
+    }
+}
+
+#[tauri::command]
+pub fn get_stats(monitor: State<'_, Mutex<Monitor>>) -> Result<Stats, String> {
+    let mut monitor = monitor.lock().map_err(|e| format!("stats lock: {e}"))?;
+    Ok(sample(&mut monitor))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Captured verbatim from `netsh wlan show interfaces` on the development
+    /// machine. Note `AP BSSID`, which the label match must not mistake for the
+    /// SSID, and `Profile`, which repeats the network name further down — the
+    /// parser has to take the first match, not the last.
+    const REAL_OUTPUT: &str = r"
+There is 1 interface on the system:
+
+    Name                   : Wi-Fi 3
+    Description            : Intel(R) Dual Band Wireless-AC 7265 #2
+    GUID                   : bc32c403-68b3-4e44-830f-6ea098d01643
+    Physical address       : 5c:e4:2a:09:d1:57
+    Interface type         : Primary
+    State                  : connected
+    SSID                   : TELUS1229
+    AP BSSID               : 8a:15:db:8a:d8:a7
+    Band                   : 2.4 GHz
+    Channel                : 6
+    Network type           : Infrastructure
+    Radio type             : 802.11n
+    Authentication         : WPA2-Personal
+    Cipher                 : CCMP
+    Connection mode        : Profile
+    Receive rate (Mbps)    : 104
+    Transmit rate (Mbps)   : 104
+    Signal                 : 99%
+    Profile                : TELUS1229
+    QoS MSCS Configured         : 0
+    QoS Map Configured          : 0
+    QoS Map Allowed by Policy   : 0
+";
+
+    /// What netsh prints while the adapter is up but not associated: no `SSID`
+    /// label anywhere, only `BSSID`-shaped neighbours are absent too.
+    const DISCONNECTED_OUTPUT: &str = r"
+There is 1 interface on the system:
+
+    Name                   : Wi-Fi 3
+    Description            : Intel(R) Dual Band Wireless-AC 7265 #2
+    GUID                   : bc32c403-68b3-4e44-830f-6ea098d01643
+    Physical address       : 5c:e4:2a:09:d1:57
+    Interface type         : Primary
+    State                  : disconnected
+    Radio status           : Hardware On
+                             Software On
+
+    Hosted network status  : Not available
+";
+
+    #[test]
+    fn parses_the_ssid_out_of_real_netsh_output() {
+        assert_eq!(parse_ssid(REAL_OUTPUT).as_deref(), Some("TELUS1229"));
+    }
+
+    #[test]
+    fn no_ssid_when_there_is_nothing_to_parse() {
+        assert_eq!(parse_ssid(""), None, "empty output is not a connection");
+        assert_eq!(
+            parse_ssid(DISCONNECTED_OUTPUT),
+            None,
+            "a disconnected adapter prints no SSID label"
+        );
+        assert_eq!(
+            parse_ssid("There is no wireless interface on the system.\n"),
+            None,
+            "a machine with no Wi-Fi adapter at all"
+        );
+    }
+
+    #[test]
+    fn bssid_labels_never_win_and_colons_in_the_name_survive() {
+        assert_eq!(
+            parse_ssid("    AP BSSID  : 8a:15:db:8a:d8:a7\n    SSID  : Home\n").as_deref(),
+            Some("Home"),
+            "a BSSID line ends in SSID but is not one, whatever order it appears in"
+        );
+        assert_eq!(
+            parse_ssid("    SSID  : Guest: 5GHz\n").as_deref(),
+            Some("Guest: 5GHz"),
+            "only the first colon separates label from value"
+        );
+        assert_eq!(
+            parse_ssid("    SSID  : \n"),
+            None,
+            "a blank value is not a network name"
+        );
+    }
+
+    #[test]
+    fn percentages_are_bounded_and_survive_an_unreadable_device() {
+        assert_eq!(used_pct(0, 0), 0.0, "no divide by zero on a total of 0");
+        assert_eq!(used_pct(0, 16), 0.0);
+        assert_eq!(used_pct(4, 16), 25.0);
+        assert_eq!(used_pct(16, 16), 100.0);
+    }
+
+    /// Reads the real machine, so it is opt-in: `cargo test -- --ignored`.
+    /// Two refreshes with a gap between them, because the first only takes the
+    /// CPU baseline.
+    #[test]
+    #[ignore]
+    fn live_stats_are_in_range() {
+        let mut monitor = Monitor::new();
+        let _first = sample(&mut monitor);
+        std::thread::sleep(sysinfo::MINIMUM_CPU_UPDATE_INTERVAL);
+        let stats = sample(&mut monitor);
+
+        println!(
+            "cpu {:.1}%  ram {:.1}%  disk {:.1}%  ssid {:?}  connected {}",
+            stats.cpu_pct, stats.ram_pct, stats.disk_pct, stats.wifi_ssid, stats.connected
+        );
+
+        assert!(
+            (0.0..=100.0).contains(&stats.cpu_pct),
+            "cpu_pct out of range: {}",
+            stats.cpu_pct
+        );
+        assert!(
+            (0.0..=100.0).contains(&stats.ram_pct),
+            "ram_pct out of range: {}",
+            stats.ram_pct
+        );
+        assert!(
+            (0.0..=100.0).contains(&stats.disk_pct),
+            "disk_pct out of range: {}",
+            stats.disk_pct
+        );
+        assert_eq!(
+            stats.connected,
+            stats.wifi_ssid.is_some(),
+            "connected must track the SSID"
+        );
+    }
+}

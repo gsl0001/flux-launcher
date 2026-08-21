@@ -1,6 +1,7 @@
 mod apps;
 mod config;
 mod recent;
+mod stats;
 
 use tauri::{
     menu::{Menu, MenuItem},
@@ -56,9 +57,14 @@ pub fn run() {
             apps::index_apps,
             apps::launch_app,
             recent::get_recent_files,
-            recent::open_path
+            recent::open_path,
+            stats::get_stats
         ])
         .setup(|app| {
+            // The CPU reading is a delta between two refreshes of the same probe,
+            // so it has to live for the life of the app rather than per command.
+            app.manage(stats::init_state());
+
             // Ctrl+Space is contended on Windows (IMEs, other launchers). Losing that
             // race must not take the app down; the tray stays as the way in.
             if let Err(e) = app.global_shortcut().register(TOGGLE_SHORTCUT) {
