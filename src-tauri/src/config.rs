@@ -106,7 +106,13 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| format!("could not create {parent:?}: {e}"))?;
     }
-    let tmp = path.with_extension("tmp");
+    // Appended to the whole name rather than replacing the extension:
+    // `with_extension` turns `flux.config.json` into `flux.config.tmp`, which is
+    // both a plausible real filename and one that two callers whose names differ
+    // only after the first dot would collide on.
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = PathBuf::from(tmp);
     std::fs::write(&tmp, bytes).map_err(|e| format!("could not write {tmp:?}: {e}"))?;
     std::fs::rename(&tmp, path).map_err(|e| format!("could not replace {path:?}: {e}"))
 }
@@ -282,7 +288,18 @@ mod tests {
         save(&path, &fixture()).unwrap();
 
         assert!(path.exists());
-        assert!(!dir.join("flux.config.json.tmp").exists());
+        // Scanned rather than named: an assertion spelling out one temp
+        // filename silently stops testing anything the moment the scheme
+        // changes, which is exactly what happened when the write was extracted
+        // into `write_atomic` and the name went from `flux.config.json.tmp` to
+        // `flux.config.tmp`.
+        let leftovers: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.ends_with(".tmp"))
+            .collect();
+        assert!(leftovers.is_empty(), "temp files left behind: {leftovers:?}");
 
         std::fs::remove_dir_all(&dir).unwrap();
     }
