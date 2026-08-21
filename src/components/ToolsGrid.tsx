@@ -1,5 +1,8 @@
+import { motion } from "framer-motion";
+
 import Card from "./Card";
 import hide from "../lib/hide";
+import { hoverLift, hoverTransition, tapPress } from "../lib/motion";
 import { runAction, type ActionId } from "../lib/commands";
 
 /**
@@ -62,12 +65,20 @@ export function ToolsGrid({ onOpenSettings }: { onOpenSettings: () => void }) {
     <Card title="Tools" className="shrink-0">
       <div className="grid grid-cols-3 gap-3">
         {TOOLS.map((tool) => (
-          <button
+          // The lift used to be a CSS `hover:-translate-y-0.5`; it moved to
+          // framer so every tile in the overlay lifts by the same amount over
+          // the same curve, and so the OS reduced-motion setting reaches it.
+          // `transition-colors` because Tailwind's blanket `transition` covers
+          // `transform` too, which would ease the lift a second time.
+          <motion.button
             key={tool.key}
+            whileHover={hoverLift}
+            whileTap={tapPress}
+            transition={hoverTransition}
             type="button"
             aria-label={tool.action ? `Open ${tool.label}` : "Open Flux settings"}
             onClick={() => (tool.action ? void run(tool.action) : onOpenSettings())}
-            className="flex aspect-square w-full flex-col items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/5 text-white/60 transition hover:-translate-y-0.5 hover:border-white/20 hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            className="flex aspect-square w-full flex-col items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/5 text-white/60 transition-colors hover:border-white/20 hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
           >
             <svg
               viewBox="0 0 24 24"
@@ -82,7 +93,7 @@ export function ToolsGrid({ onOpenSettings }: { onOpenSettings: () => void }) {
               <path d={tool.d} />
             </svg>
             <span className="w-full truncate px-1 text-center text-[11px]">{tool.label}</span>
-          </button>
+          </motion.button>
         ))}
       </div>
     </Card>

@@ -1,7 +1,16 @@
-import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+} from "react";
+import { motion, useAnimationControls } from "framer-motion";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import Card from "./components/Card";
+import { shell } from "./lib/motion";
 import Onboarding from "./views/Onboarding";
 import Overlay from "./views/Overlay";
 import Settings from "./views/Settings";
@@ -140,6 +149,41 @@ function App() {
     if (!error) setDismissed(null);
   }, [error]);
 
+  /**
+   * The content's entrance, replayed on every showing.
+   *
+   * Rust shows the window itself instantly, so what animates is what is inside
+   * it: a fade up from 0.98. Animation controls rather than an `AnimatePresence`
+   * keyed on `useVisibility()`, because unmounting on hide would mean rebuilding
+   * the whole overlay — app index, recent files, stats — from nothing on every
+   * Ctrl+Space, which is the opposite of feeling instant. It would also render
+   * nothing at all in a plain `npm run dev` browser, where there is no window to
+   * report itself visible.
+   *
+   * A *layout* effect, so the reset to `hidden` lands in the commit the showing
+   * caused rather than a painted frame after it. That is also what settles the
+   * reopen flash: `view` goes back to "overlay" from a passive effect, one
+   * commit after the window is already up, so the frame that used to show the
+   * previous Settings pane is now a frame the content is still transparent for.
+   *
+   * Replayed on a branch change as well as on a showing, and that is not a
+   * flourish — it is what keeps the overlay from coming back empty. The panels
+   * that carry the entrance are variant children of this element, and a child
+   * that mounts *after* its parent has already started `show` takes the
+   * parent's `initial` and never hears the cue: it sits at zero opacity for
+   * good. Reopening from Settings did exactly that, because the reset to the
+   * overlay lands a commit after the showing, so every overlay section was
+   * mounting into an animation that had already been given its orders. The
+   * restart re-issues them. The visible side effect is that swapping views
+   * within a showing fades too, which reads as the same thing arriving.
+   */
+  const entrance = useAnimationControls();
+  const branch = !config || onboarded === null ? "loading" : onboarded ? view : "onboarding";
+  useLayoutEffect(() => {
+    entrance.set("hidden");
+    void entrance.start("show");
+  }, [refreshKey, branch, entrance]);
+
   const openSettings = useCallback(() => setView("settings"), []);
   const back = useCallback(() => setView("overlay"), []);
 
@@ -201,7 +245,12 @@ function App() {
         className="pointer-events-none absolute inset-0"
         style={{ background: "rgb(var(--dim-rgb) / var(--dim))" }}
       />
-      <div className="relative h-full">
+      <motion.div
+        className="relative h-full"
+        variants={shell}
+        initial="hidden"
+        animate={entrance}
+      >
         {!config ? (
           // No config at all: either still loading, or a load that failed and
           // must not be papered over with defaults.
@@ -222,7 +271,7 @@ function App() {
             )}
           </>
         )}
-      </div>
+      </motion.div>
     </div>
   );
 }

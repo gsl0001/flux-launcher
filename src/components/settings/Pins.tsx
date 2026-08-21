@@ -4,6 +4,7 @@ import { Reorder, useDragControls } from "framer-motion";
 import AppIcon from "../AppIcon";
 import AppPicker from "./AppPicker";
 import Card from "../Card";
+import { layoutTransition } from "../../lib/motion";
 import type { AppEntry, FluxConfig } from "../../lib/commands";
 import type { UseConfig } from "../../lib/useConfig";
 
@@ -128,6 +129,12 @@ function PinRow({
       dragListener={false}
       dragControls={controls}
       onDragEnd={onCommit}
+      // `Reorder.Item` turns `layout` on for us, but leaves it on framer's
+      // default spring, which runs well past the 250ms the overlay holds every
+      // other transition to. This is the same curve the pinned grid slides its
+      // tiles on, so a reorder reads the same in both places — including the
+      // one driven by the ↑/↓ buttons rather than by a drag.
+      transition={layoutTransition}
       className={`flex items-center gap-3 rounded-xl border border-white/10 bg-white/5 px-3 py-2 ${
         app ? "" : "opacity-45"
       }`}

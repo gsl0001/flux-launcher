@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { motion } from "framer-motion";
 
 import AppIcon from "./AppIcon";
 import Card from "./Card";
 import hide from "../lib/hide";
+import { hoverLift, hoverTransition, layoutTransition, tapPress } from "../lib/motion";
 import { useRefresh } from "../lib/RefreshProvider";
 import { launchApp, type AppEntry } from "../lib/commands";
 
@@ -139,19 +141,31 @@ export function PinnedGrid({
   };
 
   return (
-    // z-20 lifts the whole card above the Recent card below it. Each Card is
-    // its own stacking context (backdrop-filter does that), so a z-index on the
-    // popover alone cannot get it out from under a later sibling. Stays below
-    // the search dropdown's z-30.
+    // Each Card is its own stacking context (backdrop-filter does that), so a
+    // z-index on the tile popover alone could never get it out from under the
+    // Recent card below. Lifting the whole card is Overlay's section wrapper's
+    // job, and it keeps this one under the search dropdown.
     <Card
       title="Pinned"
-      className="relative z-20 shrink-0"
       action={<span className="text-xs text-white/30">Right-click a tile to reorder</span>}
     >
       <div className="grid grid-cols-6 gap-3">
         {tiles.map((tile, index) => (
-          <div key={tile.path} className="relative">
-            <button
+          // `layout` so a reorder slides the tiles past each other instead of
+          // teleporting them — with the digit badges on, a swap that snapped
+          // would be hard to read as a swap at all. It sits on the wrapper and
+          // not on the button because the button is the one that scales on
+          // hover, and a layout element that scales distorts its own children.
+          <motion.div
+            key={tile.path}
+            layout
+            transition={layoutTransition}
+            className="relative"
+          >
+            <motion.button
+              whileHover={hoverLift}
+              whileTap={tapPress}
+              transition={hoverTransition}
               type="button"
               ref={(el) => {
                 if (el) tileRefs.current.set(index, el);
@@ -172,25 +186,29 @@ export function PinnedGrid({
                 setMenuAt(index);
               }}
               onKeyDown={(e) => onTileKeyDown(e, index)}
-              className={`flex aspect-square w-full flex-col items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/5 p-2 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+              // `transition-colors`, not Tailwind's blanket `transition`:
+              // that one includes `transform`, which would put a CSS easing on
+              // top of the hover lift framer is already animating.
+              className={`relative flex aspect-square w-full flex-col items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/5 p-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
                 tile.app ? "hover:border-white/20 hover:bg-white/10" : "opacity-40"
               }`}
             >
+              {/* Inside the button rather than beside it, so the badge lifts
+                  with the tile instead of staying pinned to the empty slot. */}
+              {index < 9 && (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-1.5 top-1.5 rounded bg-black/50 px-1 text-[9px] text-white/50"
+                >
+                  {index + 1}
+                </span>
+              )}
               <AppIcon name={tile.name} icon={tile.icon} size={32} />
               <span className="w-full truncate text-center text-[11px] text-white/70">
                 {tile.name}
               </span>
               {!tile.app && <span className="text-[9px] uppercase text-white/40">missing</span>}
-            </button>
-
-            {index < 9 && (
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute left-1.5 top-1.5 rounded bg-black/50 px-1 text-[9px] text-white/50"
-              >
-                {index + 1}
-              </span>
-            )}
+            </motion.button>
 
             {menuAt === index && (
               <TileMenu
@@ -201,24 +219,31 @@ export function PinnedGrid({
                 onClose={() => closeMenu(index)}
               />
             )}
-          </div>
+          </motion.div>
         ))}
 
-        <button
-          type="button"
-          ref={addRef}
-          aria-label="Pin an app"
-          aria-pressed={addMode}
-          onClick={onToggleAdd}
-          className={`flex aspect-square w-full flex-col items-center justify-center gap-1 rounded-xl border border-dashed text-xs transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
-            addMode
-              ? "border-[var(--accent)] bg-[var(--accent-soft)] text-white/80"
-              : "border-white/15 text-white/35 hover:border-white/30 hover:text-white/60"
-          }`}
-        >
-          <span className="text-lg leading-none">+</span>
-          Add
-        </button>
+        {/* Same wrapper split as the tiles: `layout` here, `scale` on the
+            button, never both on one element. */}
+        <motion.div layout transition={layoutTransition}>
+          <motion.button
+            whileHover={hoverLift}
+            whileTap={tapPress}
+            transition={hoverTransition}
+            type="button"
+            ref={addRef}
+            aria-label="Pin an app"
+            aria-pressed={addMode}
+            onClick={onToggleAdd}
+            className={`flex aspect-square w-full flex-col items-center justify-center gap-1 rounded-xl border border-dashed text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+              addMode
+                ? "border-[var(--accent)] bg-[var(--accent-soft)] text-white/80"
+                : "border-white/15 text-white/35 hover:border-white/30 hover:text-white/60"
+            }`}
+          >
+            <span className="text-lg leading-none">+</span>
+            Add
+          </motion.button>
+        </motion.div>
       </div>
     </Card>
   );
@@ -277,7 +302,11 @@ function TileMenu({
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget)) onClose();
       }}
-      className="absolute left-1 top-full z-30 mt-1 w-32 overflow-hidden rounded-lg border border-white/10 bg-[#0d0d10]/95 py-1 shadow-2xl backdrop-blur-xl"
+      // Opaque, unlike the Card it sits on. At 95% the tile behind it, the dim
+      // and the wallpaper all came through, and "Move left" over a bright
+      // desktop was hard to read; `--popover` is the shared opaque surface, and
+      // with nothing left to see through, the backdrop blur went with it.
+      className="absolute left-1 top-full z-30 mt-1 w-32 overflow-hidden rounded-lg border border-white/10 bg-[var(--popover)] py-1 shadow-2xl"
     >
       {items.map(({ label, run, disabled }, i) => (
         <button

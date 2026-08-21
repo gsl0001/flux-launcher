@@ -19,3 +19,33 @@ body {
   overflow: hidden;
   user-select: none;
 }
+
+/* Every scrolling region in Flux, in one recipe.
+ *
+ * WebView2 is Chromium, and Chromium's default scrollbar is an opaque
+ * light-grey slab — on a dark glass panel it lands as a bright white bar, which
+ * on the active-apps strip was the loudest thing in the whole overlay. The
+ * scrollbar is kept rather than hidden because it is the only sign that a strip
+ * or list runs past its edge.
+ *
+ * Applied by hand rather than to every element, because these rules are
+ * inherited-by-nobody and a blanket `*` selector would also restyle the
+ * scrollbars inside controls that draw their own. */
+.flux-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.flux-scroll::-webkit-scrollbar-track,
+.flux-scroll::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+.flux-scroll::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.14);
+}
+
+.flux-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgb(255 255 255 / 0.28);
+}

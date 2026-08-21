@@ -1,6 +1,9 @@
+import { motion } from "framer-motion";
+
 import AppIcon from "./AppIcon";
 import Card from "./Card";
 import hide from "../lib/hide";
+import { hoverLift, hoverTransition, tapPress } from "../lib/motion";
 import { focusWindow, type ActiveApp } from "../lib/commands";
 
 /**
@@ -42,19 +45,32 @@ export function ActiveApps({ apps, onRefresh, onFocusSearch }: ActiveAppsProps) 
         apps.length > 0 && <span className="text-xs text-white/30">{apps.length}</span>
       }
     >
-      <div className="flex items-center gap-2 overflow-x-auto pb-1">
+      {/* The strip is the one place in the overlay that scrolls sideways, and
+          Chromium's default scrollbar landed on the glass as a bright white
+          slab — louder than the window titles above it. `flux-scroll` is the
+          thin translucent recipe; `pb-1` keeps it clear of the cards.
+          Hidden outright was the other option, but the strip runs off the edge
+          with a dozen windows open and the bar is the only thing that says so.
+
+          `pt-1` is headroom for the hover lift: `overflow-x: auto` forces
+          `overflow-y` to compute to `auto` as well, so a card rising 2px out of
+          the top of a flush box would raise a vertical scrollbar on hover. */}
+      <div className="flux-scroll flex items-center gap-2 overflow-x-auto pb-1 pt-1">
         {apps.map((app) => (
-          <button
+          <motion.button
             key={app.hwnd}
+            whileHover={hoverLift}
+            whileTap={tapPress}
+            transition={hoverTransition}
             type="button"
             title={app.title}
             aria-label={`Switch to ${app.title}`}
             onClick={() => void focus(app)}
-            className="flex h-10 min-w-0 max-w-[11rem] shrink-0 items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 text-left transition hover:border-white/20 hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            className="flex h-10 min-w-0 max-w-[11rem] shrink-0 items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 text-left transition-colors hover:border-white/20 hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
           >
             <AppIcon name={app.title} icon={app.icon} size={20} />
             <span className="truncate text-xs text-white/70">{app.title}</span>
-          </button>
+          </motion.button>
         ))}
 
         {apps.length === 0 && <span className="text-xs text-white/30">No open windows.</span>}

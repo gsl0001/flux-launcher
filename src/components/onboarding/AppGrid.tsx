@@ -16,8 +16,18 @@ import type { AppEntry } from "../../lib/commands";
  * never searched for could otherwise not be deselected.
  */
 
-/** Tiles offered at a time — enough to browse, few enough to scan. */
-const TILE_LIMIT = 18;
+/**
+ * Tiles on screen at a time — enough to browse, few enough to scan, and an
+ * exact multiple of the six columns below.
+ *
+ * A *total*, not a limit on the unselected ones. Chosen apps are held at the
+ * front of the same grid, so a fixed number of suggestions meant the grid grew
+ * by one tile with every pick: harmless four times out of six, and then the
+ * fifth pick wrapped a new row into existence and the whole wizard card jumped
+ * under the pointer that was still clicking. Holding the total constant keeps
+ * the card exactly three rows tall from the first pick to the ninth.
+ */
+const TILE_TOTAL = 18;
 
 interface AppGridProps {
   apps: AppEntry[];
@@ -37,18 +47,26 @@ export function AppGrid({ apps, selected, onChange, max, label, noun }: AppGridP
   const chosen = useMemo(() => new Set(selected), [selected]);
   const full = selected.length >= max;
 
-  const results = useMemo(() => {
-    const q = query.trim();
-    const pool = q ? fuzzy(q, apps, (app) => app.name) : apps;
-    return pool.filter((app) => !chosen.has(app.path)).slice(0, TILE_LIMIT);
-  }, [query, apps, chosen]);
-
   // Anything chosen that is no longer in the index is dropped from the display
   // but kept in `selected`; the wizard only ever selects from this index, so
   // that is a defensive branch rather than a state a user can reach.
-  const front = selected
-    .map((path) => byPath.get(path))
-    .filter((app): app is AppEntry => Boolean(app));
+  const front = useMemo(
+    () =>
+      selected
+        .map((path) => byPath.get(path))
+        .filter((app): app is AppEntry => Boolean(app)),
+    [selected, byPath],
+  );
+
+  // The suggestions make up whatever the chosen tiles left of the budget, so
+  // the grid is the same size however many are picked.
+  const results = useMemo(() => {
+    const q = query.trim();
+    const pool = q ? fuzzy(q, apps, (app) => app.name) : apps;
+    return pool
+      .filter((app) => !chosen.has(app.path))
+      .slice(0, Math.max(0, TILE_TOTAL - front.length));
+  }, [query, apps, chosen, front.length]);
 
   const toggle = (app: AppEntry) => {
     const next = toggleSelection(selected, app.path, max);

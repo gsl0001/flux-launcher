@@ -277,7 +277,7 @@ export function Onboarding({ config, onUpdate, onFinished }: OnboardingProps) {
               transition={{ duration: SLIDE_S, ease: "easeOut" }}
               // A floor and a ceiling, so the card neither snaps to a new height
               // between steps nor grows past the screen on the two long ones.
-              className="max-h-[60vh] min-h-[320px] overflow-y-auto px-1 py-1"
+              className="flux-scroll max-h-[60vh] min-h-[320px] overflow-y-auto px-1 py-1"
               // The config is already written during the refusal hold; letting
               // the pane accept edits would silently discard them.
               inert={startupRefused || undefined}

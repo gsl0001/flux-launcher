@@ -1,7 +1,9 @@
 import { useMemo, useRef, useState } from "react";
+import { motion } from "framer-motion";
 
 import Card from "./Card";
 import hide from "../lib/hide";
+import { hoverLift, hoverTransition, tapPress } from "../lib/motion";
 import { WorkspaceIcon } from "../lib/workspaceIcons";
 import { launchApp, type ActiveApp, type AppEntry, type Workspace } from "../lib/commands";
 
@@ -94,9 +96,14 @@ export function WorkspaceBar({
     <Card title="Workspaces">
       <div className="flex flex-wrap items-center gap-2">
         {workspaces.map((workspace, index) => (
-          <button
+          <motion.button
             // Names are the user's to repeat; the position disambiguates them.
             key={`${index}-${workspace.name}`}
+            // No lift while a group is going up: the pill is refusing clicks,
+            // and a pill that still answers the pointer would say otherwise.
+            whileHover={launching ? undefined : hoverLift}
+            whileTap={launching ? undefined : tapPress}
+            transition={hoverTransition}
             type="button"
             aria-label={`Open workspace ${workspace.name}`}
             title={`${workspace.name} — ${workspace.apps.length} app${
@@ -104,7 +111,7 @@ export function WorkspaceBar({
             }`}
             disabled={launching}
             onClick={() => void open(workspace)}
-            className={`flex h-10 items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 text-white/70 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+            className={`flex h-10 items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 text-white/70 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
               launching
                 ? "cursor-not-allowed opacity-50"
                 : "hover:border-white/20 hover:bg-white/10 hover:text-white"
@@ -112,7 +119,7 @@ export function WorkspaceBar({
           >
             <WorkspaceIcon name={workspace.icon} />
             <span className="max-w-[9rem] truncate text-xs">{workspace.name}</span>
-          </button>
+          </motion.button>
         ))}
 
         <button

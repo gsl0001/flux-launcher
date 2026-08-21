@@ -335,7 +335,7 @@ function VolumePopover({
   return (
     <div
       data-flux-surface=""
-      className="absolute bottom-full left-1/2 z-30 mb-2 flex w-48 -translate-x-1/2 items-center gap-3 rounded-xl border border-white/10 bg-[#0d0d10]/95 px-3 py-2 shadow-2xl backdrop-blur-xl"
+      className="absolute bottom-full left-1/2 z-30 mb-2 flex w-48 -translate-x-1/2 items-center gap-3 rounded-xl border border-white/10 bg-[var(--popover)] px-3 py-2 shadow-2xl"
       onKeyDown={(e) => {
         if (e.key !== "Escape") return;
         // Esc closes the popover only; App's listener would take the overlay.

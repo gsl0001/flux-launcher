@@ -98,7 +98,7 @@ export function Settings({ config, onUpdate, onBack }: SettingsProps) {
         </nav>
 
         {/* The pane scrolls on its own so the nav and the Back button stay put. */}
-        <div className="min-w-0 flex-1 overflow-y-auto pr-1">
+        <div className="flux-scroll min-w-0 flex-1 overflow-y-auto pr-1">
           {section === "general" && <General config={config} update={onUpdate} />}
           {section === "pins" && <Pins config={config} update={onUpdate} apps={apps} />}
           {section === "workspaces" && (

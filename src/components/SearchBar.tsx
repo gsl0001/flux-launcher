@@ -5,11 +5,13 @@ import {
   type KeyboardEvent,
   type RefObject,
 } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 
 import AppIcon from "./AppIcon";
 import Card from "./Card";
 import { fuzzy } from "../lib/fuzzy";
 import hide from "../lib/hide";
+import { dropdown } from "../lib/motion";
 import { useRefresh } from "../lib/RefreshProvider";
 import { openPath, runAction, launchApp, type AppEntry, type RecentFile } from "../lib/commands";
 
@@ -169,10 +171,11 @@ export function SearchBar({
   const open = results.length > 0;
 
   return (
-    // Every Card is its own stacking context (backdrop-filter does that), so
-    // without a z-index here the Pinned and Recent cards below would paint over
-    // the dropdown no matter what z-index the dropdown itself carries.
-    <Card title="Search" className="relative z-30">
+    // `relative` anchors the dropdown to the card. What lifts the whole thing
+    // above the Pinned and Recent cards is the section wrapper in Overlay: every
+    // Card is its own stacking context (backdrop-filter does that), so a z-index
+    // on the dropdown alone could never climb out of this one.
+    <Card title="Search" className="relative">
       {addMode && (
         <p className="mb-2 rounded-lg border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-3 py-1.5 text-xs text-white/80">
           Pick an app to pin it — press Esc to cancel.
@@ -196,38 +199,58 @@ export function SearchBar({
         className="h-12 w-full rounded-xl border border-white/10 bg-black/25 px-4 text-sm text-white placeholder:text-white/30 focus-visible:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
       />
 
-      {open && (
-        <ul
-          id="flux-search-results"
-          role="listbox"
-          aria-label="Search results"
-          className="absolute left-4 right-4 top-full z-20 mt-1 overflow-hidden rounded-xl border border-white/10 bg-[#0d0d10]/95 shadow-2xl backdrop-blur-xl"
-        >
-          {results.map((result, i) => (
-            <li key={result.key} id={`flux-result-${i}`} role="option" aria-selected={i === active}>
-              <button
-                type="button"
-                tabIndex={-1}
-                // mousedown would blur the input before the click lands, and the
-                // bar losing focus mid-launch reads as the overlay glitching.
-                onMouseDown={(e) => e.preventDefault()}
-                onMouseEnter={() => setActive(i)}
-                onClick={() => void pick(result)}
-                className={`flex w-full items-center gap-3 px-3 py-2 text-left transition ${
-                  i === active ? "bg-[var(--accent-soft)]" : "hover:bg-white/5"
-                }`}
+      {/* Fast and small: the dropdown appears and disappears as fast as the user
+          types, so anything longer than a blink would lag behind the query it is
+          answering. It exits rather than snapping out so a cleared box does not
+          look like the results were yanked away. */}
+      <AnimatePresence>
+        {open && (
+          <motion.ul
+            initial={dropdown.initial}
+            animate={dropdown.animate}
+            exit={dropdown.exit}
+            transition={dropdown.transition}
+            id="flux-search-results"
+            role="listbox"
+            aria-label="Search results"
+            // Opaque: this is a layer over the Pinned card, and at 95% the
+            // card, the dim and the wallpaper all read through the result
+            // names. `--popover` is the shared surface for anything that
+            // floats above a panel.
+            className="absolute left-4 right-4 top-full z-20 mt-1 overflow-hidden rounded-xl border border-white/10 bg-[var(--popover)] shadow-2xl"
+          >
+            {results.map((result, i) => (
+              <li
+                key={result.key}
+                id={`flux-result-${i}`}
+                role="option"
+                aria-selected={i === active}
               >
-                <AppIcon name={result.name} icon={result.icon} size={28} />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm text-white/90">{result.name}</span>
-                  <span className="block truncate text-xs text-white/35">{result.detail}</span>
-                </span>
-                {addMode && <span className="text-xs text-[var(--accent)]">Pin</span>}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  // mousedown would blur the input before the click lands, and
+                  // the bar losing focus mid-launch reads as the overlay
+                  // glitching.
+                  onMouseDown={(e) => e.preventDefault()}
+                  onMouseEnter={() => setActive(i)}
+                  onClick={() => void pick(result)}
+                  className={`flex w-full items-center gap-3 px-3 py-2 text-left transition-colors ${
+                    i === active ? "bg-[var(--accent-soft)]" : "hover:bg-white/5"
+                  }`}
+                >
+                  <AppIcon name={result.name} icon={result.icon} size={28} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm text-white/90">{result.name}</span>
+                    <span className="block truncate text-xs text-white/35">{result.detail}</span>
+                  </span>
+                  {addMode && <span className="text-xs text-[var(--accent)]">Pin</span>}
+                </button>
+              </li>
+            ))}
+          </motion.ul>
+        )}
+      </AnimatePresence>
     </Card>
   );
 }

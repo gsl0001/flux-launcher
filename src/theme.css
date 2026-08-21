@@ -18,6 +18,17 @@
   --dim-rgb: 6 6 8;
   --dim: 0.85;
   --fg: #f5f5f5;
+
+  /* Popovers, menus and modals.
+   *
+   * Opaque, unlike the Cards. A Card is a panel laid on the dim and is meant to
+   * read as glass; a popover is a layer *above* one, and at 95% the card, the
+   * dim and the desktop all showed through its text — worst on a bright
+   * wallpaper, where the menu label and whatever was behind it competed. It is
+   * a token rather than a literal so the three surfaces that use it (the pin
+   * menu, the search dropdown, the volume popover) cannot drift apart.
+   */
+  --popover: #101015;
 }
 
 :root[data-accent="purple"] {

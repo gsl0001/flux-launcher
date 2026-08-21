@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { motion } from "framer-motion";
 import { getVersion } from "@tauri-apps/api/app";
 
 import ActiveApps from "../components/ActiveApps";
@@ -11,6 +12,7 @@ import ToolsGrid from "../components/ToolsGrid";
 import WorkspaceBar from "../components/WorkspaceBar";
 import useVisiblePoll from "../lib/useVisiblePoll";
 import { useRefresh } from "../lib/RefreshProvider";
+import { section } from "../lib/motion";
 import type { UseConfig } from "../lib/useConfig";
 import {
   getActiveApps,
@@ -47,7 +49,8 @@ const RAIL = [
 /** Left icon rail. Buttons are inert until Tasks 10-13 wire their targets. */
 function IconRail({ onOpenSettings }: { onOpenSettings: () => void }) {
   return (
-    <nav
+    <motion.nav
+      variants={section}
       aria-label="Sections"
       data-flux-surface=""
       className="flex w-14 flex-col items-center gap-2 rounded-2xl border border-white/10 bg-white/5 py-3 backdrop-blur-xl"
@@ -76,13 +79,14 @@ function IconRail({ onOpenSettings }: { onOpenSettings: () => void }) {
           </svg>
         </button>
       ))}
-    </nav>
+    </motion.nav>
   );
 }
 
 function Footer({ version }: { version: string }) {
   return (
-    <footer
+    <motion.footer
+      variants={section}
       data-flux-surface=""
       className="flex items-center justify-between px-1 text-xs text-white/40"
     >
@@ -110,7 +114,7 @@ function Footer({ version }: { version: string }) {
         </kbd>{" "}
         to launch pinned items
       </span>
-    </footer>
+    </motion.footer>
   );
 }
 
@@ -225,6 +229,16 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
   );
 
   return (
+    // Each `motion.div` below is one entrance step. They are the shell's variant
+    // children (App drives the shell), so the stagger there walks them in this
+    // order — rail, search, pinned, recent, right column, bottom row, footer.
+    // Section-level and no finer: a per-tile cascade across the pinned grid
+    // would still be arriving half a second after the hotkey.
+    //
+    // These wrappers also own the stacking order the panels used to set on their
+    // own Cards. Once a Card is inside a wrapper it can no longer out-stack a
+    // *sibling's* wrapper, and an entrance that animates opacity makes each
+    // wrapper a stacking context anyway, so z-index has to live out here.
     <div className="mx-auto flex h-full max-w-[1500px] flex-col gap-4 p-6">
       <div className="flex min-h-0 flex-1 gap-4">
         {/* Center column: rail on its left edge, then search / pinned / recent. */}
@@ -232,41 +246,57 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
           <IconRail onOpenSettings={onOpenSettings} />
 
           <div className="flex min-w-0 flex-1 flex-col gap-4">
-            <SearchBar
-              apps={apps}
-              recents={recents}
-              query={query}
-              onQueryChange={setQuery}
-              addMode={addMode}
-              onPin={pin}
-              onOpenSettings={onOpenSettings}
-              inputRef={searchInput}
-            />
+            {/* Above everything below it, so the results dropdown is never
+                painted over by the Pinned or Recent card. */}
+            <motion.div variants={section} className="relative z-30">
+              <SearchBar
+                apps={apps}
+                recents={recents}
+                query={query}
+                onQueryChange={setQuery}
+                addMode={addMode}
+                onPin={pin}
+                onOpenSettings={onOpenSettings}
+                inputRef={searchInput}
+              />
+            </motion.div>
 
-            <PinnedGrid
-              apps={apps}
-              pins={config.pins}
-              onPinsChange={setPins}
-              addMode={addMode}
-              onToggleAdd={toggleAdd}
-            />
+            {/* Above Recent for the same reason: the tile context menu opens
+                downwards, over the card underneath. */}
+            <motion.div variants={section} className="relative z-20 shrink-0">
+              <PinnedGrid
+                apps={apps}
+                pins={config.pins}
+                onPinsChange={setPins}
+                addMode={addMode}
+                onToggleAdd={toggleAdd}
+              />
+            </motion.div>
 
-            <RecentFiles files={recents} />
+            <motion.div variants={section} className="flex min-h-0 flex-1 flex-col">
+              <RecentFiles files={recents} />
+            </motion.div>
           </div>
         </div>
 
         {/* Right column: tools and system stats. */}
-        <div className="flex w-[clamp(280px,26vw,340px)] shrink-0 flex-col gap-4">
+        <motion.div
+          variants={section}
+          className="flex w-[clamp(280px,26vw,340px)] shrink-0 flex-col gap-4"
+        >
           <ToolsGrid onOpenSettings={onOpenSettings} />
           <SystemRings />
-        </div>
+        </motion.div>
       </div>
 
       {/* Bottom row. */}
       {/* minmax(0, …) rather than a bare fr: a grid track's default minimum is
           its content, so the active-apps strip — as wide as the number of open
           windows — would push the other two columns down to their icons. */}
-      <div className="grid shrink-0 grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1.4fr)] gap-4">
+      <motion.div
+        variants={section}
+        className="grid shrink-0 grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1.4fr)] gap-4"
+      >
         <QuickActions />
         <WorkspaceBar
           workspaces={config.workspaces}
@@ -283,7 +313,7 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
           }}
           onFocusSearch={() => searchInput.current?.focus()}
         />
-      </div>
+      </motion.div>
 
       <Footer version={version} />
     </div>

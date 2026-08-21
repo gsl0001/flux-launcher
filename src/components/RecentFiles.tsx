@@ -62,7 +62,7 @@ export function RecentFiles({ files }: { files: RecentFile[] }) {
       {shown.length === 0 ? (
         <p className="text-xs text-white/30">No recent files.</p>
       ) : (
-        <ul className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
+        <ul className="flux-scroll flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
           {shown.map((file) => (
             <li key={file.path}>
               <button

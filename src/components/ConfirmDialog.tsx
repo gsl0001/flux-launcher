@@ -110,7 +110,7 @@ export function ConfirmDialog({
         initial={{ opacity: 0, scale: 0.96 }}
         animate={{ opacity: 1, scale: 1 }}
         transition={{ duration: reduceMotion ? 0 : SCALE_IN_S, ease: "easeOut" }}
-        className="w-[360px] rounded-2xl border border-white/10 bg-[#0d0d10]/95 p-5 shadow-2xl backdrop-blur-xl"
+        className="w-[360px] rounded-2xl border border-white/10 bg-[var(--popover)] p-5 shadow-2xl"
       >
         <p id={messageId} className="text-sm text-white/85">
           {message}
