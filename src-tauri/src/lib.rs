@@ -48,7 +48,11 @@ fn set_overlay_visible<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>, visi
     if visible {
         let _ = window.set_focus();
     }
-    let _ = window.emit(VISIBILITY_EVENT, visible);
+    // A lost emit after a successful show would leave the frontend convinced it
+    // is hidden (no polls, no refetch) until the next cycle — leave a trace.
+    if let Err(e) = window.emit(VISIBILITY_EVENT, visible) {
+        eprintln!("flux: visibility emit failed: {e}");
+    }
 }
 
 fn toggle_overlay<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
