@@ -6,14 +6,6 @@ import HotkeyCapture from "../HotkeyCapture";
 import { getHotkeyStatus, type FluxConfig, type HotkeyStatus } from "../../lib/commands";
 import type { UseConfig } from "../../lib/useConfig";
 
-/** The two palettes `theme.css` defines, with a swatch each. */
-const ACCENTS = [
-  { id: "orange", label: "Orange", swatch: "#f59e0b" },
-  { id: "purple", label: "Purple", swatch: "#8b5cf6" },
-];
-
-const OPACITY = { min: 0.5, max: 1, step: 0.05 };
-
 interface SectionProps {
   config: FluxConfig;
   update: UseConfig["update"];
@@ -234,59 +226,6 @@ export function General({ config, update }: SectionProps) {
 
       <Card title="Startup">
         <Autostart config={config} update={update} />
-      </Card>
-
-      <Card title="Accent">
-        <div className="flex items-center gap-3">
-          {ACCENTS.map(({ id, label, swatch }) => {
-            const active = config.accent === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                aria-label={`${label} accent`}
-                aria-pressed={active}
-                onClick={() => void update({ accent: id })}
-                className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
-                  active
-                    ? "border-[var(--accent)] bg-[var(--accent-soft)] text-white/85"
-                    : "border-white/10 bg-white/5 text-white/50 hover:border-white/25 hover:text-white/75"
-                }`}
-              >
-                <span
-                  aria-hidden="true"
-                  className="h-4 w-4 rounded-full"
-                  style={{ background: swatch }}
-                />
-                {label}
-              </button>
-            );
-          })}
-        </div>
-      </Card>
-
-      <Card title="Background dim">
-        <div className="flex items-center gap-4">
-          <input
-            type="range"
-            aria-label="Background dim"
-            min={OPACITY.min}
-            max={OPACITY.max}
-            step={OPACITY.step}
-            value={config.opacity}
-            // Every step writes. The write queue serialises them and the last
-            // one wins, so a drag costs a handful of small saves and the dim
-            // follows the thumb — which is the whole point of the control.
-            onChange={(e) => void update({ opacity: Number(e.target.value) })}
-            className="h-1.5 flex-1 cursor-pointer appearance-none rounded-full bg-white/10 accent-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-          />
-          <span className="w-10 shrink-0 text-right font-mono text-xs text-white/50">
-            {Math.round(config.opacity * 100)}%
-          </span>
-        </div>
-        <p className="mt-2 text-xs text-white/35">
-          How much of the desktop the overlay hides behind it.
-        </p>
       </Card>
     </div>
   );

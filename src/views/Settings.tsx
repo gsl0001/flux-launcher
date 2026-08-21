@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import About from "../components/settings/About";
+import Appearance from "../components/settings/Appearance";
 import General from "../components/settings/General";
 import Pins from "../components/settings/Pins";
 import Workspaces from "../components/settings/Workspaces";
@@ -25,6 +26,7 @@ import type { UseConfig } from "../lib/useConfig";
 
 const SECTIONS = [
   { id: "general", label: "General" },
+  { id: "appearance", label: "Appearance" },
   { id: "pins", label: "Pins" },
   { id: "workspaces", label: "Workspaces" },
   { id: "about", label: "About" },
@@ -75,10 +77,17 @@ export function Settings({ config, onUpdate, onBack }: SettingsProps) {
       </header>
 
       <div className="flex min-h-0 flex-1 gap-4">
+        {/* Reads the panel tokens for the same reason `Card` does: a surface
+            setting that visibly skipped the nav would look like a bug. */}
         <nav
           aria-label="Settings sections"
           data-flux-surface=""
-          className="flex w-44 shrink-0 flex-col gap-1 rounded-2xl border border-white/10 bg-white/5 p-2 backdrop-blur-xl"
+          className="flex w-44 shrink-0 flex-col gap-1 rounded-2xl border p-2"
+          style={{
+            background: "var(--panel-bg)",
+            borderColor: "var(--panel-border)",
+            backdropFilter: "blur(var(--panel-blur))",
+          }}
         >
           {SECTIONS.map((item) => (
             <button
@@ -100,6 +109,7 @@ export function Settings({ config, onUpdate, onBack }: SettingsProps) {
         {/* The pane scrolls on its own so the nav and the Back button stay put. */}
         <div className="flux-scroll min-w-0 flex-1 overflow-y-auto pr-1">
           {section === "general" && <General config={config} update={onUpdate} />}
+          {section === "appearance" && <Appearance config={config} update={onUpdate} />}
           {section === "pins" && <Pins config={config} update={onUpdate} apps={apps} />}
           {section === "workspaces" && (
             <Workspaces config={config} update={onUpdate} apps={apps} />

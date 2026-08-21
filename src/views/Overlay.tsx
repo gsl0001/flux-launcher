@@ -58,7 +58,14 @@ function IconRail({ onOpenSettings }: { onOpenSettings: () => void }) {
       variants={section}
       aria-label="Sections"
       data-flux-surface=""
-      className="flex w-14 flex-col items-center gap-2 rounded-2xl border border-white/10 bg-white/5 py-3 backdrop-blur-xl"
+      // The rail reads the panel tokens for the same reason `Card` does: a
+      // surface setting that visibly skipped the rail would look like a bug.
+      className="flex w-14 flex-col items-center gap-2 rounded-2xl border py-3"
+      style={{
+        background: "var(--panel-bg)",
+        borderColor: "var(--panel-border)",
+        backdropFilter: "blur(var(--panel-blur))",
+      }}
     >
       {RAIL.map((item) => (
         <button
