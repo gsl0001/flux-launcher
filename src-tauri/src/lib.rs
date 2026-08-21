@@ -1,3 +1,4 @@
+mod apps;
 mod config;
 
 use tauri::{
@@ -50,7 +51,9 @@ pub fn run() {
         )
         .invoke_handler(tauri::generate_handler![
             config::get_config,
-            config::set_config
+            config::set_config,
+            apps::index_apps,
+            apps::launch_app
         ])
         .setup(|app| {
             // Ctrl+Space is contended on Windows (IMEs, other launchers). Losing that

@@ -1,0 +1,349 @@
+use serde::Serialize;
+use std::collections::hash_map::DefaultHasher;
+use std::collections::HashSet;
+use std::hash::{Hash, Hasher};
+use std::path::{Path, PathBuf};
+use tauri::{AppHandle, Manager};
+
+// ponytail: Win32 .lnk apps only, add UWP via shell:AppsFolder enumeration if missed
+
+#[derive(Serialize, Clone)]
+pub struct AppEntry {
+    pub name: String,
+    pub path: String,
+    pub target: String,
+    pub icon: Option<String>,
+}
+
+/// Scans `dir` recursively for `.lnk` shortcuts. `icon_cache` is the directory
+/// extracted PNGs are written to; `None` skips icon extraction entirely, which
+/// is what tests and the smoke check use.
+pub fn scan_dir(dir: &Path, icon_cache: Option<&Path>) -> Vec<AppEntry> {
+    let mut entries = Vec::new();
+    walk(dir, icon_cache, &mut entries);
+    entries
+}
+
+fn walk(dir: &Path, icon_cache: Option<&Path>, out: &mut Vec<AppEntry>) {
+    let Ok(read) = std::fs::read_dir(dir) else {
+        return; // an unreadable Start Menu subfolder should not sink the whole index
+    };
+
+    for entry in read.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            walk(&path, icon_cache, out);
+            continue;
+        }
+        if !path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("lnk"))
+        {
+            continue;
+        }
+        if let Some(app) = parse_shortcut(&path, icon_cache) {
+            out.push(app);
+        }
+    }
+}
+
+fn parse_shortcut(path: &Path, icon_cache: Option<&Path>) -> Option<AppEntry> {
+    let name = path.file_stem()?.to_string_lossy().into_owned();
+    if name.to_lowercase().contains("uninstall") {
+        return None;
+    }
+
+    // WINDOWS_1252 is only consulted for non-Unicode links; modern shortcuts set
+    // the IS_UNICODE flag and are decoded as UTF-16 regardless.
+    let link = lnk::ShellLink::open(path, lnk::encoding::WINDOWS_1252).ok()?;
+    let target = resolve_target(&link)?;
+    if !Path::new(&target).exists() {
+        return None;
+    }
+
+    let icon = icon_cache.and_then(|cache| cache_icon(&target, cache));
+    Some(AppEntry {
+        name,
+        path: path.to_string_lossy().into_owned(),
+        target,
+        icon,
+    })
+}
+
+/// LinkInfo holds the absolute path for ordinary shortcuts. Where it is absent —
+/// MSI advertised shortcuts, links written by installers that only set a relative
+/// path — fall back to working dir + relative path.
+///
+/// ponytail: no ItemIDList or EnvironmentVariableDataBlock walking; shortcuts that
+/// carry their target only in those forms (mostly MSI advertised ones) are skipped.
+fn resolve_target(link: &lnk::ShellLink) -> Option<String> {
+    if let Some(info) = link.link_info() {
+        let base = info
+            .local_base_path_unicode()
+            .as_deref()
+            .or_else(|| info.local_base_path());
+        if let Some(base) = base {
+            let suffix = info
+                .common_path_suffix_unicode()
+                .as_deref()
+                .unwrap_or_else(|| info.common_path_suffix());
+            let full = if suffix.is_empty() {
+                base.to_string()
+            } else {
+                format!("{}\\{}", base.trim_end_matches('\\'), suffix)
+            };
+            return Some(expand_env(&full));
+        }
+    }
+
+    let dir = link.string_data().working_dir().as_deref()?;
+    let relative = link.string_data().relative_path().as_deref()?;
+    let joined = Path::new(&expand_env(dir)).join(expand_env(relative));
+    Some(normalize(&joined).to_string_lossy().into_owned())
+}
+
+/// Expands `%VAR%` references. Unknown variables are left as written, so a bad
+/// expansion fails the existence check rather than silently pointing elsewhere.
+fn expand_env(raw: &str) -> String {
+    if !raw.contains('%') {
+        return raw.to_string();
+    }
+    let mut out = String::with_capacity(raw.len());
+    let mut rest = raw;
+    while let Some(start) = rest.find('%') {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 1..];
+        match after.find('%') {
+            Some(end) => {
+                let name = &after[..end];
+                match std::env::var(name) {
+                    Ok(value) => out.push_str(&value),
+                    Err(_) => {
+                        out.push('%');
+                        out.push_str(name);
+                        out.push('%');
+                    }
+                }
+                rest = &after[end + 1..];
+            }
+            None => {
+                out.push('%');
+                out.push_str(after);
+                return out;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Resolves `.` and `..` lexically — relative paths inside shortcuts routinely
+/// climb out of the working dir, and `Path::exists` will not do that for us.
+fn normalize(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for part in path.components() {
+        match part {
+            std::path::Component::ParentDir => {
+                out.pop();
+            }
+            std::path::Component::CurDir => {}
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
+/// Extracts the target's icon once per target path and returns the cached PNG.
+/// Every failure mode collapses to `None`; the frontend draws a letter avatar.
+fn cache_icon(target: &str, cache: &Path) -> Option<String> {
+    let mut hasher = DefaultHasher::new();
+    target.to_lowercase().hash(&mut hasher);
+    let file = cache.join(format!("{:016x}.png", hasher.finish()));
+
+    if file.exists() {
+        return Some(file.to_string_lossy().into_owned());
+    }
+    std::fs::create_dir_all(cache).ok()?;
+    let png = systemicons::get_icon(target, 64).ok()?;
+    std::fs::write(&file, png).ok()?;
+    Some(file.to_string_lossy().into_owned())
+}
+
+fn start_menu_roots() -> Vec<PathBuf> {
+    const SUFFIX: &str = r"Microsoft\Windows\Start Menu\Programs";
+    ["APPDATA", "ProgramData"]
+        .iter()
+        .filter_map(std::env::var_os)
+        .map(|base| PathBuf::from(base).join(SUFFIX))
+        .collect()
+}
+
+/// Indexes both Start Menu trees. Duplicates (an app pinned in both the per-user
+/// and machine-wide tree) are collapsed on target path, first scan winning.
+#[tauri::command]
+pub fn index_apps(app: AppHandle) -> Result<Vec<AppEntry>, String> {
+    let cache = app.path().app_data_dir().map(|dir| dir.join("icons")).ok();
+
+    let mut seen = HashSet::new();
+    let mut entries = Vec::new();
+    for root in start_menu_roots() {
+        for entry in scan_dir(&root, cache.as_deref()) {
+            if seen.insert(entry.target.to_lowercase()) {
+                entries.push(entry);
+            }
+        }
+    }
+
+    entries.sort_by_key(|e| e.name.to_lowercase());
+    Ok(entries)
+}
+
+/// Builds the `cmd` command line by hand. `Command::args` quotes for the C
+/// runtime's rules, which `cmd.exe` does not follow: a shortcut named `AT&T.lnk`
+/// would go unquoted and `&` would then split the line into two commands. The
+/// empty `""` is `start`'s title argument, which it otherwise steals from the path.
+fn launch_command_line(path: &str) -> Result<String, String> {
+    if path.contains('"') {
+        return Err(format!(
+            "refusing to launch path containing a quote: {path}"
+        ));
+    }
+    Ok(format!("/C start \"\" \"{path}\""))
+}
+
+/// Launches through `cmd /C start` so a `.lnk` opens with exactly the target,
+/// arguments and working directory Explorer would use.
+#[tauri::command]
+pub fn launch_app(path: String) -> Result<(), String> {
+    // Without CREATE_NO_WINDOW the cmd host flashes a console over the overlay.
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    use std::os::windows::process::CommandExt;
+
+    std::process::Command::new("cmd")
+        .raw_arg(launch_command_line(&path)?)
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("failed to launch {path}: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("flux-apps-test-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// Creates a real `.lnk` through the same COM object Explorer uses, so the
+    /// tests exercise genuine shell-link bytes rather than a hand-rolled fixture.
+    fn make_lnk(lnk: &Path, target: &Path) {
+        let script = format!(
+            "$s = (New-Object -ComObject WScript.Shell).CreateShortcut('{}'); \
+             $s.TargetPath = '{}'; $s.Save()",
+            lnk.display(),
+            target.display()
+        );
+        let out = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+            .output()
+            .expect("powershell should be available on Windows");
+        assert!(
+            out.status.success() && lnk.exists(),
+            "failed to create {}: {}",
+            lnk.display(),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    #[test]
+    fn scans_a_real_shortcut() {
+        let dir = temp_dir("scan");
+        make_lnk(
+            &dir.join("Notepad.lnk"),
+            Path::new(r"C:\Windows\System32\notepad.exe"),
+        );
+
+        let entries = scan_dir(&dir, None);
+
+        assert_eq!(entries.len(), 1, "one .lnk should yield one entry");
+        assert_eq!(entries[0].name, "Notepad");
+        assert!(
+            entries[0].target.to_lowercase().ends_with("notepad.exe"),
+            "target should resolve to the exe, got {}",
+            entries[0].target
+        );
+        assert_eq!(entries[0].path, dir.join("Notepad.lnk").to_string_lossy());
+        assert!(entries[0].icon.is_none(), "no icon cache means no icon");
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn drops_shortcuts_whose_target_is_gone() {
+        let dir = temp_dir("dead");
+        let ghost = dir.join("ghost.exe");
+        std::fs::write(&ghost, b"not really an exe").unwrap();
+        make_lnk(&dir.join("Ghost.lnk"), &ghost);
+        make_lnk(
+            &dir.join("Notepad.lnk"),
+            Path::new(r"C:\Windows\System32\notepad.exe"),
+        );
+        std::fs::remove_file(&ghost).unwrap();
+
+        let entries = scan_dir(&dir, None);
+
+        assert_eq!(
+            entries.len(),
+            1,
+            "the dead-target shortcut should be dropped, got {:?}",
+            entries.iter().map(|e| &e.name).collect::<Vec<_>>()
+        );
+        assert_eq!(entries[0].name, "Notepad");
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn skips_uninstallers_and_recurses_into_subdirs() {
+        let dir = temp_dir("uninstall");
+        let sub = dir.join("Some Vendor");
+        std::fs::create_dir_all(&sub).unwrap();
+        let notepad = Path::new(r"C:\Windows\System32\notepad.exe");
+        make_lnk(&sub.join("Uninstall Some Vendor.lnk"), notepad);
+        make_lnk(&sub.join("Some Vendor.lnk"), notepad);
+
+        let entries = scan_dir(&dir, None);
+
+        assert_eq!(entries.len(), 1, "uninstaller should be skipped");
+        assert_eq!(entries[0].name, "Some Vendor");
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn launch_quotes_the_path_and_rejects_embedded_quotes() {
+        assert_eq!(
+            launch_command_line(r"C:\Apps\AT&T.lnk").unwrap(),
+            "/C start \"\" \"C:\\Apps\\AT&T.lnk\""
+        );
+        assert!(launch_command_line(r#"C:\a" & calc.exe"#).is_err());
+    }
+
+    /// Hits the real Start Menu, so it is opt-in: `cargo test -- --ignored`.
+    #[test]
+    #[ignore]
+    fn index_returns_entries() {
+        let entries: Vec<AppEntry> = start_menu_roots()
+            .iter()
+            .flat_map(|root| scan_dir(root, None))
+            .collect();
+
+        println!("indexed {} entries from the real Start Menu", entries.len());
+        assert!(!entries.is_empty(), "the real Start Menu should have apps");
+    }
+}
