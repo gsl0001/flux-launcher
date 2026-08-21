@@ -5,6 +5,16 @@ use tauri::{AppHandle, Manager};
 
 const CONFIG_FILE: &str = "flux.config.json";
 
+/// The range the dim slider offers, enforced here as well as there.
+///
+/// `opacity` is the alpha of the full-screen dim, and the config file is
+/// hand-editable: a 0 written by hand meant no dim at all, which took every
+/// panel's backdrop down to the raw desktop and every contrast guarantee with
+/// it. The frontend cannot be the only thing holding this, because the value it
+/// reads has already been loaded by then.
+const OPACITY_MIN: f32 = 0.5;
+const OPACITY_MAX: f32 = 1.0;
+
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(default)]
 pub struct FluxConfig {
@@ -69,8 +79,8 @@ pub fn load(path: &Path) -> Result<FluxConfig, String> {
     // fix a typo would come back "corrupt" and be replaced by defaults.
     let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(&bytes);
 
-    match serde_json::from_slice(bytes) {
-        Ok(cfg) => Ok(cfg),
+    match serde_json::from_slice::<FluxConfig>(bytes) {
+        Ok(cfg) => Ok(sanitize(cfg)),
         Err(e) => {
             eprintln!(
                 "flux: {} is not valid config JSON (it must be UTF-8; a UTF-16 \
@@ -81,6 +91,21 @@ pub fn load(path: &Path) -> Result<FluxConfig, String> {
             Ok(FluxConfig::default())
         }
     }
+}
+
+/// Brings a parsed config back inside the ranges the UI can express.
+///
+/// Not a rejection: a file that is merely out of range is still the user's
+/// config, so it is pulled to the nearest legal value rather than replaced
+/// wholesale by defaults. A NaN has no nearest legal value — `clamp` propagates
+/// it — so that one falls back to the default.
+fn sanitize(mut cfg: FluxConfig) -> FluxConfig {
+    cfg.opacity = if cfg.opacity.is_nan() {
+        FluxConfig::default().opacity
+    } else {
+        cfg.opacity.clamp(OPACITY_MIN, OPACITY_MAX)
+    };
+    cfg
 }
 
 fn back_up_corrupt(path: &Path) {
@@ -292,6 +317,34 @@ mod tests {
         assert!(
             !dir.join("flux.config.json.bak").exists(),
             "a partial config is valid, not corrupt"
+        );
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A hand-edited file is the only way to get here, and a 0 there used to
+    /// mean "no dim", which took the panels' backdrop down to the raw desktop.
+    #[test]
+    fn hand_edited_opacity_is_clamped_to_the_slider_range() {
+        let dir = temp_dir("opacity");
+        let path = dir.join("flux.config.json");
+
+        for (written, expected) in [
+            (r#"{"opacity": 0}"#, OPACITY_MIN),
+            (r#"{"opacity": 0.2}"#, OPACITY_MIN),
+            (r#"{"opacity": 1.9}"#, OPACITY_MAX),
+            (r#"{"opacity": -3}"#, OPACITY_MIN),
+            // In range, so it must survive untouched.
+            (r#"{"opacity": 0.7}"#, 0.7),
+        ] {
+            std::fs::write(&path, written).unwrap();
+            let cfg = load(&path).unwrap();
+            assert_eq!(cfg.opacity, expected, "loading {written}");
+        }
+
+        assert!(
+            !dir.join("flux.config.json.bak").exists(),
+            "an out-of-range value is clamped, not treated as corruption"
         );
 
         std::fs::remove_dir_all(&dir).unwrap();

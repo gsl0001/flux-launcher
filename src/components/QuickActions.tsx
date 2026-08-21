@@ -214,7 +214,10 @@ export function QuickActions() {
         <IconButton
           label={micLabel}
           d={MIC_D}
-          slashed={micMuted}
+          // Slashed while unavailable too: a disabled button whose glyph has
+          // simply been dimmed reads as a failed icon rather than as "off", so
+          // the state is drawn as well as greyed.
+          slashed={micMuted || micUnavailable}
           disabled={micUnavailable || !audio}
           tone={micMuted ? "alert" : "normal"}
           onClick={() => void onMic()}
@@ -293,12 +296,17 @@ function IconButton({
       aria-expanded={expanded}
       disabled={disabled}
       onClick={onClick}
-      className={`flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-white/5 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+      // A disabled control still has to look like a control. The glyph used to
+      // drop to `text-white/20` — 1.9:1, an empty square you could not tell
+      // apart from an icon that failed to load — so it is floored at the
+      // tertiary tier and the border is left at full strength; the slash and
+      // the cursor say "not now", not the invisibility.
+      className={`flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-white/5 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0a0a0e] ${
         disabled
-          ? "cursor-not-allowed text-white/20"
+          ? "cursor-not-allowed text-[var(--text-tertiary)]"
           : tone === "alert"
-            ? "border-red-400/30 bg-red-500/15 text-red-300 hover:bg-red-500/25"
-            : "text-white/60 hover:border-white/20 hover:bg-white/10 hover:text-white"
+            ? "danger-action"
+            : "text-[var(--text-secondary)] hover:border-white/20 hover:bg-white/10 hover:text-[var(--text-primary)]"
       }`}
     >
       <svg
@@ -355,9 +363,11 @@ function VolumePopover({
         value={level}
         aria-label="Volume"
         onChange={(e) => onChange(Number(e.target.value))}
-        className="h-1 flex-1 cursor-pointer appearance-none rounded-full bg-white/15 accent-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+        className="h-1 flex-1 cursor-pointer appearance-none rounded-full bg-white/15 accent-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--popover)]"
       />
-      <span className="w-8 shrink-0 text-right text-xs tabular-nums text-white/60">{level}</span>
+      <span className="w-8 shrink-0 text-right text-xs tabular-nums text-[var(--text-secondary)]">
+        {level}
+      </span>
     </div>
   );
 }

@@ -37,14 +37,14 @@ export function OptionButton({
       aria-pressed={active}
       aria-label={`${label} — ${hint}`}
       onClick={onClick}
-      className={`flex flex-col items-start gap-0.5 rounded-xl border px-3 py-2 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+      className={`flex flex-col items-start gap-0.5 rounded-xl border px-3 py-2 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0a0a0e] ${
         active
-          ? "border-[var(--accent)] bg-[var(--accent-soft)] text-white/85"
-          : "border-white/10 bg-white/5 text-white/50 hover:border-white/25 hover:text-white/75"
+          ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text-primary)]"
+          : "border-white/10 bg-white/5 text-[var(--text-secondary)] hover:border-white/25 hover:text-[var(--text-primary)]"
       }`}
     >
       <span className="text-sm">{label}</span>
-      <span className="text-xs text-white/35">{hint}</span>
+      <span className="text-xs text-[var(--text-tertiary)]">{hint}</span>
     </button>
   );
 }
@@ -75,7 +75,14 @@ export function AccentSwatches({
               aria-label={`${ACCENT_LABELS[id]} accent`}
               title={ACCENT_LABELS[id]}
               onClick={() => onChange(id)}
-              className={`h-9 w-9 rounded-full border-2 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-transparent ${
+              // White ring on a dark offset rather than the accent's, because a
+              // swatch is the one control where the ring colour and the thing
+              // it surrounds are the same colour: an accent ring drawn around
+              // the accent disc, over a transparent offset, measured 1.0:1 on
+              // the active swatch — literally invisible, on the exact swatch
+              // most likely to hold focus. Fixed white keeps focus and
+              // selection legible as two independent states.
+              className={`h-9 w-9 rounded-full border-2 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#0a0a0e] ${
                 active ? "border-white/85 scale-110" : "border-white/10 hover:border-white/40"
               }`}
               style={{ background: ACCENT_SWATCHES[id] }}
@@ -83,7 +90,7 @@ export function AccentSwatches({
           );
         })}
       </div>
-      <p className="mt-3 text-xs text-white/35">{ACCENT_LABELS[value]}</p>
+      <p className="mt-3 text-xs text-[var(--text-tertiary)]">{ACCENT_LABELS[value]}</p>
     </>
   );
 }
@@ -108,7 +115,7 @@ export function MotionPicker({
           />
         ))}
       </div>
-      <p className="mt-3 text-xs text-white/35">
+      <p className="mt-3 text-xs text-[var(--text-tertiary)]">
         Asking Windows for less motion overrides any preset chosen here.
       </p>
     </>

@@ -27,6 +27,19 @@ import type { UseConfig } from "../../lib/useConfig";
 
 const OPACITY = { min: 0.5, max: 1, step: 0.05 };
 
+/**
+ * The dim floor while the panels are on the "minimal" treatment.
+ *
+ * Surface and dim are offered as independent axes but they multiply: minimal is
+ * the thinnest substrate and the dim is the only other thing between the text
+ * and the desktop, so the worst corner of the grid — minimal at 0.5 over a white
+ * wallpaper — failed AA everywhere at once. Rather than removing either control,
+ * picking minimal raises the bottom of the other one. Glass and solid keep the
+ * full range; the Rust loader clamps to `OPACITY.min` regardless, because a
+ * hand-edited file never passes through this slider.
+ */
+const MINIMAL_OPACITY_MIN = 0.75;
+
 interface SectionProps {
   config: FluxConfig;
   update: UseConfig["update"];
@@ -36,6 +49,11 @@ export function Appearance({ config, update }: SectionProps) {
   const accent = resolveAccent(config.accent);
   const surface = resolveSurface(config.surface);
   const motionName = resolveMotionName(config.motion);
+
+  const dimMin = surface === "minimal" ? MINIMAL_OPACITY_MIN : OPACITY.min;
+  // A stored value below the floor would otherwise leave the thumb pinned at a
+  // position that disagrees with the number beside it.
+  const dim = Math.max(config.opacity, dimMin);
 
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,17rem)] lg:items-start">
@@ -56,7 +74,17 @@ export function Appearance({ config, update }: SectionProps) {
                 label={SURFACE_LABELS[id]}
                 hint={SURFACE_HINTS[id]}
                 active={surface === id}
-                onClick={() => void update({ surface: id })}
+                // Picking minimal drags the dim up with it when it is below the
+                // floor, in the same write — otherwise the app would spend a
+                // frame in the combination the floor exists to prevent, and the
+                // saved config would still hold it.
+                onClick={() =>
+                  void update(
+                    id === "minimal" && config.opacity < MINIMAL_OPACITY_MIN
+                      ? { surface: id, opacity: MINIMAL_OPACITY_MIN }
+                      : { surface: id },
+                  )
+                }
               />
             ))}
           </div>
@@ -71,22 +99,24 @@ export function Appearance({ config, update }: SectionProps) {
             <input
               type="range"
               aria-label="Background dim"
-              min={OPACITY.min}
+              min={dimMin}
               max={OPACITY.max}
               step={OPACITY.step}
-              value={config.opacity}
+              value={dim}
               // Every step writes. The write queue serialises them and the last
               // one wins, so a drag costs a handful of small saves and the dim
               // follows the thumb — which is the whole point of the control.
               onChange={(e) => void update({ opacity: Number(e.target.value) })}
-              className="h-1.5 flex-1 cursor-pointer appearance-none rounded-full bg-white/10 accent-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+              className="h-1.5 flex-1 cursor-pointer appearance-none rounded-full bg-white/10 accent-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0a0a0e]"
             />
-            <span className="w-10 shrink-0 text-right font-mono text-xs text-white/50">
-              {Math.round(config.opacity * 100)}%
+            <span className="w-10 shrink-0 text-right font-mono text-xs text-[var(--text-secondary)]">
+              {Math.round(dim * 100)}%
             </span>
           </div>
-          <p className="mt-2 text-xs text-white/35">
+          <p className="mt-2 text-xs text-[var(--text-tertiary)]">
             How much of the desktop the overlay hides behind it.
+            {surface === "minimal" &&
+              " Minimal panels are thin enough that the dim carries the text, so it stops at 75%."}
           </p>
         </Card>
       </div>
@@ -95,7 +125,7 @@ export function Appearance({ config, update }: SectionProps) {
         {/* Keyed on the preset so the miniature is rebuilt — and replays — the
             moment the vocabulary under it changes. */}
         <MotionPreview replay={motionName} />
-        <p className="mt-3 text-xs text-white/35">
+        <p className="mt-3 text-xs text-[var(--text-tertiary)]">
           Replays whenever you pick a motion preset. Hover a tile to feel it.
         </p>
       </Card>

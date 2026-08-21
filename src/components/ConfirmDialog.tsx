@@ -112,7 +112,7 @@ export function ConfirmDialog({
         {...scaleIn}
         className="w-[360px] rounded-2xl border border-white/10 bg-[var(--popover)] p-5 shadow-2xl"
       >
-        <p id={messageId} className="text-sm text-white/85">
+        <p id={messageId} className="text-sm text-[var(--text-primary)]">
           {message}
         </p>
         <div className="mt-5 flex justify-end gap-2">
@@ -120,7 +120,7 @@ export function ConfirmDialog({
             type="button"
             ref={cancelRef}
             onClick={onCancel}
-            className="rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-white/70 transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            className="rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-[var(--text-secondary)] transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0a0a0e]"
           >
             {cancelLabel}
           </button>
@@ -128,7 +128,13 @@ export function ConfirmDialog({
             type="button"
             ref={confirmRef}
             onClick={onConfirm}
-            className="rounded-lg border border-red-400/30 bg-red-500/20 px-3 py-1.5 text-xs text-red-100 transition hover:bg-red-500/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            // `danger-action`, not a red utility, because the tint this used to
+            // draw was indistinguishable from the rose accent: in a rose
+            // install "Shut down", the highlighted search result and the
+            // selected settings row were all the same warm pink. The class
+            // carries a red that no accent can reach, and changes to a solid
+            // fill under rose so the button is separated by form as well.
+            className="danger-action rounded-lg border px-3 py-1.5 text-xs transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0a0a0e]"
           >
             {confirmLabel}
           </button>

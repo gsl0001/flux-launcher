@@ -20,13 +20,22 @@ const POLL_MS = 2000;
  */
 const PRIME_MS = 300;
 
-/** Above this the SSD ring turns red rather than amber. */
+/** Above this the SSD ring alarms. */
 const SSD_ALARM_PCT = 80;
 
 const CPU_COLOR = "var(--accent)";
 const RAM_COLOR = "#3b82f6";
-const SSD_COLOR = "#f59e0b";
-const SSD_ALARM_COLOR = "#ef4444";
+/**
+ * Neutral, and deliberately not a hue any accent uses.
+ *
+ * This was `#f59e0b` — byte-identical to the amber accent — so at the shipped
+ * default a healthy SSD ring and the CPU ring were the same colour, and a
+ * healthy drive was already painted in the shade the app uses for "look here".
+ * A ring that is only reporting a number should not be saying anything, so the
+ * resting state is grey and only the alarm below carries colour.
+ */
+const SSD_COLOR = "#d4d4d8";
+const SSD_ALARM_COLOR = "var(--danger)";
 
 /**
  * Module scope, not component state: the baseline belongs to the backend's
@@ -74,22 +83,46 @@ export function SystemRings() {
       <div className="grid grid-cols-3 gap-2">
         <Ring label="CPU" pct={cpu} color={CPU_COLOR} />
         <Ring label="RAM" pct={stats?.ram_pct} color={RAM_COLOR} />
-        <Ring label="SSD" pct={stats?.disk_pct} color={ssdColor(stats?.disk_pct)} />
+        <Ring
+          label="SSD"
+          pct={stats?.disk_pct}
+          color={ssdColor(stats?.disk_pct)}
+          alarm={ssdAlarm(stats?.disk_pct)}
+        />
       </div>
       <WifiRow ssid={stats?.wifi_ssid ?? null} failed={failed} />
     </Card>
   );
 }
 
-/** Amber until the drive is nearly full, then red — the one ring worth alarming about. */
-const ssdColor = (pct: number | undefined) =>
-  pct !== undefined && pct > SSD_ALARM_PCT ? SSD_ALARM_COLOR : SSD_COLOR;
+/** The one ring worth alarming about — and only past the threshold. */
+const ssdAlarm = (pct: number | undefined) => pct !== undefined && pct > SSD_ALARM_PCT;
+
+const ssdColor = (pct: number | undefined) => (ssdAlarm(pct) ? SSD_ALARM_COLOR : SSD_COLOR);
 
 const RING_RADIUS = 28;
 const CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
-/** `pct` is undefined while the value is unknown (first sample, or a failed poll). */
-function Ring({ label, pct, color }: { label: string; pct: number | undefined; color: string }) {
+/**
+ * `pct` is undefined while the value is unknown (first sample, or a failed poll).
+ *
+ * `alarm` is stated three ways on purpose. The colour swap alone was the whole
+ * cue, which meant a deuteranope saw an identical ring at 47% and 87%, and
+ * `aria-valuetext` was set only for the unavailable case, so a screen reader
+ * announced "SSD, 87" exactly the way it announced "SSD, 47". So: a warning
+ * glyph, a word appended to the visible label, and a spelled-out value text.
+ */
+function Ring({
+  label,
+  pct,
+  color,
+  alarm = false,
+}: {
+  label: string;
+  pct: number | undefined;
+  color: string;
+  alarm?: boolean;
+}) {
   const reduceMotion = useReducedMotion();
   const known = pct !== undefined && Number.isFinite(pct);
   const clamped = known ? Math.min(100, Math.max(0, pct)) : 0;
@@ -104,7 +137,9 @@ function Ring({ label, pct, color }: { label: string; pct: number | undefined; c
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={known ? rounded : undefined}
-      aria-valuetext={known ? undefined : "unavailable"}
+      aria-valuetext={
+        !known ? "unavailable" : alarm ? `${rounded} percent — nearly full` : undefined
+      }
       aria-label={label}
       className="flex flex-col items-center gap-1"
     >
@@ -139,13 +174,34 @@ function Ring({ label, pct, color }: { label: string; pct: number | undefined; c
         </svg>
         <span
           aria-hidden="true"
-          className="absolute inset-0 flex items-center justify-center text-xs font-medium tabular-nums text-white/85"
+          className="absolute inset-0 flex items-center justify-center text-xs font-medium tabular-nums text-[var(--text-primary)]"
         >
           {text}
         </span>
       </div>
-      <span aria-hidden="true" className="text-[10px] uppercase tracking-wider text-white/40">
-        {label}
+      <span
+        aria-hidden="true"
+        className="flex items-center gap-1 text-[10px] uppercase tracking-wider"
+        // The alarming label brightens rather than turning red: `--danger` is
+        // 4.1:1 on the panel, which is fine for the ring stroke and the glyph
+        // (both graphics, 3:1) but under AA for 10px text. The colour is on the
+        // glyph, where it is legal; the word carries the meaning.
+        style={{ color: alarm ? "var(--text-primary)" : "var(--text-tertiary)" }}
+      >
+        {alarm && (
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke={SSD_ALARM_COLOR}
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="h-3 w-3 shrink-0"
+          >
+            <path d="M12 4 2.5 20.5h19L12 4ZM12 10v4M12 17.5v.01" />
+          </svg>
+        )}
+        {alarm ? `${label} full` : label}
       </span>
     </div>
   );
@@ -166,7 +222,7 @@ function WifiRow({ ssid, failed }: { ssid: string | null; failed: boolean }) {
         style={on ? { boxShadow: "0 0 8px rgb(52 211 153 / 0.6)" } : undefined}
       />
       <span
-        className="min-w-0 flex-1 truncate text-xs text-white/70"
+        className="min-w-0 flex-1 truncate text-xs text-[var(--text-secondary)]"
         title={
           on || failed
             ? undefined

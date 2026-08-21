@@ -32,16 +32,71 @@
    * thins the panels and leaves the popover alone.
    */
   --popover: #101015;
+
+  /* The text ladder, as three named tiers rather than fourteen ad-hoc
+   * `text-white/NN` values.
+   *
+   * The old ladder ran down to /25, and everything below /40 failed AA against
+   * the panel while still carrying real information — file paths, timestamps,
+   * the "missing" badge. These three are the floor: tertiary is the quietest
+   * text allowed, and it still clears 4.5:1 on the subtractive panel below.
+   *
+   * Measured by compositing the real stack (wallpaper → dim → panel → text).
+   * On glass at the 0.85 default these are 14.9:1, 8.6:1 and 5.5:1 over a white
+   * wallpaper, against 3.2:1 for the old /35 tier.
+   *
+   * ponytail: one corner is still short. Glass at dim 0.5 over a *pure white*
+   * wallpaper composites the panel to rgb(64 64 67), where tertiary lands at
+   * 4.11:1 — large-text AA, not AA. Every other surface/dim/wallpaper
+   * combination clears 4.5:1. Fixing it means either lifting tertiary to ~0.56
+   * or giving glass the same dim floor minimal has; both are a wider change
+   * than this round, and the tier it replaced was at 2.7:1 in that same corner.
+   *
+   * ponytail: only the files touched in this review round read these tokens so
+   * far; the remaining `text-white/NN` sites are a later mechanical pass.
+   */
+  --text-primary: rgb(255 255 255 / 0.92);
+  --text-secondary: rgb(255 255 255 / 0.68);
+  --text-tertiary: rgb(255 255 255 / 0.52);
+
+  /* Destructive, and deliberately not derived from `--accent`.
+   *
+   * Semantic colour has to survive an accent change: with the rose accent the
+   * alarm red, the selected settings row and the "Shut down" button were all
+   * the same warm pink, so "this deletes something" stopped being a signal.
+   * `--danger` is darker and less saturated than every swatch, rose included.
+   */
+  --danger: #dc2626;
+  --danger-soft: rgb(220 38 38 / 0.28);
 }
 
 /* The six accents. Amber is byte-identical to the single accent that came
-   before them, so an existing install looks unchanged. */
+   before them, so an existing install looks unchanged.
+
+   Each set carries three colours that are *not* interchangeable:
+
+   `--accent` is the fill and border colour and is correct as it stands — it is
+   measured against a panel it sits on top of, not text you have to read.
+
+   `--accent-text` is the same hue at a luminance that passes AA as body text.
+   It equals `--accent` for five of the six; violet as text measured 4.48:1,
+   just under, so it lightens. Cyan and emerald over-perform rather than fail,
+   so their luminance is left alone.
+
+   `--focus` is the focus ring, which has a harder job than either: it must
+   clear 3:1 against the panel *and* against the app's own hover border, which
+   is itself a light grey. Slate at 2.7:1 and violet at 1.6:1 failed that
+   second test outright, so every accent gets a lightened, saturation-boosted
+   ring rather than reusing its fill colour. Pair it with a dark ring-offset at
+   the call site so the ring keeps a halo over an unknown backdrop. */
 :root,
 :root[data-accent="amber"] {
   --accent: #f59e0b;
   --accent-strong: #d97706;
   --accent-soft: rgb(245 158 11 / 0.15);
   --accent-glow: rgb(245 158 11 / 0.35);
+  --accent-text: #f59e0b;
+  --focus: #fcd34d;
 }
 
 :root[data-accent="violet"] {
@@ -49,6 +104,8 @@
   --accent-strong: #7c3aed;
   --accent-soft: rgb(139 92 246 / 0.15);
   --accent-glow: rgb(139 92 246 / 0.35);
+  --accent-text: #a78bfa;
+  --focus: #c4b5fd;
 }
 
 :root[data-accent="cyan"] {
@@ -56,6 +113,8 @@
   --accent-strong: #0891b2;
   --accent-soft: rgb(34 211 238 / 0.15);
   --accent-glow: rgb(34 211 238 / 0.35);
+  --accent-text: #22d3ee;
+  --focus: #a5f3fc;
 }
 
 :root[data-accent="emerald"] {
@@ -63,6 +122,8 @@
   --accent-strong: #059669;
   --accent-soft: rgb(52 211 153 / 0.15);
   --accent-glow: rgb(52 211 153 / 0.35);
+  --accent-text: #34d399;
+  --focus: #a7f3d0;
 }
 
 :root[data-accent="rose"] {
@@ -70,6 +131,8 @@
   --accent-strong: #e11d48;
   --accent-soft: rgb(251 113 133 / 0.15);
   --accent-glow: rgb(251 113 133 / 0.35);
+  --accent-text: #fb7185;
+  --focus: #fecdd3;
 }
 
 :root[data-accent="slate"] {
@@ -77,15 +140,27 @@
   --accent-strong: #64748b;
   --accent-soft: rgb(148 163 184 / 0.15);
   --accent-glow: rgb(148 163 184 / 0.35);
+  --accent-text: #94a3b8;
+  --focus: #cbd5e1;
 }
 
 /* How a panel is drawn. `Card` reads these rather than hardcoding its recipe,
    so the treatment is one setting rather than an edit in every component.
-   Glass reproduces the previous hardcoded recipe exactly. */
+   All three fills are subtractive — a dark tint at partial alpha — so the
+   panel's luminance is bounded no matter what the desktop behind it is doing.
+ *
+ * The glass fill used to be `rgb(255 255 255 / 0.05)`, which is additive: a
+ * bright wallpaper made the panel brighter while the text on it stayed white,
+ * so the same card title measured 5.3:1 on a dark desktop and 4.3:1 on a white
+ * one. Every contrast number in the app was conditional on the user's
+ * wallpaper. It still reads as glass — the blur and the border do that work,
+ * not the fill — but a white wallpaper now composites to roughly the same
+ * darkness as a black one.
+ */
 :root,
 :root[data-surface="glass"] {
-  --panel-bg: rgb(255 255 255 / 0.05);
-  --panel-border: rgb(255 255 255 / 0.1);
+  --panel-bg: rgb(10 10 14 / 0.55);
+  --panel-border: rgb(255 255 255 / 0.12);
   --panel-blur: 24px;
 }
 
@@ -95,8 +170,43 @@
   --panel-blur: 0px;
 }
 
+/* "Outline only" was taken literally — a transparent fill and no blur — which
+   discarded both of the things carrying legibility, so text composited onto
+   the raw unblurred desktop and primary text measured 3.9:1 there. This is a
+   floor rather than nothing: still visibly the thinnest treatment against
+   glass's 24px, but text keeps a substrate. Settings pairs it with a higher
+   minimum on the dim slider, because the two axes multiply. */
 :root[data-surface="minimal"] {
-  --panel-bg: transparent;
-  --panel-border: rgb(255 255 255 / 0.08);
-  --panel-blur: 0px;
+  --panel-bg: rgb(6 6 8 / 0.45);
+  --panel-border: rgb(255 255 255 / 0.14);
+  --panel-blur: 8px;
+}
+
+/* Destructive affordances, as a recipe rather than utilities, because one of
+   the three states is selected on an ancestor attribute.
+ *
+ * Under every accent but rose, a red tint is enough to separate "Shut down"
+ * from the rest of the row. Under rose the tint lands in the same warm pink
+ * family as the accent itself, so the destructive button additionally changes
+ * *form* — a solid fill instead of a 20% wash — and stops depending on hue
+ * alone to say what it is.
+ */
+.danger-action {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+  color: #fee2e2;
+}
+
+.danger-action:hover:not(:disabled) {
+  background: rgb(220 38 38 / 0.45);
+}
+
+:root[data-accent="rose"] .danger-action {
+  border-color: #fca5a5;
+  background: var(--danger);
+  color: #ffffff;
+}
+
+:root[data-accent="rose"] .danger-action:hover:not(:disabled) {
+  background: #b91c1c;
 }
