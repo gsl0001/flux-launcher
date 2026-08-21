@@ -76,7 +76,7 @@ fn parse_shortcut(path: &Path, icon_cache: Option<&Path>) -> Option<AppEntry> {
 ///
 /// ponytail: no ItemIDList or EnvironmentVariableDataBlock walking; shortcuts that
 /// carry their target only in those forms (mostly MSI advertised ones) are skipped.
-fn resolve_target(link: &lnk::ShellLink) -> Option<String> {
+pub(crate) fn resolve_target(link: &lnk::ShellLink) -> Option<String> {
     if let Some(info) = link.link_info() {
         let base = info
             .local_base_path_unicode()
@@ -228,19 +228,24 @@ fn launch_command_line(path: &str) -> Result<String, String> {
 }
 
 /// Launches through `cmd /C start` so a `.lnk` opens with exactly the target,
-/// arguments and working directory Explorer would use.
-#[tauri::command]
-pub fn launch_app(path: String) -> Result<(), String> {
+/// arguments and working directory Explorer would use, and a document opens with
+/// whatever it is associated with. Shared by `launch_app` and `recent::open_path`.
+pub(crate) fn start(path: &str) -> Result<(), String> {
     // Without CREATE_NO_WINDOW the cmd host flashes a console over the overlay.
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     use std::os::windows::process::CommandExt;
 
     std::process::Command::new("cmd")
-        .raw_arg(launch_command_line(&path)?)
+        .raw_arg(launch_command_line(path)?)
         .creation_flags(CREATE_NO_WINDOW)
         .spawn()
         .map(|_| ())
         .map_err(|e| format!("failed to launch {path}: {e}"))
+}
+
+#[tauri::command]
+pub fn launch_app(path: String) -> Result<(), String> {
+    start(&path)
 }
 
 #[cfg(test)]

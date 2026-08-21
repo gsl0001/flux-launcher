@@ -1,5 +1,6 @@
 mod apps;
 mod config;
+mod recent;
 
 use tauri::{
     menu::{Menu, MenuItem},
@@ -53,7 +54,9 @@ pub fn run() {
             config::get_config,
             config::set_config,
             apps::index_apps,
-            apps::launch_app
+            apps::launch_app,
+            recent::get_recent_files,
+            recent::open_path
         ])
         .setup(|app| {
             // Ctrl+Space is contended on Windows (IMEs, other launchers). Losing that
