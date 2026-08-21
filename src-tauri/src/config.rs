@@ -76,7 +76,10 @@ fn back_up_corrupt(path: &Path) {
     }
 
     if let Err(e) = std::fs::rename(path, &backup) {
-        eprintln!("flux: failed to back up corrupt config to {}: {e}", backup.display());
+        eprintln!(
+            "flux: failed to back up corrupt config to {}: {e}",
+            backup.display()
+        );
     }
 }
 
@@ -118,7 +121,8 @@ mod tests {
     /// Each test gets its own temp dir so they can run in parallel without
     /// fighting over the same config file.
     fn temp_dir(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("flux-config-test-{tag}-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("flux-config-test-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -192,7 +196,10 @@ mod tests {
         let backup = dir.join("flux.config.json.bak");
         assert!(backup.exists(), "corrupt file should be renamed to .bak");
         assert_eq!(std::fs::read(&backup).unwrap(), corrupt);
-        assert!(!path.exists(), "corrupt file should have been moved, not copied");
+        assert!(
+            !path.exists(),
+            "corrupt file should have been moved, not copied"
+        );
 
         std::fs::remove_dir_all(&dir).unwrap();
     }
