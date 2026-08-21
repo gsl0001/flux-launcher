@@ -62,11 +62,12 @@ function Tile({ window, shot, selected, onFocus, onHover }: WindowTileProps) {
           : "border-white/10 hover:border-white/25"
       }`}
     >
-      {/* `shrink-0` is what keeps the thumbnail 16:9. As a flex child it is
-          shrinkable by default, and `overflow-hidden` drops its automatic
-          minimum size to zero — so whenever a tile's height was constrained,
-          this box was the only thing that could give, and it gave all the way
-          to nothing. Past forty windows that left a grid of bare labels. */}
+      {/* `shrink-0` is a guard, not the mechanism: the grid's `max-content`
+          rows are what actually keep this 16:9. It stays because as a flex
+          child this box is shrinkable by default and `overflow-hidden` drops
+          its automatic minimum size to zero, so any future change that
+          constrains a tile's height would collapse the thumbnail to nothing
+          rather than overflowing — which is the bug this view already had once. */}
       <div className="relative flex aspect-video w-full shrink-0 items-center justify-center overflow-hidden bg-black/40">
         {shot ? (
           <img src={shot} alt="" draggable={false} className="h-full w-full object-cover" />

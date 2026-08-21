@@ -342,13 +342,26 @@ export function MissionControl({ onBack }: MissionControlProps) {
           role="grid"
           aria-label="Open windows"
           className="flux-scroll grid flex-1 content-start gap-4 overflow-y-auto pt-1"
-          // Rows get a floor so the grid scrolls rather than squeezing. Without
-          // one the tiles trade height for fitting everything on screen, and past
-          // roughly forty windows the thumbnails shrink to slivers — which defeats
-          // the point of a view whose whole job is recognising a window on sight.
+          // `max-content` rather than `auto` or a `minmax()` floor, and the
+          // difference is the whole reason this view is usable when full.
+          //
+          // The grid has a definite height, and a `minmax(min, max)` track only
+          // grows from its base toward the max by taking a share of the
+          // container's LEFTOVER free space. Once the rows fill the viewport
+          // there is no leftover, so every row stays pinned at its base and the
+          // tiles get cropped — a floor of 9rem produced 3.4:1 letterboxed
+          // slivers with the titles pushed out of the tile entirely. Plain
+          // `auto` is worse: its base is the content-based minimum, which
+          // `overflow-hidden` drops to nearly zero, so the thumbnails vanished
+          // and left a grid of bare labels.
+          //
+          // A single keyword sets base and growth limit alike, so the row is
+          // simply its natural height, no free-space step involved: the tiles
+          // stay 16:9 at any window count and the grid overflows and scrolls,
+          // which is what it should have been doing all along.
           style={{
             gridTemplateColumns: `repeat(${COLUMNS}, minmax(0, 1fr))`,
-            gridAutoRows: "minmax(9rem, auto)",
+            gridAutoRows: "max-content",
           }}
         >
           {rows.map((row) => (
