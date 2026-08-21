@@ -1,0 +1,89 @@
+import Card from "./Card";
+import hide from "../lib/hide";
+import { runAction, type ActionId } from "../lib/commands";
+
+/**
+ * The six Windows utilities the mockup's right panel offers.
+ *
+ * Every tile but Settings launches something and then dismisses Flux: the point
+ * of the launcher is to get out of the way. Settings is the exception because
+ * it swaps the view inside this same window.
+ */
+
+interface Tool {
+  key: string;
+  label: string;
+  /** `null` for the tile that opens the in-app Settings view. */
+  action: ActionId | null;
+  /** Inline stroke path, matching the icon rail's glyph style. */
+  d: string;
+}
+
+const TOOLS: Tool[] = [
+  { key: "terminal", label: "Terminal", action: "terminal", d: "M4 5h16v14H4zM7.5 9.5 10 12l-2.5 2.5M12.5 15H16" },
+  { key: "snipping", label: "Snipping", action: "snipping", d: "M6 4v11a3 3 0 1 0 3 3M18 4v11a3 3 0 1 1-3 3M8 12h8" },
+  { key: "calculator", label: "Calculator", action: "calculator", d: "M6 3h12v18H6zM9 7h6M9 12h.01M12 12h.01M15 12h.01M9 16h.01M12 16h.01M15 16h.01" },
+  { key: "clipboard", label: "Clipboard", action: "clipboard", d: "M9 4h6v3H9zM7 5H6a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-1M9 12h6M9 16h4" },
+  { key: "screen_record", label: "Record", action: "screen_record", d: "M3 7a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1zM14 10.5 21 7v10l-7-3.5z" },
+  { key: "settings_app", label: "Settings", action: null, d: "M12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5Zm0-6 1.4 2.3 2.7-.4.5 2.7 2.3 1.4-1.4 2.5 1.4 2.5-2.3 1.4-.5 2.7-2.7-.4L12 20.5l-1.4-2.3-2.7.4-.5-2.7L5.1 14.5 6.5 12 5.1 9.5l2.3-1.4.5-2.7 2.7.4L12 3.5Z" },
+];
+
+/**
+ * Win+V attaches the clipboard flyout to whatever window has focus, so firing it
+ * while the overlay is still up puts the flyout behind Flux and pastes into
+ * nothing. The overlay is hidden first and the keystroke follows a beat later,
+ * once Windows has handed focus back to the app underneath.
+ */
+const CLIPBOARD_FOCUS_HANDOVER_MS = 150;
+
+export function ToolsGrid({ onOpenSettings }: { onOpenSettings: () => void }) {
+  const run = async (id: ActionId) => {
+    if (id === "clipboard") {
+      hide();
+      setTimeout(() => {
+        runAction(id).catch((e) => console.error("flux: clipboard history failed", e));
+      }, CLIPBOARD_FOCUS_HANDOVER_MS);
+      return;
+    }
+    try {
+      await runAction(id);
+    } catch (e) {
+      // Staying open on a failed launch: hiding would look like it worked.
+      console.error("flux: tool failed", id, e);
+      return;
+    }
+    hide();
+  };
+
+  return (
+    <Card title="Tools" className="shrink-0">
+      <div className="grid grid-cols-3 gap-3">
+        {TOOLS.map((tool) => (
+          <button
+            key={tool.key}
+            type="button"
+            aria-label={tool.action ? `Open ${tool.label}` : "Open Flux settings"}
+            onClick={() => (tool.action ? void run(tool.action) : onOpenSettings())}
+            className="flex aspect-square w-full flex-col items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/5 text-white/60 transition hover:-translate-y-0.5 hover:border-white/20 hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+              className="h-5 w-5"
+            >
+              <path d={tool.d} />
+            </svg>
+            <span className="w-full truncate px-1 text-center text-[11px]">{tool.label}</span>
+          </button>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
+export default ToolsGrid;

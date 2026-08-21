@@ -5,6 +5,8 @@ import Card from "../components/Card";
 import PinnedGrid from "../components/PinnedGrid";
 import RecentFiles from "../components/RecentFiles";
 import SearchBar from "../components/SearchBar";
+import SystemRings from "../components/SystemRings";
+import ToolsGrid from "../components/ToolsGrid";
 import { useRefresh } from "../lib/RefreshProvider";
 import type { UseConfig } from "../lib/useConfig";
 import {
@@ -16,8 +18,8 @@ import {
 } from "../lib/commands";
 
 /**
- * The overlay shell. The centre column is live (Task 10); the right column and
- * bottom row are still `<Slot>` holes for Tasks 11-12.
+ * The overlay shell. The centre and right columns are live (Tasks 10-11); the
+ * bottom row is still `<Slot>` holes for Task 12.
  *
  * The app index and the recent-file list are fetched here rather than in the
  * components, because the search bar and the pinned grid both read the index
@@ -241,22 +243,8 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
 
         {/* Right column: tools and system stats. */}
         <div className="flex w-[clamp(280px,26vw,340px)] shrink-0 flex-col gap-4">
-          <Card title="Tools">
-            <div className="grid grid-cols-3 gap-3">
-              {Array.from({ length: 6 }, (_, i) => (
-                <Slot key={i} label="" className="aspect-square" />
-              ))}
-            </div>
-          </Card>
-
-          <Card title="System">
-            <div className="grid grid-cols-3 gap-3">
-              {["CPU", "RAM", "SSD"].map((metric) => (
-                <Slot key={metric} label={metric} className="aspect-square rounded-full" />
-              ))}
-            </div>
-            <Slot label="Wi-Fi — Task 11" className="mt-3 h-10 shrink-0" />
-          </Card>
+          <ToolsGrid onOpenSettings={onOpenSettings} />
+          <SystemRings />
         </div>
       </div>
 
