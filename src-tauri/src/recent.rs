@@ -6,59 +6,83 @@ use std::time::UNIX_EPOCH;
 /// Explorer keeps far more than this; the launcher only ever shows a short list.
 const LIMIT: usize = 20;
 
+/// How many shortcuts may be opened and stat'd before giving up, however few live
+/// files that yielded. Resolving a target touches the filesystem, and a target on
+/// a disconnected network drive blocks for seconds, so a Recent folder full of
+/// dead links must not be allowed to cost more than a bounded number of probes.
+const PROBE_CEILING: usize = 100;
+
 #[derive(Serialize, Clone)]
 pub struct RecentFile {
     pub name: String,
     pub path: String,
-    pub modified_ms: u64,
+    /// The shortcut's own mtime, which Explorer rewrites every time the file is
+    /// opened — last *used*, not last edited.
+    pub last_used_ms: u64,
 }
 
 /// Reads the `.lnk` files directly inside `dir` (Explorer's Recent folder is flat)
-/// and resolves each to its target. Newest shortcut first, capped at `LIMIT`.
-pub fn recent_from_dir(dir: &Path) -> Vec<RecentFile> {
+/// and resolves them newest-first until `limit` live files are found.
+///
+/// The cheap `DirEntry` mtimes decide the order before any shortcut is opened, so
+/// the expensive half — parsing a link and stat-ing its target — runs at most
+/// `PROBE_CEILING` times regardless of how many thousands of shortcuts are there.
+pub fn recent_from_dir(dir: &Path, limit: usize) -> Vec<RecentFile> {
     let Ok(read) = std::fs::read_dir(dir) else {
         return Vec::new(); // no Recent folder yet is an empty list, not an error
     };
 
-    let mut entries: Vec<RecentFile> = read
+    let mut candidates: Vec<(PathBuf, u64)> = read
         .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk")))
-        .filter_map(|p| parse_recent(&p))
+        .filter(|e| {
+            e.path()
+                .extension()
+                .is_some_and(|x| x.eq_ignore_ascii_case("lnk"))
+        })
+        .map(|e| {
+            // Pre-epoch or unreadable mtimes sort last rather than dropping the
+            // shortcut; it is still openable, just not confidently orderable.
+            let mtime = e
+                .metadata()
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or_default();
+            (e.path(), mtime)
+        })
         .collect();
 
-    // Descending by the shortcut's own mtime, which Explorer rewrites on each open.
-    entries.sort_by_key(|e| std::cmp::Reverse(e.modified_ms));
-    entries.truncate(LIMIT);
-    entries
+    candidates.sort_by_key(|(_, mtime)| std::cmp::Reverse(*mtime));
+
+    let mut out = Vec::with_capacity(limit.min(candidates.len()));
+    for (path, last_used_ms) in candidates.into_iter().take(PROBE_CEILING.max(limit)) {
+        if out.len() == limit {
+            break;
+        }
+        if let Some(entry) = parse_recent(&path, last_used_ms) {
+            out.push(entry);
+        }
+    }
+    out
 }
 
-fn parse_recent(lnk_path: &Path) -> Option<RecentFile> {
-    let link = lnk::ShellLink::open(lnk_path, lnk::encoding::WINDOWS_1252).ok()?;
-    let target = apps::resolve_target(&link)?;
+fn parse_recent(lnk_path: &Path, last_used_ms: u64) -> Option<RecentFile> {
+    let target = apps::resolve_lnk_target(lnk_path)?;
 
     // Recent holds shortcuts to folders too, and a deleted file leaves its .lnk
     // behind; neither belongs in a recent *files* list.
-    let meta = std::fs::metadata(&target).ok()?;
-    if meta.is_dir() {
+    if std::fs::metadata(&target).ok()?.is_dir() {
         return None;
     }
 
-    let name = Path::new(&target)
-        .file_name()?
-        .to_string_lossy()
-        .into_owned();
-    let modified_ms = std::fs::metadata(lnk_path)
-        .and_then(|m| m.modified())
-        .ok()?
-        .duration_since(UNIX_EPOCH)
-        .ok()?
-        .as_millis() as u64;
-
     Some(RecentFile {
-        name,
+        name: Path::new(&target)
+            .file_name()?
+            .to_string_lossy()
+            .into_owned(),
         path: target,
-        modified_ms,
+        last_used_ms,
     })
 }
 
@@ -69,11 +93,13 @@ fn recent_dir() -> Option<PathBuf> {
 #[tauri::command]
 pub fn get_recent_files() -> Result<Vec<RecentFile>, String> {
     let dir = recent_dir().ok_or("APPDATA is not set")?;
-    Ok(recent_from_dir(&dir))
+    Ok(recent_from_dir(&dir, LIMIT))
 }
 
 /// Opens a recent file with its associated program, through the same
-/// `cmd /C start` launcher `launch_app` uses.
+/// `cmd /C start` launcher `launch_app` uses. Identical to `apps::launch_app`
+/// today; kept separate because opening a document and launching an app are
+/// different intents that may need to diverge.
 #[tauri::command]
 pub fn open_path(path: String) -> Result<(), String> {
     apps::start(&path)
@@ -125,7 +151,7 @@ mod tests {
         make_lnk(&dir.join("ghost.txt.lnk"), &ghost);
         std::fs::remove_file(&ghost).unwrap();
 
-        let entries = recent_from_dir(&dir);
+        let entries = recent_from_dir(&dir, LIMIT);
 
         assert_eq!(
             entries.len(),
@@ -146,9 +172,9 @@ mod tests {
             entries[0].path
         );
         assert!(
-            entries[0].modified_ms > 1_600_000_000_000,
-            "modified_ms should be the lnk's mtime in epoch ms, got {}",
-            entries[0].modified_ms
+            entries[0].last_used_ms > 1_600_000_000_000,
+            "last_used_ms should be the lnk's mtime in epoch ms, got {}",
+            entries[0].last_used_ms
         );
 
         std::fs::remove_dir_all(&dir).unwrap();
@@ -188,12 +214,37 @@ mod tests {
             set_mtime(&lnk, stamp);
         }
 
-        let entries = recent_from_dir(&dir);
+        let entries = recent_from_dir(&dir, LIMIT);
 
         assert_eq!(
             entries.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(),
             vec!["newer.txt", "older.txt"],
             "a directory target is not a recent file, and newest comes first"
+        );
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn truncates_to_the_limit_keeping_the_most_recent() {
+        const LIMIT: usize = 3;
+        let dir = temp_dir("limit");
+
+        // Oldest first, so the last-created files are the ones that must survive.
+        for i in 0..LIMIT + 1 {
+            let target = dir.join(format!("file{i}.txt"));
+            std::fs::write(&target, b"x").unwrap();
+            let lnk = dir.join(format!("file{i}.txt.lnk"));
+            make_lnk(&lnk, &target);
+            set_mtime(&lnk, &format!("2024-01-0{} 09:00", i + 1));
+        }
+
+        let entries = recent_from_dir(&dir, LIMIT);
+
+        assert_eq!(
+            entries.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(),
+            vec!["file3.txt", "file2.txt", "file1.txt"],
+            "the limit keeps the newest, and file0 (the oldest) is the one dropped"
         );
 
         std::fs::remove_dir_all(&dir).unwrap();
@@ -206,7 +257,7 @@ mod tests {
         let entries = get_recent_files().unwrap();
 
         for entry in &entries {
-            println!("{} -> {} @{}", entry.name, entry.path, entry.modified_ms);
+            println!("{} -> {} @{}", entry.name, entry.path, entry.last_used_ms);
         }
         assert!(entries.len() <= LIMIT, "the list is capped at {LIMIT}");
     }

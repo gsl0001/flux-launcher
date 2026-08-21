@@ -53,10 +53,7 @@ fn parse_shortcut(path: &Path, icon_cache: Option<&Path>) -> Option<AppEntry> {
         return None;
     }
 
-    // WINDOWS_1252 is only consulted for non-Unicode links; modern shortcuts set
-    // the IS_UNICODE flag and are decoded as UTF-16 regardless.
-    let link = lnk::ShellLink::open(path, lnk::encoding::WINDOWS_1252).ok()?;
-    let target = resolve_target(&link)?;
+    let target = resolve_lnk_target(path)?;
     if !Path::new(&target).exists() {
         return None;
     }
@@ -70,13 +67,25 @@ fn parse_shortcut(path: &Path, icon_cache: Option<&Path>) -> Option<AppEntry> {
     })
 }
 
+/// Reads a `.lnk` from disk and returns the path it points at. The only entry
+/// point for shell-link parsing, so the `lnk` crate and the encoding choice stay
+/// private to this module. Existence is *not* checked; callers decide what a live
+/// target means for them.
+///
+/// WINDOWS_1252 is only consulted for non-Unicode links; modern shortcuts set the
+/// IS_UNICODE flag and are decoded as UTF-16 regardless.
+pub(crate) fn resolve_lnk_target(path: &Path) -> Option<String> {
+    let link = lnk::ShellLink::open(path, lnk::encoding::WINDOWS_1252).ok()?;
+    resolve_target(&link)
+}
+
 /// LinkInfo holds the absolute path for ordinary shortcuts. Where it is absent —
 /// MSI advertised shortcuts, links written by installers that only set a relative
 /// path — fall back to working dir + relative path.
 ///
 /// ponytail: no ItemIDList or EnvironmentVariableDataBlock walking; shortcuts that
 /// carry their target only in those forms (mostly MSI advertised ones) are skipped.
-pub(crate) fn resolve_target(link: &lnk::ShellLink) -> Option<String> {
+fn resolve_target(link: &lnk::ShellLink) -> Option<String> {
     if let Some(info) = link.link_info() {
         let base = info
             .local_base_path_unicode()
@@ -243,6 +252,9 @@ pub(crate) fn start(path: &str) -> Result<(), String> {
         .map_err(|e| format!("failed to launch {path}: {e}"))
 }
 
+/// Identical to `recent::open_path` today. The two are kept apart because they
+/// mean different things to the caller — launching an app versus opening a
+/// document — and are the natural place for per-kind behaviour to land.
 #[tauri::command]
 pub fn launch_app(path: String) -> Result<(), String> {
     start(&path)
