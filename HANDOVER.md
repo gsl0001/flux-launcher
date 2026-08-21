@@ -32,8 +32,8 @@ Subagent shells may not have cargo on PATH — prepend %USERPROFILE%\.cargo\bin.
 
 ## Task progress
 
-- [x] 1 Scaffold (df2a365; React 19 + framer-motion 13, crate versions newer than plan — see task report notes below)
-- [ ] 2 config.rs
+- [x] 1 Scaffold (df2a365 + review fixes 1a93776; both reviews approved)
+- [x] 2 config.rs (3df1d33 + a00a8bc; atomic save, load->Result. NOTE for Task 8: invoke("get_config") can reject — surface the error, do NOT fall back to defaults in UI or the overwrite risk returns)
 - [ ] 3 apps.rs
 - [ ] 4 recent.rs
 - [ ] 5 stats.rs
