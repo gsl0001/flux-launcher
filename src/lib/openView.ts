@@ -49,21 +49,28 @@ export type ViewAction =
  * handoff to the next showing, and the onboarding guard.
  *
  * `branch` is what is *drawn*, not the view state behind it. During onboarding
- * or the first-load blank the two disagree — the wizard ignores `view` entirely
- * — and acting on the state would quietly stage a view behind the wizard, then
- * drop the user into it the moment setup finished. So no request may change the
- * view while either is up. Every hotkey is honestly just a toggle there, because
- * no other view is reachable until setup ends.
+ * the two disagree — the wizard ignores `view` entirely — and acting on the
+ * state would quietly stage a view behind the wizard, then drop the user into it
+ * the moment setup finished. So no request may change the view while the wizard
+ * is up. Every hotkey is honestly just a toggle there, because no other view is
+ * reachable until setup ends.
+ *
+ * The first-load blank is not the same case and must not share that guard.
+ * Nothing is drawn yet, so there is no view to surface behind, and staging is
+ * safe: the bump applies the staged view, and if the config then turns out to
+ * say `onboarded: false` the wizard still wins the branch and `finishOnboarding`
+ * resets the view anyway. Refusing to stage here would mean a hotkey pressed
+ * while the config is still loading silently opens the launcher instead of what
+ * was asked for.
  */
 export function resolveViewRequest(
   requested: FluxView,
   branch: FluxBranch,
   showing: boolean,
 ): ViewAction {
-  if (branch === "onboarding" || branch === "loading") {
-    return showing ? { kind: "hide" } : { kind: "ignore" };
-  }
+  if (branch === "onboarding") return showing ? { kind: "hide" } : { kind: "ignore" };
   if (!showing) return { kind: "pending", view: requested };
+  if (branch === "loading") return { kind: "hide" };
   if (requested === branch) return { kind: "hide" };
   return { kind: "switch", view: requested };
 }

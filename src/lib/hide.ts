@@ -30,13 +30,19 @@ const announce = (visible: boolean) => {
  * screen, treat the press as the toggle's other half, and hide a window already
  * on its way down — swallowing the keypress. Announcing the intent immediately
  * makes the gap read as hidden, which is what it is about to be, so the request
- * is stored as the next showing's view instead.
+ * is stored as the next showing's view — applied whenever that showing arrives.
+ * The reverse half of the race is still a lost keypress: a request landing
+ * before Rust has processed the in-flight hide finds Rust reading the window as
+ * visible and refusing to show it, so nothing opens and the press must be
+ * repeated. That is no worse than the swallowed press this ordering replaced,
+ * and both sides end up agreeing.
  *
- * A rejected hide takes it back. That re-announcement bumps `refreshKey`, so the
- * overlay refetches as though freshly shown — which is the honest reading, since
- * everything below spent the gap believing it was down. A failing `hide()` means
- * the window is gone or the IPC bridge is broken, so this is the cheap way to
- * stay consistent rather than a path worth tuning.
+ * A rejected hide takes it back. Be aware that the re-announcement bumps
+ * `refreshKey`, so it runs the show-time work again: the overlay refetches, a
+ * view staged during the gap is applied to a window that never left, and
+ * `onboarded` is re-latched mid-session. A failing `hide()` means the window is
+ * gone or the IPC bridge is broken, so paying that to stay consistent is the
+ * cheap trade rather than a path worth tuning.
  */
 export const hide = () => {
   announce(false);

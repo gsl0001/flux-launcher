@@ -64,11 +64,20 @@ describe("resolveViewRequest", () => {
   });
 
   describe("before anything has been decided", () => {
-    // `loading` is the config-not-read-yet blank. Same reasoning as onboarding:
-    // nothing is drawn to switch away from, and the branch behind it is unknown.
-    it("toggles when up and does nothing when down", () => {
+    // `loading` is the config-not-read-yet blank. Unlike onboarding there is
+    // nothing drawn for a staged view to surface behind, so a request arriving
+    // while the window is down must still be honoured — otherwise a hotkey
+    // pressed during startup silently opens the launcher instead of what was
+    // asked for.
+    it("stages the request when down", () => {
+      expect(resolveViewRequest("mission", "loading", false)).toEqual({
+        kind: "pending",
+        view: "mission",
+      });
+    });
+
+    it("toggles when up, since there is no drawn view to switch away from", () => {
       expect(resolveViewRequest("mission", "loading", true)).toEqual({ kind: "hide" });
-      expect(resolveViewRequest("mission", "loading", false)).toEqual({ kind: "ignore" });
     });
   });
 
