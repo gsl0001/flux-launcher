@@ -56,14 +56,17 @@ interface HotkeyCaptureProps {
   /** Persists the accepted combo; `false` means the write did not land. */
   onCommit: (hotkey: string) => Promise<boolean>;
   /**
-   * Called after Rust accepts a registration, whether or not the combo changed.
+   * Called once Rust has finished deciding, whatever it decided.
    *
-   * Separate from `onCommit` because re-picking the combo already in the config
-   * is the one way to retry a registration startup lost, and that path has
-   * nothing to persist — but it does change which shortcuts are live, which is
-   * what the caller's readout is showing.
+   * Named for the moment rather than the outcome, because an attempt can change
+   * which slots hold a registration *in either direction* and a caller showing
+   * what is live has to re-read after any of them. Re-picking a combo startup
+   * lost repairs that slot without changing the config. A rebind that fails and
+   * then cannot put the old combo back leaves the slot holding nothing — a
+   * shortcut that just went dead, reported as an error. Neither is visible
+   * through `onCommit`.
    */
-  onRegistered?: () => void;
+  onSettled?: () => void;
 }
 
 export function HotkeyCapture({
@@ -72,7 +75,7 @@ export function HotkeyCapture({
   hint,
   hotkey,
   onCommit,
-  onRegistered,
+  onSettled,
 }: HotkeyCaptureProps) {
   const [arming, setArming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -123,9 +126,13 @@ export function HotkeyCapture({
         return;
       } finally {
         setBusy(false);
+        // In the `finally` and not after the `try`, so the refusals reach it
+        // too: `set_hotkey` can change what a slot holds on its way to
+        // reporting failure, and a slot that just went dead is the one thing a
+        // readout must not miss. On the paths that changed nothing — a
+        // malformed combo, the other slot's combo — it is a wasted read.
+        onSettled?.();
       }
-
-      onRegistered?.();
 
       // The registration held and the config already says so; there is nothing
       // to write.
@@ -148,7 +155,7 @@ export function HotkeyCapture({
             },
       );
     },
-    [slot, label, hotkey, onCommit, onRegistered],
+    [slot, label, hotkey, onCommit, onSettled],
   );
 
   useEffect(() => {

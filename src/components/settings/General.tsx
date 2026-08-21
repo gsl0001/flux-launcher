@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 
 import Card from "../Card";
@@ -117,72 +117,118 @@ function Autostart({ config, update }: SectionProps) {
 /**
  * Says so when a shortcut in the config owns no key.
  *
- * The element is always rendered so the live region exists before it has
- * something to say; a `role="status"` inserted at the same moment as its text is
- * the announcement screen readers are most likely to miss. `empty:hidden` keeps
- * the silent case from reserving a line.
+ * Always mounted, and never hidden while silent. The live region has to exist
+ * before it has anything to say — a `role="status"` inserted together with its
+ * text is the announcement screen readers are most likely to miss — and
+ * `display: none` would undo that, because a hidden subtree is out of the
+ * accessibility tree and re-appearing from there is the same absent-to-present
+ * flip by another route. An empty paragraph draws no line box on its own, so
+ * only the margin has to go.
+ *
+ * The text names its own shortcut. A live-region announcement arrives with none
+ * of the page around it, both rows word this identically, and both can be
+ * saying it at once.
  */
-function RegistrationNote({ live }: { live: boolean | undefined }) {
+function RegistrationNote({
+  label,
+  registered,
+}: {
+  label: string;
+  registered: boolean | undefined;
+}) {
   return (
-    <p role="status" className="mt-2 text-xs text-amber-200/75 empty:hidden">
-      {live === false
-        ? "Windows gave this shortcut to another app. Pick a different one."
+    <p role="status" className="mt-2 text-xs text-amber-200/75 empty:mt-0">
+      {registered === false
+        ? `The ${label} is not registered — Windows gave that combination to another app. Pick a different one.`
         : ""}
     </p>
   );
 }
 
 export function General({ config, update }: SectionProps) {
-  // `null` until the first read answers — and after a failed one. The note only
+  // `null` until the first read answers — and after a failed one. A note only
   // appears on a definite false, so an unknown state never accuses a working
   // shortcut of being taken.
-  const [live, setLive] = useState<HotkeyStatus | null>(null);
+  const [status, setStatus] = useState<HotkeyStatus | null>(null);
 
-  const refreshLive = useCallback(() => {
-    getHotkeyStatus().then(setLive, (e) => {
-      console.error("flux: could not read which shortcuts are registered", e);
-    });
+  // Both rows share this one read, and nothing orders the answers: the read from
+  // mount can land after a rebind's and reinstate what the rebind just changed.
+  // Nothing polls, so that stale answer would then stand for the life of the
+  // section. Each read claims a number and applies only while it is still the
+  // newest; the cleanup claims one too, which is how an unmount discards a read
+  // still in flight — the same job the `live` flag does for the autostart read
+  // above, done by the counter already here.
+  const reads = useRef(0);
+
+  const refreshStatus = useCallback(() => {
+    const seq = (reads.current += 1);
+    getHotkeyStatus().then(
+      (next) => {
+        if (seq === reads.current) setStatus(next);
+      },
+      (e) => {
+        console.error("flux: could not read which shortcuts are registered", e);
+      },
+    );
   }, []);
 
-  useEffect(refreshLive, [refreshLive]);
+  useEffect(() => {
+    refreshStatus();
+    return () => {
+      reads.current += 1;
+    };
+  }, [refreshStatus]);
 
-  const commitHotkey = useCallback(
+  const commitLauncher = useCallback(
     (hotkey: string) => update({ hotkey }),
     [update],
   );
 
-  const commitMissionHotkey = useCallback(
+  const commitMission = useCallback(
     (hotkey: string) => update({ mission_hotkey: hotkey }),
     [update],
   );
+
+  // Described in one place so the two cannot drift into reading like two
+  // different controls. `label` is used mid-sentence — in the button's
+  // accessible name, in the verdict, and in the note — so it carries a capital
+  // only where the name itself does.
+  const rows = [
+    {
+      slot: "launcher" as const,
+      label: "launcher shortcut",
+      hint: "Opens and closes the overlay",
+      hotkey: config.hotkey,
+      commit: commitLauncher,
+      registered: status?.launcher,
+    },
+    {
+      slot: "mission" as const,
+      label: "Mission Control shortcut",
+      hint: "Opens the grid of open windows",
+      hotkey: config.mission_hotkey,
+      commit: commitMission,
+      registered: status?.mission,
+    },
+  ];
 
   return (
     <div className="flex flex-col gap-4">
       <Card title="Shortcuts">
         <div className="flex flex-col gap-4">
-          <div>
-            <HotkeyCapture
-              slot="launcher"
-              label="launcher shortcut"
-              hint="Opens and closes the overlay"
-              hotkey={config.hotkey}
-              onCommit={commitHotkey}
-              onRegistered={refreshLive}
-            />
-            <RegistrationNote live={live?.launcher} />
-          </div>
-
-          <div>
-            <HotkeyCapture
-              slot="mission"
-              label="Mission Control shortcut"
-              hint="Opens the grid of open windows"
-              hotkey={config.mission_hotkey}
-              onCommit={commitMissionHotkey}
-              onRegistered={refreshLive}
-            />
-            <RegistrationNote live={live?.mission} />
-          </div>
+          {rows.map(({ slot, label, hint, hotkey, commit, registered }) => (
+            <div key={slot}>
+              <HotkeyCapture
+                slot={slot}
+                label={label}
+                hint={hint}
+                hotkey={hotkey}
+                onCommit={commit}
+                onSettled={refreshStatus}
+              />
+              <RegistrationNote label={label} registered={registered} />
+            </div>
+          ))}
         </div>
       </Card>
 
