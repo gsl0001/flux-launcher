@@ -165,7 +165,20 @@ fn cache_icon(target: &str, cache: &Path) -> Option<String> {
     }
     std::fs::create_dir_all(cache).ok()?;
     let png = systemicons::get_icon(target, 64).ok()?;
-    std::fs::write(&file, png).ok()?;
+
+    // Two indexing passes racing on the same PNG would interleave their writes and
+    // the half-written file would then be served from cache forever. Write to a
+    // per-process temp name and rename, which is atomic within a volume.
+    let tmp = file.with_extension(format!("{}.tmp", std::process::id()));
+    std::fs::write(&tmp, png).ok()?;
+    if std::fs::rename(&tmp, &file).is_err() {
+        // Losing the rename (the other pass holds the destination) is fine as long
+        // as its complete file landed; otherwise there is no icon this pass.
+        let _ = std::fs::remove_file(&tmp);
+        if !file.exists() {
+            return None;
+        }
+    }
     Some(file.to_string_lossy().into_owned())
 }
 
@@ -202,10 +215,13 @@ pub fn index_apps(app: AppHandle) -> Result<Vec<AppEntry>, String> {
 /// runtime's rules, which `cmd.exe` does not follow: a shortcut named `AT&T.lnk`
 /// would go unquoted and `&` would then split the line into two commands. The
 /// empty `""` is `start`'s title argument, which it otherwise steals from the path.
+///
+/// A quote would end our quoting and a `%` would be expanded as a variable even
+/// inside quotes, so paths containing either are refused rather than mangled.
 fn launch_command_line(path: &str) -> Result<String, String> {
-    if path.contains('"') {
+    if path.contains('"') || path.contains('%') {
         return Err(format!(
-            "refusing to launch path containing a quote: {path}"
+            "refusing to launch path containing a quote or percent sign: {path}"
         ));
     }
     Ok(format!("/C start \"\" \"{path}\""))
@@ -326,12 +342,56 @@ mod tests {
     }
 
     #[test]
-    fn launch_quotes_the_path_and_rejects_embedded_quotes() {
+    fn launch_quotes_the_path_and_rejects_shell_metacharacters() {
         assert_eq!(
             launch_command_line(r"C:\Apps\AT&T.lnk").unwrap(),
             "/C start \"\" \"C:\\Apps\\AT&T.lnk\""
         );
         assert!(launch_command_line(r#"C:\a" & calc.exe"#).is_err());
+        // cmd expands %VAR% even inside quotes, so a literal % cannot be passed through
+        assert!(launch_command_line(r"C:\Apps\100%.lnk").is_err());
+    }
+
+    #[test]
+    fn expand_env_substitutes_known_vars_and_leaves_the_rest_alone() {
+        std::env::set_var("FLUX_TEST_VAR", r"C:\Flux");
+
+        assert_eq!(expand_env(r"%FLUX_TEST_VAR%\app.exe"), r"C:\Flux\app.exe");
+        assert_eq!(expand_env(r"C:\plain\path.exe"), r"C:\plain\path.exe");
+        assert_eq!(
+            expand_env(r"%FLUX_NO_SUCH_VAR%\app.exe"),
+            r"%FLUX_NO_SUCH_VAR%\app.exe",
+            "an unknown variable stays literal so the existence check rejects it"
+        );
+        assert_eq!(
+            expand_env(r"C:\weird\50%\app.exe"),
+            r"C:\weird\50%\app.exe",
+            "an unterminated % is passed through, not swallowed"
+        );
+        assert_eq!(
+            expand_env(r"%FLUX_TEST_VAR%\%FLUX_TEST_VAR%"),
+            r"C:\Flux\C:\Flux",
+            "every occurrence is expanded, not just the first"
+        );
+    }
+
+    #[test]
+    fn normalize_resolves_dot_segments_including_climbs_above_the_working_dir() {
+        assert_eq!(
+            normalize(Path::new(r"C:\Program Files\Vendor\..\Other\app.exe")),
+            PathBuf::from(r"C:\Program Files\Other\app.exe")
+        );
+        assert_eq!(
+            normalize(Path::new(
+                r"C:\Program Files\Vendor\Sub\..\..\..\Tools\app.exe"
+            )),
+            PathBuf::from(r"C:\Tools\app.exe"),
+            "a relative path may climb clear out of the working dir"
+        );
+        assert_eq!(
+            normalize(Path::new(r"C:\Apps\.\app.exe")),
+            PathBuf::from(r"C:\Apps\app.exe")
+        );
     }
 
     /// Hits the real Start Menu, so it is opt-in: `cargo test -- --ignored`.
