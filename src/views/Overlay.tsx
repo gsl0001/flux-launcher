@@ -56,11 +56,21 @@ function IconRail({ onOpenSettings }: { onOpenSettings: () => void }) {
   return (
     <motion.nav
       variants={section}
+      custom={3}
       aria-label="Sections"
       data-flux-surface=""
       // The rail reads the panel tokens for the same reason `Card` does: a
       // surface setting that visibly skipped the rail would look like a bug.
-      className="flex w-14 flex-col items-center gap-2 rounded-2xl border py-3"
+      //
+      // `self-start` because the rail has no bottom group: stretched to the
+      // column it drew a ~970px bordered panel around five 36px buttons that
+      // all sat in its top 224px, so three quarters of it was empty glass
+      // asking to be read as a container for something.
+      //
+      // Hidden below the breakpoint because every vertical pixel there is spoken
+      // for and these five buttons are inert; the one that is not — Settings —
+      // is also in the Tools card and in search, so nothing becomes unreachable.
+      className="short:hidden flex w-14 shrink-0 flex-col items-center gap-2 self-start rounded-2xl border py-3"
       style={{
         background: "var(--panel-bg)",
         borderColor: "var(--panel-border)",
@@ -99,10 +109,18 @@ function Footer({ version }: { version: string }) {
   const { section } = useMotion();
 
   return (
+    // Three permanent strings and a version number, all of which the user has
+    // read before. At the same weight as live data they competed with it, so the
+    // whole strip drops to the quietest tier the palette allows.
+    //
+    // The `kbd` chips lose their borders for the same reason: a bordered chip in
+    // a row of prose is a button, and none of these are clickable. `Esc` and
+    // `Alt+1-9` still read as keys from the tint and the mono-ish tracking.
     <motion.footer
       variants={section}
+      custom={3}
       data-flux-surface=""
-      className="flex items-center justify-between px-1 text-xs text-white/40"
+      className="short:flex-col short:items-start short:gap-1 mt-auto flex items-center justify-between px-1 text-[length:var(--text-label)] text-[color:var(--text-tertiary)]"
     >
       <div className="flex items-center gap-4">
         <span className="flex items-center gap-2">
@@ -111,22 +129,15 @@ function Footer({ version }: { version: string }) {
             style={{ background: "var(--accent)", boxShadow: "0 0 8px var(--accent-glow)" }}
           />
           Flux is active
-          {version && <span className="text-white/25">v{version}</span>}
+          {version && <span>v{version}</span>}
         </span>
         <span>
-          Press{" "}
-          <kbd className="rounded border border-white/15 bg-white/10 px-1.5 py-0.5 text-[10px] text-white/60">
-            Esc
-          </kbd>{" "}
-          to close
+          Press <kbd className="rounded bg-white/10 px-1.5 py-0.5">Esc</kbd> to close
         </span>
       </div>
       <span>
-        Pro tip: press{" "}
-        <kbd className="rounded border border-white/15 bg-white/10 px-1.5 py-0.5 text-[10px] text-white/60">
-          Alt+1-9
-        </kbd>{" "}
-        to launch pinned items
+        Pro tip: press <kbd className="rounded bg-white/10 px-1.5 py-0.5">Alt+1-9</kbd> to launch
+        pinned items
       </span>
     </motion.footer>
   );
@@ -280,9 +291,12 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
   );
 
   return (
-    // Each `motion.div` below is one entrance step. They are the shell's variant
-    // children (App drives the shell), so the stagger there walks them in this
-    // order — rail, search, pinned, recent, right column, bottom row, footer.
+    // Each `motion.div` below is one entrance step, and each declares *which*
+    // beat it arrives on rather than inheriting one from DOM order. The old
+    // `staggerChildren` ordered by registration, so every showing led with the
+    // icon rail — five buttons this file's own comment calls inert — and brought
+    // the autofocused search field in second. See `SECTION_BEATS`: search 0,
+    // pinned and the right column 1, recent and the bottom row 2, chrome 3.
     // Section-level and no finer: a per-tile cascade across the pinned grid
     // would still be arriving half a second after the hotkey.
     //
@@ -290,16 +304,39 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
     // own Cards. Once a Card is inside a wrapper it can no longer out-stack a
     // *sibling's* wrapper, and an entrance that animates opacity makes each
     // wrapper a stacking context anyway, so z-index has to live out here.
-    <div className="mx-auto flex h-full max-w-[1500px] flex-col gap-4 p-6">
-      <div className="flex min-h-0 flex-1 gap-4">
+    //
+    // `overflow-y-auto` with `min-h-0` is the whole of finding 1: `body` has
+    // `overflow: hidden` and every shell was `h-full`, so a viewport too short
+    // for the content did not scroll — it silently cut the bottom row and the
+    // footer off the screen. A squeeze now scrolls.
+    // The island is top-anchored and the footer takes the slack (`mt-auto`
+    // below), rather than the whole stack being centred: centring inside a
+    // scroll container puts the overflow above scrollTop 0 where it cannot be
+    // reached, and that is precisely the short-viewport case this shell now has
+    // to survive. `mt-auto` degrades correctly on its own — it resolves to zero
+    // the moment there is no free space, so on the laptop the footer simply
+    // follows the bottom row into the scroll.
+    <div className="mx-auto flex h-full min-h-0 max-w-[1500px] flex-col gap-4 overflow-y-auto p-6">
+      {/* `items-start` so neither column is stretched to the other's height: the
+          right column has no growing member, so stretching only ever produced
+          tall empty panels. Below the breakpoint the two columns stack, which is
+          what turns the whole page into one scrollable single-column list. */}
+      {/* `shrink-0` is load-bearing, not decoration. Without it this row is the
+          one shrinkable item in the scroll container, so a viewport too short
+          for the content squashed the row's *box* to nothing while its children
+          kept their heights and drew straight over the bottom row and the
+          footer — the same truncation finding 1 is about, wearing a different
+          hat. Fixed, the squeeze goes to the scrollbar instead. */}
+      <div className="short:flex-col short:items-stretch flex min-h-0 shrink-0 items-start gap-4">
         {/* Center column: rail on its left edge, then search / pinned / recent. */}
-        <div className="flex min-w-0 flex-1 gap-3">
+        {/* gap-4 like every other gap in the overlay; it was the lone gap-3. */}
+        <div className="flex min-w-0 flex-1 gap-4">
           <IconRail onOpenSettings={onOpenSettings} />
 
           <div className="flex min-w-0 flex-1 flex-col gap-4">
             {/* Above everything below it, so the results dropdown is never
                 painted over by the Pinned or Recent card. */}
-            <motion.div variants={section} className="relative z-30">
+            <motion.div variants={section} custom={0} data-flux-search="" className="relative z-30">
               <SearchBar
                 apps={apps}
                 recents={recents}
@@ -316,7 +353,15 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
 
             {/* Above Recent for the same reason: the tile context menu opens
                 downwards, over the card underneath. */}
-            <motion.div variants={section} className="relative z-20 shrink-0">
+            {/* ponytail: the grid inside is a hard `grid-cols-6`, which makes a
+                154px square around a 32px icon at 4K and crushes labels to two
+                characters at 1024px. It wants
+                `grid-cols-[repeat(auto-fill,minmax(96px,1fr))]` with a
+                `max-w-[130px]` tile cap — and the Add tile's `+` wants to drop
+                from `text-lg` to body size so it stops tying the search field
+                for the largest glyph on screen. Both live in `PinnedGrid.tsx`,
+                owned by another agent this round. */}
+            <motion.div variants={section} custom={1} className="relative z-20 shrink-0">
               <PinnedGrid
                 apps={apps}
                 indexing={indexing}
@@ -327,16 +372,32 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
               />
             </motion.div>
 
-            <motion.div variants={section} className="flex min-h-0 flex-1 flex-col">
+            {/* A height budget rather than `flex-1`. Filling the column made
+                Recent the only card that grew, so on a 4K screen it bottomed out
+                ~484px below where the right column stopped and the composition
+                never closed. Capped, the list scrolls inside itself — which is
+                what "View all" already assumed. */}
+            <motion.div
+              variants={section}
+              custom={2}
+              className="flex max-h-[min(46vh,520px)] min-h-0 flex-col"
+            >
               <RecentFiles files={recents} loaded={recentsLoaded} />
             </motion.div>
           </div>
         </div>
 
-        {/* Right column: tools and system stats. */}
+        {/* Right column: tools and system stats. Ambient — see the tone rule in
+            index.css.
+            Stacked, it goes two-up rather than full width: Tools is a fixed
+            three-column grid of aspect-square tiles, so handing it 1010px blew
+            one 257px card up to 708px and cost the folded region a whole
+            screen of scrolling. */}
         <motion.div
           variants={section}
-          className="flex w-[clamp(280px,26vw,340px)] shrink-0 flex-col gap-4"
+          custom={1}
+          data-flux-tone="quiet"
+          className="short:grid short:w-full short:grid-cols-2 flex w-[clamp(280px,26vw,340px)] shrink-0 flex-col gap-4"
         >
           <ToolsGrid onOpenSettings={onOpenSettings} />
           <SystemRings />
@@ -344,12 +405,26 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
       </div>
 
       {/* Bottom row. */}
-      {/* minmax(0, …) rather than a bare fr: a grid track's default minimum is
-          its content, so the active-apps strip — as wide as the number of open
-          windows — would push the other two columns down to their icons. */}
+      {/* The tracks follow what each card actually holds. The old
+          1.2fr/1fr/1.4fr gave Workspaces 370px of card around a single 140px
+          button while Active Apps — the one genuinely variable, scrolling list —
+          had to make do with a share rather than the remainder. So Workspaces
+          gets a floor and the smallest share, and Active Apps gets the most.
+
+          Quick Actions sits between them rather than on `auto`: it was eight
+          fixed 40px buttons when this was written, which `auto` would have sized
+          exactly, but it is now two rows of four flexible ones — and against
+          `min-w-0` children `auto` resolves to min-content and wraps the labels.
+
+          minmax(0, …) on that last track rather than a bare fr: a grid track's
+          default minimum is its content, so the active-apps strip — as wide as
+          the number of open windows — would push the other two columns down to
+          their icons. */}
       <motion.div
         variants={section}
-        className="grid shrink-0 grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1.4fr)] gap-4"
+        custom={2}
+        data-flux-tone="quiet"
+        className="short:grid-cols-1 grid shrink-0 grid-cols-[minmax(300px,1fr)_minmax(190px,0.6fr)_minmax(0,1.25fr)] gap-4"
       >
         <QuickActions />
         <WorkspaceBar

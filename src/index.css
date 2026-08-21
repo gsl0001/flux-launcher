@@ -2,6 +2,18 @@
 @import "@fontsource-variable/inter";
 @import "./theme.css";
 
+/* The short-viewport breakpoint, as one named variant rather than an arbitrary
+ * media query repeated at six call sites.
+ *
+ * 700px is derived, not chosen: the overlay's fixed vertical chrome is ~214px
+ * and its top row wants ~490px, so below roughly 700px of viewport the bottom
+ * row and footer have nowhere to go. A 1366×768 laptop at Windows' 125% default
+ * is a 1093×614 CSS viewport — an utterly ordinary machine — and there the old
+ * `h-full` shells simply cut the bottom of the app off with no scrollbar and no
+ * sign anything was missing.
+ */
+@custom-variant short (@media (max-height: 700px));
+
 /* Flux renders as a transparent full-screen overlay: the OS compositor shows
    the desktop behind it, so nothing in the tree may paint an opaque backdrop. */
 html,
@@ -54,4 +66,34 @@ body {
 
 .flux-scroll::-webkit-scrollbar-thumb:hover {
   background: rgb(255 255 255 / 0.28);
+}
+
+/* The search card has no heading.
+ *
+ * The placeholder inside already says "Search apps, files and tools…", so
+ * "SEARCH" above it was a duplicate — and a caps heading over a panel is
+ * precisely what made the one thing the hotkey exists to reach read as one of
+ * eight equal shelves.
+ *
+ * ponytail: this belongs at its source. The `title="Search"` prop is in
+ * `SearchBar.tsx`, owned by another agent this round; when it is free, delete
+ * the prop and this rule together. */
+[data-flux-search] .flux-card-head {
+  display: none;
+}
+
+/* The ambient regions.
+ *
+ * Tools, System, Quick Actions, Workspaces and Active Apps are shelves, not the
+ * app, and their headings should not shout at Search's volume. The per-card
+ * route is `Card`'s `tone="quiet"`; applying it by region says the truer thing
+ * — everything inside these two wrappers is ambient — and is the only route
+ * available while those five components are owned by other agents.
+ *
+ * ponytail: once ToolsGrid, SystemRings, QuickActions, WorkspaceBar and
+ * ActiveApps can be edited, pass `tone="quiet"` on each Card and delete this. */
+[data-flux-tone="quiet"] .flux-eyebrow {
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  color: var(--text-tertiary);
 }
