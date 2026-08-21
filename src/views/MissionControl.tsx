@@ -333,7 +333,14 @@ export function MissionControl({ onBack }: MissionControlProps) {
           role="grid"
           aria-label="Open windows"
           className="flux-scroll grid flex-1 content-start gap-4 overflow-y-auto pt-1"
-          style={{ gridTemplateColumns: `repeat(${COLUMNS}, minmax(0, 1fr))` }}
+          // Rows get a floor so the grid scrolls rather than squeezing. Without
+          // one the tiles trade height for fitting everything on screen, and past
+          // roughly forty windows the thumbnails shrink to slivers — which defeats
+          // the point of a view whose whole job is recognising a window on sight.
+          style={{
+            gridTemplateColumns: `repeat(${COLUMNS}, minmax(0, 1fr))`,
+            gridAutoRows: "minmax(9rem, auto)",
+          }}
         >
           {rows.map((row) => (
             <div key={row[0].hwnd} role="row" style={{ display: "contents" }}>
