@@ -79,7 +79,8 @@ export function RecentFiles({ files, loaded }: RecentFilesProps) {
             type="button"
             onClick={() => setExpanded((e) => !e)}
             aria-expanded={expanded}
-            className="rounded px-1 text-xs text-white/45 transition hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            style={{ fontSize: "var(--text-label)" }}
+            className="rounded px-1 text-[var(--text-secondary)] transition hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
           >
             {expanded ? "Show less" : "View all"}
           </button>
@@ -87,7 +88,18 @@ export function RecentFiles({ files, loaded }: RecentFilesProps) {
       }
     >
       {shown.length === 0 ? (
-        loaded ? <p className="text-xs text-white/30">No recent files.</p> : <Skeleton />
+        // Secondary, not tertiary: an empty state is the card's whole content
+        // and the only answer to "where are my files", so it is not ambient.
+        loaded ? (
+          <p
+            style={{ fontSize: "var(--text-label)" }}
+            className="text-[var(--text-secondary)]"
+          >
+            No recent files.
+          </p>
+        ) : (
+          <Skeleton />
+        )
       ) : (
         <ul className="flux-scroll flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
           {shown.map((file) => (
@@ -102,15 +114,28 @@ export function RecentFiles({ files, loaded }: RecentFilesProps) {
               >
                 <AppIcon name={file.name} icon={null} size={28} />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm text-white/85">{file.name}</span>
+                  <span
+                    style={{ fontSize: "var(--text-body)" }}
+                    className="block truncate text-[var(--text-primary)]"
+                  >
+                    {file.name}
+                  </span>
                   {/* The folder, not the path: the path ends in the name on the
                       line above, so it was mostly a longer copy of it — and the
                       truncation hid the part that was not. */}
-                  <span className="block truncate text-xs text-white/30">
+                  <span
+                    style={{ fontSize: "var(--text-label)" }}
+                    className="block truncate text-[var(--text-tertiary)]"
+                  >
                     {dirname(file.path)}
                   </span>
                 </span>
-                <span className="shrink-0 text-xs text-white/30">{timeAgo(file.last_used_ms)}</span>
+                <span
+                  style={{ fontSize: "var(--text-label)" }}
+                  className="shrink-0 text-[var(--text-tertiary)]"
+                >
+                  {timeAgo(file.last_used_ms)}
+                </span>
               </button>
             </li>
           ))}

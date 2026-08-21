@@ -57,13 +57,27 @@ export function PinnedGrid({
   addMode,
   onToggleAdd,
 }: PinnedGridProps) {
-  const { hoverLift, hoverTransition, layoutTransition, tapPress } = useMotion();
+  const { hoverLift, hoverTransition, layoutTransition, tapPress, tapTransition } = useMotion();
   const [menuAt, setMenuAt] = useState<number | null>(null);
   const tileRefs = useRef(new Map<number, HTMLButtonElement>());
   const addRef = useRef<HTMLButtonElement>(null);
   const refreshKey = useRefresh();
 
   const byPath = useMemo(() => new Map(apps.map((app) => [app.path, app])), [apps]);
+
+  /**
+   * The pins hover on scale alone, unlike every other tile in the overlay.
+   *
+   * This is the one dense grid, and each tile carries a digit badge fixed to a
+   * corner — a 2px rise against that reference reads as a twitch rather than as
+   * a lift. Scale plus the border-brighten says "under the pointer" without the
+   * jitter. The sparser surfaces (Tools, Workspaces, Active Apps) keep the rise:
+   * a tile with room around it has somewhere to go.
+   */
+  const pinHover = useMemo(
+    () => ("scale" in hoverLift ? { scale: hoverLift.scale } : {}),
+    [hoverLift],
+  );
 
   const tiles = useMemo<Tile[]>(
     () =>
@@ -180,7 +194,14 @@ export function PinnedGrid({
     // job, and it keeps this one under the search dropdown.
     <Card
       title="Pinned"
-      action={<span className="text-xs text-white/30">Right-click a tile to reorder</span>}
+      action={
+        <span
+          style={{ fontSize: "var(--text-label)" }}
+          className="text-[var(--text-tertiary)]"
+        >
+          Right-click a tile to reorder
+        </span>
+      }
     >
       <div className="grid grid-cols-6 gap-3">
         {tiles.map((tile, index) => (
@@ -196,8 +217,10 @@ export function PinnedGrid({
             className="relative"
           >
             <motion.button
-              whileHover={hoverLift}
-              whileTap={tapPress}
+              whileHover={pinHover}
+              // The press carries its own timing: a press is feedback about the
+              // user's own action, so it must not inherit the hover spring.
+              whileTap={{ ...tapPress, transition: tapTransition }}
               transition={hoverTransition}
               type="button"
               ref={(el) => {
@@ -207,7 +230,17 @@ export function PinnedGrid({
               // Not `disabled`: a disabled button swallows contextmenu, and the
               // popover is the only way to unpin something that went missing.
               aria-disabled={tile.missing}
-              title={!tile.missing && index < 9 ? `${tile.name} (Alt+${index + 1})` : undefined}
+              // Every tile gets one, not just the shortcut-bearing ones: the
+              // name truncates in a six-column grid whether or not the pin has
+              // a digit, and a missing pin's name is the only clue to what it
+              // used to be.
+              title={
+                tile.missing
+                  ? `${tile.name} — no longer installed`
+                  : index < 9
+                    ? `${tile.name} (Alt+${index + 1})`
+                    : tile.name
+              }
               aria-label={
                 tile.missing
                   ? `${tile.name} — no longer installed, open pin options`
@@ -223,24 +256,54 @@ export function PinnedGrid({
               // that one includes `transform`, which would put a CSS easing on
               // top of the hover lift framer is already animating.
               className={`relative flex aspect-square w-full flex-col items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/5 p-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
-                tile.missing ? "opacity-40" : "hover:border-white/20 hover:bg-white/10"
+                tile.missing ? "" : "hover:border-white/20 hover:bg-white/10"
               }`}
             >
-              {/* Inside the button rather than beside it, so the badge lifts
-                  with the tile instead of staying pinned to the empty slot. */}
+              {/* Inside the button rather than beside it, so the badge scales
+                  with the tile instead of staying pinned to the empty slot.
+                  This digit is the discovery mechanism for Alt+1-9, the thing
+                  the footer advertises as the fastest path in the app, so it
+                  was the wrong place in the product to spend the smallest type
+                  in it. `tabular-nums` keeps the badge one width at 1 and 9. */}
               {index < 9 && (
                 <span
                   aria-hidden="true"
-                  className="pointer-events-none absolute left-1.5 top-1.5 rounded bg-black/50 px-1 text-[9px] text-white/50"
+                  style={{ fontSize: "var(--text-badge)" }}
+                  className="pointer-events-none absolute left-1.5 top-1.5 rounded bg-black/50 px-1 font-semibold tabular-nums text-[var(--text-secondary)]"
                 >
                   {index + 1}
                 </span>
               )}
-              <AppIcon name={tile.name} icon={tile.icon} size={32} />
-              <span className="w-full truncate text-center text-[11px] text-white/70">
-                {tile.name}
+              {/* The dimming that says "not installed" sits on the icon and the
+                  name rather than on the whole button, because it used to drag
+                  the warning badge below down with it — a warning at 40% of a
+                  warning colour is not a warning. */}
+              <span
+                className={`flex w-full flex-col items-center gap-1.5 ${
+                  tile.missing ? "opacity-40" : ""
+                }`}
+              >
+                <AppIcon name={tile.name} icon={tile.icon} size={32} />
+                <span
+                  style={{ fontSize: "var(--text-label)" }}
+                  className="w-full truncate text-center text-[var(--text-secondary)]"
+                >
+                  {tile.name}
+                </span>
               </span>
-              {tile.missing && <span className="text-[9px] uppercase text-white/40">missing</span>}
+              {/* ponytail: `--danger` measures ~3.2:1 on the panel, which is a
+                  non-text-grade colour used as text. It is the token the review
+                  asked for and a large step up from the 9px white/40 it
+                  replaces; a lighter `--danger-text` sibling belongs in
+                  theme.css, which this round does not own. */}
+              {tile.missing && (
+                <span
+                  style={{ fontSize: "var(--text-badge)" }}
+                  className="font-semibold uppercase text-[var(--danger)]"
+                >
+                  missing
+                </span>
+              )}
             </motion.button>
 
             {menuAt === index && (
@@ -258,22 +321,32 @@ export function PinnedGrid({
         {/* Same wrapper split as the tiles: `layout` here, `scale` on the
             button, never both on one element. */}
         <motion.div layout transition={layoutTransition}>
+          {/* The dashed plus is reserved for this one control, the only
+              affordance in the overlay that creates a thing on the surface you
+              are looking at. Workspaces and Active Apps used to wear the same
+              costume while navigating away and moving the caret respectively;
+              they now carry a chevron instead. */}
           <motion.button
-            whileHover={hoverLift}
-            whileTap={tapPress}
+            whileHover={pinHover}
+            whileTap={{ ...tapPress, transition: tapTransition }}
             transition={hoverTransition}
             type="button"
             ref={addRef}
             aria-label="Pin an app"
             aria-pressed={addMode}
             onClick={onToggleAdd}
-            className={`flex aspect-square w-full flex-col items-center justify-center gap-1 rounded-xl border border-dashed text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+            style={{ fontSize: "var(--text-label)" }}
+            className={`flex aspect-square w-full flex-col items-center justify-center gap-1 rounded-xl border border-dashed transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
               addMode
-                ? "border-[var(--accent)] bg-[var(--accent-soft)] text-white/80"
-                : "border-white/15 text-white/35 hover:border-white/30 hover:text-white/60"
+                ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text-primary)]"
+                : "border-white/15 text-[var(--text-tertiary)] hover:border-white/30 hover:text-[var(--text-secondary)]"
             }`}
           >
-            <span className="text-lg leading-none">+</span>
+            {/* Body size, not `text-lg`: at 18px this `+` was the largest glyph
+                in the resting overlay, above the search field it sits next to. */}
+            <span style={{ fontSize: "var(--text-body)" }} className="leading-none">
+              +
+            </span>
             Add
           </motion.button>
         </motion.div>
@@ -298,10 +371,18 @@ function TileMenu({
 }) {
   const itemRefs = useRef(new Map<number, HTMLButtonElement>());
 
+  // "Remove", not "Unpin": the Settings pin editor calls the identical action on
+  // the identical list "Remove", and one action with two verbs reads as two
+  // actions. With a single pin there is nowhere to move it, and two permanently
+  // greyed items explain nothing — the menu is just shorter instead.
   const items: { label: string; run: () => void; disabled: boolean }[] = [
-    { label: "Unpin", run: onUnpin, disabled: false },
-    { label: "Move left", run: () => onMove(-1), disabled: index === 0 },
-    { label: "Move right", run: () => onMove(1), disabled: index === last },
+    { label: "Remove", run: onUnpin, disabled: false },
+    ...(last > 0
+      ? [
+          { label: "Move left", run: () => onMove(-1), disabled: index === 0 },
+          { label: "Move right", run: () => onMove(1), disabled: index === last },
+        ]
+      : []),
   ];
 
   useEffect(() => itemRefs.current.get(0)?.focus(), []);
@@ -360,8 +441,11 @@ function TileMenu({
           aria-disabled={disabled}
           onClick={disabled ? undefined : run}
           onKeyDown={(e) => onKeyDown(e, i)}
-          className={`block w-full px-3 py-1.5 text-left text-xs transition focus-visible:bg-white/10 focus-visible:outline-none ${
-            disabled ? "text-white/25" : "text-white/75 hover:bg-white/10"
+          style={{ fontSize: "var(--text-label)" }}
+          className={`block w-full px-3 py-1.5 text-left transition focus-visible:bg-white/10 focus-visible:outline-none ${
+            disabled
+              ? "text-[var(--text-tertiary)]"
+              : "text-[var(--text-primary)] hover:bg-white/10"
           }`}
         >
           {label}

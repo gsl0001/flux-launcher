@@ -11,8 +11,8 @@ import { launchApp, type ActiveApp, type AppEntry, type Workspace } from "../lib
  * Saved app groups, one pill each: press it and everything in the group that is
  * not already running comes up.
  *
- * Editing lives in Settings; the "+" pill is a signpost to it rather than a
- * second editor.
+ * Editing lives in Settings; the "Manage in Settings ›" pill is a signpost to it
+ * rather than a second editor.
  */
 
 /** "…\Code.lnk" → "code.lnk"; kept with its extension so exes compare exactly. */
@@ -33,7 +33,7 @@ export function WorkspaceBar({
   activeApps,
   onOpenSettings,
 }: WorkspaceBarProps) {
-  const { hoverLift, hoverTransition, tapPress } = useMotion();
+  const { hoverLift, hoverTransition, tapPress, tapTransition } = useMotion();
   const [launching, setLaunching] = useState(false);
   /**
    * The same flag as `launching`, read synchronously. State lands a render
@@ -103,7 +103,7 @@ export function WorkspaceBar({
             // No lift while a group is going up: the pill is refusing clicks,
             // and a pill that still answers the pointer would say otherwise.
             whileHover={launching ? undefined : hoverLift}
-            whileTap={launching ? undefined : tapPress}
+            whileTap={launching ? undefined : { ...tapPress, transition: tapTransition }}
             transition={hoverTransition}
             type="button"
             aria-label={`Open workspace ${workspace.name}`}
@@ -112,26 +112,38 @@ export function WorkspaceBar({
             }`}
             disabled={launching}
             onClick={() => void open(workspace)}
-            className={`flex h-10 items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 text-white/70 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+            className={`flex h-10 items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 text-[var(--text-secondary)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
               launching
                 ? "cursor-not-allowed opacity-50"
-                : "hover:border-white/20 hover:bg-white/10 hover:text-white"
+                : "hover:border-white/20 hover:bg-white/10 hover:text-[var(--text-primary)]"
             }`}
           >
             <WorkspaceIcon name={workspace.icon} />
-            <span className="max-w-[9rem] truncate text-xs">{workspace.name}</span>
+            <span
+              style={{ fontSize: "var(--text-label)" }}
+              className="max-w-[9rem] truncate"
+            >
+              {workspace.name}
+            </span>
           </motion.button>
         ))}
 
+        {/* Not a dashed plus. This control does not create a workspace here —
+            it leaves the overlay for the Settings editor — and it used to be
+            indistinguishable from the pin grid's "+ Add", which stays put, and
+            from Active Apps' "+ Add app", which only moved the caret. Anything
+            that leaves the current surface says so with a chevron, and this one
+            names its destination whether or not any workspaces exist. */}
         <button
           type="button"
           aria-label="Manage workspaces in Settings"
-          title="Manage in Settings"
+          title="Manage workspaces in Settings"
           onClick={onOpenSettings}
-          className="flex h-10 items-center gap-1 rounded-xl border border-dashed border-white/15 px-3 text-xs text-white/35 transition hover:border-white/30 hover:text-white/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          style={{ fontSize: "var(--text-label)" }}
+          className="flex h-10 items-center gap-1 rounded-xl border border-white/10 px-3 text-[var(--text-tertiary)] transition hover:border-white/25 hover:text-[var(--text-secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
         >
-          <span className="text-lg leading-none">+</span>
-          {workspaces.length === 0 && <span>Add a workspace</span>}
+          Manage in Settings
+          <span aria-hidden="true">›</span>
         </button>
       </div>
     </Card>

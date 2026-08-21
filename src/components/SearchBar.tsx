@@ -171,7 +171,10 @@ export function SearchBar({
     // on the dropdown alone could never climb out of this one.
     <Card title="Search" className="relative">
       {addMode && (
-        <p className="mb-2 rounded-lg border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-3 py-1.5 text-xs text-white/80">
+        <p
+          style={{ fontSize: "var(--text-label)" }}
+          className="mb-2 rounded-lg border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-3 py-1.5 text-[var(--text-secondary)]"
+        >
           Pick an app to pin it — press Esc to cancel.
         </p>
       )}
@@ -190,7 +193,13 @@ export function SearchBar({
         value={query}
         onChange={(e) => onQueryChange(e.target.value)}
         onKeyDown={onKeyDown}
-        className="h-12 w-full rounded-xl border border-white/10 bg-black/25 px-4 text-sm text-white placeholder:text-white/30 focus-visible:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+        // The type-in target is the reason the hotkey was pressed, so it is the
+        // largest thing in the resting overlay — at 14px it tied with a filename
+        // and lost the top of the scale to the `+` on the Add tile.
+        // `leading-none` because an 18px line box in a 56px field would
+        // otherwise sit the caret low; the field grew with the type.
+        style={{ fontSize: "var(--text-input)" }}
+        className="h-14 w-full rounded-xl border border-white/10 bg-black/25 px-4 leading-none text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus-visible:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
       />
 
       {/* Fast and small: the dropdown appears and disappears as fast as the user
@@ -232,16 +241,43 @@ export function SearchBar({
                   onMouseDown={(e) => e.preventDefault()}
                   onMouseEnter={() => setActive(i)}
                   onClick={() => void pick(result)}
-                  className={`flex w-full items-center gap-3 px-3 py-2 text-left transition-colors ${
-                    i === active ? "bg-[var(--accent-soft)]" : "hover:bg-white/5"
+                  // The active row is the only answer to "what will Enter
+                  // open", and `--accent-soft` alone is a 15% tint measuring
+                  // 1.26:1 on the popover — under the slate accent it is
+                  // grey on grey and effectively invisible. So the cue is a
+                  // shape, not a hue: a 3px accent bar plus a white wash that
+                  // reads at any accent luminance. The border is on every row,
+                  // transparent when inactive, so the highlight does not shove
+                  // the row 3px sideways.
+                  className={`flex w-full items-center gap-3 border-l-[3px] px-3 py-2 text-left transition-colors ${
+                    i === active
+                      ? "border-l-[var(--accent)] bg-white/8"
+                      : "border-l-transparent hover:bg-white/5"
                   }`}
                 >
                   <AppIcon name={result.name} icon={result.icon} size={28} />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm text-white/90">{result.name}</span>
-                    <span className="block truncate text-xs text-white/35">{result.detail}</span>
+                    <span
+                      style={{ fontSize: "var(--text-body)" }}
+                      className="block truncate text-[var(--text-primary)]"
+                    >
+                      {result.name}
+                    </span>
+                    <span
+                      style={{ fontSize: "var(--text-label)" }}
+                      className="block truncate text-[var(--text-tertiary)]"
+                    >
+                      {result.detail}
+                    </span>
                   </span>
-                  {addMode && <span className="text-xs text-[var(--accent)]">Pin</span>}
+                  {addMode && (
+                    <span
+                      style={{ fontSize: "var(--text-label)" }}
+                      className="text-[var(--accent-text)]"
+                    >
+                      Pin
+                    </span>
+                  )}
                 </button>
               </li>
             ))}

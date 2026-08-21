@@ -40,7 +40,7 @@ const TOOLS: Tool[] = [
 const CLIPBOARD_FOCUS_HANDOVER_MS = 150;
 
 export function ToolsGrid({ onOpenSettings }: { onOpenSettings: () => void }) {
-  const { hoverLift, hoverTransition, tapPress } = useMotion();
+  const { hoverLift, hoverTransition, tapPress, tapTransition } = useMotion();
 
   const run = async (id: ActionId) => {
     if (id === "clipboard") {
@@ -75,12 +75,17 @@ export function ToolsGrid({ onOpenSettings }: { onOpenSettings: () => void }) {
           <motion.button
             key={tool.key}
             whileHover={hoverLift}
-            whileTap={tapPress}
+            // A press is feedback about the user's own action, so it runs on
+            // its own fixed 60ms rather than on the hover spring.
+            whileTap={{ ...tapPress, transition: tapTransition }}
             transition={hoverTransition}
             type="button"
             aria-label={tool.action ? `Open ${tool.label}` : "Open Flux settings"}
+            // The label truncates in a three-column grid — "Calculator" already
+            // sits close to the edge at label size.
+            title={tool.label}
             onClick={() => (tool.action ? void run(tool.action) : onOpenSettings())}
-            className="flex aspect-square w-full flex-col items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/5 text-white/60 transition-colors hover:border-white/20 hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            className="flex aspect-square w-full flex-col items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/5 text-[var(--text-secondary)] transition-colors hover:border-white/20 hover:bg-white/10 hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
           >
             <svg
               viewBox="0 0 24 24"
@@ -94,7 +99,12 @@ export function ToolsGrid({ onOpenSettings }: { onOpenSettings: () => void }) {
             >
               <path d={tool.d} />
             </svg>
-            <span className="w-full truncate px-1 text-center text-[11px]">{tool.label}</span>
+            <span
+              style={{ fontSize: "var(--text-label)" }}
+              className="w-full truncate px-1 text-center"
+            >
+              {tool.label}
+            </span>
           </motion.button>
         ))}
       </div>

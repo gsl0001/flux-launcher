@@ -19,12 +19,12 @@ interface ActiveAppsProps {
   apps: ActiveApp[];
   /** Re-reads the list; used when a handle turns out to be stale. */
   onRefresh: () => void;
-  /** Puts the caret in the search bar, so "+ Add app" starts a search. */
+  /** Puts the caret in the search bar, so "Search apps ›" starts a search. */
   onFocusSearch: () => void;
 }
 
 export function ActiveApps({ apps, onRefresh, onFocusSearch }: ActiveAppsProps) {
-  const { hoverLift, hoverTransition, tapPress } = useMotion();
+  const { hoverLift, hoverTransition, tapPress, tapTransition } = useMotion();
 
   const focus = async (app: ActiveApp) => {
     try {
@@ -44,7 +44,14 @@ export function ActiveApps({ apps, onRefresh, onFocusSearch }: ActiveAppsProps) 
     <Card
       title="Active Apps"
       action={
-        apps.length > 0 && <span className="text-xs text-white/30">{apps.length}</span>
+        apps.length > 0 && (
+          <span
+            style={{ fontSize: "var(--text-label)" }}
+            className="tabular-nums text-[var(--text-tertiary)]"
+          >
+            {apps.length}
+          </span>
+        )
       }
     >
       {/* The strip is the one place in the overlay that scrolls sideways, and
@@ -62,7 +69,8 @@ export function ActiveApps({ apps, onRefresh, onFocusSearch }: ActiveAppsProps) 
           <motion.button
             key={app.hwnd}
             whileHover={hoverLift}
-            whileTap={tapPress}
+            // Presses keep their own fixed timing rather than the hover spring.
+            whileTap={{ ...tapPress, transition: tapTransition }}
             transition={hoverTransition}
             type="button"
             title={app.title}
@@ -71,21 +79,41 @@ export function ActiveApps({ apps, onRefresh, onFocusSearch }: ActiveAppsProps) 
             className="flex h-10 min-w-0 max-w-[11rem] shrink-0 items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 text-left transition-colors hover:border-white/20 hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
           >
             <AppIcon name={app.title} icon={app.icon} size={20} />
-            <span className="truncate text-xs text-white/70">{app.title}</span>
+            <span
+              style={{ fontSize: "var(--text-label)" }}
+              className="truncate text-[var(--text-secondary)]"
+            >
+              {app.title}
+            </span>
           </motion.button>
         ))}
 
-        {apps.length === 0 && <span className="text-xs text-white/30">No open windows.</span>}
+        {apps.length === 0 && (
+          // Secondary: with no windows open this line is the card's only
+          // content, so it is a statement rather than ambient chrome.
+          <span
+            style={{ fontSize: "var(--text-label)" }}
+            className="text-[var(--text-secondary)]"
+          >
+            No open windows.
+          </span>
+        )}
 
+        {/* "+ Add app" promised a tile would appear here; what it actually does
+            is move the caret to the search bar on the other side of the screen.
+            It is named for that now, and the chevron marks it as the same class
+            of control as "Manage in Settings ›" — one that sends you elsewhere —
+            leaving the dashed plus to the pin grid, which does create in place. */}
         <button
           type="button"
           aria-label="Search for an app to open"
           title="Search for an app"
           onClick={onFocusSearch}
-          className="flex h-10 shrink-0 items-center gap-1 rounded-xl border border-dashed border-white/15 px-3 text-xs text-white/35 transition hover:border-white/30 hover:text-white/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          style={{ fontSize: "var(--text-label)" }}
+          className="flex h-10 shrink-0 items-center gap-1 rounded-xl border border-white/10 px-3 text-[var(--text-tertiary)] transition hover:border-white/25 hover:text-[var(--text-secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
         >
-          <span className="text-lg leading-none">+</span>
-          Add app
+          Search apps
+          <span aria-hidden="true">›</span>
         </button>
       </div>
     </Card>
