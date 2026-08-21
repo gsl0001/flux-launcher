@@ -21,9 +21,18 @@ workload, then Rustlang.Rustup; verify `cargo -V` and that `link.exe` exists
 under VC\Tools\MSVC before re-running Task 1. Prefer `cargo add windows`
 (0.6x line) over the plan's 0.58 pin if versions clash with Tauri.
 
+## Version reality (differs from plan doc — trust this)
+
+React 19.1 + framer-motion 13.1 (not React 18). Rust crates resolved:
+windows 0.62.2, sysinfo 0.39.6 (breaking changes vs 0.31 — check docs),
+lnk 0.6.4, systemicons 0.9.13, dirs 6.0.0, tauri 2.11.5 (tray-icon feature),
+global-shortcut plugin 2.3.2, autostart 2.5.1. Two `windows` crates in tree
+(ours + Tauri's transitive) — pass HWNDs as raw isize across that boundary.
+Subagent shells may not have cargo on PATH — prepend %USERPROFILE%\.cargo\bin.
+
 ## Task progress
 
-- [ ] 1 Scaffold
+- [x] 1 Scaffold (df2a365; React 19 + framer-motion 13, crate versions newer than plan — see task report notes below)
 - [ ] 2 config.rs
 - [ ] 3 apps.rs
 - [ ] 4 recent.rs
