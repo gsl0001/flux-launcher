@@ -83,7 +83,9 @@ export function useConfig(): UseConfig {
       }
     });
 
-    queue.current = run;
+    // The chain link swallows rejections so one failure can't poison every
+    // later update; callers still see the original rejection via `run`.
+    queue.current = run.catch(() => false);
     return run;
   }, []);
 
