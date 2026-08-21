@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use tauri::{AppHandle, Manager};
 
 const CONFIG_FILE: &str = "flux.config.json";
@@ -110,11 +111,28 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     // `with_extension` turns `flux.config.json` into `flux.config.tmp`, which is
     // both a plausible real filename and one that two callers whose names differ
     // only after the first dot would collide on.
+    //
+    // The pid and counter make it unique per call. Callers are expected to
+    // serialise their own read-modify-write — `usage::record_launch` holds a lock
+    // for exactly that reason — but a shared temp name turns a lost update into a
+    // corrupted file, because two writers truncating the same temp can get their
+    // bytes interleaved and then renamed over the real thing. Belt to that lock's
+    // braces; not a substitute for it.
+    static SEQ: AtomicU64 = AtomicU64::new(0);
     let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".tmp");
+    tmp.push(format!(
+        ".{}.{}.tmp",
+        std::process::id(),
+        SEQ.fetch_add(1, Ordering::Relaxed)
+    ));
     let tmp = PathBuf::from(tmp);
     std::fs::write(&tmp, bytes).map_err(|e| format!("could not write {tmp:?}: {e}"))?;
-    std::fs::rename(&tmp, path).map_err(|e| format!("could not replace {path:?}: {e}"))
+    std::fs::rename(&tmp, path).map_err(|e| {
+        // A unique name is not self-cleaning the way a fixed one was: a failed
+        // rename would leave this file behind forever.
+        let _ = std::fs::remove_file(&tmp);
+        format!("could not replace {path:?}: {e}")
+    })
 }
 
 /// Writes via a temp file and renames over the target, so an interrupted write
@@ -302,6 +320,35 @@ mod tests {
         assert!(
             leftovers.is_empty(),
             "temp files left behind: {leftovers:?}"
+        );
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Two writers racing on one path must each land a whole file. With a fixed
+    /// temp name they share it, and one truncating it mid-write of the other
+    /// leaves spliced bytes to be renamed into place.
+    #[test]
+    fn concurrent_writes_never_splice_two_payloads_together() {
+        let dir = temp_dir("race");
+        let path = dir.join("flux.config.json");
+        let payloads: Vec<Vec<u8>> = (0..8u8)
+            .map(|i| vec![b'a' + i; 4096 * (i as usize + 1)])
+            .collect();
+
+        std::thread::scope(|scope| {
+            for payload in &payloads {
+                let path = path.clone();
+                scope.spawn(move || write_atomic(&path, payload).unwrap());
+            }
+        });
+
+        let landed = std::fs::read(&path).unwrap();
+        assert!(
+            payloads.contains(&landed),
+            "the file should be exactly one writer's bytes, got {} bytes starting {:?}",
+            landed.len(),
+            &landed[..8.min(landed.len())]
         );
 
         std::fs::remove_dir_all(&dir).unwrap();

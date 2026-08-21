@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
@@ -91,13 +92,35 @@ pub fn get_usage(app: AppHandle) -> Result<Usage, String> {
     Ok(load(&usage_path(&app)?))
 }
 
+/// Serialises the whole read-modify-write below.
+///
+/// `record_launch` is `(async)`, so Tauri runs it on a worker and two calls
+/// genuinely overlap — Enter auto-repeat while the previous `pick` is still in
+/// flight is enough. Without this, two passes both load the same history and the
+/// later save loses the earlier count; worse, both writers use the same temp file
+/// and one can truncate it mid-write of the other, so the interleaved bytes get
+/// renamed over `usage.json` and the next `load` reads it as corrupt and returns
+/// empty. That is every count the user ever accumulated, gone.
+///
+/// Poison-tolerant for the same reason as `lock_hotkeys`: there is no invariant a
+/// panic could leave half-written here, and refusing the data forever would turn
+/// one panic into a dead ranking system for the rest of the session.
+static USAGE_LOCK: Mutex<()> = Mutex::new(());
+
+/// The whole read-modify-write, under the lock. Split out from the command so a
+/// test can run it concurrently without an `AppHandle`.
+fn record_at(path: &Path, key: &str, now_ms: u64) -> Result<(), String> {
+    let _guard = USAGE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+
+    let mut usage = load(path);
+    record(&mut usage, key, now_ms);
+    prune(&mut usage);
+    save(path, &usage)
+}
+
 #[tauri::command(async)]
 pub fn record_launch(app: AppHandle, key: String) -> Result<(), String> {
-    let path = usage_path(&app)?;
-    let mut usage = load(&path);
-    record(&mut usage, &key, now_ms());
-    prune(&mut usage);
-    save(&path, &usage)
+    record_at(&usage_path(&app)?, &key, now_ms())
 }
 
 #[cfg(test)]
@@ -146,6 +169,32 @@ mod tests {
         let path = temp("corrupt");
         std::fs::write(&path, b"{ not json").unwrap();
         assert!(load(&path).is_empty());
+        std::fs::remove_dir_all(path.parent().unwrap()).ok();
+    }
+
+    /// `record_launch` is `(async)`, so Tauri runs overlapping calls on worker
+    /// threads. Unlocked, they load the same history and the last save wins —
+    /// and when both writers share a temp file, the interleaved bytes get
+    /// renamed over `usage.json` and the whole history reads back as corrupt.
+    #[test]
+    fn concurrent_records_neither_lose_counts_nor_corrupt_the_file() {
+        const WRITERS: u32 = 16;
+        let path = temp("concurrent");
+        std::fs::remove_file(&path).ok();
+
+        std::thread::scope(|scope| {
+            for i in 0..WRITERS {
+                let path = path.clone();
+                scope.spawn(move || record_at(&path, "app:x", 1_000 + i as u64).unwrap());
+            }
+        });
+
+        let back = load(&path);
+        assert_eq!(
+            back.get("app:x").map(|e| e.count),
+            Some(WRITERS),
+            "every launch should be counted, and the file should still parse"
+        );
         std::fs::remove_dir_all(path.parent().unwrap()).ok();
     }
 
