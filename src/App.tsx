@@ -15,7 +15,8 @@ import Onboarding from "./views/Onboarding";
 import Overlay from "./views/Overlay";
 import Settings from "./views/Settings";
 import hide from "./lib/hide";
-import { useRefresh } from "./lib/RefreshProvider";
+import { useOpenView, type FluxView } from "./lib/openView";
+import { useRefresh, useVisibility } from "./lib/RefreshProvider";
 import { useConfig } from "./lib/useConfig";
 
 /**
@@ -126,8 +127,16 @@ function ConfigError({ message }: { message: string }) {
 
 function App() {
   const { config, error, update } = useConfig();
-  const [view, setView] = useState<"overlay" | "settings">("overlay");
+  const [view, setView] = useState<FluxView>("overlay");
   const refreshKey = useRefresh();
+  const visible = useVisibility();
+
+  // The view on screen right now, for the request handler below to compare
+  // against. Read through a ref rather than closing over `view`: the handler is
+  // a plain callback and the comparison has to be against what is drawn at the
+  // moment the request arrives, not what was drawn when it was written.
+  const viewRef = useRef(view);
+  viewRef.current = view;
 
   // Which branch to draw is decided from a snapshot taken when the window is
   // shown, not from `config.onboarded` live. "Re-run onboarding" lives inside
@@ -197,11 +206,29 @@ function App() {
 
   useDismiss(view === "settings" ? back : hide);
 
+  // What the next showing should draw. Rust emits the requested view *before* it
+  // shows the window, so this is already set by the time the visibility bump
+  // below arrives; it falls back to the launcher so a showing Rust never named
+  // still lands where Ctrl+Space has always landed.
+  const pendingView = useRef<FluxView>("overlay");
+
+  useOpenView((requested) => {
+    pendingView.current = requested;
+    if (!visible) return;
+    // Already on screen, so this is not a showing — it is the other half of the
+    // toggle. Asking for the view being drawn means "put it away"; asking for a
+    // different one swaps without hiding. Rust cannot tell those apart, because
+    // the current view lives here.
+    if (requested === viewRef.current) hide();
+    else setView(requested);
+  });
+
   // Showing the overlay is a fresh invocation, not a resumed session: reopening
   // on whatever view was up when it was dismissed surprises people who expect
   // Ctrl+Space to land on the launcher. `refreshKey` is the show signal.
   useEffect(() => {
-    setView("overlay");
+    setView(pendingView.current);
+    pendingView.current = "overlay";
     setOnboarded(latest.current?.onboarded ?? null);
   }, [refreshKey]);
 
@@ -266,6 +293,14 @@ function App() {
               <Onboarding config={config} onUpdate={update} onFinished={finishOnboarding} />
             ) : view === "settings" ? (
               <Settings config={config} onUpdate={update} onBack={back} />
+            ) : view === "mission" ? (
+              // Placeholder, so the whole hotkey path is verifiable before the
+              // grid exists. Replaced by the real view in Task 5.
+              <div className="flex h-full items-center justify-center p-6">
+                <Card title="Mission Control" className="w-[520px]">
+                  <p className="text-sm text-white/50">Window grid — Task 5.</p>
+                </Card>
+              </div>
             ) : (
               <Overlay config={config} onUpdate={update} onOpenSettings={openSettings} />
             )}

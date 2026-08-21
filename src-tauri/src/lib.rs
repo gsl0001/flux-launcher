@@ -186,41 +186,52 @@ fn set_overlay_visible<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>, visi
     }
 }
 
-fn toggle_overlay<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
-    if let Some(window) = app.get_webview_window("main") {
-        let showing = window.is_visible().unwrap_or(false);
-        set_overlay_visible(&window, !showing);
-    }
-}
-
-fn show_overlay<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
-    if let Some(window) = app.get_webview_window("main") {
-        set_overlay_visible(&window, true);
-    }
-}
+/// Names the view a showing is for, so a hotkey can open straight into Mission
+/// Control instead of the launcher, and the tray's Settings item can open
+/// Settings.
+///
+/// Emitted *before* the visibility event whenever Rust is about to show the
+/// window, so the frontend has the view in hand by the time the showing asks it
+/// to draw.
+pub const OPEN_VIEW_EVENT: &str = "flux:open-view";
 
 /// The views a showing can be for. Named here rather than spelled inline so the
-/// hotkey routing and the frontend that will read these strings agree on them.
+/// hotkey routing and the frontend that reads these strings agree on them; the
+/// frontend's copy is `FluxView` in `src/lib/openView.ts`.
 pub const VIEW_OVERLAY: &str = "overlay";
 pub const VIEW_MISSION: &str = "mission";
+pub const VIEW_SETTINGS: &str = "settings";
 
-/// Asks for a view.
+/// Asks for a view, showing the window first if it is down.
 ///
-/// Both shortcuts currently land on the same toggle: telling the frontend which
-/// view a showing is for needs an event it listens for, which is the next piece
-/// of work. Routing the keypress is separate from acting on it, so the handler
-/// below is already right — only this body has to grow.
+/// When the window is already up this only emits. The frontend owns the current
+/// view, so it is the only thing that can tell "switch to Mission Control" from
+/// "Mission Control is already what I am looking at, put it away" — and in the
+/// second case it hides through `lib/hide.ts`, the same path as every other
+/// frontend-initiated hide, so the visibility event still fires exactly once.
+/// Rust deliberately keeps no copy of the current view; two copies of that state
+/// would be one too many, and the frontend's is the one that cannot be wrong.
 ///
-/// Two rules for whatever grows here: **emit and return; never call
-/// `global_shortcut()`, never block.** This runs inside the global-shortcut
-/// plugin's event handler, which the OS calls synchronously on the main thread
-/// from the hotkey window procedure, and which holds the plugin's registry lock
-/// for the whole call. So `register`, `unregister` and even `is_registered`
-/// deadlock here — deterministically, not as a race — and anything slow freezes
-/// the Windows message pump, which is the UI and the tray along with it. Emitting
-/// an event and showing a window are both cheap and neither touches that lock.
-fn request_view<R: tauri::Runtime>(app: &tauri::AppHandle<R>, _view: &str) {
-    toggle_overlay(app);
+/// Two rules for this body: **emit and return; never call `global_shortcut()`,
+/// never block.** This runs inside the global-shortcut plugin's event handler,
+/// which the OS calls synchronously on the main thread from the hotkey window
+/// procedure, and which holds the plugin's registry lock for the whole call. So
+/// `register`, `unregister` and even `is_registered` deadlock here —
+/// deterministically, not as a race — and anything slow freezes the Windows
+/// message pump, which is the UI and the tray along with it. Emitting an event
+/// and showing a window are both cheap and neither touches that lock.
+fn request_view<R: tauri::Runtime>(app: &tauri::AppHandle<R>, view: &str) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    // Emitted even when the window is already up: that showing is exactly the
+    // case only the frontend can resolve.
+    if let Err(e) = window.emit(OPEN_VIEW_EVENT, view) {
+        eprintln!("flux: open-view emit failed: {e}");
+    }
+    if !window.is_visible().unwrap_or(false) {
+        set_overlay_visible(&window, true);
+    }
 }
 
 /// Rebinds one slot's combo, live.
@@ -454,11 +465,8 @@ pub fn run() {
                 .tooltip("Flux")
                 .menu(&menu)
                 .on_menu_event(|app, event| match event.id.as_ref() {
-                    "open" => show_overlay(app),
-                    // ponytail: opens the overlay, not the Settings view — the
-                    // frontend resets to the launcher on every show, so landing
-                    // on Settings needs an event it listens for. One click away.
-                    "settings" => show_overlay(app),
+                    "open" => request_view(app, VIEW_OVERLAY),
+                    "settings" => request_view(app, VIEW_SETTINGS),
                     "quit" => app.exit(0),
                     _ => {}
                 })
