@@ -252,7 +252,15 @@ fn start_menu_roots() -> Vec<PathBuf> {
 /// Indexes both Start Menu trees, then the shell's packaged apps. Duplicates (an
 /// app pinned in both the per-user and machine-wide tree) are collapsed on target
 /// path, first scan winning.
-#[tauri::command]
+///
+/// `(async)` because this blocks for the better part of a second — two Start Menu
+/// tree walks with icon extraction, then a full `shell:AppsFolder` COM
+/// enumeration (~0.86s measured) — and it runs on every showing of the overlay. A
+/// synchronous `#[tauri::command]` is called inline from the IPC handler, which
+/// WebView2 raises on the thread that created it, so this used to stall the
+/// message pump: the UI and the tray with it. Every other blocking command in the
+/// tree is `(async)` for the same reason.
+#[tauri::command(async)]
 pub fn index_apps(app: AppHandle) -> Result<Vec<AppEntry>, String> {
     let cache = app.path().app_data_dir().map(|dir| dir.join("icons")).ok();
 

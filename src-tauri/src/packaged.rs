@@ -1,6 +1,6 @@
 use windows::core::{HSTRING, PWSTR};
 use windows::Win32::System::Com::{
-    CoInitializeEx, CoTaskMemFree, CoUninitialize, COINIT_APARTMENTTHREADED,
+    CoInitializeEx, CoTaskMemFree, CoUninitialize, COINIT_MULTITHREADED,
 };
 use windows::Win32::UI::Shell::{
     BHID_EnumItems, IEnumShellItems, IShellItem, SHCreateItemFromParsingName, SIGDN,
@@ -11,8 +11,11 @@ use windows::Win32::UI::Shell::{
 ///
 /// Mirrors `actions::ComGuard` rather than sharing it: that one is private to
 /// its module and making it public for a single caller would widen its surface
-/// for no gain. The apartment differs deliberately — the shell's namespace
-/// handlers are apartment-threaded, so this side asks for an STA.
+/// for no gain. The apartment matches it too, and for the same reason: `list` is
+/// reached from `index_apps`, which is `(async)`, so it runs on a tokio worker.
+/// An STA on a thread with no message pump has nothing to dispatch its outgoing
+/// calls with, and the shell's apartment-threaded handlers are perfectly happy
+/// to be called cross-apartment through a proxy from an MTA thread.
 ///
 /// S_FALSE means this thread was already initialised the same way — still a
 /// successful init that we must balance. RPC_E_CHANGED_MODE means some other
@@ -22,7 +25,7 @@ struct ComGuard(bool);
 
 impl ComGuard {
     fn new() -> Self {
-        let hr = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        let hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
         ComGuard(hr.is_ok())
     }
 }
