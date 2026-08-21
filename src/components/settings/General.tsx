@@ -123,7 +123,13 @@ export function General({ config, update }: SectionProps) {
   return (
     <div className="flex flex-col gap-4">
       <Card title="Shortcut">
-        <HotkeyCapture slot="launcher" hotkey={config.hotkey} onCommit={commitHotkey} />
+        <HotkeyCapture
+          slot="launcher"
+          label="launcher shortcut"
+          hint="Opens and closes the overlay"
+          hotkey={config.hotkey}
+          onCommit={commitHotkey}
+        />
       </Card>
 
       <Card title="Startup">

@@ -39,24 +39,36 @@ type Status = { tone: "ok" | "error"; text: string } | null;
 interface HotkeyCaptureProps {
   /** Which of Flux's two shortcuts this control rebinds. */
   slot: HotkeySlot;
+  /**
+   * What this shortcut is called, for the button's accessible name and for the
+   * verdict it reports — "launcher shortcut", "Mission Control shortcut".
+   *
+   * Passed in rather than derived from `slot`, because the control has no
+   * business knowing what "mission" means. Two of these on one Settings page
+   * sharing an accessible name would be indistinguishable to a screen reader,
+   * and one of the two names would be wrong.
+   */
+  label: string;
+  /** The line beside the button saying what this shortcut does. */
+  hint: string;
   /** The combo in the config, in plugin format ("Ctrl+Space"). */
   hotkey: string;
   /** Persists the accepted combo; `false` means the write did not land. */
   onCommit: (hotkey: string) => Promise<boolean>;
 }
 
-export function HotkeyCapture({ slot, hotkey, onCommit }: HotkeyCaptureProps) {
+export function HotkeyCapture({ slot, label, hint, hotkey, onCommit }: HotkeyCaptureProps) {
   const [arming, setArming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<Status>(null);
-  const [hint, setHint] = useState(false);
+  const [taken, setTaken] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    setHint(false);
+    setTaken(false);
     if (!arming) return;
-    const timer = setTimeout(() => setHint(true), HINT_MS);
+    const timer = setTimeout(() => setTaken(true), HINT_MS);
     return () => clearTimeout(timer);
   }, [arming]);
 
@@ -100,7 +112,7 @@ export function HotkeyCapture({ slot, hotkey, onCommit }: HotkeyCaptureProps) {
       // The registration held and the config already says so; there is nothing
       // to write.
       if (unchanged) {
-        setStatus({ tone: "ok", text: `${formatHotkey(next)} is the shortcut.` });
+        setStatus({ tone: "ok", text: `${formatHotkey(next)} is the ${label}.` });
         return;
       }
 
@@ -111,14 +123,14 @@ export function HotkeyCapture({ slot, hotkey, onCommit }: HotkeyCaptureProps) {
       const saved = await onCommit(next);
       setStatus(
         saved
-          ? { tone: "ok", text: `Shortcut is now ${formatHotkey(next)}.` }
+          ? { tone: "ok", text: `The ${label} is now ${formatHotkey(next)}.` }
           : {
               tone: "error",
               text: `${formatHotkey(next)} is active but could not be saved; it will revert on restart.`,
             },
       );
     },
-    [slot, hotkey, onCommit],
+    [slot, label, hotkey, onCommit],
   );
 
   useEffect(() => {
@@ -174,8 +186,8 @@ export function HotkeyCapture({ slot, hotkey, onCommit }: HotkeyCaptureProps) {
           disabled={busy}
           aria-label={
             arming
-              ? "Press the new shortcut, or Escape to cancel"
-              : `Change the toggle shortcut, currently ${formatHotkey(hotkey)}`
+              ? `Press the new ${label}, or Escape to cancel`
+              : `Change the ${label}, currently ${formatHotkey(hotkey)}`
           }
           onClick={() => {
             setStatus(null);
@@ -191,11 +203,11 @@ export function HotkeyCapture({ slot, hotkey, onCommit }: HotkeyCaptureProps) {
         </button>
 
         <span className="text-xs text-white/35">
-          {arming ? "Esc to cancel" : "Opens and closes the overlay"}
+          {arming ? "Esc to cancel" : hint}
         </span>
       </div>
 
-      {arming && hint && (
+      {arming && taken && (
         <p className="mt-2 text-xs text-white/40">
           Nothing registering? Another app already owns that combination —
           Windows keeps it for them. Try one with a different key.

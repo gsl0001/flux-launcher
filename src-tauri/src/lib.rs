@@ -14,7 +14,7 @@ use tauri::{
     AppHandle, Emitter, Manager, State,
 };
 use tauri_plugin_autostart::MacosLauncher;
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
 /// Which of Flux's two shortcuts a rebind — or a keypress — is talking about.
 #[derive(serde::Deserialize, Clone, Copy, PartialEq, Debug)]
@@ -24,26 +24,124 @@ pub enum Slot {
     Mission,
 }
 
-/// The combos Flux last asked the OS for, one per slot.
-///
-/// Tracked rather than re-derived from the config, because the two can disagree:
-/// startup registration is allowed to fail (see `setup`), and `set_hotkey` has to
-/// release exactly what it registered, not what the file happens to say now.
-struct Hotkeys {
-    launcher: String,
-    mission: String,
-}
+impl Slot {
+    /// What this slot is called in a log line the user might read.
+    fn label(self) -> &'static str {
+        match self {
+            Slot::Launcher => "launcher",
+            Slot::Mission => "mission",
+        }
+    }
 
-impl Hotkeys {
-    fn slot(&mut self, slot: Slot) -> &mut String {
-        match slot {
-            Slot::Launcher => &mut self.launcher,
-            Slot::Mission => &mut self.mission,
+    fn other(self) -> Slot {
+        match self {
+            Slot::Launcher => Slot::Mission,
+            Slot::Mission => Slot::Launcher,
         }
     }
 }
 
+/// The combo Flux falls back to when the config holds something unparseable.
+///
+/// Built rather than parsed, so the fallback itself cannot fail and startup has
+/// no path that ends without a usable pair. It has to agree with
+/// `config::FluxConfig::default`, which `fallbacks_match_the_config_defaults`
+/// pins.
+fn fallback(slot: Slot) -> Shortcut {
+    match slot {
+        Slot::Launcher => Shortcut::new(Some(Modifiers::CONTROL), Code::Space),
+        Slot::Mission => Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::Space),
+    }
+}
+
+/// The combos Flux currently holds an OS registration for, one per slot.
+///
+/// Tracked rather than re-derived from the config, because the two can disagree:
+/// registration is allowed to fail (see `setup`), and `set_hotkey` has to release
+/// exactly what it registered, not what the file happens to say now.
+///
+/// Parsed `Shortcut`s rather than the config's raw strings, because the plugin
+/// keys its registry on `Shortcut::id()` — modifiers and key, not spelling. So
+/// "Ctrl+Space" and "Control+Space" are one registration, and a slot comparing
+/// strings would think it owned a second one and release the other slot's key on
+/// the next rebind. Raw strings stay where they belong: in the config file and in
+/// the messages the user reads.
+///
+/// `None` is a slot with no registration — the combo was lost to another app, or
+/// it was the same chord as the other slot. It cannot fire, and it must not be
+/// released; rebinding that slot later is a fresh registration.
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct Hotkeys {
+    launcher: Option<Shortcut>,
+    mission: Option<Shortcut>,
+}
+
+impl Hotkeys {
+    /// Nothing registered yet — what `setup` manages before it asks the OS for
+    /// anything.
+    const EMPTY: Hotkeys = Hotkeys {
+        launcher: None,
+        mission: None,
+    };
+
+    fn get(&self, slot: Slot) -> Option<Shortcut> {
+        match slot {
+            Slot::Launcher => self.launcher,
+            Slot::Mission => self.mission,
+        }
+    }
+
+    fn set(&mut self, slot: Slot, value: Option<Shortcut>) {
+        match slot {
+            Slot::Launcher => self.launcher = value,
+            Slot::Mission => self.mission = value,
+        }
+    }
+}
+
+/// Which slot a fired chord belongs to, or `None` for one Flux does not hold.
+///
+/// A slot with no registration never matches: it cannot have fired. The two slots
+/// can never hold the same chord — `setup` refuses to alias and `collides` refuses
+/// to rebind into one — so the order these are checked in decides nothing.
+fn slot_for(keys: &Hotkeys, fired: &Shortcut) -> Option<Slot> {
+    if keys.launcher == Some(*fired) {
+        Some(Slot::Launcher)
+    } else if keys.mission == Some(*fired) {
+        Some(Slot::Mission)
+    } else {
+        None
+    }
+}
+
+/// Whether `candidate` is the chord the *other* slot already holds.
+///
+/// The check that keeps the two slots from sharing one registration. Because the
+/// plugin keys on the chord, registering the other slot's combo under a different
+/// spelling does not add a registration — it lands on the existing one, and
+/// releasing it later takes the other slot's hotkey down with it, silently.
+fn collides(keys: &Hotkeys, slot: Slot, candidate: &Shortcut) -> bool {
+    keys.get(slot.other()) == Some(*candidate)
+}
+
 struct HotkeyState(Mutex<Hotkeys>);
+
+/// Takes the hotkey lock, stepping over poisoning.
+///
+/// The two slots are independent values with no invariant a panic could leave
+/// half-written, so there is nothing to protect by refusing the data. Treating
+/// poison as fatal would be far worse than the panic it reports: the plugin
+/// handler would drop every keypress from then on and `set_hotkey` would fail for
+/// the rest of the session, so the user could not even rebind their way out.
+///
+/// Not for the main thread once the app is up: `set_hotkey` holds this across
+/// `register`, which blocks until the main thread runs the registration, so a
+/// main-thread caller blocking on the lock would deadlock the pair. The plugin
+/// handler uses `try_lock` for exactly that reason. `setup` is the exception, and
+/// only because it runs before any command can be invoked.
+fn lock_hotkeys(state: &Mutex<Hotkeys>) -> std::sync::MutexGuard<'_, Hotkeys> {
+    state.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 /// Announces every show and hide the overlay goes through, payload `true` when
 /// it is now on screen.
@@ -106,6 +204,15 @@ pub const VIEW_MISSION: &str = "mission";
 /// view a showing is for needs an event it listens for, which is the next piece
 /// of work. Routing the keypress is separate from acting on it, so the handler
 /// below is already right — only this body has to grow.
+///
+/// Two rules for whatever grows here: **emit and return; never call
+/// `global_shortcut()`, never block.** This runs inside the global-shortcut
+/// plugin's event handler, which the OS calls synchronously on the main thread
+/// from the hotkey window procedure, and which holds the plugin's registry lock
+/// for the whole call. So `register`, `unregister` and even `is_registered`
+/// deadlock here — deterministically, not as a race — and anything slow freezes
+/// the Windows message pump, which is the UI and the tray along with it. Emitting
+/// an event and showing a window are both cheap and neither touches that lock.
 fn request_view<R: tauri::Runtime>(app: &tauri::AppHandle<R>, _view: &str) {
     toggle_overlay(app);
 }
@@ -125,6 +232,10 @@ fn request_view<R: tauri::Runtime>(app: &tauri::AppHandle<R>, _view: &str) {
 /// not just this state: after a failed registration at startup the two disagree,
 /// and picking the same combo again should be a retry rather than a shrug.
 ///
+/// A slot holding nothing has no registration to release and nothing to put back:
+/// its previous combo was lost to another app or refused as a duplicate, so a
+/// rebind is a first registration rather than a swap.
+///
 /// No handler is passed: the plugin falls back to the one installed on the
 /// Builder, which works out which slot fired from the combo it was handed.
 ///
@@ -138,45 +249,55 @@ fn set_hotkey(
     slot: Slot,
     hotkey: String,
 ) -> Result<(), String> {
-    let mut keys = current
-        .0
-        .lock()
-        .map_err(|e| format!("hotkey state is poisoned: {e}"))?;
-
-    let shortcuts = app.global_shortcut();
-    if hotkey == *keys.slot(slot) && shortcuts.is_registered(hotkey.as_str()) {
-        return Ok(());
-    }
+    let mut keys = lock_hotkeys(&current.0);
 
     let shortcut: Shortcut = hotkey
         .parse()
         .map_err(|e| format!("{hotkey} is not a valid shortcut: {e}"))?;
 
-    // Refuse a combo the other slot already holds. Registering it would fail
-    // anyway — Windows hands a combo to one owner — but the plugin's error would
-    // blame "another app" for something Flux is doing to itself.
-    let other = match slot {
-        Slot::Launcher => Slot::Mission,
-        Slot::Mission => Slot::Launcher,
-    };
-    if hotkey == *keys.slot(other) {
+    let shortcuts = app.global_shortcut();
+    if keys.get(slot) == Some(shortcut) && shortcuts.is_registered(shortcut) {
+        return Ok(());
+    }
+
+    // Refuse a combo the other slot already holds. Registering it would not fail
+    // — it would quietly land on the registration that slot already owns, and
+    // then the next rebind here would release theirs — so this check is the only
+    // thing standing between the two slots and a shared key.
+    if collides(&keys, slot, &shortcut) {
         return Err(format!("{hotkey} is already Flux's other shortcut"));
     }
 
-    let registered = keys.slot(slot);
-
-    // Failure here means it was not registered in the first place, which is the
-    // state we were after.
-    let _ = shortcuts.unregister(registered.as_str());
+    let previous = keys.get(slot);
+    if let Some(previous) = previous {
+        // Recorded as held, so a failure here is the OS refusing to release a
+        // live registration — which leaves a hotkey nothing claims. Rare enough
+        // to be worth a line when it happens.
+        if let Err(e) = shortcuts.unregister(previous) {
+            eprintln!(
+                "flux: failed to release {previous} while rebinding the {} shortcut: {e}",
+                slot.label()
+            );
+        }
+    }
 
     match shortcuts.register(shortcut) {
         Ok(()) => {
-            *registered = hotkey;
+            keys.set(slot, Some(shortcut));
             Ok(())
         }
         Err(e) => {
-            if let Err(back) = shortcuts.register(registered.as_str()) {
-                eprintln!("flux: failed to restore {registered} after a failed rebind: {back}");
+            if let Some(previous) = previous {
+                if let Err(back) = shortcuts.register(previous) {
+                    // Both combos are gone: the state has to say so, or the next
+                    // rebind would try to release a registration that no longer
+                    // exists and could belong to the other slot by then.
+                    keys.set(slot, None);
+                    eprintln!(
+                        "flux: failed to restore {previous} after a failed rebind; the {} shortcut is dead until it is rebound: {back}",
+                        slot.label()
+                    );
+                }
             }
             Err(format!("could not register {hotkey}: {e}"))
         }
@@ -203,28 +324,26 @@ pub fn run() {
                     let Some(state) = app.try_state::<HotkeyState>() else {
                         return;
                     };
-                    let Ok(keys) = state.0.lock() else {
-                        return;
+                    // `try_lock`, not a blocking take. This runs on the main
+                    // thread inside the hotkey window procedure, and `set_hotkey`
+                    // holds this lock on a command thread while it waits for the
+                    // main thread to do the registering — so blocking here would
+                    // deadlock the two against each other, permanently. Failing
+                    // to take it means a rebind is in flight this instant, and
+                    // dropping that keypress is the honest answer anyway.
+                    // Poisoning is stepped over for the reason on `lock_hotkeys`.
+                    let slot = match state.0.try_lock() {
+                        Ok(keys) => slot_for(&keys, shortcut),
+                        Err(std::sync::TryLockError::Poisoned(e)) => {
+                            slot_for(&e.into_inner(), shortcut)
+                        }
+                        Err(std::sync::TryLockError::WouldBlock) => return,
                     };
-                    // Compared as parsed shortcuts, not as strings: the stored
-                    // combo is whatever the user's config spells, and two
-                    // spellings of one chord are the same registration.
-                    let matches = |combo: &str| {
-                        combo
-                            .parse::<Shortcut>()
-                            .map(|parsed| parsed == *shortcut)
-                            .unwrap_or(false)
+                    let view = match slot {
+                        Some(Slot::Launcher) => VIEW_OVERLAY,
+                        Some(Slot::Mission) => VIEW_MISSION,
+                        None => return,
                     };
-                    let view = if matches(&keys.launcher) {
-                        VIEW_OVERLAY
-                    } else if matches(&keys.mission) {
-                        VIEW_MISSION
-                    } else {
-                        return;
-                    };
-                    // Released before showing the window: the lock is only here
-                    // to read the two combos.
-                    drop(keys);
                     request_view(app, view);
                 })
                 .build(),
@@ -263,19 +382,60 @@ pub fn run() {
                     config::FluxConfig::default()
                 });
 
+            // Managed empty before anything is registered, so a keypress landing
+            // in the gap finds the state rather than nothing: the plugin handler
+            // gives up when `try_state` comes back None, and the OS can deliver
+            // the first combo the moment it is registered.
+            app.manage(HotkeyState(Mutex::new(Hotkeys::EMPTY)));
+
             // Ctrl+Space is contended on Windows (IMEs, other launchers). Losing that
             // race must not take the app down; the tray stays as the way in, and
             // Settings can rebind to something free. That holds per slot: one combo
             // going unregistered leaves the other one working.
-            for (label, combo) in [("launcher", &cfg.hotkey), ("mission", &cfg.mission_hotkey)] {
-                if let Err(e) = app.global_shortcut().register(combo.as_str()) {
-                    eprintln!("flux: failed to register the {label} shortcut {combo}: {e}");
+            //
+            // The launcher goes first, so if a hand-edited config gives both slots
+            // the same chord it is Mission Control that goes without.
+            for (slot, saved) in [
+                (Slot::Launcher, &cfg.hotkey),
+                (Slot::Mission, &cfg.mission_hotkey),
+            ] {
+                let combo = saved.parse::<Shortcut>().unwrap_or_else(|e| {
+                    let combo = fallback(slot);
+                    eprintln!(
+                        "flux: the saved {} shortcut {saved} is not a valid combo ({e}); using {combo}",
+                        slot.label()
+                    );
+                    combo
+                });
+
+                // Read into a bool and the guard dropped, so the lock is not held
+                // across the register call below. Nothing else can be holding it
+                // yet — no command can run before `setup` returns — but the rule
+                // is worth keeping visible at every one of these call sites.
+                let state = app.state::<HotkeyState>();
+                let aliases_the_other = {
+                    let keys = lock_hotkeys(&state.0);
+                    collides(&keys, slot, &combo)
+                };
+                if aliases_the_other {
+                    // The plugin would accept this and quietly alias the other
+                    // slot's registration. "Already registered" from the plugin
+                    // would read as another app holding it; the other app is Flux.
+                    eprintln!(
+                        "flux: the {} shortcut {combo} is the same combination as the other one, so it has been left unbound; give them different combinations in Settings",
+                        slot.label()
+                    );
+                    continue;
+                }
+
+                match app.global_shortcut().register(combo) {
+                    Ok(()) => lock_hotkeys(&state.0).set(slot, Some(combo)),
+                    Err(e) => eprintln!(
+                        "flux: failed to register the {} shortcut {combo}: {e}",
+                        slot.label()
+                    ),
                 }
             }
-            app.manage(HotkeyState(Mutex::new(Hotkeys {
-                launcher: cfg.hotkey,
-                mission: cfg.mission_hotkey,
-            })));
 
             let open = MenuItem::with_id(app, "open", "Open", true, None::<&str>)?;
             let settings = MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?;
@@ -306,4 +466,117 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("error while running flux");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn chord(s: &str) -> Shortcut {
+        s.parse().expect("test chord should parse")
+    }
+
+    fn bound(launcher: &str, mission: &str) -> Hotkeys {
+        Hotkeys {
+            launcher: Some(chord(launcher)),
+            mission: Some(chord(mission)),
+        }
+    }
+
+    /// The fallbacks are built rather than parsed, so nothing but this test keeps
+    /// them honest if the config defaults are ever changed.
+    #[test]
+    fn fallbacks_match_the_config_defaults() {
+        let defaults = config::FluxConfig::default();
+        assert_eq!(fallback(Slot::Launcher), chord(&defaults.hotkey));
+        assert_eq!(fallback(Slot::Mission), chord(&defaults.mission_hotkey));
+    }
+
+    #[test]
+    fn slot_for_tells_the_two_slots_apart() {
+        let keys = bound("Ctrl+Space", "Ctrl+Alt+Space");
+        assert_eq!(slot_for(&keys, &chord("Ctrl+Space")), Some(Slot::Launcher));
+        assert_eq!(
+            slot_for(&keys, &chord("Ctrl+Alt+Space")),
+            Some(Slot::Mission)
+        );
+    }
+
+    #[test]
+    fn slot_for_ignores_a_combo_flux_does_not_hold() {
+        let keys = bound("Ctrl+Space", "Ctrl+Alt+Space");
+        assert_eq!(slot_for(&keys, &chord("Ctrl+Shift+M")), None);
+    }
+
+    /// A slot with no registration cannot have fired, so it must not answer for
+    /// a chord that happens to equal the combo it wanted.
+    #[test]
+    fn slot_for_ignores_an_unregistered_slot() {
+        let keys = Hotkeys {
+            launcher: Some(chord("Ctrl+Space")),
+            mission: None,
+        };
+        assert_eq!(slot_for(&keys, &chord("Ctrl+Alt+Space")), None);
+    }
+
+    /// The plugin routes on the chord, not the spelling, so the config saying
+    /// "Control+Space" must still be recognised as the launcher.
+    #[test]
+    fn slot_for_matches_another_spelling_of_the_same_chord() {
+        let keys = bound("Control+Space", "Ctrl+Alt+Space");
+        assert_eq!(slot_for(&keys, &chord("Ctrl+Space")), Some(Slot::Launcher));
+    }
+
+    #[test]
+    fn collides_refuses_the_other_slots_combo() {
+        let keys = bound("Ctrl+Space", "Ctrl+Alt+Space");
+        assert!(collides(&keys, Slot::Mission, &chord("Ctrl+Space")));
+        assert!(collides(&keys, Slot::Launcher, &chord("Ctrl+Alt+Space")));
+    }
+
+    /// The regression that raw strings missed: one registration serves both
+    /// spellings, so binding Mission to "Control+Space" while the launcher holds
+    /// "Ctrl+Space" would give the two slots one key — and the next rebind of
+    /// Mission would release the launcher's.
+    #[test]
+    fn collides_sees_a_respelled_chord() {
+        let keys = bound("Ctrl+Space", "Ctrl+Alt+Space");
+        assert!(collides(&keys, Slot::Mission, &chord("Control+Space")));
+    }
+
+    /// Re-picking a slot's own combo is a retry, not a collision.
+    #[test]
+    fn collides_allows_a_slot_its_own_combo() {
+        let keys = bound("Ctrl+Space", "Ctrl+Alt+Space");
+        assert!(!collides(&keys, Slot::Launcher, &chord("Ctrl+Space")));
+    }
+
+    /// Nothing to collide with, so a slot the other one lost is free to take any
+    /// combo — including the one it failed to register a moment ago.
+    #[test]
+    fn nothing_collides_with_an_unregistered_slot() {
+        let keys = Hotkeys {
+            launcher: None,
+            mission: Some(chord("Ctrl+Alt+Space")),
+        };
+        assert!(!collides(&keys, Slot::Mission, &chord("Ctrl+Space")));
+    }
+
+    #[test]
+    fn get_and_set_address_the_slots_independently() {
+        let mut keys = Hotkeys::EMPTY;
+        keys.set(Slot::Mission, Some(chord("Ctrl+Alt+Space")));
+
+        assert_eq!(keys.get(Slot::Launcher), None);
+        assert_eq!(keys.get(Slot::Mission), Some(chord("Ctrl+Alt+Space")));
+
+        keys.set(Slot::Mission, None);
+        assert_eq!(keys, Hotkeys::EMPTY);
+    }
+
+    #[test]
+    fn slot_other_is_the_other_one() {
+        assert_eq!(Slot::Launcher.other(), Slot::Mission);
+        assert_eq!(Slot::Mission.other(), Slot::Launcher);
+    }
 }
