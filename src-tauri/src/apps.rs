@@ -329,23 +329,19 @@ pub(crate) fn start(path: &str) -> Result<(), String> {
         .map_err(|e| format!("failed to launch {path}: {e}"))
 }
 
-/// Hands the target to Explorer, which is the shell's own "open this" entry
-/// point and takes its argument as one opaque string.
+/// Hands the target straight to `ShellExecuteExW`, which takes it as one opaque
+/// wide string — no command line is built and no process parses it again.
 ///
-/// `arg`, deliberately, not `raw_arg`: `explorer.exe` parses its command line by
-/// the ordinary C runtime rules that `Command::arg` quotes for, so nothing
-/// re-parses the target after we hand it over. That is the whole point — no
-/// `cmd` means no `%VAR%` expansion to mangle a percent-encoded URL and no
-/// delayed-expansion `!` stripping to mangle an AUMID.
-pub(crate) fn open_with_explorer(target: &str) -> Result<(), String> {
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    use std::os::windows::process::CommandExt;
-
-    std::process::Command::new("explorer")
-        .arg(target)
-        .creation_flags(CREATE_NO_WINDOW)
-        .spawn()
-        .map(|_| ())
+/// This is `tauri-plugin-opener`, already in the tree and already registered in
+/// `lib.rs`; with its `shellexecute-on-windows` feature (which it enables) the
+/// call is exactly that one API and nothing else.
+///
+/// The obvious cheaper answer, `Command::new("explorer").arg(target)`, was tried
+/// first and is wrong: `explorer.exe` silently opens the Documents folder for any
+/// URL carrying a query string. Verified on this machine — `https://example.com`
+/// opened the browser, `https://example.com/?q=hello` opened Documents.
+pub(crate) fn shell_open(target: &str) -> Result<(), String> {
+    tauri_plugin_opener::open_url(target, None::<&str>)
         .map_err(|e| format!("failed to launch {target}: {e}"))
 }
 
@@ -360,7 +356,7 @@ pub(crate) fn open_with_explorer(target: &str) -> Result<(), String> {
 /// Everything else — plain file paths and `.lnk` shortcuts — keeps the proven
 /// `cmd /C start` route, which is what gets a shortcut's arguments and working
 /// directory right.
-pub(crate) fn needs_explorer(target: &str) -> bool {
+pub(crate) fn needs_shell_open(target: &str) -> bool {
     if packaged::is_packaged_aumid(target) {
         return true;
     }
@@ -386,8 +382,8 @@ pub(crate) fn needs_explorer(target: &str) -> bool {
 /// Opens whatever `target` names, picking the launcher that will not mangle it.
 /// Shared by `launch_app` and `recent::open_path`.
 pub(crate) fn open(target: &str) -> Result<(), String> {
-    if needs_explorer(target) {
-        return open_with_explorer(target);
+    if needs_shell_open(target) {
+        return shell_open(target);
     }
     start(target)
 }
@@ -400,7 +396,7 @@ pub(crate) fn open(target: &str) -> Result<(), String> {
 #[tauri::command]
 pub fn launch_app(path: String) -> Result<(), String> {
     if packaged::is_packaged_aumid(&path) {
-        return open_with_explorer(&format!("shell:AppsFolder\\{path}"));
+        return shell_open(&format!("shell:AppsFolder\\{path}"));
     }
     open(&path)
 }
@@ -553,24 +549,24 @@ mod tests {
     #[test]
     fn urls_and_aumids_route_around_cmd() {
         assert!(
-            needs_explorer("https://www.google.com/search?q=budget%20spreadsheet%20notes"),
+            needs_shell_open("https://www.google.com/search?q=budget%20spreadsheet%20notes"),
             "a multi-word web search is percent-encoded and cmd would eat it"
         );
-        assert!(needs_explorer("http://example.com/a+b"));
+        assert!(needs_shell_open("http://example.com/a+b"));
         assert!(
-            needs_explorer("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"),
+            needs_shell_open("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"),
             "a packaged AUMID carries a bare !"
         );
-        assert!(needs_explorer(
+        assert!(needs_shell_open(
             r"shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"
         ));
 
         // Plain paths keep the cmd route, which is what gets a .lnk's arguments
         // and working directory right.
-        assert!(!needs_explorer(r"C:\Apps\Some App.lnk"));
-        assert!(!needs_explorer(r"C:\Users\me\quarterly report.docx"));
-        assert!(!needs_explorer(r"\\server\share\notes.txt"));
-        assert!(!needs_explorer("C://not-a-scheme"));
+        assert!(!needs_shell_open(r"C:\Apps\Some App.lnk"));
+        assert!(!needs_shell_open(r"C:\Users\me\quarterly report.docx"));
+        assert!(!needs_shell_open(r"\\server\share\notes.txt"));
+        assert!(!needs_shell_open("C://not-a-scheme"));
     }
 
     #[test]
