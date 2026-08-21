@@ -200,7 +200,9 @@ export function Onboarding({ config, onUpdate, onFinished }: OnboardingProps) {
   // Two moments, because the footer and the pane go at different times: the
   // footer's Skip disappears with the state change, while the outgoing pane is
   // held on screen by AnimatePresence until its exit finishes.
-  useEffect(catchFocus, [step, catchFocus]);
+  // `startupRefused` is a dep because flipping it unmounts Skip with no step
+  // change and no pane exit — the one focus drop the other two hooks miss.
+  useEffect(catchFocus, [step, startupRefused, catchFocus]);
 
   const go = (to: number) => {
     setDirection(to > step ? 1 : -1);
@@ -276,6 +278,9 @@ export function Onboarding({ config, onUpdate, onFinished }: OnboardingProps) {
               // A floor and a ceiling, so the card neither snaps to a new height
               // between steps nor grows past the screen on the two long ones.
               className="max-h-[60vh] min-h-[320px] overflow-y-auto px-1 py-1"
+              // The config is already written during the refusal hold; letting
+              // the pane accept edits would silently discard them.
+              inert={startupRefused || undefined}
             >
               {step === 0 && <Welcome />}
               {step === 1 && <HotkeyStep hotkey={config.hotkey} onCommit={commitHotkey} />}
