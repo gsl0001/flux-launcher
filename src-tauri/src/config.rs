@@ -37,32 +37,60 @@ impl Default for FluxConfig {
     }
 }
 
-/// Reads the config, falling back to defaults whenever the file is missing or
-/// unreadable. A file that exists but does not parse is moved aside to
-/// `<name>.bak` so the user can recover it rather than having it overwritten
-/// by the next save.
-pub fn load(path: &Path) -> FluxConfig {
-    let Ok(bytes) = std::fs::read(path) else {
-        return FluxConfig::default();
+/// Reads the config. A missing file yields defaults, and a file that exists but
+/// does not parse is moved aside to `<name>.bak` (also yielding defaults) so the
+/// user can recover it. Any other I/O failure — a locked file, a permissions
+/// problem — is an error rather than defaults, because returning defaults would
+/// let the next save overwrite a config that is merely unreadable right now.
+pub fn load(path: &Path) -> Result<FluxConfig, String> {
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(FluxConfig::default()),
+        Err(e) => return Err(format!("failed to read {}: {e}", path.display())),
     };
 
     match serde_json::from_slice(&bytes) {
-        Ok(cfg) => cfg,
-        Err(_) => {
-            let mut backup = path.as_os_str().to_owned();
-            backup.push(".bak");
-            let _ = std::fs::rename(path, PathBuf::from(backup));
-            FluxConfig::default()
+        Ok(cfg) => Ok(cfg),
+        Err(e) => {
+            eprintln!("flux: {} is not valid config JSON: {e}", path.display());
+            back_up_corrupt(path);
+            Ok(FluxConfig::default())
         }
     }
 }
 
+fn back_up_corrupt(path: &Path) {
+    let mut name = path.as_os_str().to_owned();
+    name.push(".bak");
+    let backup = PathBuf::from(name);
+
+    // ponytail: one backup slot, so a second corruption is kept rather than
+    // overwriting the first. Upgrade path: timestamped backups if this ever
+    // needs history.
+    if backup.exists() {
+        eprintln!(
+            "flux: keeping existing {}; corrupt config left in place",
+            backup.display()
+        );
+        return;
+    }
+
+    if let Err(e) = std::fs::rename(path, &backup) {
+        eprintln!("flux: failed to back up corrupt config to {}: {e}", backup.display());
+    }
+}
+
+/// Writes via a temp file and renames over the target, so an interrupted write
+/// cannot leave a truncated config behind.
 pub fn save(path: &Path, cfg: &FluxConfig) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
     let json = serde_json::to_string_pretty(cfg).map_err(|e| e.to_string())?;
-    std::fs::write(path, json).map_err(|e| e.to_string())
+
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, json).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, path).map_err(|e| e.to_string())
 }
 
 fn config_path(app: &AppHandle) -> Result<PathBuf, String> {
@@ -74,7 +102,7 @@ fn config_path(app: &AppHandle) -> Result<PathBuf, String> {
 
 #[tauri::command]
 pub fn get_config(app: AppHandle) -> Result<FluxConfig, String> {
-    Ok(load(&config_path(&app)?))
+    load(&config_path(&app)?)
 }
 
 #[tauri::command]
@@ -115,7 +143,7 @@ mod tests {
     #[test]
     fn load_missing_path_returns_defaults() {
         let dir = temp_dir("missing");
-        let cfg = load(&dir.join("flux.config.json"));
+        let cfg = load(&dir.join("flux.config.json")).unwrap();
 
         assert_eq!(cfg.hotkey, "Ctrl+Space");
         assert_eq!(cfg.accent, "orange");
@@ -135,7 +163,7 @@ mod tests {
         let original = fixture();
 
         save(&path, &original).unwrap();
-        let loaded = load(&path);
+        let loaded = load(&path).unwrap();
 
         assert_eq!(loaded.onboarded, original.onboarded);
         assert_eq!(loaded.hotkey, original.hotkey);
@@ -158,13 +186,65 @@ mod tests {
         let corrupt = b"{ this is not json";
         std::fs::write(&path, corrupt).unwrap();
 
-        let cfg = load(&path);
+        let cfg = load(&path).unwrap();
 
         assert_eq!(cfg.hotkey, "Ctrl+Space");
         let backup = dir.join("flux.config.json.bak");
         assert!(backup.exists(), "corrupt file should be renamed to .bak");
         assert_eq!(std::fs::read(&backup).unwrap(), corrupt);
         assert!(!path.exists(), "corrupt file should have been moved, not copied");
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn partial_config_fills_missing_fields_from_defaults() {
+        let dir = temp_dir("migrate");
+        let path = dir.join("flux.config.json");
+        std::fs::write(&path, r#"{"onboarded": true}"#).unwrap();
+
+        let cfg = load(&path).unwrap();
+
+        assert!(cfg.onboarded);
+        assert_eq!(cfg.hotkey, "Ctrl+Space");
+        assert_eq!(cfg.accent, "orange");
+        assert_eq!(cfg.opacity, 0.85);
+        assert!(!cfg.autostart);
+        assert!(cfg.pins.is_empty());
+        assert!(cfg.workspaces.is_empty());
+        assert!(
+            !dir.join("flux.config.json.bak").exists(),
+            "a partial config is valid, not corrupt"
+        );
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn save_leaves_no_temp_file_behind() {
+        let dir = temp_dir("atomic");
+        let path = dir.join("flux.config.json");
+
+        save(&path, &fixture()).unwrap();
+
+        assert!(path.exists());
+        assert!(!dir.join("flux.config.json.tmp").exists());
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn existing_backup_is_not_clobbered() {
+        let dir = temp_dir("keepbak");
+        let path = dir.join("flux.config.json");
+        let backup = dir.join("flux.config.json.bak");
+        std::fs::write(&backup, b"first corruption").unwrap();
+        std::fs::write(&path, b"second corruption").unwrap();
+
+        let cfg = load(&path).unwrap();
+
+        assert_eq!(cfg.hotkey, "Ctrl+Space");
+        assert_eq!(std::fs::read(&backup).unwrap(), b"first corruption");
 
         std::fs::remove_dir_all(&dir).unwrap();
     }
