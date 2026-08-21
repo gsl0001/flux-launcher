@@ -2,11 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
 
 import WindowTile, { exeName } from "../components/WindowTile";
-import { moveSelection, type ArrowKey } from "../lib/gridNav";
+import { moveSelection, resolveSelection, type ArrowKey } from "../lib/gridNav";
 import { fuzzy } from "../lib/fuzzy";
 import { captureWindow, focusWindow, getActiveApps, type ActiveApp } from "../lib/commands";
 import hide from "../lib/hide";
-import { useRefresh } from "../lib/RefreshProvider";
+import { useRefresh, useVisibility } from "../lib/RefreshProvider";
 import { section } from "../lib/motion";
 
 /**
@@ -36,13 +36,20 @@ export function MissionControl({ onBack }: MissionControlProps) {
   const [windows, setWindows] = useState<ActiveApp[]>([]);
   const [shots, setShots] = useState<Map<number, string>>(new Map());
   const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState(0);
+  // Whether the window list has come back at all, as opposed to having come back
+  // empty. Without it "No open windows." is on screen for the third of a second
+  // the enumeration takes, on every single showing.
+  const [loaded, setLoaded] = useState(false);
+  // The selection is a window, not a position in the grid. See `resolveSelection`.
+  const [selectedHwnd, setSelectedHwnd] = useState<number | null>(null);
   const refreshKey = useRefresh();
+  const visible = useVisibility();
 
   const load = useCallback(async () => {
     const list = await getActiveApps();
     setWindows(list);
-    setSelected(0);
+    setLoaded(true);
+    setSelectedHwnd(list[0]?.hwnd ?? null);
     return list;
   }, []);
 
@@ -57,16 +64,41 @@ export function MissionControl({ onBack }: MissionControlProps) {
     };
   }, [load, refreshKey]);
 
-  // Captures, a few at a time, in the order the grid renders them. The map is
-  // emptied first so a new showing never paints the previous one's desktop, and
-  // it dies with the view rather than being held for a reopen that would find
-  // every thumbnail stale anyway.
+  // Dropped on the way down rather than on the way back up, and the edge is the
+  // point. Clearing when the next showing's data arrives is too late: the window
+  // list takes about a third of a second to come back and the entrance fade is
+  // under a fifth of it, so a reopen would paint the *previous* desktop —
+  // thumbnails, filter, badge and all — for long enough to read. A showing is a
+  // fresh invocation of Flux, not a resumed session. It also stops roughly a
+  // megabyte of base64 and up to twenty live <img> elements being pinned for the
+  // rest of the session behind a window nobody can see.
+  useEffect(() => {
+    if (visible) return;
+    setShots(new Map());
+    setWindows([]);
+    setQuery("");
+    setSelectedHwnd(null);
+    setLoaded(false);
+  }, [visible]);
+
+  // Captures, a few at a time, in the order the grid renders them. They die with
+  // the view rather than being held for a reopen that would find every thumbnail
+  // stale anyway.
+  //
+  // ponytail: a refetch — after a stale handle, say — empties the map and
+  // re-captures every window, including the ones that did not change. Upgrade
+  // path: keep the shots whose hwnd survived into the new list and only capture
+  // the arrivals.
   useEffect(() => {
     let live = true;
     setShots(new Map());
     const targets = windows.filter((w) => !w.minimized).map((w) => w.hwnd);
     let cursor = 0;
 
+    // ponytail: a hung window parks its worker for the rest of the showing —
+    // `captureWindow` has no deadline, so three quarters of the grid fills in
+    // and the remainder waits on a process that is not answering. Upgrade path:
+    // race each capture against a timeout and move on.
     const worker = async () => {
       while (live && cursor < targets.length) {
         const hwnd = targets[cursor++];
@@ -96,10 +128,49 @@ export function MissionControl({ onBack }: MissionControlProps) {
     return fuzzy(query, windows, (w) => `${w.title} ${exeName(w.exe)}`);
   }, [query, windows]);
 
-  // The filter can shrink the list out from under the selection.
+  const selected = useMemo(
+    () => resolveSelection(shown.map((w) => w.hwnd), selectedHwnd),
+    [shown, selectedHwnd],
+  );
+  // What the ring is actually drawn on, which is not always what is held: the
+  // filter can drop the held window, and then the selection resolves to the top
+  // result instead. The focus below has to follow the resolved answer.
+  const activeHwnd = shown[selected]?.hwnd ?? null;
+
+  // Rows exist for the accessibility tree, not for the layout — `display:
+  // contents` leaves the tiles as the CSS grid's own children, so a `grid`
+  // containing `row`s containing `gridcell`s costs nothing on screen.
+  const rows = useMemo(() => {
+    const out: ActiveApp[][] = [];
+    for (let i = 0; i < shown.length; i += COLUMNS) out.push(shown.slice(i, i + COLUMNS));
+    return out;
+  }, [shown]);
+
+  const gridRef = useRef<HTMLDivElement>(null);
+
+  /**
+   * The selection and the keyboard focus are one cursor, not two.
+   *
+   * The tiles are real buttons, so Tab reaches them, and until this existed the
+   * browser's focus and the accent ring could sit on different windows — two
+   * rings on screen, and Enter obeying the invisible one. Moving real focus with
+   * the selection is also what gets a tile below the fold onto the screen: the
+   * arrow keys are `preventDefault`ed so the browser will not scroll for them.
+   *
+   * `preventScroll` with an explicit `nearest` afterwards rather than letting
+   * `focus()` scroll: `nearest` does nothing at all when the tile is already
+   * fully visible, which matters because the pointer moves this cursor too and a
+   * grid that shifted under the mouse would be unusable.
+   */
   useEffect(() => {
-    setSelected((prev) => (prev < shown.length ? prev : 0));
-  }, [shown.length]);
+    if (activeHwnd === null) return;
+    const tile = gridRef.current?.querySelector<HTMLElement>(
+      `[data-flux-tile="${activeHwnd}"]`,
+    );
+    if (!tile) return;
+    tile.focus({ preventScroll: true });
+    tile.scrollIntoView({ block: "nearest" });
+  }, [activeHwnd]);
 
   const focus = useCallback(
     async (target: ActiveApp) => {
@@ -117,10 +188,16 @@ export function MissionControl({ onBack }: MissionControlProps) {
     [load],
   );
 
+  // Stable for the life of the view, so every tile gets the same two functions
+  // and `memo` can hold. A fresh closure per tile per render would re-render all
+  // of them on every thumbnail that lands.
+  const select = useCallback((target: ActiveApp) => setSelectedHwnd(target.hwnd), []);
+  const activate = useCallback((target: ActiveApp) => void focus(target), [focus]);
+
   // Read by the keyboard listener, which is registered once and so must not
   // close over a render-old list, selection or query.
-  const selectedRef = useRef(selected);
-  selectedRef.current = selected;
+  const selectedRef = useRef(selectedHwnd);
+  selectedRef.current = selectedHwnd;
   const shownRef = useRef(shown);
   shownRef.current = shown;
   const queryRef = useRef(query);
@@ -136,25 +213,42 @@ export function MissionControl({ onBack }: MissionControlProps) {
    */
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      // Mid-composition every key belongs to the IME, which will send the
+      // finished text as one event. 229 is the same signal in its older
+      // spelling, still what some Windows IMEs report.
+      if (e.isComposing || e.keyCode === 229) return;
+
       const list = shownRef.current;
-      // A focused button owns Enter and Space, because those are how it is
-      // pressed. Without this, tabbing to "Back to launcher" and hitting Enter
-      // would switch to the selected *window* instead, and Space would type a
-      // space into the filter rather than activate anything.
+      const at = () => resolveSelection(list.map((w) => w.hwnd), selectedRef.current);
+
+      const el = e.target instanceof HTMLElement ? e.target : null;
+      // A tile is this grid's own cursor, not chrome. The keys below act on the
+      // selection, which the focused tile *is*, so letting the browser press it
+      // as well would activate it twice.
+      const onTile = el?.closest("[data-flux-tile]") != null;
+      // Anything else focusable owns the keys that press or edit it — without
+      // this, tabbing to "Back to launcher" and hitting Enter would switch to
+      // the selected *window* instead. There is no text field in this view yet;
+      // when one arrives, every keystroke would otherwise land in it and in the
+      // filter both.
       const onControl =
-        e.target instanceof HTMLElement && e.target.closest("button") !== null;
+        !onTile && el?.closest("button, input, textarea, [contenteditable]") != null;
 
       if (e.key.startsWith("Arrow") && list.length > 0) {
         e.preventDefault();
-        setSelected((prev) =>
-          moveSelection(prev, { count: list.length, columns: COLUMNS }, e.key as ArrowKey),
+        const next = moveSelection(
+          at(),
+          { count: list.length, columns: COLUMNS },
+          e.key as ArrowKey,
         );
+        setSelectedHwnd(list[next].hwnd);
         return;
       }
       if (e.key === "Enter") {
         if (onControl) return;
-        const target = list[selectedRef.current];
+        const target = list[at()];
         if (target) {
+          // Also what stops the focused tile activating natively underneath.
           e.preventDefault();
           void focus(target);
         }
@@ -176,7 +270,15 @@ export function MissionControl({ onBack }: MissionControlProps) {
       }
       // Typing anywhere filters, with no input to click into first.
       if (e.key === " " && onControl) return;
-      if (e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      // AltGr is Ctrl+Alt on Windows, so a plain `!ctrlKey && !altKey` test
+      // silently drops `@` and `€` on German and Polish layouts. Both modifiers
+      // together is a character; one of them on its own is a shortcut.
+      const altGraph = e.getModifierState("AltGraph") || (e.ctrlKey && e.altKey);
+      const shortcut = e.metaKey || (!altGraph && (e.ctrlKey || e.altKey));
+      if (e.key.length === 1 && !shortcut) {
+        // Space scrolls the grid, and it is a perfectly ordinary character to
+        // want in a window title.
+        e.preventDefault();
         setQuery((prev) => prev + e.key);
       }
     };
@@ -192,9 +294,19 @@ export function MissionControl({ onBack }: MissionControlProps) {
         <span className="text-xs text-white/40">
           {shown.length} {shown.length === 1 ? "window" : "windows"}
         </span>
-        {query && (
-          <span className="rounded bg-white/10 px-2 py-0.5 text-xs text-white/70">{query}</span>
-        )}
+        {/* Always in the tree, empty or not: a live region announces changes to
+            its own contents, so one that appears along with the first keystroke
+            has nothing to announce. There is no visible input in this view, so
+            without this the filter is invisible to a screen reader — the grid
+            would simply lose most of its windows with no explanation. */}
+        <span role="status" aria-live="polite" className="text-xs">
+          {query && (
+            <span className="rounded bg-white/10 px-2 py-0.5 text-white/70">
+              <span className="sr-only">Filtering by </span>
+              {query}
+            </span>
+          )}
+        </span>
         <button
           type="button"
           onClick={onBack}
@@ -207,23 +319,35 @@ export function MissionControl({ onBack }: MissionControlProps) {
       </header>
 
       {shown.length === 0 ? (
-        <p data-flux-surface="" className="text-sm text-white/40">
-          {windows.length === 0 ? "No open windows." : "No window matches that."}
-        </p>
+        // Nothing at all until the list is in: an enumeration in flight is not
+        // an empty desktop, and saying so for a third of a second every time
+        // reads as a bug.
+        loaded && (
+          <p data-flux-surface="" className="text-sm text-white/40">
+            {windows.length === 0 ? "No open windows." : "No window matches that."}
+          </p>
+        )
       ) : (
         <div
+          ref={gridRef}
+          role="grid"
+          aria-label="Open windows"
           className="flux-scroll grid flex-1 content-start gap-4 overflow-y-auto pt-1"
           style={{ gridTemplateColumns: `repeat(${COLUMNS}, minmax(0, 1fr))` }}
         >
-          {shown.map((w, i) => (
-            <WindowTile
-              key={w.hwnd}
-              window={w}
-              shot={shots.get(w.hwnd) ?? null}
-              selected={i === selected}
-              onFocus={() => void focus(w)}
-              onHover={() => setSelected(i)}
-            />
+          {rows.map((row) => (
+            <div key={row[0].hwnd} role="row" style={{ display: "contents" }}>
+              {row.map((w) => (
+                <WindowTile
+                  key={w.hwnd}
+                  window={w}
+                  shot={shots.get(w.hwnd) ?? null}
+                  selected={w.hwnd === activeHwnd}
+                  onFocus={activate}
+                  onHover={select}
+                />
+              ))}
+            </div>
           ))}
         </div>
       )}

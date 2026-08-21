@@ -11,6 +11,14 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
  */
 export const VISIBILITY_EVENT = "flux:visibility";
 
+/**
+ * Fired once a locally initiated hide has actually landed, whether it worked or
+ * not. Nothing draws from it; it exists so `RefreshProvider`'s visibility probe
+ * can tell a hide it is still waiting on — during which the window honestly
+ * reports itself visible — from the lost signal the probe is there to heal.
+ */
+export const HIDE_SETTLED_EVENT = "flux:hide-settled";
+
 /** Announce a locally initiated visibility change; payload matches Rust's. */
 const announce = (visible: boolean) => {
   window.dispatchEvent(new CustomEvent(VISIBILITY_EVENT, { detail: visible }));
@@ -46,11 +54,13 @@ const announce = (visible: boolean) => {
  */
 export const hide = () => {
   announce(false);
+  const settled = () => window.dispatchEvent(new Event(HIDE_SETTLED_EVENT));
   getCurrentWindow()
     .hide()
-    .then(undefined, (e) => {
+    .then(settled, (e) => {
       console.error("flux: hide failed", e);
       announce(true);
+      settled();
     });
 };
 

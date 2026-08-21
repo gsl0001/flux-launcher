@@ -1,5 +1,44 @@
 import { describe, expect, it } from "vitest";
-import { moveSelection } from "./gridNav";
+import { moveSelection, resolveSelection } from "./gridNav";
+
+describe("resolveSelection", () => {
+  it("finds the held window wherever the filter has moved it", () => {
+    expect(resolveSelection([10, 20, 30], 30)).toBe(2);
+    // The same three windows, re-ranked by a keystroke: the selection travels
+    // with the window rather than staying on the tile it used to occupy.
+    expect(resolveSelection([30, 10, 20], 30)).toBe(0);
+  });
+
+  it("falls back to the first tile when the filter drops the held window", () => {
+    expect(resolveSelection([10, 20], 30)).toBe(0);
+  });
+
+  it("falls back to the first tile before anything has been selected", () => {
+    expect(resolveSelection([10, 20], null)).toBe(0);
+  });
+
+  it("points at nothing in an empty grid", () => {
+    expect(resolveSelection([], 10)).toBe(-1);
+    expect(resolveSelection([], null)).toBe(-1);
+  });
+
+  it("never answers with an index the list does not have", () => {
+    const ids = [10, 20, 30];
+    for (const held of [null, 10, 20, 30, 40, 0]) {
+      const at = resolveSelection(ids, held);
+      expect(at).toBeGreaterThanOrEqual(0);
+      expect(at).toBeLessThan(ids.length);
+    }
+  });
+
+  it("hands moveSelection an index it can move from", () => {
+    // The two compose: resolve, then step. A dropped selection re-enters the
+    // grid at the top and the arrow moves on from there.
+    const ids = [10, 20, 30, 40];
+    const at = resolveSelection(ids, 99);
+    expect(ids[moveSelection(at, { count: ids.length, columns: 2 }, "ArrowDown")]).toBe(30);
+  });
+});
 
 describe("moveSelection", () => {
   // A 3-column grid holding 7 tiles: the last row is ragged (indices 6 only).

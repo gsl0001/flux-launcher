@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { motion } from "framer-motion";
 
 import AppIcon from "./AppIcon";
@@ -13,8 +14,10 @@ interface WindowTileProps {
   /** A data URL, or null while it is still being captured or if it never will be. */
   shot: string | null;
   selected: boolean;
-  onFocus: () => void;
-  onHover: () => void;
+  /** Handed the window rather than closing over it, so the grid can pass the
+   *  same two functions to every tile and let `memo` do its job. */
+  onFocus: (target: ActiveApp) => void;
+  onHover: (target: ActiveApp) => void;
 }
 
 /**
@@ -23,19 +26,34 @@ interface WindowTileProps {
  * The icon is not a loading state. A minimized window is never captured, and
  * protected content comes back blank, so for some windows the icon is the final
  * answer — which is why there is no spinner anywhere in here.
+ *
+ * A `gridcell` rather than a plain button, and only the selected one is a tab
+ * stop: the grid is one control with an internal cursor, so Tab moves past it
+ * the way it moves past a listbox, and the arrow keys move inside it. Memoized
+ * because thumbnails land one at a time — twenty windows would otherwise
+ * re-render every tile twenty times over as the grid fills in.
  */
-export function WindowTile({ window, shot, selected, onFocus, onHover }: WindowTileProps) {
+function Tile({ window, shot, selected, onFocus, onHover }: WindowTileProps) {
   return (
     <motion.button
       type="button"
       data-flux-surface=""
+      // The grid finds the selected tile through this to move focus onto it.
+      data-flux-tile={window.hwnd}
+      role="gridcell"
+      aria-selected={selected}
+      tabIndex={selected ? 0 : -1}
       whileHover={hoverLift}
       whileTap={tapPress}
       transition={hoverTransition}
-      onClick={onFocus}
-      onMouseEnter={onHover}
+      onClick={() => onFocus(window)}
+      onMouseEnter={() => onHover(window)}
       title={window.title}
-      aria-label={`Switch to ${window.title}${window.minimized ? ", minimized" : ""}`}
+      // The executable is searchable, so it is worth speaking: "Code" and
+      // "Notepad" are the difference between two windows called "notes.md".
+      aria-label={`Switch to ${window.title}, ${exeName(window.exe)}${
+        window.minimized ? ", minimized" : ""
+      }`}
       // `transition-colors` rather than Tailwind's blanket `transition`, which
       // would put a CSS easing on the transform framer is already animating.
       className={`group flex flex-col overflow-hidden rounded-xl border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
@@ -64,5 +82,7 @@ export function WindowTile({ window, shot, selected, onFocus, onHover }: WindowT
     </motion.button>
   );
 }
+
+export const WindowTile = memo(Tile);
 
 export default WindowTile;

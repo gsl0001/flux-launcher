@@ -11,7 +11,7 @@ import {
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
-import { VISIBILITY_EVENT } from "./hide";
+import { HIDE_SETTLED_EVENT, VISIBILITY_EVENT } from "./hide";
 
 /**
  * Where the rest of the app learns whether the overlay is on screen.
@@ -114,6 +114,11 @@ export function RefreshProvider({ children }: { children: ReactNode }) {
   const probe = useRef<() => void>(() => {});
   const recheck = useCallback(() => probe.current(), []);
 
+  // How many locally announced hides there have ever been, and how many of those
+  // have yet to land. Both exist for the probe below; see `ask`.
+  const hideSeq = useRef(0);
+  const hidesInFlight = useRef(0);
+
   useEffect(() => {
     let live = true;
 
@@ -139,19 +144,50 @@ export function RefreshProvider({ children }: { children: ReactNode }) {
       .catch((e) => console.error("flux: visibility listener failed", e));
 
     // The frontend's half: Esc, click-away, and hiding to launch something.
-    const onLocal = (e: Event) => apply((e as CustomEvent<boolean>).detail);
+    const onLocal = (e: Event) => {
+      const next = (e as CustomEvent<boolean>).detail;
+      if (!next) {
+        hideSeq.current += 1;
+        hidesInFlight.current += 1;
+      }
+      apply(next);
+    };
     window.addEventListener(VISIBILITY_EVENT, onLocal);
+
+    const onSettled = () => {
+      hidesInFlight.current = Math.max(0, hidesInFlight.current - 1);
+    };
+    window.addEventListener(HIDE_SETTLED_EVENT, onSettled);
 
     // A showing that beat the listener into place would otherwise leave the app
     // convinced it is hidden until the next one, so the window is asked once.
     // Only a `true` is applied: this corrects "the app thinks it is hidden while
-    // the window is up", which is the direction a lost signal can strand, and it
-    // must not race an in-flight hide the app has already announced.
+    // the window is up", which is the direction a lost signal can strand.
+    //
+    // It must not race a hide, though, and it is called from exactly where one
+    // is most likely. `hide()` announces false *before* its IPC, so a view
+    // request landing in that gap reads the app as hidden, resolves to `pending`
+    // and asks for this probe — and the window, not yet hidden, honestly answers
+    // yes. Applying that would resurrect a window on its way down: `refreshKey`
+    // bumps, so the entrance replays and everything refetches, and `showing` is
+    // left true for a window nobody can see, which swallows the next keypress.
+    //
+    // So an announced hide opens a generation and its landing closes it. A
+    // probe whose generation is still open was asked during a hide; one whose
+    // number has moved on was overtaken by a hide while in flight. Either way
+    // the `true` describes a window that is already gone, and is dropped. What
+    // survives is a probe with no hide anywhere near it — a genuine divergence,
+    // which is the only thing this was ever meant to heal.
     const ask = () => {
+      const seq = hideSeq.current;
       getCurrentWindow()
         .isVisible()
         .then(
-          (now) => now && apply(true),
+          (now) => {
+            if (!now) return;
+            if (hidesInFlight.current > 0 || hideSeq.current !== seq) return;
+            apply(true);
+          },
           (e) => console.error("flux: visibility probe failed", e),
         );
     };
@@ -162,6 +198,7 @@ export function RefreshProvider({ children }: { children: ReactNode }) {
       live = false;
       probe.current = () => {};
       window.removeEventListener(VISIBILITY_EVENT, onLocal);
+      window.removeEventListener(HIDE_SETTLED_EVENT, onSettled);
       unlisten?.();
     };
   }, []);
