@@ -46,7 +46,14 @@ const JPEG_QUALITY: u8 = 70;
 pub async fn capture_window(hwnd: isize, max_width: u32) -> Result<Option<String>, String> {
     tauri::async_runtime::spawn_blocking(move || capture(hwnd, max_width))
         .await
-        .map_err(|e| format!("the capture worker went away: {e}"))?
+        // A panicked worker is our bug, not a stale handle, and `Err` is the
+        // frontend's signal to go refetch its window list. Say so in the log and
+        // let the tile fall back to the app icon like any other capture that
+        // produced nothing.
+        .unwrap_or_else(|e| {
+            eprintln!("flux: the capture worker went away: {e}");
+            Ok(None)
+        })
 }
 
 fn capture(hwnd: isize, max_width: u32) -> Result<Option<String>, String> {
