@@ -96,9 +96,21 @@ word-boundary start, +4 consecutive, +2 per matched character), so a cap of
 roughly one word-boundary match keeps ties broken by usage while never
 overriding a clearly better match.
 
-`record_launch` is called on every successful launch from the search bar,
+`record_launch` is called on every successful launch **from the search bar**,
 including tools and the web fallback, so ranking reflects everything the bar
 can do rather than apps only.
+
+Launches from anywhere else — a pinned tile, `Alt+1`–`Alt+9`, a workspace, a
+Mission Control window switch — deliberately do **not** record. Those are not
+search results and have their own deliberate ordering, so feeding them into a
+ranking they never consult would only inflate counters invisibly. If pinned
+launches later turn out to belong in the ranking, adding them is a one-line
+change; guessing now is not.
+
+`Usage` is fetched in `Overlay` alongside the app index and recent files, once
+per showing, and passed down to `SearchBar` as a prop — the same shape as the
+existing lifted fetches, and the reason there is exactly one `useConfig` and one
+poll per source in this app.
 
 ## UWP / Store apps
 
