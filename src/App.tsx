@@ -15,8 +15,13 @@ import Onboarding from "./views/Onboarding";
 import Overlay from "./views/Overlay";
 import Settings from "./views/Settings";
 import hide from "./lib/hide";
-import { useOpenView, type FluxView } from "./lib/openView";
-import { useRefresh, useVisibility } from "./lib/RefreshProvider";
+import {
+  resolveViewRequest,
+  useOpenView,
+  type FluxBranch,
+  type FluxView,
+} from "./lib/openView";
+import { useIsShowing, useRefresh } from "./lib/RefreshProvider";
 import { useConfig } from "./lib/useConfig";
 
 /**
@@ -129,14 +134,7 @@ function App() {
   const { config, error, update } = useConfig();
   const [view, setView] = useState<FluxView>("overlay");
   const refreshKey = useRefresh();
-  const visible = useVisibility();
-
-  // The view on screen right now, for the request handler below to compare
-  // against. Read through a ref rather than closing over `view`: the handler is
-  // a plain callback and the comparison has to be against what is drawn at the
-  // moment the request arrives, not what was drawn when it was written.
-  const viewRef = useRef(view);
-  viewRef.current = view;
+  const isShowing = useIsShowing();
 
   // Which branch to draw is decided from a snapshot taken when the window is
   // shown, not from `config.onboarded` live. "Re-run onboarding" lives inside
@@ -187,11 +185,24 @@ function App() {
    * within a showing fades too, which reads as the same thing arriving.
    */
   const entrance = useAnimationControls();
-  const branch = !config || onboarded === null ? "loading" : onboarded ? view : "onboarding";
+  const branch: FluxBranch =
+    !config || onboarded === null ? "loading" : onboarded ? view : "onboarding";
   useLayoutEffect(() => {
     entrance.set("hidden");
     void entrance.start("show");
   }, [refreshKey, branch, entrance]);
+
+  // What is actually drawn, for the view request handler below — which needs the
+  // branch and not `view`, because during onboarding and the first-load blank
+  // the two disagree and only the branch is on screen.
+  //
+  // Written from an effect rather than during render: React 19 disallows
+  // render-phase ref writes, and post-commit is the semantics wanted here
+  // anyway. "What is currently drawn" is only true once it has been drawn.
+  const branchRef = useRef(branch);
+  useEffect(() => {
+    branchRef.current = branch;
+  }, [branch]);
 
   const openSettings = useCallback(() => setView("settings"), []);
   const back = useCallback(() => setView("overlay"), []);
@@ -202,8 +213,23 @@ function App() {
   // at a finished wizard. Re-snapshotting hands straight over to the overlay,
   // which is safe here and not in Settings because setup has actually ended —
   // there is no view being pulled out from under a pointer.
-  const finishOnboarding = useCallback(() => setOnboarded(true), []);
+  //
+  // The view is reset alongside it as a second latch. `resolveViewRequest`
+  // already refuses to stage a view while the wizard is up, so this should be
+  // redundant; it costs one call to guarantee that finishing setup hands over to
+  // the launcher and not to whatever the view state happens to hold.
+  const finishOnboarding = useCallback(() => {
+    setOnboarded(true);
+    setView("overlay");
+  }, []);
 
+  // Esc puts Flux away everywhere except Settings, which is genuinely a sub-view
+  // of the launcher — reached from inside it, and with a "Back" of its own — so
+  // there Esc means "back to the overlay" instead. Mission Control is *not* a
+  // sub-view: it is a peer of the launcher, reached by its own hotkey, so Esc
+  // keeps its usual meaning there. The way between peers is the "Back to
+  // launcher" button, deliberately, rather than overloading Esc with a third
+  // meaning that depends on how you arrived. Settled; please do not re-open it.
   useDismiss(view === "settings" ? back : hide);
 
   // What the next showing should draw. Rust emits the requested view *before* it
@@ -213,14 +239,27 @@ function App() {
   const pendingView = useRef<FluxView>("overlay");
 
   useOpenView((requested) => {
-    pendingView.current = requested;
-    if (!visible) return;
-    // Already on screen, so this is not a showing — it is the other half of the
-    // toggle. Asking for the view being drawn means "put it away"; asking for a
-    // different one swaps without hiding. Rust cannot tell those apart, because
-    // the current view lives here.
-    if (requested === viewRef.current) hide();
-    else setView(requested);
+    // `isShowing()` rather than the `visible` state: a request can arrive in the
+    // gap between a dismissal and the re-render that reports it, and acting on a
+    // render-old answer would hide a window already on its way down, eating the
+    // keypress. The decision itself is `resolveViewRequest`, which is tested.
+    const action = resolveViewRequest(requested, branchRef.current, isShowing());
+    switch (action.kind) {
+      case "pending":
+        // Only stored when there is a showing coming to consume it. Writing it
+        // unconditionally would leave the ref pointing at a view no showing
+        // asked for, waiting to surface at the next one.
+        pendingView.current = action.view;
+        break;
+      case "switch":
+        setView(action.view);
+        break;
+      case "hide":
+        hide();
+        break;
+      case "ignore":
+        break;
+    }
   });
 
   // Showing the overlay is a fresh invocation, not a resumed session: reopening

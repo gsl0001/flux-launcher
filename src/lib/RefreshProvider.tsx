@@ -1,5 +1,6 @@
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -38,12 +39,21 @@ import { VISIBILITY_EVENT } from "./hide";
  * after `hide()`. So Rust announces the transitions it performs (see `lib.rs`)
  * and `lib/hide.ts` announces the ones the frontend performs.
  */
-interface Refresh {
+/** The part that is state, and so re-renders consumers when it changes. */
+interface Showing {
   refreshKey: number;
   visible: boolean;
 }
 
-const RefreshContext = createContext<Refresh>({ refreshKey: 0, visible: false });
+interface Refresh extends Showing {
+  isShowing: () => boolean;
+}
+
+const RefreshContext = createContext<Refresh>({
+  refreshKey: 0,
+  visible: false,
+  isShowing: () => false,
+});
 
 /** A counter bumped every time the overlay is shown. */
 export function useRefresh(): number {
@@ -55,13 +65,33 @@ export function useVisibility(): boolean {
   return useContext(RefreshContext).visible;
 }
 
+/**
+ * The same answer as `useVisibility`, read when you ask rather than as of the
+ * last render.
+ *
+ * `visible` is state, so anything holding it is one render behind the signal —
+ * fine for deciding what to *draw*, wrong for deciding what to *do*. An event
+ * handler firing in the gap between the signal and the re-render (a hotkey
+ * landing just after a dismissal) would act on the previous answer and get the
+ * decision backwards, hiding a window already on its way down. This reads the
+ * ref the signal writes, so it is never behind.
+ *
+ * A getter rather than a value, precisely so it cannot be captured stale: call
+ * it at the moment the answer matters.
+ */
+export function useIsShowing(): () => boolean {
+  return useContext(RefreshContext).isShowing;
+}
+
 export function RefreshProvider({ children }: { children: ReactNode }) {
   // The window is created hidden (`visible: false` in tauri.conf), so this is
   // the honest starting point even though the webview mounts at app start.
-  const [state, setState] = useState<Refresh>({ refreshKey: 0, visible: false });
+  const [state, setState] = useState<Showing>({ refreshKey: 0, visible: false });
   // Read by the subscriptions below, which are registered once and so must not
-  // close over a stale `state`.
+  // close over a stale `state`, and handed out by `useIsShowing` as the
+  // synchronous answer to "is the overlay up".
   const showing = useRef(false);
+  const isShowing = useCallback(() => showing.current, []);
 
   useEffect(() => {
     let live = true;
@@ -77,7 +107,8 @@ export function RefreshProvider({ children }: { children: ReactNode }) {
       }));
     };
 
-    // Rust's half: the hotkey and both tray items.
+    // Rust's half. Only ever `true`: the hotkeys and both tray items all reach
+    // the window through `request_view`, which shows and never hides.
     let unlisten: (() => void) | undefined;
     listen<boolean>(VISIBILITY_EVENT, ({ payload }) => apply(payload))
       .then((fn) => {
@@ -107,8 +138,8 @@ export function RefreshProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ refreshKey: state.refreshKey, visible: state.visible }),
-    [state.refreshKey, state.visible],
+    () => ({ refreshKey: state.refreshKey, visible: state.visible, isShowing }),
+    [state.refreshKey, state.visible, isShowing],
   );
 
   return <RefreshContext.Provider value={value}>{children}</RefreshContext.Provider>;

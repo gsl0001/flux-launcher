@@ -149,39 +149,41 @@ fn lock_hotkeys(state: &Mutex<Hotkeys>) -> std::sync::MutexGuard<'_, Hotkeys> {
     state.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Announces every show and hide the overlay goes through, payload `true` when
-/// it is now on screen.
+/// Announces a visibility change, payload `true` when the overlay is now on
+/// screen.
 ///
 /// The frontend has no reliable way to work this out for itself: focus events
 /// fire for this window on some showings and not others (the WebView2 child
 /// window holds the keyboard, so the window winit watches barely sees focus),
 /// `is_focused` reads false even while Flux is the foreground window, and the
 /// webview's own `document.visibilityState` and `requestAnimationFrame` carry
-/// on as if nothing happened after `hide()`. Rust always knows, so Rust says so
-/// — which is what lets the stats poll stop dead while the overlay is down.
+/// on as if nothing happened after `hide()`. Rust always knows a showing, so
+/// Rust says so — which is what lets the stats poll stop dead while the overlay
+/// is down.
 ///
-/// Hides started by the frontend re-announce themselves from `lib/hide.ts`;
-/// this covers every transition Rust initiates (hotkey, tray Open, tray
-/// Settings), because they all come through the two helpers below.
+/// Every `true` on this channel comes from here, and Rust never sends `false`:
+/// showing is the only thing it does to the window. Every hide is the frontend's
+/// — Esc, click-away, hiding to launch something, and the far half of each
+/// hotkey's toggle — and announces itself from `lib/hide.ts`.
 pub const VISIBILITY_EVENT: &str = "flux:visibility";
 
-/// Show or hide the overlay and announce it. Announcing only on success keeps
-/// the frontend's idea of the window in step with the window.
-fn set_overlay_visible<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>, visible: bool) {
-    let moved = if visible {
-        window.show().is_ok()
-    } else {
-        window.hide().is_ok()
-    };
-    if !moved {
+/// Show the overlay and announce it.
+///
+/// Show-only because that is now the whole of Rust's authority over the window.
+/// It once hid too, back when the hotkey was a toggle Rust resolved by itself;
+/// resolving a toggle needs the current view, the current view lives in the
+/// frontend, and so the frontend does the hiding — see `request_view`.
+///
+/// Announcing only on success keeps the frontend's idea of the window in step
+/// with the window.
+fn show_overlay<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
+    if window.show().is_err() {
         return;
     }
-    if visible {
-        let _ = window.set_focus();
-    }
+    let _ = window.set_focus();
     // A lost emit after a successful show would leave the frontend convinced it
     // is hidden (no polls, no refetch) until the next cycle — leave a trace.
-    if let Err(e) = window.emit(VISIBILITY_EVENT, visible) {
+    if let Err(e) = window.emit(VISIBILITY_EVENT, true) {
         eprintln!("flux: visibility emit failed: {e}");
     }
 }
@@ -230,7 +232,7 @@ fn request_view<R: tauri::Runtime>(app: &tauri::AppHandle<R>, view: &str) {
         eprintln!("flux: open-view emit failed: {e}");
     }
     if !window.is_visible().unwrap_or(false) {
-        set_overlay_visible(&window, true);
+        show_overlay(&window);
     }
 }
 
@@ -500,6 +502,19 @@ mod tests {
         let defaults = config::FluxConfig::default();
         assert_eq!(fallback(Slot::Launcher), chord(&defaults.hotkey));
         assert_eq!(fallback(Slot::Mission), chord(&defaults.mission_hotkey));
+    }
+
+    /// The frontend validates this event's payload against its own `VIEWS`
+    /// array and ignores anything else, so a rename on this side alone stops the
+    /// hotkey working rather than opening the wrong thing. That is the better
+    /// failure, but it is still a failure — these literals are half of a
+    /// contract with `src/lib/openView.ts` and nothing but this test holds them.
+    #[test]
+    fn view_names_match_the_frontend_union() {
+        assert_eq!(OPEN_VIEW_EVENT, "flux:open-view");
+        assert_eq!(VIEW_OVERLAY, "overlay");
+        assert_eq!(VIEW_MISSION, "mission");
+        assert_eq!(VIEW_SETTINGS, "settings");
     }
 
     #[test]
