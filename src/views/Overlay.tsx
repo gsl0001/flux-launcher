@@ -1,41 +1,39 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 
-import Card from "../components/Card";
+import ActiveApps from "../components/ActiveApps";
 import PinnedGrid from "../components/PinnedGrid";
+import QuickActions from "../components/QuickActions";
 import RecentFiles from "../components/RecentFiles";
 import SearchBar from "../components/SearchBar";
 import SystemRings from "../components/SystemRings";
 import ToolsGrid from "../components/ToolsGrid";
+import WorkspaceBar from "../components/WorkspaceBar";
+import useVisiblePoll from "../lib/useVisiblePoll";
 import { useRefresh } from "../lib/RefreshProvider";
 import type { UseConfig } from "../lib/useConfig";
 import {
+  getActiveApps,
   getRecentFiles,
   indexApps,
+  type ActiveApp,
   type AppEntry,
   type FluxConfig,
   type RecentFile,
 } from "../lib/commands";
 
 /**
- * The overlay shell. The centre and right columns are live (Tasks 10-11); the
- * bottom row is still `<Slot>` holes for Task 12.
+ * The overlay shell.
  *
- * The app index and the recent-file list are fetched here rather than in the
- * components, because the search bar and the pinned grid both read the index
- * and two copies would mean two Start Menu scans per showing.
+ * The app index, the recent-file list and the open-window list are fetched here
+ * rather than in the components that draw them, because each has two readers:
+ * the search bar and the pinned grid both want the index (two copies would mean
+ * two Start Menu scans per showing), and both the active-apps strip and the
+ * workspace bar — which skips whatever is already up — want the window list.
  */
 
-/** A labelled hole in the layout, so the shell reads honestly while empty. */
-function Slot({ label, className = "" }: { label: string; className?: string }) {
-  return (
-    <div
-      className={`flex items-center justify-center rounded-xl border border-dashed border-white/10 text-xs text-white/25 ${className}`}
-    >
-      {label}
-    </div>
-  );
-}
+/** How often the open-window list is re-read while the overlay is on screen. */
+const ACTIVE_APPS_POLL_MS = 4000;
 
 const RAIL = [
   // Simple inline glyphs: no icon dependency lands before Task 10 needs one.
@@ -127,6 +125,7 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
   const [version, setVersion] = useState("");
   const [apps, setApps] = useState<AppEntry[]>([]);
   const [recents, setRecents] = useState<RecentFile[]>([]);
+  const [activeApps, setActiveApps] = useState<ActiveApp[]>([]);
   const [query, setQuery] = useState("");
   const [addMode, setAddMode] = useState(false);
   const searchInput = useRef<HTMLInputElement>(null);
@@ -161,6 +160,21 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
     setQuery("");
     setAddMode(false);
   }, [refreshKey]);
+
+  const refreshActiveApps = useCallback(async () => {
+    setActiveApps(await getActiveApps());
+  }, []);
+
+  const pollActiveApps = useCallback(async () => {
+    try {
+      await refreshActiveApps();
+    } catch (e) {
+      console.error("flux: active apps poll failed", e);
+      throw e; // rethrown on purpose: stops the loop until the next showing
+    }
+  }, [refreshActiveApps]);
+
+  useVisiblePoll(pollActiveApps, ACTIVE_APPS_POLL_MS);
 
   const toggleAdd = useCallback(() => {
     setAddMode((on) => !on);
@@ -249,16 +263,26 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
       </div>
 
       {/* Bottom row. */}
-      <div className="grid shrink-0 grid-cols-[1.2fr_1fr_1.4fr] gap-4">
-        <Card title="Quick Actions">
-          <Slot label="QuickActions — Task 12" className="h-14" />
-        </Card>
-        <Card title="Workspaces">
-          <Slot label="WorkspaceBar — Task 12" className="h-14" />
-        </Card>
-        <Card title="Active Apps">
-          <Slot label="ActiveApps — Task 12" className="h-14" />
-        </Card>
+      {/* minmax(0, …) rather than a bare fr: a grid track's default minimum is
+          its content, so the active-apps strip — as wide as the number of open
+          windows — would push the other two columns down to their icons. */}
+      <div className="grid shrink-0 grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1.4fr)] gap-4">
+        <QuickActions />
+        <WorkspaceBar
+          workspaces={config.workspaces}
+          apps={apps}
+          activeApps={activeApps}
+          onOpenSettings={onOpenSettings}
+        />
+        <ActiveApps
+          apps={activeApps}
+          onRefresh={() => {
+            refreshActiveApps().catch((e) =>
+              console.error("flux: active apps refresh failed", e),
+            );
+          }}
+          onFocusSearch={() => searchInput.current?.focus()}
+        />
       </div>
 
       <Footer version={version} />
