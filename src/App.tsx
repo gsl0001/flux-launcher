@@ -11,6 +11,7 @@ import { motion, useAnimationControls } from "framer-motion";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import Card from "./components/Card";
+import { resolveAccent, resolveSurface } from "./lib/appearance";
 import { MotionProvider, useMotion } from "./lib/MotionProvider";
 import MissionControl from "./views/MissionControl";
 import Onboarding from "./views/Onboarding";
@@ -321,12 +322,15 @@ function App() {
     hide();
   }, []);
 
-  // Accent lives on <html> so the token cascade reaches every view, including
-  // the error card rendered when there is no config at all.
+  // Accent and surface live on <html> so the token cascade reaches every view,
+  // including the error card rendered when there is no config at all. Resolved
+  // here rather than written raw, so a hand-edited nonsense value — or an old
+  // config still saying "orange" — still paints.
   useEffect(() => {
-    document.documentElement.dataset.accent =
-      config?.accent === "purple" ? "purple" : "orange";
-  }, [config?.accent]);
+    const root = document.documentElement;
+    root.dataset.accent = resolveAccent(config?.accent);
+    root.dataset.surface = resolveSurface(config?.surface);
+  }, [config?.accent, config?.surface]);
 
   // Dim strength is the user's overlay opacity; until the config loads, the
   // stylesheet default holds.
@@ -336,13 +340,10 @@ function App() {
     document.documentElement.style.setProperty("--dim", String(opacity));
   }, [config?.opacity]);
 
-  // `motion` joins FluxConfig in Task 4; until then it is genuinely absent from
-  // every config on disk, so it is read defensively and the provider falls back
-  // to `subtle` — which is exactly the behaviour before presets existed.
-  const motionName = (config as { motion?: string } | null)?.motion ?? "subtle";
-
   return (
-    <MotionProvider name={motionName}>
+    // An absent or unknown preset falls back to `subtle` inside the provider,
+    // which is exactly the behaviour before presets existed.
+    <MotionProvider name={config?.motion ?? "subtle"}>
       <div className="relative h-full" onMouseDown={onBackgroundMouseDown}>
         <div
           className="pointer-events-none absolute inset-0"

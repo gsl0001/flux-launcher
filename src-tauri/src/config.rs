@@ -15,6 +15,13 @@ pub struct FluxConfig {
     /// being rejected, so there is no migration to write.
     pub mission_hotkey: String,
     pub accent: String,
+    /// How panels are drawn: "glass" | "solid" | "minimal". Unknown values
+    /// resolve to glass in the frontend rather than rendering untokenised.
+    pub surface: String,
+    /// Animation preset: "instant" | "subtle" | "smooth" | "cinematic".
+    /// Defaults to subtle, which is exactly the behaviour before presets
+    /// existed — an existing install moves identically until it is changed.
+    pub motion: String,
     pub autostart: bool,
     pub opacity: f32,
     pub pins: Vec<String>,
@@ -35,6 +42,8 @@ impl Default for FluxConfig {
             hotkey: "Ctrl+Space".into(),
             mission_hotkey: "Ctrl+Alt+Space".into(),
             accent: "orange".into(),
+            surface: "glass".into(),
+            motion: "subtle".into(),
             autostart: false,
             opacity: 0.85,
             pins: Vec::new(),
@@ -182,6 +191,8 @@ mod tests {
             hotkey: "Alt+Space".into(),
             mission_hotkey: "Alt+Shift+Space".into(),
             accent: "purple".into(),
+            surface: "solid".into(),
+            motion: "cinematic".into(),
             autostart: true,
             opacity: 0.5,
             pins: vec!["C:\\a.exe".into(), "C:\\b.exe".into()],
@@ -201,6 +212,8 @@ mod tests {
         assert_eq!(cfg.hotkey, "Ctrl+Space");
         assert_eq!(cfg.mission_hotkey, "Ctrl+Alt+Space");
         assert_eq!(cfg.accent, "orange");
+        assert_eq!(cfg.surface, "glass");
+        assert_eq!(cfg.motion, "subtle");
         assert_eq!(cfg.opacity, 0.85);
         assert!(!cfg.onboarded);
         assert!(cfg.pins.is_empty());
@@ -223,6 +236,8 @@ mod tests {
         assert_eq!(loaded.hotkey, original.hotkey);
         assert_eq!(loaded.mission_hotkey, original.mission_hotkey);
         assert_eq!(loaded.accent, original.accent);
+        assert_eq!(loaded.surface, original.surface);
+        assert_eq!(loaded.motion, original.motion);
         assert_eq!(loaded.autostart, original.autostart);
         assert_eq!(loaded.opacity, original.opacity);
         assert_eq!(loaded.pins, original.pins);
@@ -267,6 +282,9 @@ mod tests {
         assert_eq!(cfg.hotkey, "Ctrl+Space");
         assert_eq!(cfg.mission_hotkey, "Ctrl+Alt+Space");
         assert_eq!(cfg.accent, "orange");
+        // The two fields an existing install's file predates.
+        assert_eq!(cfg.surface, "glass");
+        assert_eq!(cfg.motion, "subtle");
         assert_eq!(cfg.opacity, 0.85);
         assert!(!cfg.autostart);
         assert!(cfg.pins.is_empty());

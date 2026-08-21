@@ -16,6 +16,12 @@ export interface FluxConfig {
   hotkey: string;
   mission_hotkey: string;
   accent: string;
+  /** "glass" | "solid" | "minimal"; resolved through `resolveSurface`. */
+  surface: string;
+  /** "instant" | "subtle" | "smooth" | "cinematic"; resolved through
+   *  `resolveMotion`. Kept as strings on both sides of the bridge so a
+   *  hand-edited value cannot fail to deserialise. */
+  motion: string;
   autostart: boolean;
   opacity: number;
   pins: string[];
