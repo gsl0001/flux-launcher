@@ -16,16 +16,34 @@ use tauri::{
 use tauri_plugin_autostart::MacosLauncher;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
-/// Used when the config cannot be read and when a saved hotkey turns out to be
-/// unparseable — the same string `config::FluxConfig::default` starts from.
-const DEFAULT_SHORTCUT: &str = "Ctrl+Space";
+/// Which of Flux's two shortcuts a rebind — or a keypress — is talking about.
+#[derive(serde::Deserialize, Clone, Copy, PartialEq, Debug)]
+#[serde(rename_all = "lowercase")]
+pub enum Slot {
+    Launcher,
+    Mission,
+}
 
-/// The combo Flux last asked the OS for.
+/// The combos Flux last asked the OS for, one per slot.
 ///
 /// Tracked rather than re-derived from the config, because the two can disagree:
 /// startup registration is allowed to fail (see `setup`), and `set_hotkey` has to
 /// release exactly what it registered, not what the file happens to say now.
-struct Hotkey(Mutex<String>);
+struct Hotkeys {
+    launcher: String,
+    mission: String,
+}
+
+impl Hotkeys {
+    fn slot(&mut self, slot: Slot) -> &mut String {
+        match slot {
+            Slot::Launcher => &mut self.launcher,
+            Slot::Mission => &mut self.mission,
+        }
+    }
+}
+
+struct HotkeyState(Mutex<Hotkeys>);
 
 /// Announces every show and hide the overlay goes through, payload `true` when
 /// it is now on screen.
@@ -77,7 +95,22 @@ fn show_overlay<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     }
 }
 
-/// Rebinds the toggle combo, live.
+/// The views a showing can be for. Named here rather than spelled inline so the
+/// hotkey routing and the frontend that will read these strings agree on them.
+pub const VIEW_OVERLAY: &str = "overlay";
+pub const VIEW_MISSION: &str = "mission";
+
+/// Asks for a view.
+///
+/// Both shortcuts currently land on the same toggle: telling the frontend which
+/// view a showing is for needs an event it listens for, which is the next piece
+/// of work. Routing the keypress is separate from acting on it, so the handler
+/// below is already right — only this body has to grow.
+fn request_view<R: tauri::Runtime>(app: &tauri::AppHandle<R>, _view: &str) {
+    toggle_overlay(app);
+}
+
+/// Rebinds one slot's combo, live.
 ///
 /// The new shortcut is parsed before the old one is released, so a malformed
 /// string costs nothing. Past that point the old binding is gone, and losing the
@@ -93,27 +126,44 @@ fn show_overlay<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
 /// and picking the same combo again should be a retry rather than a shrug.
 ///
 /// No handler is passed: the plugin falls back to the one installed on the
-/// Builder, which toggles on any registered shortcut. Exactly one is ever
-/// registered, so "any" is this one.
+/// Builder, which works out which slot fired from the combo it was handed.
 ///
 /// Deliberately not `async`: `RegisterHotKey` binds the combo to the calling
 /// thread's message queue, so it has to run on the message-pumping main thread
 /// that Tauri gives a synchronous command.
 #[tauri::command]
-fn set_hotkey(app: AppHandle, current: State<'_, Hotkey>, hotkey: String) -> Result<(), String> {
-    let mut registered = current
+fn set_hotkey(
+    app: AppHandle,
+    current: State<'_, HotkeyState>,
+    slot: Slot,
+    hotkey: String,
+) -> Result<(), String> {
+    let mut keys = current
         .0
         .lock()
         .map_err(|e| format!("hotkey state is poisoned: {e}"))?;
 
     let shortcuts = app.global_shortcut();
-    if hotkey == *registered && shortcuts.is_registered(hotkey.as_str()) {
+    if hotkey == *keys.slot(slot) && shortcuts.is_registered(hotkey.as_str()) {
         return Ok(());
     }
 
     let shortcut: Shortcut = hotkey
         .parse()
         .map_err(|e| format!("{hotkey} is not a valid shortcut: {e}"))?;
+
+    // Refuse a combo the other slot already holds. Registering it would fail
+    // anyway — Windows hands a combo to one owner — but the plugin's error would
+    // blame "another app" for something Flux is doing to itself.
+    let other = match slot {
+        Slot::Launcher => Slot::Mission,
+        Slot::Mission => Slot::Launcher,
+    };
+    if hotkey == *keys.slot(other) {
+        return Err(format!("{hotkey} is already Flux's other shortcut"));
+    }
+
+    let registered = keys.slot(slot);
 
     // Failure here means it was not registered in the first place, which is the
     // state we were after.
@@ -143,10 +193,39 @@ pub fn run() {
         ))
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
-                .with_handler(|app, _shortcut, event| {
-                    if event.state() == ShortcutState::Pressed {
-                        toggle_overlay(app);
+                .with_handler(|app, shortcut, event| {
+                    if event.state() != ShortcutState::Pressed {
+                        return;
                     }
+                    // Two combos are registered, so "which one fired" is a real
+                    // question. One that matches neither slot is ignored rather
+                    // than assumed to be the launcher.
+                    let Some(state) = app.try_state::<HotkeyState>() else {
+                        return;
+                    };
+                    let Ok(keys) = state.0.lock() else {
+                        return;
+                    };
+                    // Compared as parsed shortcuts, not as strings: the stored
+                    // combo is whatever the user's config spells, and two
+                    // spellings of one chord are the same registration.
+                    let matches = |combo: &str| {
+                        combo
+                            .parse::<Shortcut>()
+                            .map(|parsed| parsed == *shortcut)
+                            .unwrap_or(false)
+                    };
+                    let view = if matches(&keys.launcher) {
+                        VIEW_OVERLAY
+                    } else if matches(&keys.mission) {
+                        VIEW_MISSION
+                    } else {
+                        return;
+                    };
+                    // Released before showing the window: the lock is only here
+                    // to read the two combos.
+                    drop(keys);
+                    request_view(app, view);
                 })
                 .build(),
         )
@@ -172,24 +251,31 @@ pub fn run() {
             // so it has to live for the life of the app rather than per command.
             app.manage(stats::init_state());
 
-            // The saved hotkey, or the default when the config is unreadable —
+            // The saved hotkeys, or the defaults when the config is unreadable —
             // an unreachable settings file must not also cost the user the way
             // into the app.
-            let hotkey = config::config_path(app.handle())
+            let cfg = config::config_path(app.handle())
                 .and_then(|path| config::load(&path))
-                .map(|cfg| cfg.hotkey)
                 .unwrap_or_else(|e| {
-                    eprintln!("flux: could not read the configured hotkey ({e}); using the default");
-                    DEFAULT_SHORTCUT.to_string()
+                    eprintln!(
+                        "flux: could not read the configured hotkeys ({e}); using the defaults"
+                    );
+                    config::FluxConfig::default()
                 });
 
             // Ctrl+Space is contended on Windows (IMEs, other launchers). Losing that
             // race must not take the app down; the tray stays as the way in, and
-            // Settings can rebind to something free.
-            if let Err(e) = app.global_shortcut().register(hotkey.as_str()) {
-                eprintln!("flux: failed to register {hotkey}: {e}");
+            // Settings can rebind to something free. That holds per slot: one combo
+            // going unregistered leaves the other one working.
+            for (label, combo) in [("launcher", &cfg.hotkey), ("mission", &cfg.mission_hotkey)] {
+                if let Err(e) = app.global_shortcut().register(combo.as_str()) {
+                    eprintln!("flux: failed to register the {label} shortcut {combo}: {e}");
+                }
             }
-            app.manage(Hotkey(Mutex::new(hotkey)));
+            app.manage(HotkeyState(Mutex::new(Hotkeys {
+                launcher: cfg.hotkey,
+                mission: cfg.mission_hotkey,
+            })));
 
             let open = MenuItem::with_id(app, "open", "Open", true, None::<&str>)?;
             let settings = MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?;

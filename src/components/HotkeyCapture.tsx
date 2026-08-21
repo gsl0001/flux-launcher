@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { chordFromEvent, formatHotkey } from "../lib/hotkey";
-import { setHotkey } from "../lib/commands";
+import { setHotkey, type HotkeySlot } from "../lib/commands";
 
 /**
  * The rebind control: a button showing the current combo that, once armed,
@@ -37,13 +37,15 @@ const HINT_MS = 3000;
 type Status = { tone: "ok" | "error"; text: string } | null;
 
 interface HotkeyCaptureProps {
+  /** Which of Flux's two shortcuts this control rebinds. */
+  slot: HotkeySlot;
   /** The combo in the config, in plugin format ("Ctrl+Space"). */
   hotkey: string;
   /** Persists the accepted combo; `false` means the write did not land. */
   onCommit: (hotkey: string) => Promise<boolean>;
 }
 
-export function HotkeyCapture({ hotkey, onCommit }: HotkeyCaptureProps) {
+export function HotkeyCapture({ slot, hotkey, onCommit }: HotkeyCaptureProps) {
   const [arming, setArming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<Status>(null);
@@ -79,7 +81,7 @@ export function HotkeyCapture({ hotkey, onCommit }: HotkeyCaptureProps) {
 
       setBusy(true);
       try {
-        await setHotkey(next);
+        await setHotkey(slot, next);
       } catch (e) {
         // The old shortcut is still registered (Rust puts it back), so the
         // display is already correct — there is nothing to revert but the
@@ -116,7 +118,7 @@ export function HotkeyCapture({ hotkey, onCommit }: HotkeyCaptureProps) {
             },
       );
     },
-    [hotkey, onCommit],
+    [slot, hotkey, onCommit],
   );
 
   useEffect(() => {

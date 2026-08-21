@@ -12,6 +12,7 @@ export interface Workspace {
 export interface FluxConfig {
   onboarded: boolean;
   hotkey: string;
+  mission_hotkey: string;
   accent: string;
   autostart: boolean;
   opacity: number;
@@ -52,6 +53,9 @@ export interface ActiveApp {
   title: string;
   exe: string;
   icon: string | null;
+  /** Minimized windows are listed but never captured — there is nothing on
+   * screen to copy — so the grid labels them instead of showing a thumbnail. */
+  minimized: boolean;
 }
 
 export type ActionId =
@@ -74,12 +78,17 @@ export const getConfig = () => invoke<FluxConfig>("get_config");
 
 export const setConfig = (cfg: FluxConfig) => invoke<void>("set_config", { cfg });
 
+/** Which of Flux's two global shortcuts a rebind is talking about. */
+export type HotkeySlot = "launcher" | "mission";
+
 /**
- * Rebinds the global toggle shortcut, live. Rejects when the combo is malformed
- * or already owned by another app — the old one is still in force in that case,
- * so callers must leave `config.hotkey` alone.
+ * Rebinds one of the global shortcuts, live. Rejects when the combo is
+ * malformed, already owned by another app, or already held by Flux's other slot
+ * — the old one is still in force in every one of those cases, so callers must
+ * leave the matching config field alone.
  */
-export const setHotkey = (hotkey: string) => invoke<void>("set_hotkey", { hotkey });
+export const setHotkey = (slot: HotkeySlot, hotkey: string) =>
+  invoke<void>("set_hotkey", { slot, hotkey });
 
 // Apps and files -----------------------------------------------------------
 
@@ -113,3 +122,16 @@ export const getActiveApps = () => invoke<ActiveApp[]>("get_active_apps");
 
 /** Rejects when the handle no longer belongs to a live window. */
 export const focusWindow = (hwnd: number) => invoke<void>("focus_window", { hwnd });
+
+/**
+ * A window as a `data:image/jpeg;base64,…` URL, or null when there is no usable
+ * image — protected content, or a window minimized since it was listed. Null is
+ * an ordinary answer, not an error; the caller draws the app icon instead.
+ *
+ * The payload key is `maxWidth` while the Rust parameter is `max_width`: Tauri
+ * converts snake_case command parameters to camelCase for JS. Every other
+ * command here takes single-word parameters, so this is the first place that
+ * conversion is visible.
+ */
+export const captureWindow = (hwnd: number, maxWidth: number) =>
+  invoke<string | null>("capture_window", { hwnd, maxWidth });

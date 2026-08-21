@@ -9,6 +9,10 @@ const CONFIG_FILE: &str = "flux.config.json";
 pub struct FluxConfig {
     pub onboarded: bool,
     pub hotkey: String,
+    /// The Mission Control combo. `#[serde(default)]` on the struct means a
+    /// config written before this field existed gains it on load rather than
+    /// being rejected, so there is no migration to write.
+    pub mission_hotkey: String,
     pub accent: String,
     pub autostart: bool,
     pub opacity: f32,
@@ -28,6 +32,7 @@ impl Default for FluxConfig {
         Self {
             onboarded: false,
             hotkey: "Ctrl+Space".into(),
+            mission_hotkey: "Ctrl+Alt+Space".into(),
             accent: "orange".into(),
             autostart: false,
             opacity: 0.85,
@@ -143,6 +148,7 @@ mod tests {
         FluxConfig {
             onboarded: true,
             hotkey: "Alt+Space".into(),
+            mission_hotkey: "Alt+Shift+Space".into(),
             accent: "purple".into(),
             autostart: true,
             opacity: 0.5,
@@ -161,6 +167,7 @@ mod tests {
         let cfg = load(&dir.join("flux.config.json")).unwrap();
 
         assert_eq!(cfg.hotkey, "Ctrl+Space");
+        assert_eq!(cfg.mission_hotkey, "Ctrl+Alt+Space");
         assert_eq!(cfg.accent, "orange");
         assert_eq!(cfg.opacity, 0.85);
         assert!(!cfg.onboarded);
@@ -182,6 +189,7 @@ mod tests {
 
         assert_eq!(loaded.onboarded, original.onboarded);
         assert_eq!(loaded.hotkey, original.hotkey);
+        assert_eq!(loaded.mission_hotkey, original.mission_hotkey);
         assert_eq!(loaded.accent, original.accent);
         assert_eq!(loaded.autostart, original.autostart);
         assert_eq!(loaded.opacity, original.opacity);
@@ -225,6 +233,7 @@ mod tests {
 
         assert!(cfg.onboarded);
         assert_eq!(cfg.hotkey, "Ctrl+Space");
+        assert_eq!(cfg.mission_hotkey, "Ctrl+Alt+Space");
         assert_eq!(cfg.accent, "orange");
         assert_eq!(cfg.opacity, 0.85);
         assert!(!cfg.autostart);

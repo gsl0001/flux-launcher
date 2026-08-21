@@ -80,7 +80,7 @@ export function HotkeyStep({
         button labelled with the current combo that arms when you click it, so a
         reveal would be one click that shows the control it was hiding.
       */}
-      <HotkeyCapture hotkey={hotkey} onCommit={onCommit} />
+      <HotkeyCapture slot="launcher" hotkey={hotkey} onCommit={onCommit} />
       <p className="mt-4 text-xs text-white/35">
         Keep the default or press it and pick your own — and either way you can change
         it later in Settings.
