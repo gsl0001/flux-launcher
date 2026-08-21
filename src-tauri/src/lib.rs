@@ -47,18 +47,30 @@ pub fn run() {
                 .build(),
         )
         .setup(|app| {
-            app.global_shortcut().register(TOGGLE_SHORTCUT)?;
+            // Ctrl+Space is contended on Windows (IMEs, other launchers). Losing that
+            // race must not take the app down; the tray stays as the way in.
+            if let Err(e) = app.global_shortcut().register(TOGGLE_SHORTCUT) {
+                eprintln!("flux: failed to register {TOGGLE_SHORTCUT}: {e}");
+            }
 
             let open = MenuItem::with_id(app, "open", "Open", true, None::<&str>)?;
+            let settings = MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit Flux", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&open, &quit])?;
+            let menu = Menu::with_items(app, &[&open, &settings, &quit])?;
+
+            let icon = app
+                .default_window_icon()
+                .ok_or("no default window icon")?
+                .clone();
 
             TrayIconBuilder::new()
-                .icon(app.default_window_icon().unwrap().clone())
+                .icon(icon)
                 .tooltip("Flux")
                 .menu(&menu)
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "open" => show_overlay(app),
+                    // ponytail: routes to Settings view once Task 13 adds frontend routing (emit event then)
+                    "settings" => show_overlay(app),
                     "quit" => app.exit(0),
                     _ => {}
                 })
