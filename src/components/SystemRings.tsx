@@ -1,7 +1,14 @@
-import { useState } from "react";
-import { motion, useReducedMotion } from "framer-motion";
+import { useEffect, useState } from "react";
+import {
+  animate,
+  motion,
+  useMotionValue,
+  useReducedMotion,
+  useTransform,
+} from "framer-motion";
 
 import Card from "./Card";
+import { useMotion } from "../lib/MotionProvider";
 import useVisiblePoll from "../lib/useVisiblePoll";
 import { getStats, type Stats } from "../lib/commands";
 
@@ -103,6 +110,8 @@ const ssdColor = (pct: number | undefined) => (ssdAlarm(pct) ? SSD_ALARM_COLOR :
 const RING_RADIUS = 28;
 const CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
+const offsetFor = (pct: number) => CIRCUMFERENCE * (1 - pct / 100);
+
 /**
  * `pct` is undefined while the value is unknown (first sample, or a failed poll).
  *
@@ -124,10 +133,33 @@ function Ring({
   alarm?: boolean;
 }) {
   const reduceMotion = useReducedMotion();
+  const { ringSpring } = useMotion();
   const known = pct !== undefined && Number.isFinite(pct);
   const clamped = known ? Math.min(100, Math.max(0, pct)) : 0;
   const rounded = Math.round(clamped);
-  const text = known ? `${rounded}%` : "—";
+
+  /**
+   * One value drives both the arc and the number.
+   *
+   * The label used to be plain state while the arc sprang, so for the length of
+   * the spring the ring and the digits disagreed — which reads as the ring
+   * lagging the truth rather than as the ring arriving. Both are derived from
+   * this motion value now, so the number counts up with the sweep and they land
+   * on the same frame.
+   */
+  const value = useMotionValue(0);
+  const strokeDashoffset = useTransform(value, offsetFor);
+  const readout = useTransform(value, (v) => `${Math.round(v)}%`);
+
+  // The preset, not a hardcoded spring. `instant` exists precisely so someone
+  // can turn motion off without touching an OS setting, and three ~600ms
+  // springs were the longest thing in the overlay for a user who had. The OS
+  // preference still wins outright: MotionConfig's reduced-motion handling does
+  // not reach an SVG presentation attribute, so it is applied by hand here.
+  useEffect(() => {
+    const controls = animate(value, clamped, reduceMotion ? { duration: 0 } : ringSpring);
+    return () => controls.stop();
+  }, [value, clamped, reduceMotion, ringSpring]);
 
   return (
     <div
@@ -165,28 +197,24 @@ function Ring({
             strokeDasharray={CIRCUMFERENCE}
             // Drawn from 12 o'clock; SVG arcs start at 3 o'clock.
             transform="rotate(-90 32 32)"
-            initial={{ strokeDashoffset: CIRCUMFERENCE }}
-            animate={{ strokeDashoffset: CIRCUMFERENCE * (1 - clamped / 100) }}
-            // MotionConfig's reduced-motion handling does not reach an SVG
-            // presentation attribute, so this transition is switched by hand.
-            transition={reduceMotion ? { duration: 0 } : { type: "spring", stiffness: 260, damping: 30 }}
+            style={{ strokeDashoffset }}
           />
         </svg>
         <span
           aria-hidden="true"
           className="absolute inset-0 flex items-center justify-center text-xs font-medium tabular-nums text-[var(--text-primary)]"
         >
-          {text}
+          {known ? <motion.span>{readout}</motion.span> : "—"}
         </span>
       </div>
       <span
         aria-hidden="true"
         className="flex items-center gap-1 text-[10px] uppercase tracking-wider"
-        // The alarming label brightens rather than turning red: `--danger` is
-        // 4.1:1 on the panel, which is fine for the ring stroke and the glyph
-        // (both graphics, 3:1) but under AA for 10px text. The colour is on the
-        // glyph, where it is legal; the word carries the meaning.
-        style={{ color: alarm ? "var(--text-primary)" : "var(--text-tertiary)" }}
+        // `--danger-text`, not `--danger`: the fill colour is measured against
+        // the panel it sits on, and as 10px text it lands under AA. The text
+        // tier clears 9:1, so the word can carry the colour as well as the
+        // meaning — the glyph keeps the saturated fill, where it is legal.
+        style={{ color: alarm ? "var(--danger-text)" : "var(--text-tertiary)" }}
       >
         {alarm && (
           <svg

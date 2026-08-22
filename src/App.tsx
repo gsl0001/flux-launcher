@@ -24,6 +24,7 @@ import {
   type FluxBranch,
   type FluxView,
 } from "./lib/openView";
+import { NotifyProvider, NotifyStrip } from "./lib/notify";
 import { useIsShowing, useRecheckVisibility, useRefresh } from "./lib/RefreshProvider";
 import { useConfig } from "./lib/useConfig";
 
@@ -90,13 +91,17 @@ function useDismiss(onEscape: () => void) {
  *
  * Dismissible because the failure is already reflected in the UI (the change
  * reverted), so once it has been read it is only in the way.
+ *
+ * Positioning lives on the `Alerts` stack below rather than here, so this and
+ * the action-failure strip from `notify` sit one under the other instead of on
+ * top of each other when both have something to say.
  */
 function SaveError({ message, onDismiss }: { message: string; onDismiss: () => void }) {
   return (
     <div
       data-flux-surface=""
       role="alert"
-      className="pointer-events-auto absolute inset-x-0 top-0 z-40 flex items-start gap-3 border-b border-red-400/30 bg-red-950/80 px-4 py-2 backdrop-blur-xl"
+      className="pointer-events-auto flex items-start gap-3 border-b border-red-400/30 bg-red-950/80 px-4 py-2 backdrop-blur-xl"
     >
       <p className="min-w-0 flex-1 text-xs text-red-200">
         <span className="font-semibold">That change was not saved. </span>
@@ -106,10 +111,26 @@ function SaveError({ message, onDismiss }: { message: string; onDismiss: () => v
         type="button"
         aria-label="Dismiss the save error"
         onClick={onDismiss}
-        className="shrink-0 rounded-md px-2 py-0.5 text-xs text-red-200/70 transition hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+        className="shrink-0 rounded-md px-2 py-0.5 text-xs text-red-200 transition hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
       >
         Dismiss
       </button>
+    </div>
+  );
+}
+
+/**
+ * Everything the app says out loud, in one column at the top of the overlay.
+ *
+ * Both members are `role="alert"` strips that mean "this failed and Flux is
+ * staying put so you can see it", and they are independent — a disk-full save
+ * and a refused power action can land in the same showing — so they stack
+ * rather than compete for `top-0`.
+ */
+function Alerts({ children }: { children: ReactNode }) {
+  return (
+    <div className="pointer-events-none absolute inset-x-0 top-0 z-40 flex flex-col">
+      {children}
     </div>
   );
 }
@@ -118,14 +139,14 @@ function ConfigError({ message }: { message: string }) {
   return (
     <div className="flex h-full items-center justify-center p-6">
       <Card title="Config unavailable" className="w-[520px]">
-        <p className="text-sm text-white/70">
+        <p className="text-sm text-[var(--text-secondary)]">
           Flux could not read its settings file, so it is not starting with
           defaults — that would overwrite whatever is on disk.
         </p>
-        <pre className="mt-3 overflow-x-auto rounded-lg border border-white/10 bg-black/40 p-3 text-xs text-red-300">
+        <pre className="mt-3 overflow-x-auto rounded-lg border border-white/10 bg-black/40 p-3 text-xs text-[var(--text-secondary)]">
           {message}
         </pre>
-        <p className="mt-3 text-xs text-white/40">
+        <p className="mt-3 text-xs text-[var(--text-tertiary)]">
           Close whatever has the file open, then press Esc and reopen Flux.
         </p>
       </Card>
@@ -344,36 +365,43 @@ function App() {
     // An absent or unknown preset falls back to `subtle` inside the provider,
     // which is exactly the behaviour before presets existed.
     <MotionProvider name={config?.motion ?? "subtle"}>
-      <div className="relative h-full" onMouseDown={onBackgroundMouseDown}>
-        <div
-          className="pointer-events-none absolute inset-0"
-          style={{ background: "rgb(var(--dim-rgb) / var(--dim))" }}
-        />
-        <Entrance controls={entrance}>
-          {!config ? (
-            // No config at all: either still loading, or a load that failed and
-            // must not be papered over with defaults.
-            error ? (
-              <ConfigError message={error} />
-            ) : null
-          ) : onboarded === null ? null : (
-            <>
-              {error !== null && error !== dismissed && (
-                <SaveError message={error} onDismiss={() => setDismissed(error)} />
-              )}
-              {!onboarded ? (
-                <Onboarding config={config} onUpdate={update} onFinished={finishOnboarding} />
-              ) : view === "settings" ? (
-                <Settings config={config} onUpdate={update} onBack={back} />
-              ) : view === "mission" ? (
-                <MissionControl onBack={back} />
-              ) : (
-                <Overlay config={config} onUpdate={update} onOpenSettings={openSettings} />
-              )}
-            </>
-          )}
-        </Entrance>
-      </div>
+      {/* Above every view, so any of them can report a failed action, and inside
+          MotionProvider so the strip animates on the user's preset. */}
+      <NotifyProvider>
+        <div className="relative h-full" onMouseDown={onBackgroundMouseDown}>
+          <div
+            className="pointer-events-none absolute inset-0"
+            style={{ background: "rgb(var(--dim-rgb) / var(--dim))" }}
+          />
+          <Entrance controls={entrance}>
+            {!config ? (
+              // No config at all: either still loading, or a load that failed
+              // and must not be papered over with defaults.
+              error ? (
+                <ConfigError message={error} />
+              ) : null
+            ) : onboarded === null ? null : (
+              <>
+                <Alerts>
+                  {error !== null && error !== dismissed && (
+                    <SaveError message={error} onDismiss={() => setDismissed(error)} />
+                  )}
+                  <NotifyStrip />
+                </Alerts>
+                {!onboarded ? (
+                  <Onboarding config={config} onUpdate={update} onFinished={finishOnboarding} />
+                ) : view === "settings" ? (
+                  <Settings config={config} onUpdate={update} onBack={back} />
+                ) : view === "mission" ? (
+                  <MissionControl onBack={back} />
+                ) : (
+                  <Overlay config={config} onUpdate={update} onOpenSettings={openSettings} />
+                )}
+              </>
+            )}
+          </Entrance>
+        </div>
+      </NotifyProvider>
     </MotionProvider>
   );
 }
