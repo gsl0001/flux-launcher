@@ -336,7 +336,7 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
           <div className="flex min-w-0 flex-1 flex-col gap-4">
             {/* Above everything below it, so the results dropdown is never
                 painted over by the Pinned or Recent card. */}
-            <motion.div variants={section} custom={0} data-flux-search="" className="relative z-30">
+            <motion.div variants={section} custom={0} className="relative z-30">
               <SearchBar
                 apps={apps}
                 recents={recents}
@@ -353,14 +353,6 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
 
             {/* Above Recent for the same reason: the tile context menu opens
                 downwards, over the card underneath. */}
-            {/* ponytail: the grid inside is a hard `grid-cols-6`, which makes a
-                154px square around a 32px icon at 4K and crushes labels to two
-                characters at 1024px. It wants
-                `grid-cols-[repeat(auto-fill,minmax(96px,1fr))]` with a
-                `max-w-[130px]` tile cap — and the Add tile's `+` wants to drop
-                from `text-lg` to body size so it stops tying the search field
-                for the largest glyph on screen. Both live in `PinnedGrid.tsx`,
-                owned by another agent this round. */}
             <motion.div variants={section} custom={1} className="relative z-20 shrink-0">
               <PinnedGrid
                 apps={apps}
@@ -376,7 +368,20 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
                 Recent the only card that grew, so on a 4K screen it bottomed out
                 ~484px below where the right column stopped and the composition
                 never closed. Capped, the list scrolls inside itself — which is
-                what "View all" already assumed. */}
+                what "View all" already assumed.
+
+                What the cap leaves is a ~274px band of bare dim between the
+                bottom row and the footer at 2099×1181 CSS (this 4K display),
+                and it is left there on purpose. The two candidate fixes both
+                move the emptiness rather than remove it: growing the right
+                column closes at most the 151px by which it falls short of this
+                one, and buys that by inflating two cards that have nothing more
+                to show — the same tall-empty-panel problem `self-start` was
+                added to the icon rail to fix — while lifting the Recent cap
+                puts the composition back where this comment starts. A truly
+                closed 4K layout wants the vertical space distributed, and that
+                fights the top-anchoring the short-viewport scroll depends on.
+                */}
             <motion.div
               variants={section}
               custom={2}
@@ -387,8 +392,8 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
           </div>
         </div>
 
-        {/* Right column: tools and system stats. Ambient — see the tone rule in
-            index.css.
+        {/* Right column: tools and system stats. Both are ambient, which each
+            card says for itself through `Card`'s `tone="quiet"`.
             Stacked, it goes two-up rather than full width: Tools is a fixed
             three-column grid of aspect-square tiles, so handing it 1010px blew
             one 257px card up to 708px and cost the folded region a whole
@@ -396,7 +401,6 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
         <motion.div
           variants={section}
           custom={1}
-          data-flux-tone="quiet"
           className="short:grid short:w-full short:grid-cols-2 flex w-[clamp(280px,26vw,340px)] shrink-0 flex-col gap-4"
         >
           <ToolsGrid onOpenSettings={onOpenSettings} />
@@ -423,7 +427,6 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
       <motion.div
         variants={section}
         custom={2}
-        data-flux-tone="quiet"
         className="short:grid-cols-1 grid shrink-0 grid-cols-[minmax(300px,1fr)_minmax(190px,0.6fr)_minmax(0,1.25fr)] gap-4"
       >
         <QuickActions />

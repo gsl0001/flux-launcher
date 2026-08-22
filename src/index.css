@@ -67,33 +67,3 @@ body {
 .flux-scroll::-webkit-scrollbar-thumb:hover {
   background: rgb(255 255 255 / 0.28);
 }
-
-/* The search card has no heading.
- *
- * The placeholder inside already says "Search apps, files and tools…", so
- * "SEARCH" above it was a duplicate — and a caps heading over a panel is
- * precisely what made the one thing the hotkey exists to reach read as one of
- * eight equal shelves.
- *
- * ponytail: this belongs at its source. The `title="Search"` prop is in
- * `SearchBar.tsx`, owned by another agent this round; when it is free, delete
- * the prop and this rule together. */
-[data-flux-search] .flux-card-head {
-  display: none;
-}
-
-/* The ambient regions.
- *
- * Tools, System, Quick Actions, Workspaces and Active Apps are shelves, not the
- * app, and their headings should not shout at Search's volume. The per-card
- * route is `Card`'s `tone="quiet"`; applying it by region says the truer thing
- * — everything inside these two wrappers is ambient — and is the only route
- * available while those five components are owned by other agents.
- *
- * ponytail: once ToolsGrid, SystemRings, QuickActions, WorkspaceBar and
- * ActiveApps can be edited, pass `tone="quiet"` on each Card and delete this. */
-[data-flux-tone="quiet"] .flux-eyebrow {
-  font-weight: 500;
-  letter-spacing: 0.12em;
-  color: var(--text-tertiary);
-}

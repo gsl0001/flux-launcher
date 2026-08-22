@@ -103,8 +103,17 @@ export function MotionPicker({
   onChange: (motion: MotionName) => void;
 }) {
   return (
-    <>
-      <div role="group" aria-label="Motion preset" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+    // `@container` plus `@lg:`, not `sm:`. This picker has two homes of very
+    // different widths — a ~390px column in the first-run wizard and a ~540px
+    // one in Settings — and `sm:` is a *viewport* breakpoint, so at 640px of
+    // window it was true in both. That laid four tiles across the wizard's
+    // narrow column whatever the window was doing, and every two-word hint
+    // ("Fuller movement", "No animation") wrapped. Asking the container instead
+    // means the picker answers the space it is actually in: 2-up in the wizard,
+    // 4-up in Settings, and 4-up in the wizard too once the card is wide enough
+    // to hold them.
+    <div className="@container">
+      <div role="group" aria-label="Motion preset" className="grid grid-cols-2 gap-2 @lg:grid-cols-4">
         {MOTION_NAMES.map((id) => (
           <OptionButton
             key={id}
@@ -118,6 +127,6 @@ export function MotionPicker({
       <p className="mt-3 text-xs text-[var(--text-tertiary)]">
         Asking Windows for less motion overrides any preset chosen here.
       </p>
-    </>
+    </div>
   );
 }

@@ -12,6 +12,7 @@ import Card from "./Card";
 import { buildResults, type Result } from "../lib/buildResults";
 import hide from "../lib/hide";
 import { useMotion } from "../lib/MotionProvider";
+import { useNotify } from "../lib/notify";
 import { useRefresh } from "../lib/RefreshProvider";
 import {
   openPath,
@@ -54,6 +55,7 @@ export function SearchBar({
   inputRef,
 }: SearchBarProps) {
   const { dropdown } = useMotion();
+  const notify = useNotify();
   const [active, setActive] = useState(0);
   const refreshKey = useRefresh();
 
@@ -126,7 +128,12 @@ export function SearchBar({
     } catch (e) {
       // Staying open is the honest response: the overlay is the only place
       // this could ever be reported, and hiding would look like success.
+      // Staying open is not enough on its own, though — an overlay that sits
+      // there is also what a click that never registered looks like — so the
+      // failure is named. The result's own name, because "a file" and "an app"
+      // fail for different reasons and the user knows which one they picked.
       console.error("flux: could not run search result", result.key, e);
+      notify(`${result.name} could not be opened.`);
       return;
     }
     // Deliberately not awaited: a ranking hint is never worth delaying — or
@@ -169,7 +176,12 @@ export function SearchBar({
     // above the Pinned and Recent cards is the section wrapper in Overlay: every
     // Card is its own stacking context (backdrop-filter does that), so a z-index
     // on the dropdown alone could never climb out of this one.
-    <Card title="Search" className="relative">
+    //
+    // No `title`: the placeholder below already says "Search apps, files and
+    // tools…", so a "SEARCH" eyebrow above it was a duplicate — and a caps
+    // heading over a panel is precisely what made the one thing the hotkey
+    // exists to reach read as one of eight equal shelves.
+    <Card padding="roomy" className="relative">
       {addMode && (
         <p
           style={{ fontSize: "var(--text-label)" }}

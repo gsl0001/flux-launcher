@@ -1,4 +1,5 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
+import { AnimatePresence } from "framer-motion";
 
 import AppIcon from "../AppIcon";
 import AppPicker from "./AppPicker";
@@ -159,14 +160,20 @@ export function Workspaces({ config, update, apps }: WorkspacesProps) {
         )}
       </Card>
 
-      {deleting !== null && (
-        <ConfirmDialog
-          message={`Delete the workspace "${workspaces[deleting]?.name ?? ""}"? The apps in it stay installed.`}
-          confirmLabel="Delete"
-          onConfirm={confirmDelete}
-          onCancel={() => setDeleting(null)}
-        />
-      )}
+      {/* `AnimatePresence`, like the other call site: the dialog grows in over
+          its own transition, and without this it would then vanish between two
+          frames — for a modal guarding a delete, a hard cut reads as a crash
+          rather than as the answer being taken. */}
+      <AnimatePresence>
+        {deleting !== null && (
+          <ConfirmDialog
+            message={`Delete the workspace "${workspaces[deleting]?.name ?? ""}"? The apps in it stay installed.`}
+            confirmLabel="Delete"
+            onConfirm={confirmDelete}
+            onCancel={() => setDeleting(null)}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }

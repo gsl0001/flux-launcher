@@ -4,6 +4,7 @@ import AppIcon from "./AppIcon";
 import Card from "./Card";
 import hide from "../lib/hide";
 import { dirname } from "../lib/buildResults";
+import { useNotify } from "../lib/notify";
 import { openPath, type RecentFile } from "../lib/commands";
 
 const MINUTE = 60_000;
@@ -54,14 +55,18 @@ interface RecentFilesProps {
 
 export function RecentFiles({ files, loaded }: RecentFilesProps) {
   const [expanded, setExpanded] = useState(false);
+  const notify = useNotify();
 
-  const open = async (path: string) => {
+  const open = async (file: RecentFile) => {
     try {
-      await openPath(path);
+      await openPath(file.path);
     } catch (e) {
       // The file may have been moved or deleted since the scan; staying open
-      // is better than hiding on a launch that did not happen.
-      console.error("flux: could not open recent file", path, e);
+      // is better than hiding on a launch that did not happen. The message
+      // says the likely cause rather than the exception, because this list is
+      // a snapshot and "it moved" is what almost always happened.
+      console.error("flux: could not open recent file", file.path, e);
+      notify(`${file.name} could not be opened — it may have been moved or deleted.`);
       return;
     }
     hide();
@@ -72,6 +77,7 @@ export function RecentFiles({ files, loaded }: RecentFilesProps) {
   return (
     <Card
       title="Recent"
+      padding="roomy"
       className="flex min-h-0 flex-1 flex-col"
       action={
         files.length > COLLAPSED && (
@@ -106,7 +112,7 @@ export function RecentFiles({ files, loaded }: RecentFilesProps) {
             <li key={file.path}>
               <button
                 type="button"
-                onClick={() => void open(file.path)}
+                onClick={() => void open(file)}
                 // Both lines truncate, and the full path is the only thing that
                 // tells two files with the same name in different trees apart.
                 title={`${file.name}\n${file.path}`}

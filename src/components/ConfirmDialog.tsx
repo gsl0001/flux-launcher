@@ -28,11 +28,6 @@ import { useMotion } from "../lib/MotionProvider";
  * about shutting the machine down read as a crash rather than as an answer
  * being accepted. The backdrop fades with the panel for the same reason: it
  * used to snap to `bg-black/50` in a single frame, the hardest cut in the app.
- *
- * ponytail: `settings/Workspaces.tsx` is the other call site and still renders
- * this bare, so its delete confirmation animates in and hard-cuts out. It needs
- * the same `AnimatePresence` wrapper; that file is owned by other work in
- * flight this round.
  */
 
 interface ConfirmDialogProps {

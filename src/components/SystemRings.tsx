@@ -86,7 +86,7 @@ export function SystemRings() {
   const cpu = sample?.cpuKnown ? stats?.cpu_pct : undefined;
 
   return (
-    <Card title="System" className="shrink-0">
+    <Card title="System" tone="quiet" className="shrink-0">
       <div className="grid grid-cols-3 gap-2">
         <Ring label="CPU" pct={cpu} color={CPU_COLOR} />
         <Ring label="RAM" pct={stats?.ram_pct} color={RAM_COLOR} />

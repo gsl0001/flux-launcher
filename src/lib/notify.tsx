@@ -32,25 +32,17 @@ import { useRefresh } from "./RefreshProvider";
  * and every message here is about the action the user just took — the newest is
  * the one they are asking about.
  *
- * ponytail: only QuickActions is wired up so far — the rest of the app is owned
- * by other work in flight this round. Still to route through `notify`, all of
- * them user-initiated and all of them currently silent:
+ * Every user-initiated failure in the app reports here: the pin grid, the
+ * recent list, search, the tools grid, quick actions, the workspace bar, the
+ * active-apps strip, Mission Control and the autostart switch in Settings.
  *
- *   PinnedGrid.tsx:89          could not launch pin
- *   RecentFiles.tsx:64         could not open recent file (deleted folder)
- *   SearchBar.tsx:129          could not run search result
- *   ActiveApps.tsx:36          could not focus window
- *   ToolsGrid.tsx:60           tool failed to launch
- *   WorkspaceBar.tsx:83        workspace launch failed
- *   MissionControl.tsx:276     could not focus that window
- *   settings/General.tsx:60    autostart toggle failed
- *   Onboarding.tsx:112         autostart request failed
- *
- * Deliberately *not* on the list: background polls (stats, audio, app index,
- * active apps), which already have a UI counterpart and would otherwise
- * complain once every two seconds; `SearchBar.tsx:135`, a frecency write whose
- * failure costs the user nothing; and the two post-`hide()` clipboard calls,
- * which have no surface left to report on by the time they fail.
+ * Deliberately *not* routed here, and each still a bare `console.error` with a
+ * comment saying why: background polls (stats, audio, app index, active apps),
+ * which already have a UI counterpart and would otherwise complain once every
+ * two seconds; the frecency write in `SearchBar`, whose failure costs the user
+ * nothing; the two post-`hide()` clipboard calls, which have no surface left to
+ * report on by the time they fail; and the wizard's autostart request, which
+ * lands as a refusal the wizard already holds itself open to explain.
  */
 
 interface Note {

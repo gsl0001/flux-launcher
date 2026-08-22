@@ -256,7 +256,7 @@ export function QuickActions() {
   return (
     // z-10 so the volume popover, which overhangs the top of this card, is not
     // painted under the panels above it: every Card is its own stacking context.
-    <Card title="Quick Actions" className="relative z-10">
+    <Card title="Quick Actions" tone="quiet" className="relative z-10">
       <div className="flex flex-col gap-2">
         {/* Everyday first, power second — see the group comment above. */}
         <div className="flex items-stretch gap-2">

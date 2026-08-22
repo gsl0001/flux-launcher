@@ -36,13 +36,6 @@ interface CardProps {
  * first is that click-away contract, the second is the visual treatment the
  * user picked, and it lives on <html> rather than here. The `--panel-*` tokens
  * below are what carries the treatment down to this panel.
- *
- * ponytail: `tone` and `padding` land unused in this round. Every call site that
- * wants a non-default value — `tone="quiet"` on ToolsGrid, SystemRings,
- * QuickActions, WorkspaceBar and ActiveApps; `padding="roomy"` on SearchBar,
- * PinnedGrid and RecentFiles — is in a file owned by another agent right now.
- * `tone` is covered in the meantime by a region rule in index.css; `padding` is
- * not covered at all, so the eight-card spread is still a flat p-4.
  */
 export function Card({
   title,
@@ -63,9 +56,7 @@ export function Card({
       }}
     >
       {title && (
-        // `flux-card-head` is a hook, not a style: it is what lets a region in
-        // Overlay suppress a heading that duplicates its own content.
-        <div className="flux-card-head mb-3 flex items-center justify-between">
+        <div className="mb-3 flex items-center justify-between">
           <h2 className={tone === "quiet" ? "flux-eyebrow-quiet" : "flux-eyebrow"}>{title}</h2>
           {action}
         </div>

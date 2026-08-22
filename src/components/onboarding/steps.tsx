@@ -115,14 +115,6 @@ export function AppearanceStep({
           </div>
           <div>
             <h3 className="flux-eyebrow mb-2">Motion</h3>
-            {/* ponytail: the four preset tiles are laid out by `MotionPicker` in
-                `AppearancePickers.tsx` with `sm:grid-cols-4` — a *viewport*
-                breakpoint, which is always true inside this fixed-width card,
-                so the tiles were 4-up in a ~370px column and every multi-word
-                label wrapped. Widening the card buys the room, but the column
-                count should be container-relative (`@container`, or 2-up by
-                default with the 4-up reserved for Settings' wider pane) and
-                that file belongs to someone else this round. */}
             <MotionPicker value={motion} onChange={onMotion} />
           </div>
         </div>

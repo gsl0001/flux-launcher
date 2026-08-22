@@ -9,6 +9,7 @@ import { captureWindow, focusWindow, getActiveApps, type ActiveApp } from "../li
 import hide from "../lib/hide";
 import { useRefresh, useVisibility } from "../lib/RefreshProvider";
 import { useMotion } from "../lib/MotionProvider";
+import { useNotify } from "../lib/notify";
 
 /**
  * Every open window at a glance: pick one and Flux gets out of the way.
@@ -48,6 +49,7 @@ interface MissionControlProps {
 
 export function MissionControl({ onBack }: MissionControlProps) {
   const { section } = useMotion();
+  const notify = useNotify();
   const [windows, setWindows] = useState<ActiveApp[]>([]);
   const [shots, setShots] = useState<Map<number, string>>(new Map());
   // The hwnds whose capture is queued or running. A tile with neither a shot nor
@@ -272,14 +274,17 @@ export function MissionControl({ onBack }: MissionControlProps) {
         await focusWindow(target.hwnd);
       } catch (e) {
         // A stale handle means the list is out of date, not that Flux should go
-        // away: refetch and let the user pick again.
+        // away: refetch and let the user pick again. The tile then disappears
+        // under the cursor, which with nothing said about it reads as the click
+        // having thrown the window away rather than as it having already gone.
         console.error("flux: could not focus that window", e);
+        notify(`${target.title} could not be brought to the front — that window has closed.`);
         void load().catch((err) => console.error("flux: could not list windows", err));
         return;
       }
       hide();
     },
-    [load],
+    [load, notify],
   );
 
   // Stable for the life of the view, so every tile gets the same two functions

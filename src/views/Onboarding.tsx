@@ -111,6 +111,12 @@ async function reconcileAutostart(wanted: boolean, fallback: boolean): Promise<b
     try {
       await (wanted ? enable() : disable());
     } catch (e) {
+      // Deliberately only logged, and the one user-initiated failure in the app
+      // that is not routed through `notify`: the value read back below is what
+      // Finish saves, so a refused request lands as `autostart !== wanted` and
+      // the wizard holds itself open on the worded note at the bottom of the
+      // card. That note names which way it went and says the rest was saved —
+      // a transient strip repeating it would be a second voice on one event.
       console.error("flux: autostart request failed", e);
     }
   }

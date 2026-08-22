@@ -3,6 +3,7 @@ import { motion } from "framer-motion";
 import Card from "./Card";
 import hide from "../lib/hide";
 import { useMotion } from "../lib/MotionProvider";
+import { useNotify } from "../lib/notify";
 import { runAction, type ActionId } from "../lib/commands";
 
 /**
@@ -41,8 +42,9 @@ const CLIPBOARD_FOCUS_HANDOVER_MS = 150;
 
 export function ToolsGrid({ onOpenSettings }: { onOpenSettings: () => void }) {
   const { hoverLift, hoverTransition, tapPress, tapTransition } = useMotion();
+  const notify = useNotify();
 
-  const run = async (id: ActionId) => {
+  const run = async (id: ActionId, label: string) => {
     if (id === "clipboard") {
       hide();
       setTimeout(() => {
@@ -57,14 +59,17 @@ export function ToolsGrid({ onOpenSettings }: { onOpenSettings: () => void }) {
       await runAction(id);
     } catch (e) {
       // Staying open on a failed launch: hiding would look like it worked.
+      // And an overlay that just sits there is what a dead tile looks like, so
+      // the tile that failed names itself.
       console.error("flux: tool failed", id, e);
+      notify(`${label} could not be opened.`);
       return;
     }
     hide();
   };
 
   return (
-    <Card title="Tools" className="shrink-0">
+    <Card title="Tools" tone="quiet" className="shrink-0">
       <div className="grid grid-cols-3 gap-3">
         {TOOLS.map((tool) => (
           // The lift used to be a CSS `hover:-translate-y-0.5`; it moved to
@@ -84,7 +89,7 @@ export function ToolsGrid({ onOpenSettings }: { onOpenSettings: () => void }) {
             // The label truncates in a three-column grid — "Calculator" already
             // sits close to the edge at label size.
             title={tool.label}
-            onClick={() => (tool.action ? void run(tool.action) : onOpenSettings())}
+            onClick={() => (tool.action ? void run(tool.action, tool.label) : onOpenSettings())}
             className="flex aspect-square w-full flex-col items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/5 text-[var(--text-secondary)] transition-colors hover:border-white/20 hover:bg-white/10 hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
           >
             <svg

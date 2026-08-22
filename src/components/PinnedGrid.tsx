@@ -5,6 +5,7 @@ import AppIcon from "./AppIcon";
 import Card from "./Card";
 import hide from "../lib/hide";
 import { useMotion } from "../lib/MotionProvider";
+import { useNotify } from "../lib/notify";
 import { useRefresh } from "../lib/RefreshProvider";
 import { launchApp, type AppEntry } from "../lib/commands";
 
@@ -58,6 +59,7 @@ export function PinnedGrid({
   onToggleAdd,
 }: PinnedGridProps) {
   const { hoverLift, hoverTransition, layoutTransition, tapPress, tapTransition } = useMotion();
+  const notify = useNotify();
   const [menuAt, setMenuAt] = useState<number | null>(null);
   const tileRefs = useRef(new Map<number, HTMLButtonElement>());
   const addRef = useRef<HTMLButtonElement>(null);
@@ -96,15 +98,24 @@ export function PinnedGrid({
     [pins, byPath, indexing],
   );
 
-  const launch = useCallback(async (path: string) => {
-    try {
-      await launchApp(path);
-    } catch (e) {
-      console.error("flux: could not launch pin", path, e);
-      return;
-    }
-    hide();
-  }, []);
+  // Takes the tile rather than the path, because the message has to name the
+  // app the user pressed — a path in a strip at the top of the screen is not
+  // something anyone reads back to themselves.
+  const launch = useCallback(
+    async (tile: Tile) => {
+      try {
+        await launchApp(tile.path);
+      } catch (e) {
+        // Staying open is right — hiding would look like the launch worked —
+        // but on its own it is also what a dead click looks like.
+        console.error("flux: could not launch pin", tile.path, e);
+        notify(`${tile.name} could not be launched.`);
+        return;
+      }
+      hide();
+    },
+    [notify],
+  );
 
   /**
    * Alt+1-9 launches by position. The modifier is what makes this safe to leave
@@ -131,7 +142,7 @@ export function PinnedGrid({
       // than doing nothing for the length of the scan.
       if (!tile || tile.missing) return;
       e.preventDefault();
-      void launch(tile.path);
+      void launch(tile);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -194,6 +205,7 @@ export function PinnedGrid({
     // job, and it keeps this one under the search dropdown.
     <Card
       title="Pinned"
+      padding="roomy"
       action={
         <span
           style={{ fontSize: "var(--text-label)" }}
@@ -203,7 +215,21 @@ export function PinnedGrid({
         </span>
       }
     >
-      <div className="grid grid-cols-6 gap-3">
+      {/* Tiles sized in pixels rather than in columns.
+        *
+        * A hard `grid-cols-6` sized the tile off the card: at 4K each one was a
+        * 154px square around a 32px icon — about four fifths empty — and at a
+        * 1093px viewport the same six columns squeezed the labels down to two
+        * characters. `auto-fill` at a 96px floor lets the column count follow
+        * the width instead: nine columns on this display, and fewer rather
+        * than narrower as the card shrinks.
+        *
+        * The 130px cap is on each tile wrapper below, not on the track: capping
+        * the track would leave dead space in the grid, while a capped tile in a
+        * `1fr` track stays centred in its share. Without it, three pins on a
+        * wide card would each become a 300px square.
+        */}
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-3">
         {tiles.map((tile, index) => (
           // `layout` so a reorder slides the tiles past each other instead of
           // teleporting them — with the digit badges on, a swap that snapped
@@ -214,7 +240,7 @@ export function PinnedGrid({
             key={tile.path}
             layout
             transition={layoutTransition}
-            className="relative"
+            className="relative mx-auto w-full max-w-[130px]"
           >
             <motion.button
               whileHover={pinHover}
@@ -246,7 +272,7 @@ export function PinnedGrid({
                   ? `${tile.name} — no longer installed, open pin options`
                   : `Launch ${tile.name}${index < 9 ? `, Alt+${index + 1}` : ""}`
               }
-              onClick={() => (tile.missing ? setMenuAt(index) : void launch(tile.path))}
+              onClick={() => (tile.missing ? setMenuAt(index) : void launch(tile))}
               onContextMenu={(e) => {
                 e.preventDefault();
                 setMenuAt(index);
@@ -283,7 +309,11 @@ export function PinnedGrid({
                   tile.missing ? "opacity-40" : ""
                 }`}
               >
-                <AppIcon name={tile.name} icon={tile.icon} size={32} />
+                {/* 44px, not 32. The tile is a square between 96 and 130px and
+                    the only thing in it that identifies the app; at 32 it was a
+                    stamp in the middle of a lot of empty glass, and this is the
+                    grid the user aims at without reading. */}
+                <AppIcon name={tile.name} icon={tile.icon} size={44} />
                 <span
                   style={{ fontSize: "var(--text-label)" }}
                   className="w-full truncate text-center text-[var(--text-secondary)]"
@@ -318,7 +348,7 @@ export function PinnedGrid({
 
         {/* Same wrapper split as the tiles: `layout` here, `scale` on the
             button, never both on one element. */}
-        <motion.div layout transition={layoutTransition}>
+        <motion.div layout transition={layoutTransition} className="mx-auto w-full max-w-[130px]">
           {/* The dashed plus is reserved for this one control, the only
               affordance in the overlay that creates a thing on the surface you
               are looking at. Workspaces and Active Apps used to wear the same

@@ -4,6 +4,7 @@ import { motion } from "framer-motion";
 import Card from "./Card";
 import hide from "../lib/hide";
 import { useMotion } from "../lib/MotionProvider";
+import { useNotify } from "../lib/notify";
 import { WorkspaceIcon } from "../lib/workspaceIcons";
 import { launchApp, type ActiveApp, type AppEntry, type Workspace } from "../lib/commands";
 
@@ -17,6 +18,10 @@ import { launchApp, type ActiveApp, type AppEntry, type Workspace } from "../lib
 
 /** "…\Code.lnk" → "code.lnk"; kept with its extension so exes compare exactly. */
 const filename = (path: string) => path.split(/[\\/]/).pop()?.toLowerCase() ?? "";
+
+/** "…\Code.lnk" → "Code", for naming an app the index no longer knows. */
+const basename = (path: string) =>
+  path.split(/[\\/]/).pop()?.replace(/\.[^.]+$/, "") || path;
 
 interface WorkspaceBarProps {
   workspaces: Workspace[];
@@ -34,6 +39,7 @@ export function WorkspaceBar({
   onOpenSettings,
 }: WorkspaceBarProps) {
   const { hoverLift, hoverTransition, tapPress, tapTransition } = useMotion();
+  const notify = useNotify();
   const [launching, setLaunching] = useState(false);
   /**
    * The same flag as `launching`, read synchronously. State lands a render
@@ -75,26 +81,46 @@ export function WorkspaceBar({
     // Sequential, not Promise.all: a burst of ShellExecute calls has the later
     // windows fighting the earlier ones for the foreground.
     let launched = 0;
+    const failed: string[] = [];
     for (const path of missing) {
       try {
         await launchApp(path);
         launched += 1;
       } catch (e) {
         console.error("flux: workspace launch failed", path, e);
+        failed.push(byPath.get(path)?.name ?? basename(path));
       }
     }
 
     inFlight.current = false;
     setLaunching(false);
 
+    // The partial failure is the case this has to say out loud, and saying it
+    // means staying up: the overlay used to dismiss as soon as *anything* came
+    // up, so a group where three of four apps failed disappeared looking
+    // exactly like a success. A message cannot outlive the hide either — the
+    // strip is cleared on the next showing — so a failure now holds the
+    // overlay open the way a wholly failed launch already did.
+    //
+    // Named, because "some apps failed" leaves the user to work out which one
+    // of their four is missing, in front of a launcher that has gone away.
+    if (failed.length > 0) {
+      notify(
+        failed.length === 1
+          ? `${failed[0]} could not be launched.`
+          : `${failed.length} of ${missing.length} apps could not be launched: ${failed.join(", ")}.`,
+      );
+      return;
+    }
+
     // Dismissing on a press that opened nothing would look like it worked, so
-    // the overlay only steps aside once something is on its way up — or when
+    // the overlay only steps aside once everything is on its way up — or when
     // there was nothing to start because the whole group was already running.
     if (missing.length === 0 || launched > 0) hide();
   };
 
   return (
-    <Card title="Workspaces">
+    <Card title="Workspaces" tone="quiet">
       <div className="flex flex-wrap items-center gap-2">
         {workspaces.map((workspace, index) => (
           <motion.button

@@ -4,6 +4,7 @@ import AppIcon from "./AppIcon";
 import Card from "./Card";
 import hide from "../lib/hide";
 import { useMotion } from "../lib/MotionProvider";
+import { useNotify } from "../lib/notify";
 import { focusWindow, type ActiveApp } from "../lib/commands";
 
 /**
@@ -25,6 +26,7 @@ interface ActiveAppsProps {
 
 export function ActiveApps({ apps, onRefresh, onFocusSearch }: ActiveAppsProps) {
   const { hoverLift, hoverTransition, tapPress, tapTransition } = useMotion();
+  const notify = useNotify();
 
   const focus = async (app: ActiveApp) => {
     try {
@@ -32,8 +34,10 @@ export function ActiveApps({ apps, onRefresh, onFocusSearch }: ActiveAppsProps) 
     } catch (e) {
       // The window closed between the last poll and this click. Hiding would
       // dismiss Flux for nothing, so the strip is refreshed instead and the
-      // dead card disappears under the cursor.
+      // dead card disappears under the cursor — which on its own looks like
+      // the card was never there, so the reason is said out loud too.
       console.error("flux: could not focus window", app.title, e);
+      notify(`${app.title} could not be brought to the front — that window has closed.`);
       onRefresh();
       return;
     }
@@ -43,6 +47,7 @@ export function ActiveApps({ apps, onRefresh, onFocusSearch }: ActiveAppsProps) 
   return (
     <Card
       title="Active Apps"
+      tone="quiet"
       action={
         apps.length > 0 && (
           <span

@@ -3,6 +3,7 @@ import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 
 import Card from "../Card";
 import HotkeyCapture from "../HotkeyCapture";
+import { useNotify } from "../../lib/notify";
 import { getHotkeyStatus, type FluxConfig, type HotkeyStatus } from "../../lib/commands";
 import type { UseConfig } from "../../lib/useConfig";
 
@@ -19,6 +20,7 @@ interface SectionProps {
  * with it, never the other way round.
  */
 function Autostart({ config, update }: SectionProps) {
+  const notify = useNotify();
   const [on, setOn] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -57,8 +59,17 @@ function Autostart({ config, update }: SectionProps) {
     try {
       await (on ? disable() : enable());
     } catch (e) {
+      // The strip rather than the line below, because these are two different
+      // kinds of failure: the line reports the state of a setting Flux only
+      // mirrors, while this is the answer to a switch the user just pressed —
+      // and a switch that springs back with a sentence appearing under it is
+      // easy to miss on the way back to the overlay.
       console.error("flux: autostart toggle failed", e);
-      setError(on ? "Could not turn startup off." : "Could not turn startup on.");
+      notify(
+        on
+          ? "Flux could not be removed from Windows startup."
+          : "Flux could not be added to Windows startup.",
+      );
     }
     // Re-read rather than assume: the call can report success and still leave
     // the key untouched under a policy that blocks it.
