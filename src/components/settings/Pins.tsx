@@ -58,13 +58,13 @@ export function Pins({ config, update, apps }: PinsProps) {
       <Card
         title="Pinned apps"
         action={
-          <span className="text-xs text-white/30">
+          <span className="text-xs text-[var(--text-tertiary)]">
             {config.pins.length === 0 ? "None yet" : "Drag to reorder"}
           </span>
         }
       >
         {config.pins.length === 0 ? (
-          <p className="text-sm text-white/40">
+          <p className="text-sm text-[var(--text-secondary)]">
             Nothing pinned. Add an app below and it lands on the overlay grid.
           </p>
         ) : (
@@ -151,20 +151,24 @@ function PinRow({
       <span
         aria-hidden="true"
         onPointerDown={(e) => controls.start(e)}
-        className="cursor-grab select-none px-1 text-white/25"
+        className="cursor-grab select-none px-1 text-[var(--text-tertiary)]"
       >
         ⠿
       </span>
 
-      <span className="w-4 shrink-0 text-right font-mono text-[11px] text-white/30">
+      {/* The slot number, which is also the Alt digit the overlay launches it
+          with — a key, so it takes the data face. */}
+      <span className="w-4 shrink-0 text-right font-mono text-[11px] tabular-nums text-[var(--text-tertiary)]">
         {index + 1}
       </span>
 
       <AppIcon name={name} icon={app?.icon ?? null} size={24} />
 
-      <span className="min-w-0 flex-1 truncate text-sm text-white/85">
+      <span className="flux-title min-w-0 flex-1 truncate text-sm text-[var(--text-primary)]">
         {name}
-        {!app && <span className="ml-2 text-[10px] uppercase text-white/40">missing</span>}
+        {!app && (
+          <span className="ml-2 text-[10px] uppercase text-[var(--danger-text)]">missing</span>
+        )}
       </span>
 
       {/* The keyboard route to reordering; the drag handle is pointer-only. */}
@@ -173,7 +177,7 @@ function PinRow({
         aria-label={`Move ${name} up`}
         disabled={index === 0}
         onClick={() => onMove(-1)}
-        className="rounded-md px-1.5 py-1 text-xs text-white/45 transition hover:bg-white/10 hover:text-white disabled:opacity-25 disabled:hover:bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+        className="rounded-md px-1.5 py-1 text-xs text-[var(--text-secondary)] transition hover:bg-white/10 hover:text-[var(--text-primary)] disabled:opacity-25 disabled:hover:bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
       >
         ↑
       </button>
@@ -182,7 +186,7 @@ function PinRow({
         aria-label={`Move ${name} down`}
         disabled={index === last}
         onClick={() => onMove(1)}
-        className="rounded-md px-1.5 py-1 text-xs text-white/45 transition hover:bg-white/10 hover:text-white disabled:opacity-25 disabled:hover:bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+        className="rounded-md px-1.5 py-1 text-xs text-[var(--text-secondary)] transition hover:bg-white/10 hover:text-[var(--text-primary)] disabled:opacity-25 disabled:hover:bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
       >
         ↓
       </button>
@@ -190,7 +194,7 @@ function PinRow({
         type="button"
         aria-label={`Remove ${name} from pins`}
         onClick={onRemove}
-        className="rounded-md px-2 py-1 text-xs text-white/45 transition hover:bg-red-500/20 hover:text-red-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+        className="rounded-md px-2 py-1 text-xs text-[var(--text-secondary)] transition hover:bg-red-500/20 hover:text-red-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
       >
         Remove
       </button>

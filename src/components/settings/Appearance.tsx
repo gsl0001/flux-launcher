@@ -109,7 +109,7 @@ export function Appearance({ config, update }: SectionProps) {
               onChange={(e) => void update({ opacity: Number(e.target.value) })}
               className="h-1.5 flex-1 cursor-pointer appearance-none rounded-full bg-white/10 accent-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0a0a0e]"
             />
-            <span className="w-10 shrink-0 text-right font-mono text-xs text-[var(--text-secondary)]">
+            <span className="w-10 shrink-0 text-right font-mono text-xs tabular-nums text-[var(--text-secondary)]">
               {Math.round(dim * 100)}%
             </span>
           </div>

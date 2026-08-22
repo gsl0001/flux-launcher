@@ -120,25 +120,34 @@ export function RecentFiles({ files, loaded }: RecentFilesProps) {
               >
                 <AppIcon name={file.name} icon={null} size={28} />
                 <span className="min-w-0 flex-1">
+                  {/* A filename is a long title, so it keeps Inter: these are
+                      the user's own strings, arbitrary and often near the
+                      truncation edge, and readability outranks flavour. */}
                   <span
                     style={{ fontSize: "var(--text-body)" }}
-                    className="block truncate text-[var(--text-primary)]"
+                    className="flux-title block truncate text-[var(--text-primary)]"
                   >
                     {file.name}
                   </span>
                   {/* The folder, not the path: the path ends in the name on the
                       line above, so it was mostly a longer copy of it — and the
-                      truncation hid the part that was not. */}
+                      truncation hid the part that was not.
+
+                      Mono, because it is a path — the one thing on this row the
+                      machine wrote rather than a person. */}
                   <span
                     style={{ fontSize: "var(--text-label)" }}
-                    className="block truncate text-[var(--text-tertiary)]"
+                    className="block truncate font-mono text-[var(--text-tertiary)]"
                   >
                     {dirname(file.path)}
                   </span>
                 </span>
+                {/* "2m ago" is a reading off a clock, so it takes the data face
+                    and `tabular-nums` keeps the column from twitching as the
+                    numbers change. */}
                 <span
                   style={{ fontSize: "var(--text-label)" }}
-                  className="shrink-0 text-[var(--text-tertiary)]"
+                  className="shrink-0 font-mono tabular-nums text-[var(--text-tertiary)]"
                 >
                   {timeAgo(file.last_used_ms)}
                 </span>

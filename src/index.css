@@ -1,6 +1,20 @@
 @import "tailwindcss";
+/* Three faces, three jobs — see the `--font-*` tokens in theme.css. Inter stays
+   because long window titles still want a face with no opinion. All three are
+   single variable files, so the whole type system is three requests. */
 @import "@fontsource-variable/inter";
+@import "@fontsource-variable/space-grotesk";
+@import "@fontsource-variable/jetbrains-mono";
 @import "./theme.css";
+
+/* Tailwind's `font-mono` is repointed at the data role rather than at a family,
+   so the ~20 call sites that already say "this is machine data" keep saying it
+   and get the new face for free. There is no utility for the UI role: the
+   grotesk is the body default below, and a component that has to name the
+   default is a component that will one day name the wrong one. */
+@theme {
+  --font-mono: var(--font-data);
+}
 
 /* The short-viewport breakpoint, as one named variant rather than an arbitrary
  * media query repeated at six call sites.
@@ -26,10 +40,20 @@ body,
 
 body {
   color: var(--fg);
-  font-family: "Inter Variable", Inter, system-ui, -apple-system, "Segoe UI",
-    sans-serif;
+  font-family: var(--font-ui);
   overflow: hidden;
   user-select: none;
+}
+
+/* The long-title exception, as a recipe rather than a utility.
+ *
+ * A window title is arbitrary text the user did not write, often a path or a
+ * sentence, and the grotesk's tight apertures and narrow `g` are exactly the
+ * wrong thing to read forty of at 12px. This is the one place Inter is still
+ * correct, and naming it `.flux-title` keeps the reason attached to the call
+ * site — `font-[family-name:…]` at eight of them would not. */
+.flux-title {
+  font-family: var(--font-title);
 }
 
 /* Every scrolling region in Flux, in one recipe.

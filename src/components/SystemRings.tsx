@@ -27,22 +27,35 @@ const POLL_MS = 2000;
  */
 const PRIME_MS = 300;
 
-/** Above this the SSD ring alarms. */
-const SSD_ALARM_PCT = 80;
-
-const CPU_COLOR = "var(--accent)";
-const RAM_COLOR = "#3b82f6";
 /**
- * Neutral, and deliberately not a hue any accent uses.
+ * Where the signal scale changes what it is saying.
  *
- * This was `#f59e0b` — byte-identical to the amber accent — so at the shipped
- * default a healthy SSD ring and the CPU ring were the same colour, and a
- * healthy drive was already painted in the shade the app uses for "look here".
- * A ring that is only reporting a number should not be saying anything, so the
- * resting state is grey and only the alarm below carries colour.
+ * One scale for all three rings, because the point of a semantic colour is that
+ * it means the same thing wherever it appears: 87 is 87 whether it is the disk
+ * or the memory. The rings used to be coloured by *identity* instead — CPU took
+ * the accent, RAM was a hardcoded blue, SSD was grey until it alarmed — so the
+ * three hues told you which ring you were looking at, which the label beside
+ * them already did, and told you nothing about the number.
  */
-const SSD_COLOR = "#d4d4d8";
-const SSD_ALARM_COLOR = "var(--danger)";
+const CAUTION_PCT = 70;
+const WARNING_PCT = 80;
+
+/** Above this the SSD ring alarms — deliberately the same number the colour
+ *  turns at, so the word and the hue can never disagree. */
+const SSD_ALARM_PCT = WARNING_PCT;
+
+/**
+ * The reading's colour, from the reading alone.
+ *
+ * An unknown value takes the text tier rather than `--nominal`: a ring with
+ * nothing in it is not a healthy ring, and green would say it was.
+ */
+const signalColor = (pct: number | undefined) => {
+  if (pct === undefined || !Number.isFinite(pct)) return "var(--text-tertiary)";
+  if (pct >= WARNING_PCT) return "var(--warning)";
+  if (pct >= CAUTION_PCT) return "var(--caution)";
+  return "var(--nominal)";
+};
 
 /**
  * Module scope, not component state: the baseline belongs to the backend's
@@ -88,12 +101,12 @@ export function SystemRings() {
   return (
     <Card title="System" tone="quiet" className="shrink-0">
       <div className="grid grid-cols-3 gap-2">
-        <Ring label="CPU" pct={cpu} color={CPU_COLOR} />
-        <Ring label="RAM" pct={stats?.ram_pct} color={RAM_COLOR} />
+        <Ring label="CPU" pct={cpu} color={signalColor(cpu)} />
+        <Ring label="RAM" pct={stats?.ram_pct} color={signalColor(stats?.ram_pct)} />
         <Ring
           label="SSD"
           pct={stats?.disk_pct}
-          color={ssdColor(stats?.disk_pct)}
+          color={signalColor(stats?.disk_pct)}
           alarm={ssdAlarm(stats?.disk_pct)}
         />
       </div>
@@ -104,8 +117,6 @@ export function SystemRings() {
 
 /** The one ring worth alarming about — and only past the threshold. */
 const ssdAlarm = (pct: number | undefined) => pct !== undefined && pct > SSD_ALARM_PCT;
-
-const ssdColor = (pct: number | undefined) => (ssdAlarm(pct) ? SSD_ALARM_COLOR : SSD_COLOR);
 
 const RING_RADIUS = 28;
 const CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
@@ -202,7 +213,11 @@ function Ring({
         </svg>
         <span
           aria-hidden="true"
-          className="absolute inset-0 flex items-center justify-center text-xs font-medium tabular-nums text-[var(--text-primary)]"
+          // Mono: this is a reading, not a label, and it changes in place every
+          // two seconds. `tabular-nums` kept the digits from shuffling; the
+          // data face is what stops 11% and 88% being two different widths of
+          // the same fact.
+          className="absolute inset-0 flex items-center justify-center font-mono text-xs font-medium tabular-nums text-[var(--text-primary)]"
         >
           {known ? <motion.span>{readout}</motion.span> : "—"}
         </span>
@@ -210,17 +225,17 @@ function Ring({
       <span
         aria-hidden="true"
         className="flex items-center gap-1 text-[10px] uppercase tracking-wider"
-        // `--danger-text`, not `--danger`: the fill colour is measured against
-        // the panel it sits on, and as 10px text it lands under AA. The text
-        // tier clears 9:1, so the word can carry the colour as well as the
-        // meaning — the glyph keeps the saturated fill, where it is legal.
-        style={{ color: alarm ? "var(--danger-text)" : "var(--text-tertiary)" }}
+        // `--warning`, not `--danger-text`: this is the machine reporting a
+        // number, not a control offering to destroy something, and the two
+        // scales are deliberately separate. It measures 6.3:1 on the panel, so
+        // the word can carry the colour as well as the meaning.
+        style={{ color: alarm ? "var(--warning)" : "var(--text-tertiary)" }}
       >
         {alarm && (
           <svg
             viewBox="0 0 24 24"
             fill="none"
-            stroke={SSD_ALARM_COLOR}
+            stroke="var(--warning)"
             strokeWidth="2"
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -246,8 +261,15 @@ function WifiRow({ ssid, failed }: { ssid: string | null; failed: boolean }) {
     <div className="mt-3 flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2">
       <span
         aria-hidden="true"
-        className={`h-2 w-2 shrink-0 rounded-full ${on ? "bg-emerald-400" : "bg-white/25"}`}
-        style={on ? { boxShadow: "0 0 8px rgb(52 211 153 / 0.6)" } : undefined}
+        // `--nominal`, like the rings: an associated network is the machine
+        // saying "fine", and it was a hardcoded emerald that happened to be one
+        // shade off the emerald accent.
+        className="h-2 w-2 shrink-0 rounded-full"
+        style={
+          on
+            ? { background: "var(--nominal)", boxShadow: "0 0 8px rgb(74 222 128 / 0.6)" }
+            : { background: "var(--text-tertiary)", opacity: 0.4 }
+        }
       />
       <span
         className="min-w-0 flex-1 truncate text-xs text-[var(--text-secondary)]"

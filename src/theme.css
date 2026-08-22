@@ -13,10 +13,43 @@
  * in each set is the pre-config paint for the same reason as `--dim`.
  */
 :root {
-  /* Colour channels rather than a colour, so the alpha stays swappable. */
-  --dim-rgb: 6 6 8;
+  /* The three faces, as roles rather than families, so no component names a
+   * font. Flux's content is almost entirely machine data, and the type should
+   * say so: the grotesk labels the instrument, the mono states its readings.
+   *
+   * `--font-title` is Inter and stays Inter. A window title is arbitrary text
+   * of arbitrary length that the user did not write and cannot skim by shape —
+   * there readability outranks flavour, and Inter is the face with no opinion.
+   */
+  --font-ui: "Space Grotesk Variable", "Space Grotesk", system-ui, sans-serif;
+  --font-data: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, monospace;
+  --font-title: "Inter Variable", Inter, system-ui, sans-serif;
+
+  /* The dim, as colour channels rather than a colour, so the alpha stays
+   * swappable. Cool rather than neutral — near-black with a trace of blue in
+   * it, which is what separates instrumentation from paper. */
+  --void: #06070a;
+  --dim-rgb: 6 7 10;
   --dim: 0.85;
-  --fg: #f5f5f5;
+  --fg: var(--text-primary);
+
+  /* Hairlines and brackets. Structural rather than decorative: it is the line
+   * a HUD is drawn with, and the frame pass after this one is what spends it. */
+  --rule: #1f2430;
+
+  /* Telemetry, and deliberately independent of `--accent`.
+   *
+   * "87% disk" has to mean the same thing whichever accent is selected, so the
+   * rings read these and nothing else. Before this the CPU ring took the accent
+   * and the healthy-SSD grey was byte-identical to the default amber, so at the
+   * shipped default two of the three rings were the same colour and none of the
+   * three said anything about the number underneath it.
+   *
+   * Not `--danger`: that one answers "this button will destroy something", and
+   * a full disk is a reading, not an action. Two meanings, two scales. */
+  --nominal: #4ade80;
+  --caution: #fbbf24;
+  --warning: #f87171;
 
   /* Popovers, menus and modals.
    *
@@ -31,33 +64,47 @@
    * has to stay readable whatever the panel underneath is doing, so "minimal"
    * thins the panels and leaves the popover alone.
    */
-  --popover: #101015;
+  --popover: #0d0f14;
 
   /* The text ladder, as three named tiers rather than fourteen ad-hoc
    * `text-white/NN` values.
    *
-   * The old ladder ran down to /25, and everything below /40 failed AA against
-   * the panel while still carrying real information — file paths, timestamps,
-   * the "missing" badge. These three are the floor: tertiary is the quietest
-   * text allowed, and it still clears 4.5:1 on the subtractive panel below.
+   * Opaque cool greys now, not white at alpha. Every step sits on hue 216° —
+   * the same hue as `--void` — so the whole ladder reads as one material lit
+   * from one source, and text no longer takes a tint from whatever it happens
+   * to be composited over.
    *
-   * Measured by compositing the real stack (wallpaper → dim → panel → text).
-   * On glass at the 0.85 default these are 14.9:1, 8.6:1 and 5.5:1 over a white
-   * wallpaper, against 3.2:1 for the old /35 tier.
+   * The tiers the last round measured are the bar, and these clear it.
+   * Measured by compositing the real stack (white wallpaper → dim 0.85 →
+   * glass panel), which is the worst case: a bright desktop is what lifts the
+   * panel and squeezes light text.
    *
-   * ponytail: one corner is still short. Glass at dim 0.5 over a *pure white*
-   * wallpaper composites the panel to rgb(64 64 67), where tertiary lands at
-   * 4.11:1 — large-text AA, not AA. Every other surface/dim/wallpaper
-   * combination clears 4.5:1. Fixing it means either lifting tertiary to ~0.56
-   * or giving glass the same dim floor minimal has; both are a wider change
-   * than this round, and the tier it replaced was at 2.7:1 in that same corner.
+   *   panel  → rgb(25.0 25.4 28.7)
+   *   primary   #E8ECF2 → 14.74:1  (bar 14)
+   *   secondary #A9B4C4 →  8.34:1  (bar 8)
+   *   tertiary  #828D9E →  5.24:1  (bar 5)
    *
-   * ponytail: only the files touched in this review round read these tokens so
-   * far; the remaining `text-white/NN` sites are a later mechanical pass.
+   * Two of the three are not the spec's hexes, and the arithmetic is why. The
+   * direction gives one `--muted` (#7C8798) for both lower tiers; that colour
+   * lands at 4.81:1, which fails the 5:1 tertiary bar outright and is nowhere
+   * near the 8:1 secondary one. So secondary is a lighter step on the same hue
+   * and tertiary is `--muted` lifted just past its bar. The spec's #E8ECF2
+   * needed no adjustment.
+   *
+   * ponytail: the corner the last round flagged is now worse, and opaque text
+   * is why. Glass at dim 0.5 over a pure white wallpaper composites the panel
+   * to rgb(64 64 67); white-at-alpha brightened along with it and held 4.11:1,
+   * while a fixed grey cannot and lands at 3.08:1 — large-text AA, not AA.
+   * Secondary in that same corner is 4.90:1 and primary 8.66:1, so it is the
+   * one tier and the one combination. Nothing in the ladder can fix it: a
+   * tertiary bright enough to clear 4.5:1 there would have to out-shine
+   * secondary. The fixes are a dim floor for glass the way minimal already has
+   * one, or a panel fill that does not thin at low dim — both belong to the
+   * pass that owns the frame, not to the palette.
    */
-  --text-primary: rgb(255 255 255 / 0.92);
-  --text-secondary: rgb(255 255 255 / 0.68);
-  --text-tertiary: rgb(255 255 255 / 0.52);
+  --text-primary: #e8ecf2;
+  --text-secondary: #a9b4c4;
+  --text-tertiary: #828d9e;
 
   /* The type scale.
    *
@@ -194,7 +241,7 @@
 }
 
 :root[data-surface="solid"] {
-  --panel-bg: #121216;
+  --panel-bg: #101319;
   --panel-border: rgb(255 255 255 / 0.12);
   --panel-blur: 0px;
 }
@@ -206,7 +253,7 @@
    glass's 24px, but text keeps a substrate. Settings pairs it with a higher
    minimum on the dim slider, because the two axes multiply. */
 :root[data-surface="minimal"] {
-  --panel-bg: rgb(6 6 8 / 0.45);
+  --panel-bg: rgb(6 7 10 / 0.45);
   --panel-border: rgb(255 255 255 / 0.14);
   --panel-blur: 8px;
 }

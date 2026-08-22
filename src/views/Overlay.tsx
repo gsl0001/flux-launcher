@@ -86,7 +86,7 @@ function IconRail({ onOpenSettings }: { onOpenSettings: () => void }) {
           onClick={item.key === "settings" ? onOpenSettings : undefined}
           // Tasks 10-13 copy this button: keep the focus-visible ring on every
           // control, it is the only keyboard affordance the overlay has.
-          className="flex h-9 w-9 items-center justify-center rounded-lg text-white/45 transition hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          className="flex h-9 w-9 items-center justify-center rounded-lg text-[var(--text-tertiary)] transition hover:bg-white/10 hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
         >
           <svg
             viewBox="0 0 24 24"
@@ -114,8 +114,9 @@ function Footer({ version }: { version: string }) {
     // whole strip drops to the quietest tier the palette allows.
     //
     // The `kbd` chips lose their borders for the same reason: a bordered chip in
-    // a row of prose is a button, and none of these are clickable. `Esc` and
-    // `Alt+1-9` still read as keys from the tint and the mono-ish tracking.
+    // a row of prose is a button, and none of these are clickable. What says
+    // "key" instead is the face — `Esc` and `Alt+1-9` are literally what you
+    // press, so they are set in the data face, as is the version number.
     <motion.footer
       variants={section}
       custom={3}
@@ -129,15 +130,16 @@ function Footer({ version }: { version: string }) {
             style={{ background: "var(--accent)", boxShadow: "0 0 8px var(--accent-glow)" }}
           />
           Flux is active
-          {version && <span>v{version}</span>}
+          {version && <span className="font-mono">v{version}</span>}
         </span>
         <span>
-          Press <kbd className="rounded bg-white/10 px-1.5 py-0.5">Esc</kbd> to close
+          Press <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono">Esc</kbd> to close
         </span>
       </div>
       <span>
-        Pro tip: press <kbd className="rounded bg-white/10 px-1.5 py-0.5">Alt+1-9</kbd> to launch
-        pinned items
+        Pro tip: press{" "}
+        <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono">Alt+1-9</kbd> to launch pinned
+        items
       </span>
     </motion.footer>
   );

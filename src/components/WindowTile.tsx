@@ -127,7 +127,7 @@ function Tile({ window, shot, pending, selected, onFocus, onHover }: WindowTileP
         )}
 
         {window.minimized && (
-          <span className="absolute right-1.5 top-1.5 rounded bg-black/70 px-1.5 py-0.5 text-[10px] text-white/70">
+          <span className="absolute right-1.5 top-1.5 rounded bg-black/70 px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]">
             Minimized
           </span>
         )}
@@ -135,7 +135,12 @@ function Tile({ window, shot, pending, selected, onFocus, onHover }: WindowTileP
 
       <div className="flex items-center gap-2 px-2.5 py-2">
         <AppIcon name={window.title} icon={window.icon} size={16} />
-        <span className="min-w-0 flex-1 truncate text-xs text-white/80">{window.title}</span>
+        {/* Inter, not the grotesk: this is the one screen in Flux that shows
+            twenty arbitrary window titles at once at 12px, and it is the case
+            the direction singles out as readability over flavour. */}
+        <span className="flux-title min-w-0 flex-1 truncate text-xs text-[var(--text-secondary)]">
+          {window.title}
+        </span>
       </div>
     </motion.button>
   );

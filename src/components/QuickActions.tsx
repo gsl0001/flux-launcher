@@ -494,7 +494,7 @@ function VolumePopover({
           onChange={(e) => onChange(Number(e.target.value))}
           className="h-1 flex-1 cursor-pointer appearance-none rounded-full bg-white/15 accent-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--popover)]"
         />
-        <span className="w-8 shrink-0 text-right text-xs tabular-nums text-[var(--text-secondary)]">
+        <span className="w-8 shrink-0 text-right font-mono text-xs tabular-nums text-[var(--text-secondary)]">
           {level}
         </span>
         {/* A rotated square rather than a border-triangle, so it carries the

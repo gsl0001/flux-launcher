@@ -269,15 +269,25 @@ export function SearchBar({
                 >
                   <AppIcon name={result.name} icon={result.icon} size={28} />
                   <span className="min-w-0 flex-1">
+                    {/* An app or file name is a long title — arbitrary text,
+                        truncating, and not ours — so it keeps Inter. */}
                     <span
                       style={{ fontSize: "var(--text-body)" }}
-                      className="block truncate text-[var(--text-primary)]"
+                      className="flux-title block truncate text-[var(--text-primary)]"
                     >
                       {result.name}
                     </span>
+                    {/* The second line is a folder for most rows and a category
+                        for the rest — "Tool", "Store app", a domain — so the
+                        face follows the content rather than the row's kind: a
+                        path is machine data, a category is a label. Kind is the
+                        wrong axis for it, because a packaged app is `kind:
+                        "app"` and its detail is the words "Store app". */}
                     <span
                       style={{ fontSize: "var(--text-label)" }}
-                      className="block truncate text-[var(--text-tertiary)]"
+                      className={`block truncate text-[var(--text-tertiary)] ${
+                        /[\\/]/.test(result.detail) ? "font-mono" : ""
+                      }`}
                     >
                       {result.detail}
                     </span>

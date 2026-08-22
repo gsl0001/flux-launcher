@@ -290,12 +290,14 @@ export function PinnedGrid({
                   This digit is the discovery mechanism for Alt+1-9, the thing
                   the footer advertises as the fastest path in the app, so it
                   was the wrong place in the product to spend the smallest type
-                  in it. `tabular-nums` keeps the badge one width at 1 and 9. */}
+                  in it. `tabular-nums` keeps the badge one width at 1 and 9,
+                  and the data face is what makes it read as the key you press
+                  rather than as a count of something. */}
               {index < 9 && (
                 <span
                   aria-hidden="true"
                   style={{ fontSize: "var(--text-badge)" }}
-                  className="pointer-events-none absolute left-1.5 top-1.5 rounded bg-black/50 px-1 font-semibold tabular-nums text-[var(--text-secondary)]"
+                  className="pointer-events-none absolute left-1.5 top-1.5 rounded bg-black/50 px-1 font-mono font-semibold tabular-nums text-[var(--text-secondary)]"
                 >
                   {index + 1}
                 </span>
@@ -316,7 +318,7 @@ export function PinnedGrid({
                 <AppIcon name={tile.name} icon={tile.icon} size={44} />
                 <span
                   style={{ fontSize: "var(--text-label)" }}
-                  className="w-full truncate text-center text-[var(--text-secondary)]"
+                  className="flux-title w-full truncate text-center text-[var(--text-secondary)]"
                 >
                   {tile.name}
                 </span>
