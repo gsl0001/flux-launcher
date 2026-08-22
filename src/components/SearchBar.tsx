@@ -1,11 +1,13 @@
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
+  useRef,
   useState,
   type KeyboardEvent,
   type RefObject,
 } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, motion, useReducedMotion, type Transition } from "framer-motion";
 
 import AppIcon from "./AppIcon";
 import Card from "./Card";
@@ -23,6 +25,111 @@ import {
   type RecentFile,
   type Usage,
 } from "../lib/commands";
+
+/** Where the reticle sits, in the search card's own coordinates. */
+interface Box {
+  top: number;
+  left: number;
+  width: number;
+  height: number;
+}
+
+/** Measurement runs after every render, so an unchanged box must not re-render. */
+function sameBox(a: Box | null, b: Box) {
+  return !!a && a.top === b.top && a.left === b.left && a.width === b.width && a.height === b.height;
+}
+
+/** Line weight of the bracket, px. Thin enough to be chrome, not a box. */
+const STROKE = 1.5;
+
+/**
+ * The transition for a user who asked the OS for less motion: no animation at
+ * all, so the bracket cuts to the new target.
+ *
+ * `MotionConfig reducedMotion="user"` was supposed to cover this and does not:
+ * measured under an emulated `prefers-reduced-motion: reduce`, the bracket
+ * still travelled its full ~150ms spring, because framer's reduced-motion
+ * handling gates the values a component animates and not the projection that
+ * drives a `layout` animation. So this reads the preference itself, exactly as
+ * the ring sweep and the onboarding slide already do. `type: false` rather than
+ * a zero duration, because a spring has no duration to zero out.
+ */
+const NO_TRAVEL: Transition = { type: false };
+
+/**
+ * How far the bracket sits outside the search field, and inside a result row.
+ *
+ * Outside the field it frames the instrument; inside a row it has to clear both
+ * the neighbouring rows and the dropdown's own 12px corner radius, which the
+ * reticle is drawn above and therefore not clipped by.
+ */
+const FIELD_OUTSET = 4;
+const ROW_INSET = 2;
+
+const CORNERS = [
+  { key: "tl", top: 0, left: 0, borderTopWidth: STROKE, borderLeftWidth: STROKE },
+  { key: "tr", top: 0, right: 0, borderTopWidth: STROKE, borderRightWidth: STROKE },
+  { key: "bl", bottom: 0, left: 0, borderBottomWidth: STROKE, borderLeftWidth: STROKE },
+  { key: "br", bottom: 0, right: 0, borderBottomWidth: STROKE, borderRightWidth: STROKE },
+] as const;
+
+/**
+ * The reticle — four corner brackets that mark what Enter will do.
+ *
+ * Corners rather than a full border or a left rail: a closed border is a box,
+ * and the overlay already has boxes; a bracket is unmistakably a *marker* laid
+ * over something, which is the whole claim of the design. It is drawn in the
+ * accent but does not depend on hue to be seen — a 1.5px stroke against the
+ * popover reads as structure at any accent luminance, which is exactly what the
+ * 15% `--accent-soft` tint (1.26:1 under slate) could not do.
+ *
+ * One node, moved. It is mounted once in a layer above both the field and the
+ * dropdown and repositioned, so framer runs a layout animation from the old box
+ * to the new one; the alternative — a border switched on per row — cross-fades,
+ * and a cross-fade says "this row is shaded" where travel says "the lock moved
+ * here".
+ *
+ * The four corners carry `layout` of their own because a parent whose size
+ * changes animates by scaling, and an uncorrected child would show its 1.5px
+ * stroke fattening and its arms stretching mid-flight. With their own
+ * projection nodes they stay square and travel to their new corner instead.
+ *
+ * Reduced motion needs nothing here: `MotionConfig reducedMotion="user"`
+ * collapses layout animations to a jump, and since the bracket is drawn rather
+ * than transformed the marker itself survives — the travel goes, the target
+ * stays.
+ */
+function Reticle({ box, arm, transition }: { box: Box; arm: number; transition: Transition }) {
+  return (
+    <motion.div
+      layout
+      transition={transition}
+      // A hook for measuring the travel from outside the app: the one thing
+      // this element must do — move, and settle before the next keystroke —
+      // cannot be checked by reading the code or by a unit test.
+      data-flux-reticle=""
+      style={{ top: box.top, left: box.left, width: box.width, height: box.height }}
+      className="absolute"
+    >
+      {CORNERS.map(({ key, ...corner }) => (
+        <motion.div
+          key={key}
+          layout
+          transition={transition}
+          style={{
+            position: "absolute",
+            width: arm,
+            height: arm,
+            borderStyle: "solid",
+            borderColor: "var(--accent)",
+            borderWidth: 0,
+            ...corner,
+          }}
+        />
+      ))}
+    </motion.div>
+  );
+}
 
 interface SearchBarProps {
   apps: AppEntry[];
@@ -54,10 +161,14 @@ export function SearchBar({
   onOpenSettings,
   inputRef,
 }: SearchBarProps) {
-  const { dropdown } = useMotion();
+  const { dropdown, reticle } = useMotion();
   const notify = useNotify();
   const [active, setActive] = useState(0);
   const refreshKey = useRefresh();
+  const reducedMotion = useReducedMotion();
+  const layerRef = useRef<HTMLDivElement>(null);
+  const rowRefs = useRef<(HTMLLIElement | null)[]>([]);
+  const [box, setBox] = useState<Box | null>(null);
 
   // The bar is the overlay's entry point, so every showing lands in it.
   useEffect(() => {
@@ -170,6 +281,38 @@ export function SearchBar({
   };
 
   const open = results.length > 0;
+  // Rows that no longer exist must not keep a stale node alive for the
+  // measurement below to target.
+  rowRefs.current.length = results.length;
+
+  // Measured rather than nested: the reticle has to travel from the field into
+  // the dropdown, and the dropdown clips its own children (`overflow-hidden` is
+  // what gives it rounded corners), so a bracket parented to a row would be cut
+  // in half for the whole flight. Living in a layer above both and being handed
+  // a box keeps the travel visible and costs one measurement per render.
+  //
+  // No dependency array on purpose: the target's box also moves when something
+  // above it changes — the add-mode banner appearing, a window resize, the
+  // result list growing — and none of those are in a dependency list anyone
+  // would keep correct. The equality check is what stops it looping.
+  useLayoutEffect(() => {
+    const layer = layerRef.current;
+    const target = open ? rowRefs.current[active] : inputRef.current;
+    if (!layer || !target) {
+      setBox(null);
+      return;
+    }
+    const l = layer.getBoundingClientRect();
+    const t = target.getBoundingClientRect();
+    const pad = open ? -ROW_INSET : FIELD_OUTSET;
+    const next = {
+      top: t.top - l.top - pad,
+      left: t.left - l.left - pad,
+      width: t.width + pad * 2,
+      height: t.height + pad * 2,
+    };
+    setBox((prev) => (sameBox(prev, next) ? prev : next));
+  });
 
   return (
     // `relative` anchors the dropdown to the card. What lifts the whole thing
@@ -211,7 +354,13 @@ export function SearchBar({
         // `leading-none` because an 18px line box in a 56px field would
         // otherwise sit the caret low; the field grew with the type.
         style={{ fontSize: "var(--text-input)" }}
-        className="h-14 w-full rounded-xl border border-white/10 bg-black/25 px-4 leading-none text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus-visible:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+        // The accent focus ring is gone from here and only from here: with the
+        // reticle framing the field at rest, an accent ring drew a second
+        // accent outline 4px inside the first, and once the dropdown opened it
+        // stayed lit on the field the target had just left — two answers to
+        // "what will Enter do". Focus stays visible as a neutral ring, which is
+        // also the fallback if the reticle is ever not on screen.
+        className="h-14 w-full rounded-xl border border-white/10 bg-black/25 px-4 leading-none text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus-visible:border-white/25 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/20"
       />
 
       {/* Fast and small: the dropdown appears and disappears as fast as the user
@@ -237,6 +386,9 @@ export function SearchBar({
             {results.map((result, i) => (
               <li
                 key={result.key}
+                ref={(node) => {
+                  rowRefs.current[i] = node;
+                }}
                 id={`flux-result-${i}`}
                 role="option"
                 aria-selected={i === active}
@@ -253,18 +405,15 @@ export function SearchBar({
                   onMouseDown={(e) => e.preventDefault()}
                   onMouseEnter={() => setActive(i)}
                   onClick={() => void pick(result)}
-                  // The active row is the only answer to "what will Enter
-                  // open", and `--accent-soft` alone is a 15% tint measuring
-                  // 1.26:1 on the popover — under the slate accent it is
-                  // grey on grey and effectively invisible. So the cue is a
-                  // shape, not a hue: a 3px accent bar plus a white wash that
-                  // reads at any accent luminance. The border is on every row,
-                  // transparent when inactive, so the highlight does not shove
-                  // the row 3px sideways.
-                  className={`flex w-full items-center gap-3 border-l-[3px] px-3 py-2 text-left transition-colors ${
-                    i === active
-                      ? "border-l-[var(--accent)] bg-white/8"
-                      : "border-l-transparent hover:bg-white/5"
+                  // The reticle answers "what will Enter open"; the fill here is
+                  // only the at-a-glance echo of it, which is why it is quieter
+                  // than the wash it replaces and why no accent tint is left in
+                  // it at all. `--accent-soft` as the sole cue measured 1.26:1
+                  // on the popover — grey on grey under the slate accent — and
+                  // a white wash that had to carry the row on its own had to be
+                  // loud enough to compete with the bracket above it.
+                  className={`flex w-full items-center gap-3 px-3 py-2 text-left transition-colors ${
+                    i === active ? "bg-white/6" : "hover:bg-white/5"
                   }`}
                 >
                   <AppIcon name={result.name} icon={result.icon} size={28} />
@@ -306,6 +455,19 @@ export function SearchBar({
           </motion.ul>
         )}
       </AnimatePresence>
+
+      {/* Above the dropdown (z-20) and inert: the bracket is decoration over a
+          row whose state `aria-selected` and `aria-activedescendant` already
+          announce, and a click must reach the row underneath it. */}
+      <div ref={layerRef} aria-hidden className="pointer-events-none absolute inset-0 z-30">
+        {box && (
+          <Reticle
+            box={box}
+            arm={reticle.arm}
+            transition={reducedMotion ? NO_TRAVEL : reticle.transition}
+          />
+        )}
+      </div>
     </Card>
   );
 }

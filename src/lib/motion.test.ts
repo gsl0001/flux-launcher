@@ -15,6 +15,26 @@ const BUDGET_MS = 500;
 const PRESS_MS = 100;
 
 /**
+ * How long the reticle may take to settle on a new target.
+ *
+ * The list re-ranks on every keystroke, so a bracket that is still travelling
+ * when the next character lands is noise rather than an answer.
+ */
+const RETICLE_MS = 150;
+
+/**
+ * Settling time of a spring, in ms: the standard 2% envelope, 4/(ζ·ωn).
+ *
+ * Framer takes stiffness/damping/mass rather than a duration, so the budget has
+ * to be derived from the physics or it is not a budget at all.
+ */
+function settleMs(spring: { stiffness: number; damping: number; mass: number }) {
+  const wn = Math.sqrt(spring.stiffness / spring.mass);
+  const zeta = spring.damping / (2 * Math.sqrt(spring.stiffness * spring.mass));
+  return (4 / (zeta * wn)) * 1000;
+}
+
+/**
  * The last beat's `show`, resolved.
  *
  * `section.show` is a function of the beat now, so the entrance total is read
@@ -49,6 +69,9 @@ describe("motion presets", () => {
       expect(m.dropdown, name).toBeDefined();
       expect(m.scaleIn, name).toBeDefined();
       expect(m.scaleIn.exit, name).toBeDefined();
+      expect(m.reticle, name).toBeDefined();
+      expect(m.reticle.transition, name).toBeDefined();
+      expect(m.reticle.arm, name).toBeGreaterThan(0);
     }
   });
 
@@ -192,6 +215,51 @@ describe("motion presets", () => {
     const m = buildMotion(MOTION_PRESETS.instant);
     expect(m.section.hidden).toEqual({ opacity: 0 });
     expect(m.hoverLift).toEqual({});
+  });
+
+  it("settles the reticle inside a keystroke for every preset that moves", () => {
+    // The bracket re-targets on every keystroke, so lagging the query is the
+    // one failure mode that turns the signature element into noise.
+    for (const name of ["subtle", "smooth", "cinematic"] as const) {
+      const spring = buildMotion(MOTION_PRESETS[name]).reticle.transition as {
+        type: string;
+        stiffness: number;
+        damping: number;
+        mass: number;
+      };
+      expect(spring.type, name).toBe("spring");
+      expect(settleMs(spring), `${name} reticle settle`).toBeLessThanOrEqual(RETICLE_MS);
+    }
+  });
+
+  it("keeps the reticle equally quick on every preset and only changes its character", () => {
+    // Keeping up with typing is a property of the user's input rate, not of a
+    // style setting — the same reason a press is never scaled by the preset.
+    const springs = (["subtle", "smooth", "cinematic"] as const).map(
+      (n) => buildMotion(MOTION_PRESETS[n]).reticle.transition as { stiffness: number; damping: number },
+    );
+    expect(new Set(springs.map((s) => s.stiffness)).size).toBe(1);
+    // What the fuller preset buys is overshoot — the bracket passing the row and
+    // pulling back onto it — so damping falls as the preset gets richer.
+    expect(springs[2].damping).toBeLessThan(springs[1].damping);
+    expect(springs[1].damping).toBeLessThan(springs[0].damping);
+    // …and none of them may ring: an underdamped-to-wobbling bracket would read
+    // as a bug rather than as an instrument.
+    for (const s of springs) {
+      const zeta = s.damping / (2 * Math.sqrt(s.stiffness * 0.5));
+      expect(zeta).toBeGreaterThan(0.7);
+      expect(zeta).toBeLessThanOrEqual(1);
+    }
+    // A heavier preset draws a longer bracket, so the reticle has presence to
+    // match its motion.
+    const arm = (n: (typeof MOTION_NAMES)[number]) => buildMotion(MOTION_PRESETS[n]).reticle.arm;
+    expect(arm("cinematic")).toBeGreaterThan(arm("subtle"));
+    expect(arm("subtle")).toBeGreaterThanOrEqual(arm("instant"));
+  });
+
+  it("snaps the reticle on instant instead of springing it", () => {
+    // `type: false` rather than a zero duration: a spring has no duration.
+    expect(buildMotion(MOTION_PRESETS.instant).reticle.transition).toEqual({ type: false });
   });
 
   it("falls back to subtle for an unknown name rather than rendering untokenised", () => {

@@ -80,10 +80,29 @@ export interface MotionPreset {
    * characters: a soft arrival, a decisive one, a long glide.
    */
   ease: Easing;
+  /**
+   * Damping ratio of the reticle spring — the only thing a preset may change
+   * about the target marker.
+   *
+   * Below 1 the bracket overshoots its new target and settles back, which is
+   * what a targeting device looks like acquiring a lock; at 0.95 the travel is
+   * a clean glide. The spring's *stiffness* is deliberately not a preset field
+   * (see `RETICLE_STIFFNESS`), so a fuller preset buys character rather than
+   * lag.
+   */
+  reticleDamping: number;
 }
 
 export const MOTION_PRESETS: Record<MotionName, MotionPreset> = {
-  instant: { scale: 0, stagger: 0, entrance: "fade", hover: "none", travel: 0, ease: EASE },
+  instant: {
+    scale: 0,
+    stagger: 0,
+    entrance: "fade",
+    hover: "none",
+    travel: 0,
+    ease: EASE,
+    reticleDamping: 1,
+  },
   // Today's feel, beat for beat: 180ms of travel with the last beat starting at
   // 180ms, which is where the seven-section 30ms cascade used to land it.
   subtle: {
@@ -93,6 +112,8 @@ export const MOTION_PRESETS: Record<MotionName, MotionPreset> = {
     hover: "lift",
     travel: 8,
     ease: [0, 0, 0.58, 1],
+    // Effectively critical: the bracket arrives and stops.
+    reticleDamping: 0.95,
   },
   smooth: {
     scale: 1.2,
@@ -101,6 +122,7 @@ export const MOTION_PRESETS: Record<MotionName, MotionPreset> = {
     hover: "lift-scale",
     travel: 14,
     ease: [0.32, 0.72, 0, 1],
+    reticleDamping: 0.85,
   },
   cinematic: {
     scale: 1.45,
@@ -109,6 +131,9 @@ export const MOTION_PRESETS: Record<MotionName, MotionPreset> = {
     hover: "lift-scale",
     travel: 20,
     ease: [0.16, 1, 0.3, 1],
+    // ~4% overshoot: the bracket passes the row and pulls back onto it. This is
+    // the extra travel `cinematic` gets, since the distance itself is geometry.
+    reticleDamping: 0.72,
   },
 };
 
@@ -152,6 +177,28 @@ const HOVER_SPRING = { type: "spring", stiffness: 400, damping: 30, mass: 0.6 } 
 /** The ring sweep at scale 1 — today's numbers, before the preset scales them. */
 const RING_STIFFNESS = 260;
 
+/**
+ * The reticle spring, and why it is the same for every preset that moves.
+ *
+ * The result list re-ranks on every keystroke and the bracket re-targets with
+ * it, so its job is to keep up with typing — like press feedback, that is a
+ * property of the user's input rate rather than a taste setting. With this mass
+ * these numbers put the natural frequency at ~42 rad/s, so every preset settles
+ * inside ~150ms and only the damping ratio (`preset.reticleDamping`) changes
+ * what the last 20ms of that looks like.
+ */
+const RETICLE_STIFFNESS = 900;
+const RETICLE_MASS = 0.5;
+
+/**
+ * Bracket arm length in px, grown from the preset's entrance travel.
+ *
+ * Not a motion value, but it belongs with the spring: it is the one dimension
+ * that makes `cinematic`'s reticle read as a heavier instrument than
+ * `subtle`'s, and keeping it here stops four components inventing four numbers.
+ */
+const RETICLE_ARM_BASE = 10;
+
 export interface MotionVocabulary {
   shell: Variants;
   /**
@@ -168,6 +215,23 @@ export interface MotionVocabulary {
   ringSpring: Transition;
   /** For the onboarding wizard, which is where the preset is picked. */
   paneSlide: Transition;
+  /**
+   * The reticle: the corner bracket that frames the search field and travels to
+   * the active result. One element with one identity, so React moves it instead
+   * of cross-fading a border on and off two rows — travel is the whole point,
+   * because it is what says "the lock moved here" rather than "this row is
+   * shaded".
+   */
+  reticle: {
+    /**
+     * The layout spring the bracket travels on. `type: false` on `instant`, so
+     * it teleports rather than running a spring nobody asked for — a spring has
+     * no duration to zero out.
+     */
+    transition: Transition;
+    /** Arm length of each corner, px. */
+    arm: number;
+  };
   dropdown: {
     initial: TargetAndTransition;
     animate: TargetAndTransition;
@@ -248,6 +312,21 @@ export function buildMotion(preset: MotionPreset): MotionVocabulary {
       ? { type: false }
       : { type: "spring", stiffness: Math.round(RING_STIFFNESS / preset.scale), damping: 30 },
     paneSlide: { duration: s(BASE.paneSlide), ease },
+    reticle: {
+      transition: still
+        ? { type: false }
+        : {
+            type: "spring",
+            stiffness: RETICLE_STIFFNESS,
+            mass: RETICLE_MASS,
+            // Damping from the ratio rather than a hand-picked number, so a
+            // preset cannot accidentally ask for a bracket that rings.
+            damping: Number(
+              (2 * Math.sqrt(RETICLE_STIFFNESS * RETICLE_MASS) * preset.reticleDamping).toFixed(2),
+            ),
+          },
+      arm: Math.round(RETICLE_ARM_BASE + preset.travel * 0.2),
+    },
     dropdown: {
       initial: { opacity: 0, y: still ? 0 : 4 },
       animate: { opacity: 1, y: 0, pointerEvents: "auto" as const },
