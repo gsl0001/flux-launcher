@@ -16,7 +16,9 @@ along the bottom. Pick something, and it gets out of the way again.
   ranked in one pool by how well they match what you typed *and* how often and
   recently you launch them, so the thing you actually use rises to the top
   between comparable matches. When nothing matches at all, the only row offered
-  is a web search for the query on Google.
+  is a web search for the query on Google — except while the app index is still
+  being read, when the list says "Indexing apps…" instead of offering the web
+  for a search that has not actually happened yet.
 - **Pinned grid** of up to nine apps, launchable directly with `Alt+1`–`Alt+9`
   and reorderable from the tile's right-click menu.
 - **Recent files** read from the Windows Recent folder, newest first, with dead
@@ -26,12 +28,16 @@ along the bottom. Pick something, and it gets out of the way again.
 - **System panel**: CPU, RAM and SSD usage rings plus the associated Wi-Fi
   network, refreshed while the overlay is open and idle while it is not.
 - **Quick actions**: lock, sleep, shut down, restart, clipboard history,
-  screenshot, microphone mute and volume. The destructive ones ask first.
+  screenshot, microphone mute and volume — four labelled groups of two rather
+  than a row of unlabelled glyphs, with the everyday actions on the first row
+  and the power ones on the second. The destructive ones ask first.
 - **Workspaces**: name a set of apps and launch them together.
 - **Active apps**: every visible top-level window, click to focus it.
 - **Mission Control**: a second global shortcut opens a full-screen grid of every
-  open window, each captured as a thumbnail. Type to filter, arrow keys to move,
-  Enter or a click to switch and dismiss.
+  open window, each captured as a thumbnail that cross-fades in as it arrives.
+  A visible filter field in the header takes what you type, arrow keys move,
+  Enter or a click switches and dismisses. Nothing open, or a filter that matches
+  nothing, says so rather than showing an empty grid.
 - **Appearance**, three separate choices rather than one bundled theme: six
   **accent** colours, three **surface** treatments for how panels are drawn
   (glass, solid, minimal) and four **motion** presets from `instant` to
@@ -41,6 +47,10 @@ along the bottom. Pick something, and it gets out of the way again.
   workspaces, all applied live.
 - **First-run onboarding**: five steps that pick an accent and a motion preset,
   set the hotkey, pick pins and build an optional first workspace.
+- **Failure is visible.** An action that fails — a launch, a power command, a
+  capture, an autostart toggle — puts a dismissable red strip at the top of the
+  overlay saying so, instead of the window simply staying open and leaving a
+  failed click indistinguishable from one that never registered.
 
 ## Keys
 
@@ -207,6 +217,24 @@ add-mode is not a launch and is not recorded.
   tile's final state, not a thumbnail still loading. Minimized windows are never
   captured at all — there is nothing on screen to copy — so they are listed with
   a "Minimized" badge and the same icon card; clicking one still restores it.
+- **One contrast corner is short of full AA.** Text colour is three tiers
+  (`--text-primary/secondary/tertiary`), measured by compositing the real stack
+  of wallpaper, dim, panel and text. Every surface, dim and wallpaper
+  combination clears 4.5:1 except one: `theme.css` records that "Glass at dim
+  0.5 over a *pure white* wallpaper composites the panel to rgb(64 64 67), where
+  tertiary lands at 4.11:1 — large-text AA, not AA." Dim 0.5 is the slider's
+  minimum, so that is the single worst case rather than a typical one, and the
+  tier it replaced was at 2.7:1 there. Lifting tertiary to ~0.56, or giving
+  glass the dim floor `minimal` already has, is the fix.
+- **A hung window can park a Mission Control tile.** Captures run a few at a
+  time and `captureWindow` has no deadline, so a process that has stopped
+  answering leaves its worker waiting: most of the grid fills in and a tile or
+  two stays on its placeholder for the rest of the showing. Racing each capture
+  against a timeout is the fix.
+- **Not every text colour is on the new tiers yet.** The three text tiers landed
+  across the files the design review touched; the remaining ad-hoc
+  `text-white/NN` values elsewhere are a later mechanical pass, and until then a
+  couple of quiet labels are still darker than the tertiary floor.
 - **Advertised shortcuts are missed.** Store/UWP apps now come from
   `shell:AppsFolder` and appear normally — Notepad and Calculator among them —
   but the Start Menu half of the index still reads `.lnk` files itself, and a
@@ -251,3 +279,34 @@ Settings item land on their own view rather than always on the launcher.
 
 Frontend: React 19, Tailwind v4, framer-motion, Vite. Reduced motion is honoured
 through `MotionConfig reducedMotion="user"`.
+
+### The design system
+
+`src/theme.css` holds the tokens and is the only place a colour or a type size
+is decided:
+
+- **Type is six named steps**, not nine inline sizes. `--text-input` is
+  deliberately the largest thing in the resting overlay — the search field is
+  what the hotkey was pressed for, and it used to sit at the same 14px as a
+  filename. `.flux-eyebrow` and `.flux-eyebrow-quiet` are the one recipe for a
+  caps section heading, in two ranks, so the panels stop shouting at each other
+  at identical volume.
+- **Text is three tiers.** `--text-primary`, `--text-secondary` and
+  `--text-tertiary` replace a ladder that ran down to `text-white/25`; tertiary
+  is the quietest text allowed.
+- **Panels are subtractive.** All three surface fills are a dark tint at partial
+  alpha, so a panel's luminance is bounded whatever the desktop behind it is
+  doing. The glass fill used to be additive white, which made every contrast
+  number in the app a function of the user's wallpaper.
+- **`--accent` and `--accent-text` are split**, as are `--danger` and
+  `--danger-text`: a fill colour measured against the panel it sits on is not a
+  text colour, and reusing one as the other is how a warning ends up at 3.2:1.
+- **Motion is beat-indexed.** `src/lib/motion.ts` is a preset builder reached
+  through `useMotion()`; sections declare which of `SECTION_BEATS` they arrive
+  on, so the entrance leads with the search field rather than with whatever the
+  reconciler registered first. A test derived from `SECTION_BEATS` holds every
+  preset inside the 500ms budget.
+- **The overlay scrolls.** A `short` viewport variant (`max-height: 700px`)
+  rearranges the columns and a real scroll container carries the overflow, so a
+  1366×768 laptop at 125% scaling no longer has its bottom row and footer
+  silently clipped off the screen.

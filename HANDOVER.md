@@ -311,3 +311,111 @@ with a live preview in Settings and the first two offered during onboarding.
 Test state at the documentation commit: `cargo test` 57 passed / 7 ignored,
 `cargo clippy --all-targets -- -D warnings` clean, `npm test` 87 passed,
 `npm run build` clean.
+
+## Design review (2026-08-21)
+
+A five-dimension review of the finished design system — typography, colour and
+contrast, motion, layout, state coverage — followed by three rounds of parallel
+fixes, `156c1fc..2293508`. What follows is the architecture as it now stands
+plus the review's outcome, so neither has to be rediscovered from the diffs.
+
+### The architecture, in the six facts that are load-bearing
+
+- **`motion.ts` is a preset builder, consumed only through `useMotion()`.** It
+  exports `MOTION_PRESETS`, `buildMotion(preset)` and `SECTION_BEATS`; the
+  vocabulary reaches components through `MotionProvider`. Never import a motion
+  constant — there is none left to import, and reaching around the hook is how a
+  component ends up permanently on one preset while the rest of the app follows
+  the user's choice.
+- **`section.show` takes a beat, and a wrapper without `custom={beat}` loses its
+  choreography silently.** `show` is `(beat = 0) => ({…, transition: { delay:
+  beat * stagger }})`. The default is 0 on purpose: a section that forgets its
+  `custom` arrives on the first beat, which looks early and correct, rather than
+  never arriving. That is the right failure mode and it is also the trap — it
+  does not crash, it does not warn, the entrance just quietly stops meaning
+  anything. The beats are 0 search, 1 pinned grid and right column, 2 recent
+  files and bottom row, 3 icon rail and footer.
+- **Panels read `--panel-bg`, `--panel-border` and `--panel-blur`**, selected by
+  `data-surface` on the root, so panel treatment is one setting rather than an
+  edit in every component. All three fills are now subtractive — a dark tint at
+  partial alpha. Glass was additive white, which meant a bright wallpaper made
+  the panel brighter while the text on it stayed white: the same card title
+  measured 5.3:1 on a dark desktop and 4.3:1 on a white one, and every contrast
+  figure in the app was hostage to the user's wallpaper. Hardcoding
+  `bg-white/5 backdrop-blur-xl` into a new panel is how to make it the one thing
+  in the app that ignores the surface setting.
+- **`data-flux-surface` and `data-surface` are unrelated despite the name.** The
+  first is the click-away contract: `App` treats a mousedown outside anything
+  carrying it as a click on the dim and hides. The second selects the visual
+  treatment above. Nothing reads one expecting the other; the name collision is
+  the trap, and both are commented at their definitions.
+- **The 500ms entrance budget is enforced by a test derived from
+  `SECTION_BEATS`.** `src/lib/motion.test.ts` resolves `section.show(SECTION_BEATS
+  - 1)` — the real variant the last section is handed, not a recomputation of
+  the delay maths — and asserts `delay + duration <= 500ms` for every preset.
+  Adding a fifth beat therefore has to be paid for in duration or stagger rather
+  than quietly spending the budget. The same file asserts the cascade is a sweep
+  rather than a queue (last beat starts inside the first beat's travel) and that
+  `shell.show` carries no `staggerChildren`, which is what used to put the inert
+  icon rail first.
+- **`--accent`/`--accent-text` and `--danger`/`--danger-text` are split because a
+  fill colour measured against a panel is not a text colour.** `--accent` is
+  correct as a fill and border; violet as *text* measured 4.48:1, just under AA,
+  so `--accent-text` lightens it while the other five accents pass unchanged.
+  `--danger` as text lands near 3.2:1, so `--danger-text` (#fca5a5, 9:1 on the
+  panel) exists for warnings that are words — the "missing" badge, inline
+  errors. `--focus` is a third colour again, because a focus ring has to clear
+  3:1 against the panel *and* against the app's own light-grey hover border.
+
+### What the review actually found and fixed
+
+- **The indexing bug, the worst of them.** For the ~876ms the app index takes on
+  every single open, every pin rendered greyed and badged MISSING with its
+  `Alt+1-9` shortcut dead, and search offered the Google fallback instead of the
+  app you were halfway through typing. One `indexing` flag threaded into
+  `PinnedGrid` (`missing: app === null && !indexing`) and `buildResults` (an
+  inert "Indexing apps…" row instead of the web fallback) fixed both.
+- **`cinematic` was killing the frosted glass for the session.** It animated
+  `filter`, which makes the element a backdrop root — leaving the
+  `backdrop-filter` on every Card inside it with nothing to sample — and framer
+  writes animated values inline and never clears them, so `filter: blur(0px)`
+  outlived the entrance. Nothing in `motion.ts` animates `filter` now;
+  `cinematic` earns its texture from travel, a scale settle and a wider cascade.
+- **`instant` now genuinely means instant.** The system rings ran their own
+  ~600ms spring regardless of preset; `ringSpring` is `{ type: false }` at scale
+  0, because a spring has no duration to zero out.
+- **Overflow.** `body { overflow: hidden }` with no scroll container silently
+  clipped the bottom row and the footer on a 1366×768 laptop at 125% scaling.
+  There is now a `short` custom variant (`@media (max-height: 700px)`) and a real
+  scroll container.
+- **A failure channel.** Around fourteen catch sites logged to a console nobody
+  sees, so a failed click was indistinguishable from a dead one.
+  `src/lib/notify.tsx` surfaces them in the same strip as `SaveError`. The
+  deliberate exclusions — background polls, the frecency write, the two
+  post-`hide()` clipboard calls, the wizard's autostart request — are each left
+  as a bare `console.error` with a comment saying why.
+- Mission Control gained a visible filter input, real empty states,
+  `object-contain` thumbnails and a cross-fade; Quick Actions became four
+  labelled groups of two with power on the second row; Settings' nav no longer
+  runs off the bottom of the screen.
+
+### Standing debt after the review (both still open)
+
+Both were already recorded under Mission Control's standing debt and neither was
+closed by this round — recorded again here because the review depended on both.
+
+- **No component-test setup.** Every frontend test is a pure function in
+  `src/lib`; nothing renders a component. That means the review's findings were
+  verified by eye and by CDP, not by tests, and the fixes are protected by
+  nothing but the same. `motion.test.ts` covers the vocabulary's *numbers*; it
+  cannot tell you a wrapper forgot its `custom={beat}`, which is precisely the
+  silent failure above. Pricing the jsdom setup is now overdue.
+- **Release-build logging is invisible.** `main.rs` sets
+  `windows_subsystem = "windows"`, so every `eprintln!` goes nowhere for a real
+  user. The failure channel fixes this on the *frontend* side only — Rust-side
+  failures, hotkey registration among them, still leave no trace in a shipped
+  build. `tauri-plugin-log` writing to the app-data directory is the fix.
+
+Test state at this documentation commit: `cargo test` 58 passed / 7 ignored,
+`cargo clippy --all-targets -- -D warnings` clean, `npm test` 102 passed,
+`npm run build` clean.
