@@ -38,6 +38,9 @@ export interface FluxConfig {
   widget_cards: string[];
   /** How the widgets are dressed; resolved through `resolveWidgetTheme`. */
   widget_theme: string;
+  /** Which utilities the tools card draws, in order. An unknown id is skipped
+   *  rather than drawn, so a config from a newer build loses a tile. */
+  widget_tools: string[];
   /** Whether the launch strip runs down rather than across; the count below
    *  then means tiles per column. */
   launch_vertical: boolean;
@@ -123,7 +126,19 @@ export type ActionId =
   | "clipboard"
   | "terminal"
   | "calculator"
-  | "settings_app";
+  | "settings_app"
+  // Windows plus one key: the shortcuts people know exist and cannot recall.
+  | "emoji"
+  | "task_view"
+  | "show_desktop"
+  | "project"
+  // Shell folders and settings pages, which are several clicks away otherwise.
+  | "explorer"
+  | "downloads"
+  | "recycle_bin"
+  | "sound_settings"
+  | "bluetooth"
+  | "task_manager";
 
 // Config -------------------------------------------------------------------
 
@@ -214,6 +229,11 @@ export const WIDGETS_CHANGED_EVENT = "flux:widgets-changed";
 export const setLaunchVertical = (vertical: boolean) =>
   invoke<void>("set_launch_vertical", { vertical });
 
+/** Which utilities the tools card draws. Read-modify-write on the Rust side, so
+ *  a card holding a stale config cannot revert anything else. */
+export const setWidgetTools = (tools: string[]) =>
+  invoke<void>("set_widget_tools", { tools });
+
 /** Reconciles the desktop windows with the config — a window per card that is
  *  switched on, and none for the rest. */
 export const syncWidgets = () => invoke<void>("sync_widgets");
@@ -295,6 +315,14 @@ export const getNowPlaying = () => invoke<NowPlaying | null>("get_now_playing");
  * changes, not on every poll.
  */
 export const getMediaArt = () => invoke<string | null>("get_media_art");
+
+/**
+ * The logo of a packaged app, by its AppUserModelID — the shape a media
+ * session reports itself as. `null` for a Win32 session, which reports
+ * something else entirely and gets no logo rather than a wrong one.
+ */
+export const getAppLogo = (aumid: string) =>
+  invoke<string | null>("get_app_logo", { aumid });
 
 /** "playpause" | "next" | "previous". Rejects when nothing is playing, and
  *  when the app that is playing refuses the request. */

@@ -354,7 +354,9 @@ export function WidgetWindow() {
       )}
       {CARD === "recent" && <RecentCard expanded={expanded} />}
       {CARD === "audio" && <AudioCard expanded={expanded} />}
-      {CARD === "tools" && <ToolsCard expanded={expanded} />}
+      {CARD === "tools" && (
+        <ToolsCard tools={config?.widget_tools ?? []} expanded={expanded} />
+      )}
       {CARD === "tasks" && <TasksCard expanded={expanded} />}
       {CARD === "workspace" && (
         <WorkspaceCard workspaces={config?.workspaces ?? []} expanded={expanded} />

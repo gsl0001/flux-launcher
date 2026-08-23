@@ -65,6 +65,11 @@ pub struct FluxConfig {
     /// resolve to slate in the frontend, which is what every install looked
     /// like before the setting existed.
     pub widget_theme: String,
+    /// Which utilities the tools card draws, in the order it draws them. An
+    /// unknown id is skipped rather than rejected, so a config from a newer
+    /// build loses a tile instead of failing to load — the same rule
+    /// `widget_cards` follows.
+    pub widget_tools: Vec<String>,
     /// Whether the launch strip runs down the screen instead of across it.
     /// The count below then means tiles per column rather than per row — the
     /// strip is the same strip, turned.
@@ -106,6 +111,14 @@ impl Default for FluxConfig {
             // Clock and meters: the two that need no setup and no network.
             widget_cards: vec!["clock".into(), "system".into()],
             widget_theme: "slate".into(),
+            // The four that open something and cannot cost you work. The rest
+            // of the catalogue is added from the card itself.
+            widget_tools: vec![
+                "lock".into(),
+                "clipboard".into(),
+                "snipping".into(),
+                "terminal".into(),
+            ],
             launch_vertical: false,
             launch_columns: 5,
             weather_place: String::new(),
@@ -286,6 +299,7 @@ mod tests {
             widget_scale: BTreeMap::from([("clock".to_string(), 1.25)]),
             widget_cards: vec!["clock".into(), "weather".into()],
             widget_theme: "paper".into(),
+            widget_tools: vec!["lock".into(), "terminal".into()],
             launch_vertical: true,
             launch_columns: 6,
             weather_place: "Vancouver".into(),

@@ -395,6 +395,22 @@ pub fn set_launch_columns(app: AppHandle, columns: usize) -> Result<(), String> 
     Ok(())
 }
 
+/// Which utilities the tools card draws.
+///
+/// Read-modify-write against the file like its neighbours, and `(async)` unlike
+/// them: a command that touches the disk has no business on the thread that
+/// pumps the message loop, which is the rule the rest of this tree already
+/// follows and the ones above predate.
+#[tauri::command(async)]
+pub fn set_widget_tools(app: AppHandle, tools: Vec<String>) -> Result<(), String> {
+    let path = config::config_path(&app)?;
+    let mut cfg = config::load(&path)?;
+    cfg.widget_tools = tools;
+    config::save(&path, &cfg)?;
+    announce_change(&app);
+    Ok(())
+}
+
 /// Turns the launch strip on its side.
 #[tauri::command]
 pub fn set_launch_vertical(app: AppHandle, vertical: bool) -> Result<(), String> {

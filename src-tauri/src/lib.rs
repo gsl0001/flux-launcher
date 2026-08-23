@@ -428,6 +428,8 @@ pub fn run() {
             widgets::set_pin,
             widgets::set_launch_columns,
             widgets::set_launch_vertical,
+            widgets::set_widget_tools,
+            packaged::get_app_logo,
             widgets::set_widget_theme,
             widgets::sync_widgets,
             widgets::open_widget_settings,

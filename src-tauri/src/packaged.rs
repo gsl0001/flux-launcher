@@ -2,6 +2,8 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::path::Path;
 
+use tauri::{AppHandle, Manager};
+
 use windows::core::{Interface, HSTRING, PWSTR};
 use windows::Win32::Foundation::SIZE;
 use windows::Win32::Graphics::Gdi::{
@@ -268,6 +270,44 @@ fn bitmap_png(bitmap: HBITMAP) -> Option<Vec<u8>> {
 /// separates it from a Win32 entry, which `shell:AppsFolder` gives as a file
 /// system path or a shell GUID path. Path separators rule out the shapes that
 /// happen to contain a `!` in a folder name.
+/// The logo for one packaged app, resolved on its own.
+///
+/// `list` extracts every logo while it already holds each shell item, because
+/// re-resolving an AUMID costs a COM round trip and there are a few hundred of
+/// them. This is the other case: one known id, wanted now — the app behind the
+/// current media session — where one round trip is the cheap answer and
+/// enumerating the whole apps folder to find it is not.
+///
+/// Shares `cached_logo`, so an app already indexed costs nothing here.
+#[tauri::command(async)]
+pub fn get_app_logo(app: AppHandle, aumid: String) -> Result<Option<String>, String> {
+    let Some(cache) = app.path().app_data_dir().ok().map(|dir| dir.join("icons")) else {
+        return Ok(None);
+    };
+    // Only packaged ids resolve this way. A Win32 session reports something
+    // else entirely and gets no logo rather than a wrong one.
+    if !is_packaged_aumid(&aumid) {
+        return Ok(None);
+    }
+
+    // Declared first so it is dropped last, exactly as in `list`.
+    let _com = ComGuard::new();
+    // SAFETY: the item is a COM object this scope owns and drops, and the
+    // apartment above outlives it.
+    unsafe {
+        // Same call shape as `list` above: the interface comes from the
+        // binding's type rather than a turbofish, which this signature does not
+        // take in the form it looks like it should.
+        let path = format!("shell:AppsFolder\\{aumid}");
+        let Ok(item): windows::core::Result<IShellItem> =
+            SHCreateItemFromParsingName(&HSTRING::from(path), None)
+        else {
+            return Ok(None);
+        };
+        Ok(cached_logo(&item, &aumid, &cache))
+    }
+}
+
 pub fn is_packaged_aumid(id: &str) -> bool {
     match id.split_once('!') {
         Some((family, app)) => {

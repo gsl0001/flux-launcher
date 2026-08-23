@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { convertFileSrc } from "@tauri-apps/api/core";
 
 import AppIcon from "./AppIcon";
 import {
   getActiveApps,
   getAudioState,
+  getAppLogo,
   getMediaArt,
   getNotes,
   getNowPlaying,
@@ -20,6 +22,7 @@ import {
   setLaunchVertical,
   setNotes,
   setPin,
+  setWidgetTools,
   setVolume,
   toggleMicMute,
   type ActionId,
@@ -34,6 +37,7 @@ import {
   type Usage,
   type Workspace,
 } from "../lib/commands";
+import { coverGradient, dominantPair } from "../lib/cover";
 import { appKey, rankByFrecency } from "../lib/frecency";
 import { fuzzyScored } from "../lib/fuzzy";
 import {
@@ -911,14 +915,19 @@ export function LaunchCard({
   // there is nothing left to aim at.
   const badge = Math.max(12, Math.round(size * 0.3));
 
-  // One row closed — the plus takes the last place in it — and every pin open.
-  // A pinned list runs to a dozen on a machine in daily use, and three rows of
-  // icons sitting on the desktop is a launcher, not furniture.
+  // One row closed, every pin open. A pinned list runs to a dozen on a machine
+  // in daily use, and three rows of icons sitting on the desktop is a launcher,
+  // not furniture.
+  //
+  // The plus is an opened-card gesture and no longer takes a place in the closed
+  // row: a strip you glance at is a row of things you launch, and a control for
+  // editing it was spending one of the few tiles the glance has on something
+  // nobody presses in passing. The tools card does the same.
   //
   // The cells exist before the index answers, so the strip opens at its real
   // size instead of growing a row under the pointer a moment later.
   const cells = tiles ?? pins.map((path) => ({ path, entry: null as AppEntry | null }));
-  const shown = expanded || adding ? cells : cells.slice(0, Math.max(1, columns - 1));
+  const shown = expanded || adding ? cells : cells.slice(0, columns);
 
   return (
     // One tile across when it stands up, the full column when it lies down.
@@ -1038,10 +1047,11 @@ export function LaunchCard({
           );
         })}
 
-        {/* The plus, last, where a new thing goes. It fills red and turns a
-            quarter turn while the list is open: the same colour the remove
-            badges are for, so the card says in one glance that it is in the
-            mode where things come and go. */}
+        {/* The plus, last, where a new thing goes, and only on an opened card.
+            It fills red and turns a quarter turn while the list is open: the
+            same colour the remove badges are for, so the card says in one
+            glance that it is in the mode where things come and go. */}
+        {(expanded || adding) && (
         <div className="flex justify-center">
           <button
             type="button"
@@ -1080,6 +1090,7 @@ export function LaunchCard({
             </svg>
           </button>
         </div>
+        )}
       </div>
 
       {/* Everything installed, one row each. Names here and nowhere else on the
@@ -2100,17 +2111,22 @@ function Line({
   );
 }
 
+/** How coarsely the cover is sampled before its colours are counted.
+ *
+ *  Bigger than the eight-square the averaged version used: an average is happy
+ *  with almost any sample, but counting wants enough pixels that a colour
+ *  covering a tenth of the sleeve still lands in a bucket often enough to win
+ *  one. Thirty-two squared is a thousand pixels, which is a millisecond of work
+ *  once per track. */
+const COVER_SAMPLE = 32;
+
 /**
- * The average colour of a cover, as an `rgb(… / …)` string, or `null`.
+ * The gradient a cover is worth, or `null` when there is nothing to draw.
  *
- * Eight by eight is enough: this is a wash spread across a whole card, not a
- * palette, and downsampling to 64 pixels is what makes it one cheap read rather
- * than a walk over ninety thousand. The alpha is low and fixed here rather than
- * left to the caller, because a cover that happens to be bright white would
- * otherwise wash the card out completely.
- *
- * The art arrives as a `data:` URL, so the canvas is never tainted and
- * `getImageData` is allowed. A remote URL would throw here instead.
+ * The picking is in `lib/cover`, where it can be tested; this is only the part
+ * that needs a DOM. The art arrives as a `data:` URL, so the canvas is never
+ * tainted and `getImageData` is allowed — a remote URL would throw instead, and
+ * lands on the same `null` as every other failure here.
  */
 function coverWash(url: string): Promise<string | null> {
   return new Promise((resolve) => {
@@ -2118,22 +2134,13 @@ function coverWash(url: string): Promise<string | null> {
     img.onload = () => {
       try {
         const canvas = document.createElement("canvas");
-        canvas.width = 8;
-        canvas.height = 8;
+        canvas.width = COVER_SAMPLE;
+        canvas.height = COVER_SAMPLE;
         const ctx = canvas.getContext("2d", { willReadFrequently: true });
         if (!ctx) return resolve(null);
-        ctx.drawImage(img, 0, 0, 8, 8);
-        const { data } = ctx.getImageData(0, 0, 8, 8);
-        let r = 0;
-        let g = 0;
-        let b = 0;
-        for (let i = 0; i < data.length; i += 4) {
-          r += data[i];
-          g += data[i + 1];
-          b += data[i + 2];
-        }
-        const pixels = data.length / 4;
-        resolve(`rgb(${Math.round(r / pixels)} ${Math.round(g / pixels)} ${Math.round(b / pixels)} / 0.34)`);
+        ctx.drawImage(img, 0, 0, COVER_SAMPLE, COVER_SAMPLE);
+        const { data } = ctx.getImageData(0, 0, COVER_SAMPLE, COVER_SAMPLE);
+        resolve(coverGradient(dominantPair(data)));
       } catch {
         // A tainted canvas or a decode that went wrong is a card without a
         // wash, which is the state it was in a moment ago anyway.
@@ -2167,8 +2174,12 @@ export function AudioCard({ expanded }: CardProps) {
   /** The cover, fetched when the track changes rather than on the poll — see
    *  `get_media_art`. `null` is both "no art" and "not asked yet". */
   const [art, setArt] = useState<string | null>(null);
-  /** A colour taken off the cover, for the wash behind the card. */
+  /** The gradient taken off the cover, for the wash behind the card. */
   const [wash, setWash] = useState<string | null>(null);
+  /** The logo of whatever is playing. `null` for a session that is not a
+   *  packaged app, which is most desktop players — the card falls back to the
+   *  name it was already printing. */
+  const [logo, setLogo] = useState<string | null>(null);
   /** The level under the pointer, which runs ahead of what the machine has been
    *  told. `null` when nothing is being dragged and the poll owns the value. */
   const [dragged, setDragged] = useState<number | null>(null);
@@ -2201,13 +2212,21 @@ export function AudioCard({ expanded }: CardProps) {
   // Keyed on the title, so the cover is read once per track rather than sixty
   // kilobytes of base64 every three seconds to redraw the same picture.
   const track = media?.title ?? "";
+  const source = media?.source ?? "";
   useEffect(() => {
     if (!track) {
       setArt(null);
       setWash(null);
+      setLogo(null);
       return;
     }
     let live = true;
+    // The logo is keyed on the track for the same reason the art is: the app
+    // playing does not change mid-song, and this is a shell round trip.
+    getAppLogo(source).then(
+      (next) => live && setLogo(next),
+      (e) => console.error("flux: source logo failed", e),
+    );
     getMediaArt().then(
       (next) => {
         if (!live) return;
@@ -2226,7 +2245,7 @@ export function AudioCard({ expanded }: CardProps) {
     return () => {
       live = false;
     };
-  }, [track]);
+  }, [track, source]);
 
   const level = dragged ?? Math.round((audio?.volume ?? 0) * 100);
   /** Nothing is coming out, whichever of the two reasons it is for. */
@@ -2269,7 +2288,7 @@ export function AudioCard({ expanded }: CardProps) {
           className="pointer-events-none absolute inset-0 -z-10"
           style={{
             borderRadius: "var(--w-radius)",
-            background: `radial-gradient(120% 100% at 14% 0%, ${wash} 0%, transparent 68%)`,
+            background: wash,
             transition: "background 600ms ease",
           }}
         />
@@ -2289,9 +2308,25 @@ export function AudioCard({ expanded }: CardProps) {
                 {media.title}
               </span>
               {/* Artist and app on one line: two facts about the same sound,
-                  and a card this size cannot spend two rows on them. */}
-              <span className="truncate text-[13px]" style={{ color: LABEL.secondary }}>
-                {[media.artist, exeName(media.source)].filter(Boolean).join(" · ")}
+                  and a card this size cannot spend two rows on them. The app is
+                  its own logo where the shell can draw one — a mark you know at
+                  a glance, where "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify"
+                  is what the session actually calls itself. */}
+              <span className="flex min-w-0 items-center gap-1.5">
+                {logo && (
+                  <img
+                    src={convertFileSrc(logo)}
+                    alt=""
+                    width={13}
+                    height={13}
+                    draggable={false}
+                    onError={() => setLogo(null)}
+                    className="shrink-0 rounded-[3px] object-contain"
+                  />
+                )}
+                <span className="truncate text-[13px]" style={{ color: LABEL.secondary }}>
+                  {media.artist || (logo ? "" : exeName(media.source))}
+                </span>
               </span>
             </>
           ) : (
@@ -2432,16 +2467,19 @@ export function AudioCard({ expanded }: CardProps) {
 // ---------------------------------------------------------------------------
 
 /**
- * The utilities the card offers, and deliberately not all of them.
+ * Every utility the card can offer, and deliberately not every action Flux has.
  *
- * Restart and shutdown are missing on purpose. The overlay offers both behind a
- * confirmation dialog; this card is furniture sitting on the desktop under
- * whatever else is open, and a single stray click on it must not be able to
- * take the machine down with unsaved work on it. Sleep is left out for the same
- * reason one step down. Everything here either opens a window or is instant to
- * undo.
+ * Restart, shutdown and sleep are missing on purpose and are not addable. The
+ * overlay offers all three behind a confirmation dialog; this card is furniture
+ * sitting on the desktop under whatever else is open, and a single stray click
+ * on it must not be able to take the machine down with unsaved work on it.
+ * Everything here either opens a window or is instant to undo.
+ *
+ * The colours are literal rather than theme tokens, like the weather's: they
+ * identify the tool, not the surface it is drawn on, so they must not move when
+ * the theme does.
  */
-const WIDGET_TOOLS: Array<{ id: ActionId; label: string; d: string; tint: string }> = [
+const TOOL_CATALOGUE: Array<{ id: ActionId; label: string; d: string; tint: string }> = [
   {
     id: "lock",
     label: "Lock",
@@ -2473,6 +2511,72 @@ const WIDGET_TOOLS: Array<{ id: ActionId; label: string; d: string; tint: string
     tint: "#64d2ff",
   },
   {
+    id: "screen_record",
+    label: "Record",
+    d: "M3 7a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1zM14 10.5 21 7v10l-7-3.5z",
+    tint: "#ff453a",
+  },
+  {
+    id: "explorer",
+    label: "Files",
+    d: "M4 6a1 1 0 0 1 1-1h4l2 2h8a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z",
+    tint: "#ffd426",
+  },
+  {
+    id: "downloads",
+    label: "Downloads",
+    d: "M12 4v10m0 0-4-4m4 4 4-4M5 19h14",
+    tint: "#5ac8fa",
+  },
+  {
+    id: "recycle_bin",
+    label: "Recycle Bin",
+    d: "M4.5 6.5h15M9.5 6.5V5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v1.5M6.5 6.5 7.5 20h9l1-13.5M10.5 10v6M13.5 10v6",
+    tint: "#aab6c3",
+  },
+  {
+    id: "task_manager",
+    label: "Task Manager",
+    d: "M4 5h16v14H4zM4 9h16M8 13h2M8 16h5",
+    tint: "#e67e80",
+  },
+  {
+    id: "emoji",
+    label: "Emoji",
+    d: "M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17ZM9 10h.01M15 10h.01M8.5 14a4.5 4.5 0 0 0 7 0",
+    tint: "#ffb340",
+  },
+  {
+    id: "task_view",
+    label: "Task view",
+    d: "M3.5 6.5h8v11h-8zM14 6.5h6.5v5H14zM14 14h6.5v3.5H14z",
+    tint: "#bf8cff",
+  },
+  {
+    id: "show_desktop",
+    label: "Desktop",
+    d: "M3.5 5.5h17v10h-17zM9 19h6M12 15.5V19",
+    tint: "#98bb6c",
+  },
+  {
+    id: "project",
+    label: "Project",
+    d: "M3.5 6.5h11v8h-11zM17 8.5h3.5v8H10",
+    tint: "#64d2ff",
+  },
+  {
+    id: "sound_settings",
+    label: "Sound",
+    d: "M4 9.5h3.5L12 5.5v13L7.5 14.5H4zM16 9.2a4 4 0 0 1 0 5.6M18.6 6.8a7.5 7.5 0 0 1 0 10.4",
+    tint: "#83c092",
+  },
+  {
+    id: "bluetooth",
+    label: "Bluetooth",
+    d: "M12 3.5v17l4.5-4.5-9-8m9 0-9 8",
+    tint: "#5e9cff",
+  },
+  {
     id: "settings_app",
     label: "Settings",
     d: "M12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5Zm0-6 1.4 2.3 2.7-.4.5 2.7 2.3 1.4-1.4 2.5 1.4 2.5-2.3 1.4-.5 2.7-2.7-.4L12 20.5l-1.4-2.3-2.7.4-.5-2.7L5.1 14.5 6.5 12 5.1 9.5l2.3-1.4.5-2.7 2.7.4L12 3.5Z",
@@ -2480,31 +2584,119 @@ const WIDGET_TOOLS: Array<{ id: ActionId; label: string; d: string; tint: string
   },
 ];
 
-/** How many tools the closed card shows: one row of four. */
-const TOOLS_GLANCE = 4;
+/** How many tiles fit across, which is also how many the closed card shows. */
+const TOOLS_ACROSS = 4;
 
 /** The tile a tool sits in — the launch strip's geometry, so the two cards read
- *  as one set. Four across the standard column, with the same gap. */
-const TOOL_TILE = tileSize(TOOLS_GLANCE, CARD_WIDTH - CARD_PAD * 2, TILE_GAP, TILE_MAX, TILE_MIN);
+ *  as one set. */
+const TOOL_TILE = tileSize(TOOLS_ACROSS, CARD_WIDTH - CARD_PAD * 2, TILE_GAP, TILE_MAX, TILE_MIN);
+
+const toolById = (id: string) => TOOL_CATALOGUE.find((t) => t.id === id);
+
+/** One tile, whichever of the three jobs it is doing: run a tool, remove one,
+ *  or open the mode where things come and go. */
+function ToolTile({
+  label,
+  d,
+  tint,
+  dashed = false,
+  spin = false,
+  onClick,
+  children,
+}: {
+  label: string;
+  d: string;
+  tint: string;
+  dashed?: boolean;
+  spin?: boolean;
+  onClick: () => void;
+  children?: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      onClick={onClick}
+      className="relative flex flex-col items-center gap-[7px] transition active:scale-95 focus-visible:outline-none"
+    >
+      <span
+        className={`flex items-center justify-center transition-colors ${
+          dashed ? "border border-dashed" : ""
+        }`}
+        style={{
+          width: TOOL_TILE,
+          height: TOOL_TILE,
+          borderRadius: "var(--w-tile-radius)",
+          // A wash of the tool's own colour, faint enough that six in a row
+          // still read as one card, with the glyph at full strength.
+          background: dashed ? "transparent" : `linear-gradient(160deg, ${tint}2e, ${tint}14)`,
+          borderColor: dashed ? "var(--w-edge)" : undefined,
+          color: tint,
+        }}
+      >
+        <svg
+          aria-hidden="true"
+          width={Math.round(TOOL_TILE * 0.38)}
+          height={Math.round(TOOL_TILE * 0.38)}
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className="transition-transform duration-200"
+          style={{ transform: spin ? "rotate(45deg)" : "none" }}
+        >
+          <path d={d} />
+        </svg>
+      </span>
+      <span
+        className="w-full truncate text-center text-[11px] leading-none"
+        style={{ color: LABEL.secondary }}
+      >
+        {label}
+      </span>
+      {children}
+    </button>
+  );
+}
 
 /**
  * The Windows utilities nobody remembers the shortcut for.
  *
  * Labelled, unlike the launch strip: an app icon is something you recognise,
  * and a stroke glyph for "Snip" is something you have to decode. The tile under
- * it is the launch strip's, which is the whole reason this stopped looking like
- * a different card set — a glyph sitting loose on the fill was the only thing
- * separating them.
+ * it is the launch strip's, which is what stopped this looking like a different
+ * card set — a glyph sitting loose on the fill was the only thing separating
+ * them.
+ *
+ * **Which tools are on it is the user's.** The plus is an opened-card gesture
+ * and works exactly as the strip's does: press it and the card turns to the
+ * mode where things come and go — a remove badge on everything already here,
+ * and the rest of the catalogue offered below. A card you glance at should not
+ * spend one of its four tiles on a control for editing itself.
  */
-export function ToolsCard({ expanded }: CardProps) {
+export function ToolsCard({ tools, expanded }: CardProps & { tools: string[] }) {
+  const [adding, setAdding] = useState(false);
   /** The tool that just failed, so the card can name it. Cleared by the next
    *  press rather than on a timer — a message that vanishes on its own is one
    *  the user has to catch. */
   const [failed, setFailed] = useState<string | null>(null);
+  /** What the card is drawing, owned here so a change shows the instant it is
+   *  made; the write to disk is a separate errand. */
+  const [chosen, setChosen] = useState(tools);
+  useEffect(() => setChosen(tools), [tools]);
 
-  const shown = expanded ? WIDGET_TOOLS : WIDGET_TOOLS.slice(0, TOOLS_GLANCE);
+  // An id the catalogue no longer has is dropped rather than drawn, which is
+  // what lets a config from a newer build lose a tile instead of breaking.
+  const present = chosen
+    .map(toolById)
+    .filter((t): t is (typeof TOOL_CATALOGUE)[number] => Boolean(t));
+  const free = TOOL_CATALOGUE.filter((t) => !chosen.includes(t.id));
+  const shown = expanded || adding ? present : present.slice(0, TOOLS_ACROSS);
 
-  const run = (tool: (typeof WIDGET_TOOLS)[number]) => {
+  const run = (tool: (typeof TOOL_CATALOGUE)[number]) => {
     setFailed(null);
     runAction(tool.id).catch((e) => {
       console.error("flux: widget tool failed", tool.id, e);
@@ -2512,63 +2704,82 @@ export function ToolsCard({ expanded }: CardProps) {
     });
   };
 
+  /** Adds a tool or removes one, on screen first and on disk after. */
+  const choose = (id: ActionId, on: boolean) => {
+    const before = chosen;
+    const next = on ? [...chosen, id] : chosen.filter((t) => t !== id);
+    setChosen(next);
+    setWidgetTools(next).catch((e) => {
+      console.error("flux: tool change failed", e);
+      // Put the card back rather than leave it showing something the config
+      // does not say.
+      setChosen(before);
+    });
+  };
+
   return (
     <Widget className="gap-3 px-6 pt-5 pb-[18px]">
-      <div
-        className="grid"
-        style={{
-          gridTemplateColumns: `repeat(${TOOLS_GLANCE}, minmax(0, 1fr))`,
-          gap: TILE_GAP,
-          rowGap: ROW_GAP,
-        }}
-      >
-        {shown.map((tool) => (
-          <button
-            key={tool.id}
-            type="button"
-            title={tool.label}
-            onClick={() => run(tool)}
-            className="flex flex-col items-center gap-[7px] transition active:scale-95 focus-visible:outline-none"
-          >
-            {/* The tool's own colour, twice: a wash in the tile and full
-                strength on the glyph. Literal colours rather than tokens, for
-                the same reason the weather's are — they identify the tool, not
-                the surface it is drawn on, so they must not move with the
-                theme. The wash is faint enough that six of them in a row still
-                read as one card. */}
-            <span
-              className="flex items-center justify-center transition-colors"
-              style={{
-                width: TOOL_TILE,
-                height: TOOL_TILE,
-                borderRadius: "var(--w-tile-radius)",
-                background: `linear-gradient(160deg, ${tool.tint}2e, ${tool.tint}14)`,
-                color: tool.tint,
-              }}
+      {/* The plus outlives an empty card on purpose: taking the last tool off
+          a card that then hid its own add button would be a card with no way
+          back. Closed and empty is the only state that says so in words, and
+          opening it is what offers the way out. */}
+      {present.length === 0 && !expanded && !adding ? (
+        <Quiet>No tools on this card. Open it to add some.</Quiet>
+      ) : (
+        <div
+          className="grid"
+          style={{
+            gridTemplateColumns: `repeat(${TOOLS_ACROSS}, minmax(0, 1fr))`,
+            gap: TILE_GAP,
+            rowGap: ROW_GAP,
+          }}
+        >
+          {shown.map((tool) => (
+            <ToolTile
+              key={tool.id}
+              label={tool.label}
+              d={tool.d}
+              tint={tool.tint}
+              // A press while the card is in the adding mode must not lock the
+              // machine, which is the one outcome nobody wanted.
+              onClick={adding ? () => choose(tool.id, false) : () => run(tool)}
             >
-              <svg
-                aria-hidden="true"
-                width={Math.round(TOOL_TILE * 0.38)}
-                height={Math.round(TOOL_TILE * 0.38)}
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.6"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d={tool.d} />
-              </svg>
-            </span>
-            <span
-              className="w-full truncate text-center text-[11px] leading-none"
-              style={{ color: LABEL.secondary }}
-            >
-              {tool.label}
-            </span>
-          </button>
-        ))}
-      </div>
+              {adding && (
+                <span
+                  aria-hidden="true"
+                  className="absolute -top-1 -right-1 flex h-[15px] w-[15px] items-center justify-center rounded-full"
+                  style={{ background: ALERT, color: "#ffffff" }}
+                >
+                  <svg
+                    width="7"
+                    height="7"
+                    viewBox="0 0 12 12"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.4"
+                    strokeLinecap="round"
+                  >
+                    <path d="m2.5 2.5 7 7m0-7-7 7" />
+                  </svg>
+                </span>
+              )}
+            </ToolTile>
+          ))}
+
+          {/* The plus, last, where a new thing goes — and only on an opened
+              card, the same rule the launch strip follows. */}
+          {(expanded || adding) && (
+            <ToolTile
+              label={adding ? "Done" : "Add a tool"}
+              d="M12 5.5v13M5.5 12h13"
+              tint={adding ? ALERT : "var(--w-text-3)"}
+              dashed={!adding}
+              spin={adding}
+              onClick={() => setAdding((open) => !open)}
+            />
+          )}
+        </div>
+      )}
 
       {/* Said out loud rather than logged: a tile that did nothing looks exactly
           like a tile that worked silently, and every one of these is supposed to
@@ -2579,7 +2790,32 @@ export function ToolsCard({ expanded }: CardProps) {
         </p>
       )}
 
-
+      {adding && (
+        <More>
+          {free.length === 0 ? (
+            <Quiet>Everything is already on the card.</Quiet>
+          ) : (
+            <div
+              className="grid"
+              style={{
+                gridTemplateColumns: `repeat(${TOOLS_ACROSS}, minmax(0, 1fr))`,
+                gap: TILE_GAP,
+                rowGap: ROW_GAP,
+              }}
+            >
+              {free.map((tool) => (
+                <ToolTile
+                  key={tool.id}
+                  label={tool.label}
+                  d={tool.d}
+                  tint={tool.tint}
+                  onClick={() => choose(tool.id, true)}
+                />
+              ))}
+            </div>
+          )}
+        </More>
+      )}
     </Widget>
   );
 }
