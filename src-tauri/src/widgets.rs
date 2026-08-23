@@ -74,13 +74,30 @@ fn label_for(card: &str) -> String {
 /// all three want the same answer. Errors are per window and logged: one card
 /// that will not open must not cost the user the other four.
 pub fn sync(app: &AppHandle) -> Result<(), String> {
-    let cfg = config::config_path(app).and_then(|path| config::load(&path))?;
+    sync_layer(app, None)
+}
 
-    let wanted: Vec<String> = if cfg.widgets {
+/// Which cards the desktop should be showing.
+///
+/// `layer` overrides the config's own switch, and exists because the two can
+/// legitimately disagree for the width of one call: the frontend's toggle asks
+/// the windows to move *and* writes the flag, and it does not get to choose
+/// which lands first. Reading the flag back off disk regardless was a real bug
+/// — switching the layer on called this while the file still said off, so it
+/// computed "no cards wanted" and closed everything instead of opening it, and
+/// the widgets did not appear until the next launch.
+fn wanted_cards(cfg: &config::FluxConfig, layer: Option<bool>) -> Vec<String> {
+    if layer.unwrap_or(cfg.widgets) {
         cfg.widget_cards.clone()
     } else {
         Vec::new()
-    };
+    }
+}
+
+fn sync_layer(app: &AppHandle, layer: Option<bool>) -> Result<(), String> {
+    let cfg = config::config_path(app).and_then(|path| config::load(&path))?;
+
+    let wanted = wanted_cards(&cfg, layer);
 
     // Close first, so a card switched off releases its window before anything
     // else is placed — otherwise a new card can land under one on its way out.
@@ -350,17 +367,12 @@ pub fn set_launch_vertical(app: AppHandle, vertical: bool) -> Result<(), String>
 /// next launch tells you about.
 #[tauri::command]
 pub fn set_widgets(app: AppHandle, on: bool) -> Result<(), String> {
-    if on {
-        return sync(&app);
-    }
-    for (label, window) in app.webview_windows() {
-        if label.starts_with(LABEL_PREFIX) {
-            if let Err(e) = window.close() {
-                eprintln!("flux: could not close a widget: {e}");
-            }
-        }
-    }
-    Ok(())
+    // `on` rather than the config's copy of it, and that is the whole point of
+    // the parameter: this is called by a switch that is also writing the flag,
+    // and the write is not guaranteed to have landed yet. Trusting the file
+    // here meant turning the layer on read "off", wanted nothing, and closed
+    // every window it was being asked to open.
+    sync_layer(&app, Some(on))
 }
 
 /// Re-reads the config and reconciles the windows. Settings calls this after
@@ -377,4 +389,54 @@ pub fn sync_widgets(app: AppHandle) -> Result<(), String> {
 #[tauri::command]
 pub fn open_widget_settings(app: AppHandle) {
     crate::request_view(&app, crate::VIEW_SETTINGS);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cfg(widgets: bool, cards: &[&str]) -> config::FluxConfig {
+        config::FluxConfig {
+            widgets,
+            widget_cards: cards.iter().map(|c| c.to_string()).collect(),
+            ..config::FluxConfig::default()
+        }
+    }
+
+    /// With no override, the file decides — which is what startup and the
+    /// per-card switches both want.
+    #[test]
+    fn the_config_decides_when_nothing_overrides_it() {
+        assert_eq!(
+            wanted_cards(&cfg(true, &["clock", "system"]), None),
+            vec!["clock".to_string(), "system".to_string()]
+        );
+        assert!(wanted_cards(&cfg(false, &["clock"]), None).is_empty());
+    }
+
+    /// The regression, pinned. The layer switch calls this while its own write
+    /// to the config may still be in flight, so a `true` override has to win
+    /// over a file that still says `false` — reading the file instead meant the
+    /// switch closed every window it was supposed to open, and the widgets did
+    /// not appear until the app was restarted.
+    #[test]
+    fn switching_the_layer_on_beats_a_config_that_has_not_caught_up() {
+        assert_eq!(
+            wanted_cards(&cfg(false, &["clock", "weather"]), Some(true)),
+            vec!["clock".to_string(), "weather".to_string()],
+            "turning the layer on must open the cards even if the flag is not written yet"
+        );
+    }
+
+    /// And the other direction, for the same reason.
+    #[test]
+    fn switching_the_layer_off_beats_a_config_that_still_says_on() {
+        assert!(wanted_cards(&cfg(true, &["clock"]), Some(false)).is_empty());
+    }
+
+    /// An override says whether the layer is up, never which cards are on it.
+    #[test]
+    fn an_override_never_invents_cards() {
+        assert!(wanted_cards(&cfg(false, &[]), Some(true)).is_empty());
+    }
 }
