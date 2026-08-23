@@ -7,6 +7,7 @@ import { useNotify } from "../../lib/notify";
 import {
   getHotkeyStatus,
   setWidgets,
+  syncWidgets,
   type FluxConfig,
   type HotkeyStatus,
 } from "../../lib/commands";
@@ -330,13 +331,19 @@ function DesktopWidgets({ config, update }: SectionProps) {
     }
   };
 
-  const toggleCard = (id: string) => {
+  const toggleCard = async (id: string) => {
     const on = config.widget_cards.includes(id);
-    void update({
+    await update({
       widget_cards: on
         ? config.widget_cards.filter((card) => card !== id)
         : [...config.widget_cards, id],
     });
+    // The config is the truth and the windows follow it, so the write comes
+    // first and this puts the desktop in step with it — without it a card
+    // switched on would not appear until the next launch.
+    if (config.widgets) {
+      syncWidgets().catch((e) => console.error("flux: widget sync failed", e));
+    }
   };
 
   return (
@@ -370,7 +377,7 @@ function DesktopWidgets({ config, update }: SectionProps) {
             <Switch
               checked={config.widget_cards.includes(card.id)}
               label={card.label}
-              onToggle={() => toggleCard(card.id)}
+              onToggle={() => void toggleCard(card.id)}
             />
           </div>
         ))}

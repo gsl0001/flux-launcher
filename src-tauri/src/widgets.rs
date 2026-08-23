@@ -1,121 +1,303 @@
 //! The desktop widget layer.
 //!
-//! A second window that lives *on* the desktop rather than over it: always at
-//! the bottom of the z-order, never in the taskbar, never taking focus. It is
-//! the opposite of the overlay in every way that matters — the overlay is
-//! summoned, answers a question and leaves; this one is furniture.
+//! Windows that live *on* the desktop rather than over it: always at the bottom
+//! of the z-order, never in the taskbar, never taking focus. The opposite of
+//! the overlay in every way that matters — the overlay is summoned, answers a
+//! question and leaves; these are furniture.
 //!
-//! One window holds every widget rather than one window per widget. Windows
-//! gives each top-level window its own message pump, its own webview process
-//! and its own memory, and a clock beside a meter is not worth three of those.
+//! **One window per card.** The first cut stacked every card in a single panel,
+//! which is cheaper — each top-level window on Windows costs its own message
+//! pump and webview — but it also meant the clock could not sit in one corner
+//! and the meters in another, and a widget you cannot place is a panel wearing
+//! a widget's clothes. So each card is its own window, labelled `widget-<card>`,
+//! carrying its own saved position.
 
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 use crate::config;
 
-/// The label the frontend routes on, and the handle everything here looks up.
-pub const LABEL: &str = "widgets";
+/// Every window this module owns starts with this, which is also how they are
+/// found again: nothing else may take the prefix.
+pub const LABEL_PREFIX: &str = "widget-";
 
-/// Panel width, in logical pixels. Fixed: the cards are designed to one column
-/// width, and a resizable widget panel is a window, which is the thing this is
-/// deliberately not.
+/// Card width, in logical pixels — a card re-asks in physical ones once it has
+/// measured itself, so this is only what the window opens at.
 const WIDTH: f64 = 360.0;
 
-/// Opening height. The panel measures its own content once the cards have
-/// rendered and asks for the height it actually needs — how many cards are on
-/// is a config question, and Rust would have to duplicate the layout to guess.
-const HEIGHT: f64 = 260.0;
+/// Opening height, likewise: every card measures its own content and asks for
+/// the height it actually needs.
+const HEIGHT: f64 = 200.0;
 
-/// Opens the widget layer, or brings the existing one back if it is already up.
+/// How far the column of never-moved cards sits from the screen edges, and how
+/// much air is left between two of them. Logical pixels, scaled at use.
+const MARGIN: f64 = 24.0;
+const GAP: f64 = 14.0;
+
+/// The label a card's window carries.
+fn label_for(card: &str) -> String {
+    format!("{LABEL_PREFIX}{card}")
+}
+
+/// Brings the desktop layer in line with the config: a window for every card
+/// that is switched on, and none for the rest.
 ///
-/// Errors are strings for the same reason every other command's are: the caller
-/// is a settings toggle, and the only useful thing it can do with a failure is
-/// print it next to the switch that did not take.
-pub fn open(app: &AppHandle) -> Result<(), String> {
-    if let Some(window) = app.get_webview_window(LABEL) {
-        return window.show().map_err(|e| e.to_string());
+/// Reconciliation rather than open and close calls, because there are three
+/// ways the set can change — the layer toggle, a card toggle, and startup — and
+/// all three want the same answer. Errors are per window and logged: one card
+/// that will not open must not cost the user the other four.
+pub fn sync(app: &AppHandle) -> Result<(), String> {
+    let cfg = config::config_path(app).and_then(|path| config::load(&path))?;
+
+    let wanted: Vec<String> = if cfg.widgets {
+        cfg.widget_cards.clone()
+    } else {
+        Vec::new()
+    };
+
+    // Close first, so a card switched off releases its window before anything
+    // else is placed — otherwise a new card can land under one on its way out.
+    for (label, window) in app.webview_windows() {
+        let Some(card) = label.strip_prefix(LABEL_PREFIX) else {
+            continue;
+        };
+        if !wanted.iter().any(|w| w == card) {
+            if let Err(e) = window.close() {
+                eprintln!("flux: could not close the {card} widget: {e}");
+            }
+        }
     }
 
-    // `?view=widgets` rather than a separate HTML entry point: one bundle, one
-    // dev server, and `main.tsx` picks the view off the query string. A second
-    // entry would mean a second Vite input and a second copy of the theme.
-    let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html?view=widgets".into()))
-        .title("Flux widgets")
+    for (slot, card) in wanted.iter().enumerate() {
+        if app.get_webview_window(&label_for(card)).is_some() {
+            continue;
+        }
+        if let Err(e) = open_card(app, card, slot, &cfg) {
+            eprintln!("flux: could not open the {card} widget: {e}");
+        }
+    }
+
+    Ok(())
+}
+
+/// One card, in one window.
+fn open_card(
+    app: &AppHandle,
+    card: &str,
+    slot: usize,
+    cfg: &config::FluxConfig,
+) -> Result<(), String> {
+    // `?view=widget&card=…` rather than a separate HTML entry point: one bundle,
+    // one dev server, and `main.tsx` picks the card off the query string. A
+    // second entry would mean a second Vite input and a second copy of the theme.
+    let url = format!("index.html?view=widget&card={card}&slot={slot}");
+    let window = WebviewWindowBuilder::new(app, label_for(card), WebviewUrl::App(url.into()))
+        .title(format!("Flux · {card}"))
         .inner_size(WIDTH, HEIGHT)
         // Resizable, even though nothing offers a handle: the window has no
         // decorations, so there is no edge to drag — but a window created
-        // non-resizable refuses the programmatic sizing the panel does when it
-        // measures itself, and every card below the first stayed clipped.
+        // non-resizable refuses the programmatic sizing a card does when it
+        // measures itself, and everything past the first line stayed clipped.
         .resizable(true)
+        // Resizable but not maximizable: the card is the whole drag region, and
+        // a double-click on a drag region is Tauri's toggle-maximize — which on
+        // a widget means the clock suddenly filling the screen.
+        .maximizable(false)
         .decorations(false)
         .transparent(true)
+        .background_color(tauri::window::Color(0, 0, 0, 0))
+        // No system backdrop. A transparent window on Windows 11 otherwise
+        // gets one by default, and it is drawn across the whole window rect —
+        // which is the haze that sat around every rounded card, a good deal
+        // larger than the card itself. An empty effects list turns it off.
+        .effects(tauri::utils::config::WindowEffectsConfig {
+            effects: Vec::new(),
+            state: None,
+            radius: None,
+            color: None,
+        })
         .shadow(false)
         .skip_taskbar(true)
-        // The three that make it furniture rather than an app: it sits under
-        // everything, it never takes focus from what you are typing into, and
-        // it is not in the Alt+Tab list.
+        // The three that make these furniture rather than apps: they sit under
+        // everything, they never take focus from what you are typing into, and
+        // they are not in the Alt+Tab list.
         .always_on_bottom(true)
         .focused(false)
         .visible(false)
         .build()
-        .map_err(|e| format!("could not create the widget window: {e}"))?;
+        .map_err(|e| format!("could not create the window: {e}"))?;
 
-    // Where the user left it. Physical pixels, not logical: this webview lays
-    // out at a different scale than the window manager reports — measured at
-    // 1.22x on the machine this was built on — so a logical round trip loses
-    // that factor and the panel drifts and clips. Physical is the one unit both
-    // sides agree on, so the panel sizes, places and reports itself in it.
+    // Where the user left this card. Physical pixels, not logical: this webview
+    // lays out at a different scale than the window manager reports — measured
+    // at 1.22x on the machine this was built on — so a logical round trip loses
+    // that factor and the card drifts and clips. Physical is the one unit both
+    // sides agree on, so a card sizes, places and reports itself in it.
     //
-    // With nothing saved the panel places itself on first paint (see
-    // `Widgets.tsx`), because only it knows how tall it has become.
-    let saved = config::config_path(app)
-        .and_then(|path| config::load(&path))
-        .ok()
-        .and_then(|cfg| cfg.widget_x.zip(cfg.widget_y));
-
-    if let Some((x, y)) = saved {
+    // A card that has never been moved is placed by `reflow`, once it has
+    // measured itself — only the card knows how tall it has become, and a
+    // column of guesses is a column that overlaps.
+    if let Some([x, y]) = cfg.widget_pos.get(card).copied() {
         if let Err(e) = window.set_position(tauri::PhysicalPosition::new(x, y)) {
-            eprintln!("flux: could not place the widget panel ({e}); leaving it where it landed");
+            eprintln!("flux: could not place the {card} widget ({e}); leaving it where it landed");
         }
     }
+
+    // Every resize re-flows the unplaced ones. The cards settle a beat after
+    // they open — the launch strip grows when the app index lands — so the
+    // stack cannot be laid out once and left.
+    let handle = app.clone();
+    window.on_window_event(move |event| {
+        if matches!(event, WindowEvent::Resized(_)) {
+            reflow(&handle);
+        }
+    });
 
     window.show().map_err(|e| e.to_string())
 }
 
-/// Takes the widget layer down. Closing rather than hiding: nothing about it is
-/// expensive to rebuild, and a hidden webview still holds its process.
-pub fn close(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window(LABEL) {
-        if let Err(e) = window.close() {
-            eprintln!("flux: could not close the widget panel: {e}");
+/// Stacks every never-moved card down the right edge of its monitor, in the
+/// order Settings lists them, using the height each one has actually taken.
+/// Cards the user has dragged are left exactly where they are — and they are
+/// skipped in the running total too, because a card that has been moved is no
+/// longer part of the column.
+fn reflow(app: &AppHandle) {
+    let Ok(cfg) = config::config_path(app).and_then(|path| config::load(&path)) else {
+        return;
+    };
+
+    let mut y: Option<f64> = None;
+    for card in &cfg.widget_cards {
+        if cfg.widget_pos.contains_key(card) {
+            continue;
         }
+        let Some(window) = app.get_webview_window(&label_for(card)) else {
+            continue;
+        };
+        let (Ok(monitor), Ok(size)) = (window.current_monitor(), window.outer_size()) else {
+            continue;
+        };
+        let Some(monitor) = monitor else { continue };
+
+        let scale = monitor.scale_factor();
+        let top = y.unwrap_or(f64::from(monitor.position().y) + MARGIN * scale);
+        let x = f64::from(monitor.position().x) + f64::from(monitor.size().width)
+            - f64::from(size.width)
+            - MARGIN * scale;
+
+        if let Err(e) = window.set_position(tauri::PhysicalPosition::new(x, top)) {
+            eprintln!("flux: could not stack the {card} widget: {e}");
+        }
+        y = Some(top + f64::from(size.height) + GAP * scale);
     }
 }
 
-/// Remembers where the panel was dragged to.
+/// Remembers where a card was dragged to.
 ///
 /// Read-modify-write against the config file rather than taking a whole
-/// `FluxConfig` the way `set_config` does: the widget window holds no copy of
-/// the user's settings, and posting a stale one back would quietly revert
-/// whatever Settings changed while the panel was on screen.
+/// `FluxConfig` the way `set_config` does: a widget window holds no copy of the
+/// user's settings, and posting a stale one back would quietly revert whatever
+/// Settings changed while the card was on screen.
 #[tauri::command]
-pub fn set_widget_position(app: AppHandle, x: f64, y: f64) -> Result<(), String> {
+pub fn set_widget_position(app: AppHandle, card: String, x: f64, y: f64) -> Result<(), String> {
     let path = config::config_path(&app)?;
     let mut cfg = config::load(&path)?;
-    cfg.widget_x = Some(x);
-    cfg.widget_y = Some(y);
+    cfg.widget_pos.insert(card, [x, y]);
     config::save(&path, &cfg)
 }
 
-/// Turns the widget layer on or off. The config write is the frontend's, so
-/// this only moves the window — the two are separate on purpose: a toggle that
-/// saved but did not open would be a lie the next launch tells you about.
+/// Remembers how big a card was pulled.
+///
+/// Separate from the position for the same reason it is separate from
+/// `set_config`: a card knows its own size and nothing else, and the two
+/// gestures land at different moments.
+#[tauri::command]
+pub fn set_widget_scale(app: AppHandle, card: String, scale: f64) -> Result<(), String> {
+    let path = config::config_path(&app)?;
+    let mut cfg = config::load(&path)?;
+    cfg.widget_scale.insert(card, scale);
+    config::save(&path, &cfg)
+}
+
+/// Pins an app, or unpins one.
+///
+/// Read-modify-write against the file, like `set_widget_position` and for the
+/// same reason: a widget holds the pin list from the moment its window opened,
+/// and posting that whole list back would undo whatever Settings changed while
+/// the card sat there. This way the card can only ever say "this one, on" or
+/// "this one, off".
+///
+/// A request that changes nothing writes nothing — pinning what is already
+/// pinned is not an error, it has simply already happened.
+#[tauri::command]
+pub fn set_pin(app: AppHandle, path: String, pinned: bool) -> Result<(), String> {
+    let cfg_path = config::config_path(&app)?;
+    let mut cfg = config::load(&cfg_path)?;
+
+    match (pinned, cfg.pins.iter().any(|p| *p == path)) {
+        (true, false) => cfg.pins.push(path),
+        (false, true) => cfg.pins.retain(|p| *p != path),
+        _ => return Ok(()),
+    }
+
+    config::save(&cfg_path, &cfg)
+}
+
+/// Sets how many tiles fit across the launch strip.
+///
+/// Read-modify-write like its neighbours: the widget holding this setting has
+/// a copy of the config from the moment its window opened, and only this one
+/// field is its to change.
+///
+/// The value is clamped on load rather than here, so a config edited by hand
+/// is brought into range by the same rule that governs one edited by the card.
+#[tauri::command]
+pub fn set_launch_columns(app: AppHandle, columns: usize) -> Result<(), String> {
+    let path = config::config_path(&app)?;
+    let mut cfg = config::load(&path)?;
+    cfg.launch_columns = columns;
+    config::save(&path, &cfg)
+}
+
+/// Turns the launch strip on its side.
+#[tauri::command]
+pub fn set_launch_vertical(app: AppHandle, vertical: bool) -> Result<(), String> {
+    let path = config::config_path(&app)?;
+    let mut cfg = config::load(&path)?;
+    cfg.launch_vertical = vertical;
+    config::save(&path, &cfg)
+}
+
+/// Turns the whole layer on or off.
+///
+/// The config write is the frontend's, so this only moves windows — the two are
+/// separate on purpose: a toggle that saved but did not open would be a lie the
+/// next launch tells you about.
 #[tauri::command]
 pub fn set_widgets(app: AppHandle, on: bool) -> Result<(), String> {
     if on {
-        open(&app)
-    } else {
-        close(&app);
-        Ok(())
+        return sync(&app);
     }
+    for (label, window) in app.webview_windows() {
+        if label.starts_with(LABEL_PREFIX) {
+            if let Err(e) = window.close() {
+                eprintln!("flux: could not close a widget: {e}");
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Re-reads the config and reconciles the windows. Settings calls this after
+/// changing which cards are on, so the desktop follows the switches live.
+#[tauri::command]
+pub fn sync_widgets(app: AppHandle) -> Result<(), String> {
+    sync(&app)
+}
+
+/// Opens Settings from a widget's context menu.
+///
+/// A widget grows no settings surface of its own — it asks for the one that
+/// already exists, exactly as the tray's Settings item does.
+#[tauri::command]
+pub fn open_widget_settings(app: AppHandle) {
+    crate::request_view(&app, crate::VIEW_SETTINGS);
 }

@@ -28,11 +28,20 @@ export interface FluxConfig {
   autostart: boolean;
   /** Whether the desktop widget layer is up. */
   widgets: boolean;
-  /** Where the panel was left, in logical pixels; null until it is first moved. */
-  widget_x: number | null;
-  widget_y: number | null;
+  /** Where each card was left, in physical pixels, keyed by card name. A card
+   *  with no entry has never been moved. */
+  widget_pos: Record<string, [number, number]>;
+  /** How big each card was pulled, as a multiplier on its drawn size. A card
+   *  with no entry is at 1. */
+  widget_scale: Record<string, number>;
   /** Which widget cards are drawn. Order on screen is the panel's, not this. */
   widget_cards: string[];
+  /** Whether the launch strip runs down rather than across; the count below
+   *  then means tiles per column. */
+  launch_vertical: boolean;
+  /** How many tiles fit across the launch strip; the tiles are sized to suit.
+   *  Clamped to 3..=8 on load. */
+  launch_columns: number;
   /** Where the weather card looks. Empty means unset. */
   weather_place: string;
   opacity: number;
@@ -68,6 +77,14 @@ export interface Stats {
   disk_pct: number;
   /** `null` means no associated Wi-Fi network, which is not the same as offline. */
   wifi_ssid: string | null;
+  /** The quantities behind the three percentages, in GiB — what an expanded
+   *  widget card prints once "is it full" has been answered. */
+  ram_used_gb: number;
+  ram_total_gb: number;
+  disk_free_gb: number;
+  disk_total_gb: number;
+  /** Seconds since boot; formatted at the call site. */
+  uptime_s: number;
 }
 
 export interface AudioState {
@@ -156,10 +173,37 @@ export const getUsage = () => invoke<Usage>("get_usage");
  *  the caller's: the window moving is what tells the user the switch took. */
 export const setWidgets = (on: boolean) => invoke<void>("set_widgets", { on });
 
-/** Remembers where the panel was dragged to. Touches only those two fields, so
- *  it cannot revert a setting changed while the panel was on screen. */
-export const setWidgetPosition = (x: number, y: number) =>
-  invoke<void>("set_widget_position", { x, y });
+/** Remembers where one card was dragged to. Touches only that card's entry, so
+ *  it cannot revert a setting changed while the card was on screen. */
+export const setWidgetPosition = (card: string, x: number, y: number) =>
+  invoke<void>("set_widget_position", { card, x, y });
+
+/** Remembers how big one card was pulled. Same shape as the position write, and
+ *  for the same reason: it touches only that card's entry. */
+export const setWidgetScale = (card: string, scale: number) =>
+  invoke<void>("set_widget_scale", { card, scale });
+
+/** Pins an app or unpins one, touching only that entry. The whole-config write
+ *  `setConfig` does would post back a pin list the widget read when its window
+ *  opened, undoing anything Settings changed in between. */
+export const setPin = (path: string, pinned: boolean) =>
+  invoke<void>("set_pin", { path, pinned });
+
+/** Sets how many tiles fit across the launch strip. Touches only that field,
+ *  for the same reason `setPin` does. */
+export const setLaunchColumns = (columns: number) =>
+  invoke<void>("set_launch_columns", { columns });
+
+/** Turns the launch strip on its side. */
+export const setLaunchVertical = (vertical: boolean) =>
+  invoke<void>("set_launch_vertical", { vertical });
+
+/** Reconciles the desktop windows with the config — a window per card that is
+ *  switched on, and none for the rest. */
+export const syncWidgets = () => invoke<void>("sync_widgets");
+
+/** Opens Settings from a widget's context menu. */
+export const openWidgetSettings = () => invoke<void>("open_widget_settings");
 
 /** Fire-and-forget: ranking history is never worth failing a launch for. */
 export const recordLaunch = (key: string) => invoke<void>("record_launch", { key });

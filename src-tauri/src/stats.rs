@@ -14,6 +14,22 @@ pub struct Stats {
     /// is deliberately the only connectivity signal: a companion `connected` flag
     /// derived from it reads as "has internet" and would be wrong on every desktop.
     pub wifi_ssid: Option<String>,
+    /// The same three readings again, as the quantities behind the percentages.
+    /// A meter answers "is it full"; these answer "how much is left", which is
+    /// the question the moment you care enough to look twice. GiB, because that
+    /// is the unit Windows itself prints.
+    pub ram_used_gb: f32,
+    pub ram_total_gb: f32,
+    pub disk_free_gb: f32,
+    pub disk_total_gb: f32,
+    /// Seconds since boot. Formatted by the caller — how coarse it should be
+    /// depends on how much room there is to print it.
+    pub uptime_s: u64,
+}
+
+/// Bytes as the unit a storage figure is read in.
+fn gib(bytes: u64) -> f32 {
+    bytes as f32 / (1024.0 * 1024.0 * 1024.0)
 }
 
 /// The probes that must outlive a single poll. sysinfo derives CPU usage from the
@@ -62,16 +78,21 @@ fn system_drive() -> PathBuf {
 /// so used is the difference. A mount point that is not in the list reads 0, which
 /// the ring draws as empty — better than failing a whole poll over one of four
 /// numbers.
-fn disk_pct(disks: &Disks, mount: &Path) -> f32 {
+fn disk_usage(disks: &Disks, mount: &Path) -> (f32, f32, f32) {
     disks
         .list()
         .iter()
         .find(|d| d.mount_point() == mount)
         .map(|d| {
             let total = d.total_space();
-            used_pct(total.saturating_sub(d.available_space()), total)
+            let free = d.available_space();
+            (
+                used_pct(total.saturating_sub(free), total),
+                gib(free),
+                gib(total),
+            )
         })
-        .unwrap_or(0.0)
+        .unwrap_or((0.0, 0.0, 0.0))
 }
 
 /// Pulls the connected network name out of `netsh wlan show interfaces`.
@@ -133,11 +154,20 @@ fn sample(monitor: &mut Monitor, wifi_ssid: Option<String>) -> Stats {
         .disks
         .refresh_specifics(true, DiskRefreshKind::nothing().with_storage());
 
+    let (disk_pct, disk_free_gb, disk_total_gb) = disk_usage(&monitor.disks, &system_drive());
+
     Stats {
         cpu_pct: monitor.system.global_cpu_usage(),
         ram_pct: used_pct(monitor.system.used_memory(), monitor.system.total_memory()),
-        disk_pct: disk_pct(&monitor.disks, &system_drive()),
+        disk_pct,
         wifi_ssid,
+        ram_used_gb: gib(monitor.system.used_memory()),
+        ram_total_gb: gib(monitor.system.total_memory()),
+        disk_free_gb,
+        disk_total_gb,
+        // Not part of the refresh above: sysinfo reads it from the OS on every
+        // call rather than from the `System` it keeps.
+        uptime_s: System::uptime(),
     }
 }
 

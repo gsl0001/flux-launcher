@@ -1,0 +1,367 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { currentMonitor, getCurrentWindow } from "@tauri-apps/api/window";
+import { PhysicalSize } from "@tauri-apps/api/dpi";
+
+import { ClockCard, LaunchCard, RecentCard, SystemCard, WeatherCard } from "../components/WidgetCards";
+import {
+  getConfig,
+  openWidgetSettings,
+  setWidgetPosition,
+  setWidgetScale,
+  type FluxConfig,
+} from "../lib/commands";
+
+/**
+ * One desktop widget, in one window.
+ *
+ * Each card the user switches on gets a window of its own — see `widgets.rs` —
+ * so they can be placed apart: the clock in one corner, the meters in another.
+ * This file is the frame around a single card: it works out which card it is,
+ * makes the window fit that card exactly, and owns the three gestures a widget
+ * has (drag to move, drag the corner to resize, right-click for settings).
+ *
+ * Nothing here draws a surface. The window is transparent and the card carries
+ * the material, so what the user sees is the card's own rounded shape on their
+ * wallpaper and nothing else.
+ */
+
+/** A card that has nothing to say is still a window the user has to be able to
+ *  find and drag, so it never collapses below this. */
+const MIN_HEIGHT = 96;
+
+/** The screen's edge, less this, is the tallest a card may grow. */
+const MARGIN = 24;
+
+/** How far the corner can pull a card. Below the floor the text stops being
+ *  readable at arm's length; above the ceiling one card owns a third of the
+ *  screen, which is a window, not furniture. */
+const MIN_SCALE = 0.8;
+const MAX_SCALE = 1.8;
+
+/** The corner marks' colour — the same near-white the cards' labels use. */
+const MARK = "rgb(235 235 245 / 0.9)";
+
+/** A size the config can be trusted to hold. The file is hand-editable and the
+ *  value is a bare number, so a typo would otherwise open a card at 40x. */
+const clampScale = (n: number) =>
+  Number.isFinite(n) ? Math.min(MAX_SCALE, Math.max(MIN_SCALE, n)) : 1;
+
+/**
+ * The window this card is in, or `null` outside Tauri.
+ *
+ * `npm run dev` runs this bundle in a plain browser — the same case `Overlay`
+ * already handles for the version string — and there `getCurrentWindow` throws
+ * on an internals lookup. Sizing and position are the two things that have no
+ * meaning without a window, so both callers simply do nothing.
+ */
+const hostWindow = () => {
+  try {
+    return getCurrentWindow();
+  } catch {
+    return null;
+  }
+};
+
+const params = new URLSearchParams(window.location.search);
+/** Which card this window draws, and where it lands before it is ever moved. */
+const CARD = params.get("card") ?? "clock";
+
+export function WidgetWindow() {
+  const [config, setConfig] = useState<FluxConfig | null>(null);
+  /** How big the user has pulled this card; 1 until they pull it. */
+  const [scale, setScale] = useState(1);
+  /** Whether the card is open. Deliberately not saved: a card is opened to
+   *  answer a question and closed again, and one that came back expanded after
+   *  a restart would be a card that had quietly grown. */
+  const [expanded, setExpanded] = useState(false);
+  const card = useRef<HTMLDivElement>(null);
+  /** The monitor, asked for once. */
+  const screen = useRef<Awaited<ReturnType<typeof currentMonitor>> | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    getConfig().then(
+      (cfg) => {
+        if (!live) return;
+        setConfig(cfg);
+        setScale(clampScale(cfg.widget_scale?.[CARD] ?? 1));
+      },
+      // No config means the card draws whatever it can without one, rather than
+      // a blank window the user cannot even drag out of the way.
+      (e) => console.error("flux: widget config failed", e),
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  // The window is sized to the card rather than to a guess in Rust: how tall a
+  // card is depends on what it has to show, and Rust would have to duplicate
+  // the layout to know.
+  const fit = useCallback(async () => {
+    const node = card.current;
+    const host = hostWindow();
+    if (!node || !host) return;
+
+    // Physical pixels, converted with the webview's OWN ratio rather than
+    // logical ones converted with the window manager's. The two disagree
+    // here — this webview lays out about 1.22x finer than Windows reports —
+    // and a logical size came back short enough to clip the card.
+    const dpr = window.devicePixelRatio || 1;
+
+    try {
+      // Cached: the monitor does not change between two resizes, and asking
+      // for it is a round trip to Rust the measurement must not wait behind.
+      screen.current ??= await currentMonitor();
+      const monitor = screen.current;
+
+      const ceiling = monitor ? monitor.size.height / dpr - MARGIN * 2 : Infinity;
+      // Measured AFTER the awaits, never before: two resizes can be in flight
+      // at once, and a height read before the wait is stale by the time it is
+      // applied — the later one would shrink the card back over content that
+      // had just appeared.
+      //
+      // The rect rather than the layout box, because the user's size is a
+      // transform: this is the card as drawn, which is what the window has to
+      // be.
+      const rect = node.getBoundingClientRect();
+      const height = Math.max(MIN_HEIGHT, Math.min(ceiling, Math.ceil(rect.height)));
+      const size = new PhysicalSize(Math.round(rect.width * dpr), Math.round(height * dpr));
+
+      // Size only. Where a never-moved card lands is Rust's to decide — it
+      // is the one that can see the other cards' heights, and stacking a
+      // column from inside one of its windows is guesswork.
+      await host.setSize(size);
+    } catch (e) {
+      console.error("flux: widget resize failed", e);
+    }
+  }, []);
+
+  // `ResizeObserver` because the content fills in asynchronously — the launch
+  // strip gains a row when the app index lands.
+  useEffect(() => {
+    const node = card.current;
+    if (!node) return;
+    const observer = new ResizeObserver(() => void fit());
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [fit]);
+
+  // A transform leaves the layout box alone, so the observer above never sees a
+  // resize gesture. Scale asks for its own fit.
+  useEffect(() => {
+    void fit();
+  }, [fit, config, scale]);
+
+  // Where the user drags it is where it stays, across restarts. The write is
+  // debounced to the moment the card stops moving, and it goes through a
+  // command that touches only this card's entry — see `set_widget_position`.
+  //
+  // Only a *dragged* move counts. `onMoved` cannot tell a drag from the
+  // placement Rust does when it stacks the column, so without the pointer check
+  // every card saved the spot it had just been given, was then treated as
+  // "placed", and dropped out of the stack — one card ended up marooned in the
+  // middle of the screen. A move that no pointer started is not the user's.
+  useEffect(() => {
+    const host = hostWindow();
+    if (!host) return;
+
+    let dragging = false;
+    let timer: number | undefined;
+
+    const down = () => {
+      dragging = true;
+    };
+    // Deferred, because the last `onMoved` of a drag lands after the button is
+    // already up — clearing the flag synchronously would lose the final spot.
+    // `pointercancel` counts as an up: a native window drag can swallow the
+    // real one, and a flag left raised makes the next programmatic move look
+    // like the user's.
+    const up = () => window.setTimeout(() => (dragging = false), 500);
+    window.addEventListener("pointerdown", down);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+
+    const unlisten = host.onMoved(({ payload }) => {
+      if (!dragging) return;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        // Stored exactly as the event reports it — physical pixels — because
+        // that is the unit the window manager and this webview agree on.
+        setWidgetPosition(CARD, payload.x, payload.y).catch((e) =>
+          console.error("flux: widget position save failed", e),
+        );
+      }, 400);
+    });
+
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("pointerdown", down);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      void unlisten.then((off) => off());
+    };
+  }, []);
+
+  /**
+   * The resize gesture, run here rather than by the window manager.
+   *
+   * A native corner drag would fight the card: the card measures itself and
+   * asks for that exact height whenever its content changes, so whatever the
+   * user pulled would be taken back a moment later. Scaling the card instead
+   * lets the two agree — the user says how big it is drawn, and the card still
+   * decides how tall that drawing has to be.
+   *
+   * Pointer capture, so the gesture survives the pointer leaving the window,
+   * which it does at once when the card is being made smaller.
+   */
+  const startResize = (event: React.PointerEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+
+    const handle = event.currentTarget;
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const startScale = scale;
+    // The card's own drawn width, measured now rather than assumed: cards are
+    // no longer all the same width, and a drag has to mean the same fraction of
+    // a 66px standing strip as of a 360px column.
+    const startWidth = card.current?.getBoundingClientRect().width ?? 0;
+    let latest = startScale;
+    handle.setPointerCapture(event.pointerId);
+
+    const move = (e: PointerEvent) => {
+      // A corner, not an edge: the card keeps its proportions and follows
+      // whichever axis the pointer has travelled furthest along, so pulling
+      // downwards works as well as pulling sideways.
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+      const delta = Math.abs(dx) >= Math.abs(dy) ? dx : dy;
+      if (startWidth <= 0) return;
+      latest = clampScale((startScale * (startWidth + delta)) / startWidth);
+      setScale(latest);
+    };
+
+    const stop = () => {
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", stop);
+      handle.removeEventListener("pointercancel", stop);
+      // Written once, at the end: the config is a file, and a write per pointer
+      // move would be a hundred of them for one gesture.
+      if (latest === startScale) return;
+      setWidgetScale(CARD, latest).catch((e) =>
+        console.error("flux: widget size save failed", e),
+      );
+    };
+
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", stop);
+    handle.addEventListener("pointercancel", stop);
+  };
+
+  return (
+    // The body is a button in all but name: a click opens the card. That is why
+    // the drag region is the grip in the corner rather than the whole card —
+    // Tauri starts a native window drag on mousedown, and the OS move loop
+    // swallows the mouseup, so a card that is its own drag handle can never
+    // register a click at all.
+    //
+    // Right-click opens Settings, as it does on the desktop behind it. The
+    // expanded card carries a Settings button too, because a gesture nothing on
+    // screen mentions is one only the person who wrote it knows about.
+    <div
+      onClick={(e) => {
+        // The launch tiles, its search field, the recent rows and the
+        // expanded card's own Settings button all live inside this; none of
+        // them means "open" — and a click that lands in a text box least of
+        // all, since collapsing the card would take the box with it.
+        if ((e.target as HTMLElement).closest("button, input")) return;
+        setExpanded((open) => !open);
+      }}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        openWidgetSettings().catch((err) => console.error("flux: settings failed", err));
+      }}
+      ref={card}
+      className="group relative flex cursor-pointer flex-col"
+      // A transform rather than a width: one number carries the whole card,
+      // including the things a width alone would leave at their old size — the
+      // type, the meter tracks, the icon tiles, the corner radius.
+      //
+      // No width of its own: the card sets that, because it is the only thing
+      // that knows whether it is a full column or a single tile standing on
+      // end. Shrinking to fit is what lets `fit` below measure the difference.
+      style={{ width: "max-content", transform: `scale(${scale})`, transformOrigin: "0 0" }}
+    >
+      {CARD === "clock" && <ClockCard expanded={expanded} />}
+      {CARD === "weather" && (
+        <WeatherCard place={config?.weather_place ?? ""} expanded={expanded} />
+      )}
+      {CARD === "system" && <SystemCard expanded={expanded} />}
+      {CARD === "launch" && (
+        <LaunchCard
+          pins={config?.pins ?? []}
+          columns={config?.launch_columns ?? 5}
+          vertical={config?.launch_vertical ?? false}
+          expanded={expanded}
+        />
+      )}
+      {CARD === "recent" && <RecentCard expanded={expanded} />}
+
+      {/* The grip at the head of the card and the resize corner at its foot,
+          on the diagonal — a widget is picked up from the top and pulled bigger
+          from the bottom, which is the way every window on the desktop behind
+          it behaves. Both stay nearly invisible until the pointer is over the
+          card, because a widget is meant to be looked past.
+
+          "deep" on the grip rather than a bare attribute: bare means "only a
+          press on this exact element", and the element under the pointer here
+          is the SVG inside it. */}
+      <span
+        data-tauri-drag-region="deep"
+        title="Drag to move"
+        onClick={(e) => e.stopPropagation()}
+        className="absolute top-2.5 right-2.5 flex h-[22px] w-[22px] cursor-grab items-start justify-end opacity-15 transition-opacity duration-200 group-hover:opacity-60 active:cursor-grabbing"
+        style={{ color: MARK }}
+      >
+        <svg aria-hidden="true" width="10" height="14" viewBox="0 0 10 14" fill="currentColor">
+          <circle cx="2" cy="2" r="1.3" />
+          <circle cx="8" cy="2" r="1.3" />
+          <circle cx="2" cy="7" r="1.3" />
+          <circle cx="8" cy="7" r="1.3" />
+          <circle cx="2" cy="12" r="1.3" />
+          <circle cx="8" cy="12" r="1.3" />
+        </svg>
+      </span>
+
+      <div
+        data-tauri-drag-region="false"
+        title="Drag to resize"
+        onPointerDown={startResize}
+        // A gesture that ends on the card still ends in a click, and a click on
+        // the card opens it. Sizing something is not asking to see more of it.
+        onClick={(e) => e.stopPropagation()}
+        // A bigger target than the mark it draws: 12px of glyph is not
+        // something to aim at, and the extra room comes out of the card's
+        // padding, where nothing else is.
+        className="absolute right-2.5 bottom-2.5 flex h-[22px] w-[22px] cursor-nwse-resize items-end justify-end opacity-20 transition-opacity duration-200 group-hover:opacity-70"
+        style={{ color: MARK }}
+      >
+        <svg
+          aria-hidden="true"
+          width="12"
+          height="12"
+          viewBox="0 0 12 12"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+        >
+          <path d="M11 4 4 11M11 8.5 8.5 11" />
+        </svg>
+      </div>
+    </div>
+  );
+}
+
+export default WidgetWindow;

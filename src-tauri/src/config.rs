@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use tauri::{AppHandle, Manager};
@@ -14,6 +15,12 @@ const CONFIG_FILE: &str = "flux.config.json";
 /// reads has already been loaded by then.
 const OPACITY_MIN: f32 = 0.5;
 const OPACITY_MAX: f32 = 1.0;
+
+/// The range the launch strip's row length offers, enforced here as well as
+/// there. Below three a "row" is barely a row; above eight the tiles are
+/// smaller than the icons inside them.
+const COLUMNS_MIN: usize = 3;
+const COLUMNS_MAX: usize = 8;
 
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(default)]
@@ -40,15 +47,26 @@ pub struct FluxConfig {
     /// Whether the desktop widget layer is up. Off by default: it is furniture
     /// on the user's desktop, and furniture nobody asked for is clutter.
     pub widgets: bool,
-    /// Where the panel was left, in logical pixels. `None` means "never moved",
-    /// which parks it top-right of the monitor it opens on. Written by the panel
-    /// itself as it is dragged, not by Settings.
-    pub widget_x: Option<f64>,
-    pub widget_y: Option<f64>,
+    /// Where each card was left, in physical pixels, keyed by card name. A card
+    /// with no entry has never been moved and places itself on first paint.
+    /// Written by the cards as they are dragged, not by Settings.
+    pub widget_pos: BTreeMap<String, [f64; 2]>,
+    /// How big each card was pulled, as a multiplier on its drawn size, keyed by
+    /// card name. A card with no entry is at 1.0. Written by the cards as their
+    /// corner is dragged, not by Settings.
+    pub widget_scale: BTreeMap<String, f64>,
     /// Which cards the panel draws, in the order it draws them. An unknown name
     /// is skipped rather than rejected, so a config from a newer build loses a
     /// card instead of failing to load.
     pub widget_cards: Vec<String>,
+    /// Whether the launch strip runs down the screen instead of across it.
+    /// The count below then means tiles per column rather than per row — the
+    /// strip is the same strip, turned.
+    pub launch_vertical: bool,
+    /// How many tiles fit across the launch strip. The tiles are sized to
+    /// divide the card's width by this, so it is a density control as much as
+    /// a count.
+    pub launch_columns: usize,
     /// Where the weather card looks. Empty means unset, and the card says so
     /// rather than guessing from an IP address — a location lookup nobody asked
     /// for is a network call about the user, not for them.
@@ -77,10 +95,12 @@ impl Default for FluxConfig {
             motion: "subtle".into(),
             autostart: false,
             widgets: false,
-            widget_x: None,
-            widget_y: None,
+            widget_pos: BTreeMap::new(),
+            widget_scale: BTreeMap::new(),
             // Clock and meters: the two that need no setup and no network.
             widget_cards: vec!["clock".into(), "system".into()],
+            launch_vertical: false,
+            launch_columns: 5,
             weather_place: String::new(),
             opacity: 0.85,
             pins: Vec::new(),
@@ -132,6 +152,8 @@ fn sanitize(mut cfg: FluxConfig) -> FluxConfig {
     } else {
         cfg.opacity.clamp(OPACITY_MIN, OPACITY_MAX)
     };
+    // A hand-edited 0 here would divide the strip's width by nothing.
+    cfg.launch_columns = cfg.launch_columns.clamp(COLUMNS_MIN, COLUMNS_MAX);
     cfg
 }
 
@@ -248,9 +270,11 @@ mod tests {
             motion: "cinematic".into(),
             autostart: true,
             widgets: true,
-            widget_x: Some(120.0),
-            widget_y: Some(80.0),
+            widget_pos: BTreeMap::from([("clock".to_string(), [120.0, 80.0])]),
+            widget_scale: BTreeMap::from([("clock".to_string(), 1.25)]),
             widget_cards: vec!["clock".into(), "weather".into()],
+            launch_vertical: true,
+            launch_columns: 6,
             weather_place: "Vancouver".into(),
             opacity: 0.5,
             pins: vec!["C:\\a.exe".into(), "C:\\b.exe".into()],

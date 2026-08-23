@@ -245,7 +245,7 @@ pub const VIEW_SETTINGS: &str = "settings";
 /// deterministically, not as a race — and anything slow freezes the Windows
 /// message pump, which is the UI and the tray along with it. Emitting an event
 /// and showing a window are both cheap and neither touches that lock.
-fn request_view<R: tauri::Runtime>(app: &tauri::AppHandle<R>, view: &str) {
+pub(crate) fn request_view<R: tauri::Runtime>(app: &tauri::AppHandle<R>, view: &str) {
     let Some(window) = app.get_webview_window("main") else {
         return;
     };
@@ -416,6 +416,12 @@ pub fn run() {
             usage::record_launch,
             widgets::set_widgets,
             widgets::set_widget_position,
+            widgets::set_widget_scale,
+            widgets::set_pin,
+            widgets::set_launch_columns,
+            widgets::set_launch_vertical,
+            widgets::sync_widgets,
+            widgets::open_widget_settings,
             set_hotkey,
             get_hotkey_status
         ])
@@ -492,10 +498,10 @@ pub fn run() {
             }
 
             // The desktop layer comes up with the app when it is switched on, and
-            // a failure is logged rather than fatal: a widget panel that will not
-            // open must not cost the user their launcher.
+            // a failure is logged rather than fatal: a widget that will not open
+            // must not cost the user their launcher.
             if cfg.widgets {
-                if let Err(e) = widgets::open(app.handle()) {
+                if let Err(e) = widgets::sync(app.handle()) {
                     eprintln!("flux: could not open the desktop widgets: {e}");
                 }
             }
