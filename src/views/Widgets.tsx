@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
+import { currentMonitor, getCurrentWindow } from "@tauri-apps/api/window";
+import { PhysicalPosition, PhysicalSize } from "@tauri-apps/api/dpi";
 
 import { ClockCard, LaunchCard, RecentCard, SystemCard, WeatherCard } from "../components/WidgetCards";
 import { getConfig, setWidgetPosition, type FluxConfig } from "../lib/commands";
@@ -34,14 +35,20 @@ const hostWindow = () => {
   }
 };
 
-/** Panel width, matching `widgets.rs`. The cards lay out to one column. */
-const WIDTH = 300;
+/** Panel width, matching `widgets.rs`. The cards lay out to one column, and
+ *  360 is what the widget language needs: a 52px launch tile times four, plus
+ *  its gaps and the 24px card padding, comes to exactly this. */
+const WIDTH = 360;
 
-/** Bounds for the self-measured height. The floor keeps a panel with every card
- *  switched off from collapsing to an invisible sliver you cannot find to drag;
- *  the ceiling keeps five cards on a short screen from running off the bottom. */
+/** The floor keeps a panel with every card switched off from collapsing to an
+ *  invisible sliver you cannot find to drag. There is no constant ceiling: the
+ *  screen is the ceiling, measured below — a fixed one clipped the last card
+ *  off the moment all five were switched on. */
 const MIN_HEIGHT = 120;
-const MAX_HEIGHT = 900;
+
+/** How far the panel sits from the top-right corner on its first run, in the
+ *  panel's own CSS pixels. After that it is wherever the user dragged it. */
+const MARGIN = 24;
 
 /** How long the panel sits still before its new position is written. Dragging
  *  fires `onMoved` for every pixel, and a config file rewritten a hundred times
@@ -56,6 +63,14 @@ const CARDS = ["clock", "weather", "system", "launch", "recent"] as const;
 export function Widgets() {
   const [config, setConfig] = useState<FluxConfig | null>(null);
   const panel = useRef<HTMLDivElement>(null);
+  /** True once the panel has parked itself, so a later re-measure never moves
+   *  a panel the user has since dragged somewhere they want it. */
+  const parked = useRef(false);
+  /** The monitor, asked for once. */
+  const screen = useRef<Awaited<ReturnType<typeof currentMonitor>> | null>(null);
+  /** Whether the config already carries a position. Null while unknown, which
+   *  is why parking waits for the config rather than racing it. */
+  const placed = config !== null && config.widget_x === null && config.widget_y === null;
 
   useEffect(() => {
     let live = true;
@@ -80,18 +95,59 @@ export function Widgets() {
     const node = panel.current;
     if (!node) return;
 
-    const fit = () => {
-      const height = Math.min(MAX_HEIGHT, Math.max(MIN_HEIGHT, Math.ceil(node.scrollHeight)));
-      hostWindow()
-        ?.setSize(new LogicalSize(WIDTH, height))
-        .catch((e) => console.error("flux: widget resize failed", e));
+    const fit = async () => {
+      const host = hostWindow();
+      if (!host) return;
+
+      // Physical pixels, converted with the webview's OWN ratio rather than
+      // logical ones converted with the window manager's. The two disagree
+      // here — this webview lays out about 1.22x finer than Windows reports —
+      // and a logical size came back short enough to clip the last card.
+      const dpr = window.devicePixelRatio || 1;
+
+      try {
+        // Cached: the monitor does not change between two resizes, and asking
+        // for it is a round trip to Rust that the measurement below must not
+        // wait behind.
+        screen.current ??= await currentMonitor();
+        const monitor = screen.current;
+
+        // The screen is the ceiling, less a margin at each end. Without this a
+        // fixed cap decided how many cards could ever be switched on.
+        const ceiling = monitor ? monitor.size.height / dpr - MARGIN * 2 : Infinity;
+        // Measured AFTER the awaits, never before: two resizes can be in
+        // flight at once — the cards fill in one after another — and a height
+        // read before the wait is stale by the time it is applied. The last
+        // one to arrive would then shrink the panel back and clip the card
+        // that had just appeared.
+        const wanted = Math.ceil(node.getBoundingClientRect().height);
+        const height = Math.max(MIN_HEIGHT, Math.min(ceiling, wanted));
+        const size = new PhysicalSize(Math.round(WIDTH * dpr), Math.round(height * dpr));
+
+        await host.setSize(size);
+
+        // First run only: put it where a widget panel belongs. Afterwards the
+        // saved position wins, and Rust has already applied it — moving the
+        // panel out from under the user would be worse than a poor default.
+        if (!parked.current && placed && monitor) {
+          parked.current = true;
+          await host.setPosition(
+            new PhysicalPosition(
+              monitor.position.x + monitor.size.width - size.width - Math.round(MARGIN * dpr),
+              monitor.position.y + Math.round(MARGIN * dpr),
+            ),
+          );
+        }
+      } catch (e) {
+        console.error("flux: widget resize failed", e);
+      }
     };
 
-    fit();
-    const observer = new ResizeObserver(fit);
+    void fit();
+    const observer = new ResizeObserver(() => void fit());
     observer.observe(node);
     return () => observer.disconnect();
-  }, [config]);
+  }, [config, placed]);
 
   // Where the user drags it is where it stays, across restarts. The write is
   // debounced to the moment the panel stops moving, and it goes through a
@@ -104,10 +160,9 @@ export function Widgets() {
     const unlisten = host.onMoved(({ payload }) => {
       window.clearTimeout(timer);
       timer = window.setTimeout(() => {
-        // Physical pixels come off the event; the config stores logical ones so
-        // the panel lands in the same place on a display with another scale.
-        const scale = window.devicePixelRatio || 1;
-        setWidgetPosition(payload.x / scale, payload.y / scale).catch((e) =>
+        // Stored exactly as the event reports it — physical pixels — because
+        // that is the unit the window manager and this webview agree on.
+        setWidgetPosition(payload.x, payload.y).catch((e) =>
           console.error("flux: widget position save failed", e),
         );
       }, SETTLE_MS);
@@ -122,33 +177,40 @@ export function Widgets() {
   const enabled = CARDS.filter((card) => config?.widget_cards.includes(card));
 
   return (
-    // `h-screen` and not `h-full`: this is the whole window, and the window is
-    // sized to this element's content by the effect above. The panel draws its
-    // own rounded surface because the window itself is transparent and
-    // undecorated.
-    <div
-      ref={panel}
-      className="flex h-screen flex-col gap-4 rounded-2xl border px-5 pb-5 pt-2"
-      style={{
-        background: "var(--panel-bg)",
-        borderColor: "var(--panel-border)",
-        backdropFilter: "blur(var(--panel-blur))",
-      }}
-    >
+    // No surface of its own: every card draws the material, so a panel behind
+    // them would be a second pane of glass behind five panes of glass. What is
+    // left here is spacing — which is the whole of the stack's design.
+    //
+    // Height is the content's, never the viewport's: the window is sized to
+    // this element by the effect above, so anything that pins the element to
+    // the window makes that measurement circular.
+    <div ref={panel} className="flex flex-col gap-3.5 pt-1">
       {/* The drag handle, and the only part of the panel that moves the window.
           A whole-panel drag region would swallow the clicks the launch strip and
-          the recent list are made of; a strip at the top is the same bargain
-          every floating palette makes, and the grabber says which part it is. */}
+          the recent list are made of; a grabber at the top is the same bargain
+          every floating palette makes, and its shape says which part it is. */}
       <div
         data-tauri-drag-region
         title="Drag to move"
-        className="flex h-4 shrink-0 cursor-grab items-center justify-center active:cursor-grabbing"
+        className="flex h-5 shrink-0 cursor-grab items-center justify-center active:cursor-grabbing"
       >
-        <span aria-hidden="true" className="h-1 w-8 rounded-full bg-white/15" />
+        <span
+          aria-hidden="true"
+          className="h-[5px] w-9 rounded-full"
+          style={{ background: "rgb(235 235 245 / 0.3)" }}
+        />
       </div>
 
       {config && enabled.length === 0 ? (
-        <p className="text-xs text-[var(--text-tertiary)]">
+        <p
+          className="rounded-[26px] px-6 py-5 text-[13px]"
+          style={{
+            background: "rgb(28 28 30 / 0.72)",
+            backdropFilter: "blur(28px)",
+            boxShadow: "0 12px 34px rgb(0 0 0 / 0.34)",
+            color: "rgb(235 235 245 / 0.6)",
+          }}
+        >
           No widgets are switched on. Pick some in Settings → General → Desktop.
         </p>
       ) : (

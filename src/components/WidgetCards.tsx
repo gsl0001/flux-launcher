@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import AppIcon from "./AppIcon";
 import {
@@ -21,11 +21,18 @@ import {
  * says. The panel is a list of them and nothing more, which is what lets the
  * order and the selection live in the config as plain strings.
  *
- * They share one rule that the overlay's panels do not: nothing here is a
- * loading spinner and nothing here is an alert. This layer is on screen when
- * the user is doing something else, so a card with no answer yet says so
- * quietly and waits — a widget that flashes for attention is a notification,
- * and notifications are not what the desktop is for.
+ * They share one rule the overlay's panels do not: nothing here is a loading
+ * spinner and nothing here is an alert. This layer is on screen while the user
+ * is doing something else, so a card with no answer yet says so quietly and
+ * waits — a widget that flashes for attention is a notification, and
+ * notifications are not what the desktop is for.
+ *
+ * **The visual language is deliberately not the overlay's.** The overlay is a
+ * dark instrument with hairline borders and three cool-grey text tiers; these
+ * are furniture on the user's wallpaper, so they follow the platform-widget
+ * convention instead: a translucent material with no border at all, corners at
+ * 26px, and the three neutral label tiers below. The one thing carried over is
+ * the accent — `--accent`, on exactly one word.
  */
 
 /** Meters and the clock share this: two seconds is under human patience for a
@@ -42,18 +49,58 @@ const FILES_MS = 60 * 1000;
 const CAUTION_PCT = 70;
 const WARNING_PCT = 85;
 
+/**
+ * The three label tiers, as one place rather than a literal at every call site.
+ *
+ * White, 60% and 30% of a very slightly cool white: the platform's own ladder,
+ * and the reason these read as widgets rather than as panels. They are opacity
+ * on one colour, not three colours, so they hold their relationship over any
+ * wallpaper the material lets through.
+ */
+const LABEL = {
+  primary: "#ffffff",
+  secondary: "rgb(235 235 245 / 0.6)",
+  tertiary: "rgb(235 235 245 / 0.3)",
+} as const;
+
+/** The surface every card draws for itself. No border: the material and the
+ *  shadow do the separating, which is what keeps five of these from reading as
+ *  five boxes. */
+const MATERIAL = {
+  background: "rgb(28 28 30 / 0.72)",
+  backdropFilter: "blur(28px)",
+  borderRadius: "26px",
+  boxShadow: "0 12px 34px rgb(0 0 0 / 0.34)",
+} as const;
+
+/** Filled track colours, on the same thresholds the overlay uses so a colour
+ *  means one thing in both places. */
 const meterColor = (pct: number | null) => {
-  if (pct === null) return "var(--text-tertiary)";
-  if (pct >= WARNING_PCT) return "var(--warning)";
-  if (pct >= CAUTION_PCT) return "var(--caution)";
-  return "var(--nominal)";
+  if (pct === null) return LABEL.tertiary;
+  if (pct >= WARNING_PCT) return "#ff453a";
+  if (pct >= CAUTION_PCT) return "#ff9f0a";
+  return "#30d158";
 };
 
-/** A card's heading. Quiet by design — the content is the point, and five of
- *  these stacked at full volume would be a dashboard. */
+/**
+ * How long ago, in the shortest form that is still true.
+ *
+ * Minutes up to an hour, then hours up to a day, then days: a widget row has
+ * room for two characters and a unit, and "14m" answers the question "is this
+ * the thing I was just working on" as well as a timestamp would.
+ */
+const since = (ms: number) => {
+  const minutes = Math.max(0, Math.round((Date.now() - ms) / 60000));
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours}h`;
+  return `${Math.round(hours / 24)}d`;
+};
+
+/** A card's heading. Secondary tier, never white: the content is the point. */
 function Heading({ children }: { children: string }) {
   return (
-    <p className="mb-2 text-[11px] font-semibold tracking-wide text-[var(--text-tertiary)]">
+    <p className="text-[13px] font-semibold" style={{ color: LABEL.secondary }}>
       {children}
     </p>
   );
@@ -61,7 +108,20 @@ function Heading({ children }: { children: string }) {
 
 /** What a card says when it has nothing yet, or nothing at all. */
 function Quiet({ children }: { children: string }) {
-  return <p className="text-xs text-[var(--text-tertiary)]">{children}</p>;
+  return (
+    <p className="text-[13px]" style={{ color: LABEL.tertiary }}>
+      {children}
+    </p>
+  );
+}
+
+/** The material, as a component, so no card can drift from the recipe. */
+function Widget({ children, className = "" }: { children: ReactNode; className?: string }) {
+  return (
+    <div className={`flex flex-col ${className}`} style={MATERIAL}>
+      {children}
+    </div>
+  );
 }
 
 export function ClockCard() {
@@ -73,33 +133,48 @@ export function ClockCard() {
   }, []);
 
   return (
-    <div>
+    <Widget className="gap-0.5 px-6 pt-[22px] pb-6">
+      {/* The accent's only appearance in the whole panel. */}
+      <p className="text-[15px] font-semibold" style={{ color: "var(--accent)" }}>
+        {now.toLocaleDateString([], { weekday: "long" })}
+      </p>
       {/* `tabular-nums` so the digits do not shuffle sideways every minute —
           the one thing a wall clock must never do. */}
-      <p className="text-[40px] leading-none font-semibold tabular-nums text-[var(--text-primary)]">
-        {now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+      <p
+        className="text-[52px] leading-[1.04] font-semibold tracking-[-0.03em] tabular-nums"
+        style={{ color: LABEL.primary }}
+      >
+        {now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).replace(/\s?[AP]M$/i, "")}
       </p>
-      <p className="mt-1.5 text-sm text-[var(--text-secondary)]">
-        {now.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" })}
+      <p className="text-[15px]" style={{ color: LABEL.secondary }}>
+        {now.toLocaleDateString([], { day: "numeric", month: "long" })}
       </p>
-    </div>
+    </Widget>
   );
 }
 
 function Meter({ label, pct }: { label: string; pct: number | null }) {
   return (
-    <div className="flex items-center gap-2.5">
-      <span className="w-8 shrink-0 text-[11px] text-[var(--text-tertiary)]">{label}</span>
-      <span className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-white/10">
+    <div className="flex items-center gap-3.5">
+      <span className="w-[34px] shrink-0 text-[14px]" style={{ color: LABEL.secondary }}>
+        {label}
+      </span>
+      <span
+        className="relative h-1.5 min-w-0 flex-1 overflow-hidden rounded-full"
+        style={{ background: "rgb(235 235 245 / 0.16)" }}
+      >
         <span
-          className="block h-full rounded-full transition-[width]"
+          className="absolute inset-y-0 left-0 rounded-full transition-[width]"
           style={{ width: `${pct ?? 0}%`, background: meterColor(pct) }}
         />
       </span>
       {/* An unknown reading prints an em dash rather than 0: a meter that says
           zero while the probe is still coming up is a wrong answer, and "no
           answer yet" is a true one. */}
-      <span className="w-8 shrink-0 text-right text-[11px] tabular-nums text-[var(--text-secondary)]">
+      <span
+        className="w-10 shrink-0 text-right text-[15px] font-medium tabular-nums"
+        style={{ color: LABEL.primary }}
+      >
         {pct === null ? "—" : `${Math.round(pct)}%`}
       </span>
     </div>
@@ -125,9 +200,9 @@ export function SystemCard() {
   }, []);
 
   return (
-    <div>
+    <Widget className="gap-4 px-6 pt-5 pb-[22px]">
       <Heading>System</Heading>
-      <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-3.5">
         <Meter label="CPU" pct={stats?.cpu_pct ?? null} />
         <Meter label="RAM" pct={stats?.ram_pct ?? null} />
         <Meter label="SSD" pct={stats?.disk_pct ?? null} />
@@ -135,11 +210,11 @@ export function SystemCard() {
       {/* A missing SSID is not an error and not offline — it is Ethernet, or a
           radio that has not answered yet — so the row simply does not appear. */}
       {stats?.wifi_ssid && (
-        <p className="mt-2.5 truncate text-[11px] text-[var(--text-tertiary)]">
+        <p className="truncate text-[13px]" style={{ color: LABEL.tertiary }}>
           Wi-Fi · {stats.wifi_ssid}
         </p>
       )}
-    </div>
+    </Widget>
   );
 }
 
@@ -171,11 +246,12 @@ export function LaunchCard({ pins }: { pins: string[] }) {
 
   const tiles = useMemo(() => {
     if (!apps) return null;
-    const byTarget = new Map(apps.map((app) => [app.target.toLowerCase(), app]));
-    return pins.map((pin) => ({
-      path: pin,
-      entry: byTarget.get(pin.toLowerCase()) ?? null,
-    }));
+    // Keyed on `path`, the way the overlay's grid does it: a pin stores what
+    // the user pinned — for a Start Menu app that is the shortcut, not the
+    // executable it resolves to — so matching on `target` left every .lnk pin
+    // unresolved and showing its own path as its name.
+    const byPath = new Map(apps.map((app) => [app.path, app]));
+    return pins.map((pin) => ({ path: pin, entry: byPath.get(pin) ?? null }));
   }, [apps, pins]);
 
   const launch = (path: string) => {
@@ -184,14 +260,14 @@ export function LaunchCard({ pins }: { pins: string[] }) {
   };
 
   return (
-    <div>
+    <Widget className="gap-4 px-6 pt-5 pb-[22px]">
       <Heading>Launch</Heading>
       {tiles === null ? (
         <Quiet>Reading your apps…</Quiet>
       ) : tiles.length === 0 ? (
         <Quiet>Pin an app in Flux and it shows up here.</Quiet>
       ) : (
-        <div className="flex flex-wrap gap-1.5">
+        <div className="grid grid-cols-4 gap-4">
           {tiles.map((tile) => (
             <button
               key={tile.path}
@@ -201,14 +277,22 @@ export function LaunchCard({ pins }: { pins: string[] }) {
               title={tile.entry?.name ?? tile.path}
               aria-label={tile.entry?.name ?? tile.path}
               onClick={() => launch(tile.path)}
-              className="flex h-10 w-10 items-center justify-center rounded-lg bg-white/5 transition hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+              className="flex flex-col items-center gap-[7px] focus-visible:outline-none"
             >
-              <AppIcon name={tile.entry?.name ?? tile.path} icon={tile.entry?.icon ?? null} size={24} />
+              <span
+                className="flex h-[52px] w-[52px] items-center justify-center rounded-[15px] transition active:scale-95"
+                style={{ background: "linear-gradient(160deg, #3b3b40, #232327)" }}
+              >
+                <AppIcon name={tile.entry?.name ?? tile.path} icon={tile.entry?.icon ?? null} size={30} />
+              </span>
+              <span className="max-w-full truncate text-[11px]" style={{ color: LABEL.secondary }}>
+                {tile.entry?.name ?? tile.path}
+              </span>
             </button>
           ))}
         </div>
       )}
-    </div>
+    </Widget>
   );
 }
 
@@ -234,7 +318,7 @@ export function RecentCard() {
   }, []);
 
   return (
-    <div>
+    <Widget className="gap-3.5 px-6 pt-5 pb-2.5">
       <Heading>Recent</Heading>
       {files === null ? (
         <Quiet>Looking…</Quiet>
@@ -242,25 +326,45 @@ export function RecentCard() {
         <Quiet>Nothing opened recently.</Quiet>
       ) : (
         <div className="flex flex-col">
-          {files.map((file) => (
-            <button
-              key={file.path}
-              type="button"
-              title={file.path}
-              onClick={() =>
-                openPath(file.path).catch((e) => console.error("flux: widget open failed", e))
-              }
-              className="flex items-center gap-2 rounded-lg px-1 py-1 text-left transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-            >
-              <AppIcon name={file.name} icon={file.icon} size={18} />
-              <span className="min-w-0 flex-1 truncate text-xs text-[var(--text-secondary)]">
-                {file.name}
-              </span>
-            </button>
+          {files.map((file, index) => (
+            <div key={file.path} className="flex flex-col">
+              {/* The separator starts past the icon rather than spanning the
+                  card, which is what makes a list read as one block of rows
+                  instead of a stack of cells. It sits between rows only. */}
+              {index > 0 && (
+                <span
+                  aria-hidden="true"
+                  className="ml-[43px] h-px"
+                  style={{ background: "rgb(84 84 88 / 0.36)" }}
+                />
+              )}
+              <button
+                type="button"
+                title={file.path}
+                onClick={() =>
+                  openPath(file.path).catch((e) => console.error("flux: widget open failed", e))
+                }
+                className="flex items-center gap-[13px] py-3 text-left focus-visible:outline-none"
+              >
+                <AppIcon name={file.name} icon={file.icon} size={30} />
+                <span
+                  className="min-w-0 flex-1 truncate text-[15px]"
+                  style={{ color: LABEL.primary }}
+                >
+                  {file.name}
+                </span>
+                <span
+                  className="shrink-0 text-[13px] tabular-nums"
+                  style={{ color: LABEL.tertiary }}
+                >
+                  {since(file.last_used_ms)}
+                </span>
+              </button>
+            </div>
           ))}
         </div>
       )}
-    </div>
+    </Widget>
   );
 }
 
@@ -270,22 +374,37 @@ export function RecentCard() {
  * The full table has 28 entries that differ in ways a 300px card cannot show —
  * "light drizzle" and "moderate drizzle" are the same picture — so they collapse
  * to what changes what you would do: is it wet, is it frozen, is it violent.
+ *
+ * Each state carries a stroke-drawn icon rather than a glyph, so it scales and
+ * recolours with the rest of the card.
  */
-const SKY: Array<[number[], string, string]> = [
-  [[0, 1], "☀", "Clear"],
-  [[2], "⛅", "Partly cloudy"],
-  [[3], "☁", "Cloudy"],
-  [[45, 48], "🌫", "Fog"],
-  [[51, 53, 55, 56, 57], "🌦", "Drizzle"],
-  [[61, 63, 65, 66, 67, 80, 81, 82], "🌧", "Rain"],
-  [[71, 73, 75, 77, 85, 86], "🌨", "Snow"],
-  [[95, 96, 99], "⛈", "Storm"],
+const SKY: Array<{ codes: number[]; text: string; path: string }> = [
+  {
+    codes: [0, 1],
+    text: "Clear",
+    path: "M12 3.2v2M12 19v1.8M4.6 12H2.8M21.2 12h-1.8M6.5 6.5 5.2 5.2M18.8 18.8l-1.3-1.3M17.5 6.5l1.3-1.3M5.2 18.8l1.3-1.3",
+  },
+  { codes: [2], text: "Partly cloudy", path: "M8 15.5a3.5 3.5 0 0 1 .3-7 5 5 0 0 1 9.4 1.6 3.2 3.2 0 0 1-.2 5.4" },
+  { codes: [3], text: "Cloudy", path: "M7 18a4 4 0 0 1 .4-8 5.5 5.5 0 0 1 10.5 1.6A3.5 3.5 0 0 1 17.5 18Z" },
+  { codes: [45, 48], text: "Fog", path: "M4 10h16M4 14h16M6 18h12" },
+  { codes: [51, 53, 55, 56, 57], text: "Drizzle", path: "M7 15a4 4 0 0 1 .4-8 5.5 5.5 0 0 1 10.5 1.6A3.5 3.5 0 0 1 17.5 15M9 18v1.5M15 18v1.5" },
+  {
+    codes: [61, 63, 65, 66, 67, 80, 81, 82],
+    text: "Rain",
+    path: "M7 14a4 4 0 0 1 .4-8 5.5 5.5 0 0 1 10.5 1.6A3.5 3.5 0 0 1 17.5 14M8.5 17l-1 3M12 17l-1 3M15.5 17l-1 3",
+  },
+  {
+    codes: [71, 73, 75, 77, 85, 86],
+    text: "Snow",
+    path: "M7 14a4 4 0 0 1 .4-8 5.5 5.5 0 0 1 10.5 1.6A3.5 3.5 0 0 1 17.5 14M9 18v.01M12 19.5v.01M15 18v.01",
+  },
+  { codes: [95, 96, 99], text: "Storm", path: "M7 14a4 4 0 0 1 .4-8 5.5 5.5 0 0 1 10.5 1.6A3.5 3.5 0 0 1 17.5 14M13 16l-3 4h4l-3 4" },
 ];
 
 const sky = (code: number | null) => {
-  if (code === null) return { glyph: "·", text: "—" };
-  const hit = SKY.find(([codes]) => codes.includes(code));
-  return hit ? { glyph: hit[1], text: hit[2] } : { glyph: "·", text: "Unsettled" };
+  if (code === null) return { text: "—", path: "M4 12h16" };
+  const hit = SKY.find((state) => state.codes.includes(code));
+  return hit ? { text: hit.text, path: hit.path } : { text: "Unsettled", path: "M4 12h16" };
 };
 
 interface Weather {
@@ -358,38 +477,59 @@ export function WeatherCard({ place }: { place: string }) {
 
   if (!place.trim()) {
     return (
-      <div>
+      <Widget className="gap-2 px-6 py-5">
         <Heading>Weather</Heading>
         <Quiet>Set a location in Settings.</Quiet>
-      </div>
+      </Widget>
     );
   }
 
   const state = sky(weather?.code ?? null);
 
   return (
-    <div>
-      <Heading>Weather</Heading>
+    <Widget className="gap-2 px-6 py-5">
       {!weather ? (
-        <Quiet>{error ?? "Checking the sky…"}</Quiet>
+        <>
+          <Heading>Weather</Heading>
+          <Quiet>{error ?? "Checking the sky…"}</Quiet>
+        </>
       ) : (
-        <div className="flex items-center gap-3">
-          <span aria-hidden="true" className="text-2xl leading-none">
-            {state.glyph}
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="text-lg leading-tight font-semibold tabular-nums text-[var(--text-primary)]">
+        <div className="flex items-center gap-4">
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="rgb(235 235 245 / 0.85)"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="h-[34px] w-[34px] shrink-0"
+          >
+            {weather.code <= 1 && <circle cx="12" cy="12" r="4.2" />}
+            <path d={state.path} />
+          </svg>
+
+          <div className="flex min-w-0 flex-1 flex-col gap-px">
+            <p
+              className="text-[30px] font-semibold tracking-[-0.02em] tabular-nums"
+              style={{ color: LABEL.primary }}
+            >
               {Math.round(weather.tempC)}°
             </p>
-            <p className="truncate text-[11px] text-[var(--text-tertiary)]">
+            <p className="truncate text-[14px]" style={{ color: LABEL.secondary }}>
               {state.text} · {weather.place}
             </p>
           </div>
-          <p className="shrink-0 text-[11px] tabular-nums text-[var(--text-secondary)]">
-            {Math.round(weather.highC)}° / {Math.round(weather.lowC)}°
-          </p>
+
+          <div
+            className="flex shrink-0 flex-col items-end gap-[3px] text-[14px] tabular-nums"
+            style={{ color: LABEL.secondary }}
+          >
+            <span>H {Math.round(weather.highC)}°</span>
+            <span>L {Math.round(weather.lowC)}°</span>
+          </div>
         </div>
       )}
-    </div>
+    </Widget>
   );
 }

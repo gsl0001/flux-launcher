@@ -19,15 +19,12 @@ pub const LABEL: &str = "widgets";
 /// Panel width, in logical pixels. Fixed: the cards are designed to one column
 /// width, and a resizable widget panel is a window, which is the thing this is
 /// deliberately not.
-const WIDTH: f64 = 300.0;
+const WIDTH: f64 = 360.0;
 
 /// Opening height. The panel measures its own content once the cards have
 /// rendered and asks for the height it actually needs — how many cards are on
 /// is a config question, and Rust would have to duplicate the layout to guess.
 const HEIGHT: f64 = 260.0;
-
-/// How far the panel sits from the top-right corner of the work area.
-const MARGIN: f64 = 24.0;
 
 /// Opens the widget layer, or brings the existing one back if it is already up.
 ///
@@ -45,7 +42,11 @@ pub fn open(app: &AppHandle) -> Result<(), String> {
     let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html?view=widgets".into()))
         .title("Flux widgets")
         .inner_size(WIDTH, HEIGHT)
-        .resizable(false)
+        // Resizable, even though nothing offers a handle: the window has no
+        // decorations, so there is no edge to drag — but a window created
+        // non-resizable refuses the programmatic sizing the panel does when it
+        // measures itself, and every card below the first stayed clipped.
+        .resizable(true)
         .decorations(false)
         .transparent(true)
         .shadow(false)
@@ -59,22 +60,23 @@ pub fn open(app: &AppHandle) -> Result<(), String> {
         .build()
         .map_err(|e| format!("could not create the widget window: {e}"))?;
 
-    // Where the user left it, or top-right of the work area the first time.
-    // A failure here is not worth refusing the window over: the panel simply
-    // opens wherever Windows put it, which is still usable.
+    // Where the user left it. Physical pixels, not logical: this webview lays
+    // out at a different scale than the window manager reports — measured at
+    // 1.22x on the machine this was built on — so a logical round trip loses
+    // that factor and the panel drifts and clips. Physical is the one unit both
+    // sides agree on, so the panel sizes, places and reports itself in it.
+    //
+    // With nothing saved the panel places itself on first paint (see
+    // `Widgets.tsx`), because only it knows how tall it has become.
     let saved = config::config_path(app)
         .and_then(|path| config::load(&path))
         .ok()
         .and_then(|cfg| cfg.widget_x.zip(cfg.widget_y));
 
-    let placed = match saved {
-        Some((x, y)) => window
-            .set_position(tauri::LogicalPosition::new(x, y))
-            .map_err(|e| e.to_string()),
-        None => park_top_right(&window),
-    };
-    if let Err(e) = placed {
-        eprintln!("flux: could not place the widget panel ({e}); leaving it where it landed");
+    if let Some((x, y)) = saved {
+        if let Err(e) = window.set_position(tauri::PhysicalPosition::new(x, y)) {
+            eprintln!("flux: could not place the widget panel ({e}); leaving it where it landed");
+        }
     }
 
     window.show().map_err(|e| e.to_string())
@@ -88,24 +90,6 @@ pub fn close(app: &AppHandle) {
             eprintln!("flux: could not close the widget panel: {e}");
         }
     }
-}
-
-/// Places the panel against the top-right corner of the monitor it opened on.
-fn park_top_right(window: &tauri::WebviewWindow) -> Result<(), String> {
-    let monitor = window
-        .current_monitor()
-        .map_err(|e| e.to_string())?
-        .ok_or("no monitor")?;
-    let scale = monitor.scale_factor();
-    let area = monitor.size().to_logical::<f64>(scale);
-    let origin = monitor.position().to_logical::<f64>(scale);
-
-    window
-        .set_position(tauri::LogicalPosition::new(
-            origin.x + area.width - WIDTH - MARGIN,
-            origin.y + MARGIN,
-        ))
-        .map_err(|e| e.to_string())
 }
 
 /// Remembers where the panel was dragged to.
