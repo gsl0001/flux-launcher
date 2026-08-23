@@ -3,6 +3,7 @@ mod apps;
 mod config;
 mod packaged;
 mod recent;
+mod gpu;
 mod stats;
 mod thumbs;
 mod usage;
@@ -420,6 +421,7 @@ pub fn run() {
             widgets::set_pin,
             widgets::set_launch_columns,
             widgets::set_launch_vertical,
+            widgets::set_widget_theme,
             widgets::sync_widgets,
             widgets::open_widget_settings,
             set_hotkey,

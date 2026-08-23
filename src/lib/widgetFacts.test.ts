@@ -2,12 +2,14 @@ import { describe, expect, it } from "vitest";
 import {
   folderOf,
   formatGb,
+  formatRate,
   formatSpan,
   hourLabel,
   exeName,
   isRunning,
   tileSize,
   monthGrid,
+  parentPath,
   sameDay,
   splitTime,
 } from "./widgetFacts";
@@ -286,11 +288,60 @@ describe("tileSize", () => {
     expect(across(4)).toBe(60);
   });
 
+  it("stops shrinking at the floor, and leaves the overflow to the caller", () => {
+    // Fifteen across a 360px card would be 14px each. The floor holds them at
+    // a size worth aiming at; the strip is expected to widen instead.
+    expect(tileSize(15, 328, 8, 60, 34)).toBe(34);
+    expect(tileSize(15, 328, 8, 60, 34) * 15 + 8 * 14).toBeGreaterThan(328);
+  });
+
   it("stays a whole positive number whatever it is asked", () => {
     expect(across(0)).toBe(60);
     expect(across(-2)).toBe(60);
     expect(tileSize(40, 328, 8, 60)).toBeGreaterThan(0);
     expect(Number.isInteger(across(7))).toBe(true);
+  });
+});
+
+describe("formatRate", () => {
+  it("reads in kilobytes up to a megabyte", () => {
+    expect(formatRate(1024)).toBe("1 KB/s");
+    expect(formatRate(480 * 1024)).toBe("480 KB/s");
+  });
+
+  it("reads in megabytes past that", () => {
+    expect(formatRate(1024 * 1024)).toBe("1.0 MB/s");
+    expect(formatRate(2.4 * 1024 * 1024)).toBe("2.4 MB/s");
+  });
+
+  it("drops the decimal once the number is big enough not to care", () => {
+    expect(formatRate(140 * 1024 * 1024)).toBe("140 MB/s");
+  });
+
+  it("calls a trickle nothing", () => {
+    expect(formatRate(0)).toBe("0 KB/s");
+    expect(formatRate(400)).toBe("0 KB/s");
+  });
+
+  it("says nothing rather than NaN", () => {
+    expect(formatRate(Number.NaN)).toBe("0 KB/s");
+    expect(formatRate(-5)).toBe("0 KB/s");
+  });
+});
+
+describe("parentPath", () => {
+  it("hands back the folder, spelled as it was given", () => {
+    expect(parentPath("C:\\Users\\me\\Downloads\\invoice.pdf")).toBe("C:\\Users\\me\\Downloads");
+    expect(parentPath("C:/Users/me/Documents/notes.md")).toBe("C:/Users/me/Documents");
+  });
+
+  it("keeps a mixed path exactly as it found it", () => {
+    expect(parentPath("C:\\Users/me\\Docs\\a.txt")).toBe("C:\\Users/me\\Docs");
+  });
+
+  it("has nothing to hand back for a bare name", () => {
+    expect(parentPath("readme.txt")).toBe("");
+    expect(parentPath("")).toBe("");
   });
 });
 

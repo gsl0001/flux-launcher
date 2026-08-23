@@ -17,10 +17,10 @@ const OPACITY_MIN: f32 = 0.5;
 const OPACITY_MAX: f32 = 1.0;
 
 /// The range the launch strip's row length offers, enforced here as well as
-/// there. Below three a "row" is barely a row; above eight the tiles are
-/// smaller than the icons inside them.
+/// there. Below three a "row" is barely a row; above fifteen a strip is wider
+/// than most of the screen it is meant to sit on the edge of.
 const COLUMNS_MIN: usize = 3;
-const COLUMNS_MAX: usize = 8;
+const COLUMNS_MAX: usize = 15;
 
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(default)]
@@ -59,6 +59,10 @@ pub struct FluxConfig {
     /// is skipped rather than rejected, so a config from a newer build loses a
     /// card instead of failing to load.
     pub widget_cards: Vec<String>,
+    /// How the widgets are dressed: "slate" | "glass" | "carbon" | "paper".
+    /// Unknown values resolve to slate in the frontend, which is what every
+    /// install looked like before the setting existed.
+    pub widget_theme: String,
     /// Whether the launch strip runs down the screen instead of across it.
     /// The count below then means tiles per column rather than per row — the
     /// strip is the same strip, turned.
@@ -99,6 +103,7 @@ impl Default for FluxConfig {
             widget_scale: BTreeMap::new(),
             // Clock and meters: the two that need no setup and no network.
             widget_cards: vec!["clock".into(), "system".into()],
+            widget_theme: "slate".into(),
             launch_vertical: false,
             launch_columns: 5,
             weather_place: String::new(),
@@ -241,7 +246,12 @@ pub fn get_config(app: AppHandle) -> Result<FluxConfig, String> {
 
 #[tauri::command]
 pub fn set_config(app: AppHandle, cfg: FluxConfig) -> Result<(), String> {
-    save(&config_path(&app)?, &cfg)
+    save(&config_path(&app)?, &cfg)?;
+    // Settings is a different window from the widgets, and they read the config
+    // once when they open. Without this, changing the theme there would restyle
+    // nothing until the next restart.
+    crate::widgets::announce_change(&app);
+    Ok(())
 }
 
 #[cfg(test)]
@@ -273,6 +283,7 @@ mod tests {
             widget_pos: BTreeMap::from([("clock".to_string(), [120.0, 80.0])]),
             widget_scale: BTreeMap::from([("clock".to_string(), 1.25)]),
             widget_cards: vec!["clock".into(), "weather".into()],
+            widget_theme: "paper".into(),
             launch_vertical: true,
             launch_columns: 6,
             weather_place: "Vancouver".into(),

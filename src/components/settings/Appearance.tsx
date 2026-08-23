@@ -1,3 +1,9 @@
+import {
+  WIDGET_THEMES,
+  WIDGET_THEME_HINTS,
+  WIDGET_THEME_LABELS,
+  resolveWidgetTheme,
+} from "../../lib/widgetTheme";
 import Card from "../Card";
 import MotionPreview from "./MotionPreview";
 import { AccentSwatches, MotionPicker, OptionButton } from "../AppearancePickers";
@@ -54,6 +60,7 @@ export function Appearance({ config, update }: SectionProps) {
   const surface = resolveSurface(config.surface);
   const layout = resolveLayout(config.layout);
   const motionName = resolveMotionName(config.motion);
+  const widgetTheme = resolveWidgetTheme(config.widget_theme);
 
   const dimMin = surface === "minimal" ? MINIMAL_OPACITY_MIN : OPACITY.min;
   // A stored value below the floor would otherwise leave the thumb pinned at a
@@ -78,6 +85,28 @@ export function Appearance({ config, update }: SectionProps) {
                 hint={LAYOUT_HINTS[id]}
                 active={layout === id}
                 onClick={() => void update({ layout: id })}
+              />
+            ))}
+          </div>
+        </Card>
+
+        {/* The desktop widgets are dressed separately from the overlay: they
+            sit on the wallpaper rather than over it, so what reads well there
+            is a different question. One switch covers every card — see
+            `widgetTheme.ts`. */}
+        <Card title="Widget theme">
+          <div
+            role="group"
+            aria-label="Widget theme"
+            className="grid grid-cols-2 gap-2 sm:grid-cols-4"
+          >
+            {WIDGET_THEMES.map((id) => (
+              <OptionButton
+                key={id}
+                label={WIDGET_THEME_LABELS[id]}
+                hint={WIDGET_THEME_HINTS[id]}
+                active={widgetTheme === id}
+                onClick={() => void update({ widget_theme: id })}
               />
             ))}
           </div>

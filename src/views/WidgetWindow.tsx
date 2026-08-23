@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { currentMonitor, getCurrentWindow } from "@tauri-apps/api/window";
+import { listen } from "@tauri-apps/api/event";
 import { PhysicalSize } from "@tauri-apps/api/dpi";
 
 import { ClockCard, LaunchCard, RecentCard, SystemCard, WeatherCard } from "../components/WidgetCards";
+import { resolveWidgetTheme } from "../lib/widgetTheme";
 import {
+  WIDGETS_CHANGED_EVENT,
   getConfig,
   openWidgetSettings,
   setWidgetPosition,
@@ -92,6 +95,31 @@ export function WidgetWindow() {
     );
     return () => {
       live = false;
+    };
+  }, []);
+
+  // Settings, the pin picker and the row stepper all write the same file from
+  // other windows, and a widget reads it only when it opens. Rust says so when
+  // it happens, and the card re-reads — which is what makes a theme change
+  // reach a widget that is already on the desktop.
+  useEffect(() => {
+    let live = true;
+    const reread = () =>
+      getConfig().then(
+        (next) => live && setConfig(next),
+        (e) => console.error("flux: widget config re-read failed", e),
+      );
+
+    let stop: (() => void) | undefined;
+    // Outside Tauri there is no event bus, and the card simply keeps whatever
+    // it first loaded.
+    listen(WIDGETS_CHANGED_EVENT, reread)
+      .then((off) => (live ? (stop = off) : off()))
+      .catch((e) => console.error("flux: widget change listener failed", e));
+
+    return () => {
+      live = false;
+      stop?.();
     };
   }, []);
 
@@ -283,6 +311,9 @@ export function WidgetWindow() {
         openWidgetSettings().catch((err) => console.error("flux: settings failed", err));
       }}
       ref={card}
+      // Every card's colours are custom properties; this is what decides which
+      // set they resolve to. One attribute, and the whole layer is redressed.
+      data-widget-theme={resolveWidgetTheme(config?.widget_theme)}
       className="group relative flex cursor-pointer flex-col"
       // A transform rather than a width: one number carries the whole card,
       // including the things a width alone would leave at their old size — the

@@ -36,6 +36,8 @@ export interface FluxConfig {
   widget_scale: Record<string, number>;
   /** Which widget cards are drawn. Order on screen is the panel's, not this. */
   widget_cards: string[];
+  /** How the widgets are dressed; resolved through `resolveWidgetTheme`. */
+  widget_theme: string;
   /** Whether the launch strip runs down rather than across; the count below
    *  then means tiles per column. */
   launch_vertical: boolean;
@@ -85,6 +87,13 @@ export interface Stats {
   disk_total_gb: number;
   /** Seconds since boot; formatted at the call site. */
   uptime_s: number;
+  /** How busy the graphics adapter is, or `null` on a machine that publishes
+   *  no counter for it — which is a different thing from idle, and drawn as
+   *  no row rather than as a zero. */
+  gpu_pct: number | null;
+  /** Bytes per second across every interface since the previous poll. */
+  net_down_bps: number;
+  net_up_bps: number;
 }
 
 export interface AudioState {
@@ -193,6 +202,13 @@ export const setPin = (path: string, pinned: boolean) =>
  *  for the same reason `setPin` does. */
 export const setLaunchColumns = (columns: number) =>
   invoke<void>("set_launch_columns", { columns });
+
+/** Dresses every widget. One value, every card. */
+export const setWidgetTheme = (theme: string) => invoke<void>("set_widget_theme", { theme });
+
+/** Broadcast by Rust whenever something a widget draws from has changed on
+ *  disk. Must match `WIDGETS_CHANGED_EVENT` in `widgets.rs`. */
+export const WIDGETS_CHANGED_EVENT = "flux:widgets-changed";
 
 /** Turns the launch strip on its side. */
 export const setLaunchVertical = (vertical: boolean) =>

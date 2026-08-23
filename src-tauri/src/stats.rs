@@ -1,8 +1,11 @@
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use sysinfo::{DiskRefreshKind, Disks, MemoryRefreshKind, System};
+use std::time::Instant;
+use sysinfo::{DiskRefreshKind, Disks, MemoryRefreshKind, Networks, System};
 use tauri::State;
+
+use crate::gpu::Gpu;
 
 #[derive(Serialize, Clone, Debug)]
 pub struct Stats {
@@ -25,6 +28,16 @@ pub struct Stats {
     /// Seconds since boot. Formatted by the caller — how coarse it should be
     /// depends on how much room there is to print it.
     pub uptime_s: u64,
+    /// How busy the graphics adapter is, or `None` on a machine that publishes
+    /// no counter for it — a virtual machine, a remote session, a driver that
+    /// does not register one. `None` means "no answer", and the card draws no
+    /// GPU row rather than a zero that would read as "idle".
+    pub gpu_pct: Option<f32>,
+    /// Bytes per second across every interface, since the previous poll. A
+    /// rate rather than a total: what a widget can say about a network is
+    /// whether anything is moving through it right now.
+    pub net_down_bps: f64,
+    pub net_up_bps: f64,
 }
 
 /// Bytes as the unit a storage figure is read in.
@@ -40,6 +53,16 @@ fn gib(bytes: u64) -> f32 {
 pub struct Monitor {
     system: System,
     disks: Disks,
+    networks: Networks,
+    /// When the last poll happened, which is what turns the byte counts below
+    /// into a rate. Measured rather than assumed from the poll interval: a
+    /// widget that has been asleep, or a machine that has been busy, does not
+    /// call this every two seconds on the dot.
+    last: Option<Instant>,
+    /// `None` when this machine publishes no GPU counter. Opened once, because
+    /// a PDH query is a subscription and re-opening it each poll would throw
+    /// away the baseline every reading is measured against.
+    gpu: Option<Gpu>,
 }
 
 impl Monitor {
@@ -49,6 +72,9 @@ impl Monitor {
             // baseline and so reads 0%, every poll after it is real.
             system: System::new(),
             disks: Disks::new(),
+            networks: Networks::new_with_refreshed_list(),
+            last: None,
+            gpu: Gpu::new(),
         }
     }
 }
@@ -156,6 +182,24 @@ fn sample(monitor: &mut Monitor, wifi_ssid: Option<String>) -> Stats {
 
     let (disk_pct, disk_free_gb, disk_total_gb) = disk_usage(&monitor.disks, &system_drive());
 
+    // Networks report bytes since the previous refresh, so the rate needs the
+    // gap between the two. The first poll has no previous refresh to measure
+    // against and reports nothing moving, exactly as the first CPU reading does.
+    monitor.networks.refresh(true);
+    let now = Instant::now();
+    let elapsed = monitor.last.replace(now).map(|then| now - then);
+    let (net_down_bps, net_up_bps) = match elapsed {
+        Some(gap) if gap.as_secs_f64() > 0.0 => {
+            let seconds = gap.as_secs_f64();
+            let down: u64 = monitor.networks.values().map(|n| n.received()).sum();
+            let up: u64 = monitor.networks.values().map(|n| n.transmitted()).sum();
+            (down as f64 / seconds, up as f64 / seconds)
+        }
+        _ => (0.0, 0.0),
+    };
+
+    let gpu_pct = monitor.gpu.as_mut().and_then(Gpu::read);
+
     Stats {
         cpu_pct: monitor.system.global_cpu_usage(),
         ram_pct: used_pct(monitor.system.used_memory(), monitor.system.total_memory()),
@@ -168,6 +212,9 @@ fn sample(monitor: &mut Monitor, wifi_ssid: Option<String>) -> Stats {
         // Not part of the refresh above: sysinfo reads it from the OS on every
         // call rather than from the `System` it keeps.
         uptime_s: System::uptime(),
+        gpu_pct,
+        net_down_bps,
+        net_up_bps,
     }
 }
 

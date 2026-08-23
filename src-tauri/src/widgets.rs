@@ -12,7 +12,7 @@
 //! a widget's clothes. So each card is its own window, labelled `widget-<card>`,
 //! carrying its own saved position.
 
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 use crate::config;
 
@@ -32,6 +32,34 @@ const HEIGHT: f64 = 200.0;
 /// much air is left between two of them. Logical pixels, scaled at use.
 const MARGIN: f64 = 24.0;
 const GAP: f64 = 14.0;
+
+/// Broadcast whenever something a widget draws from has changed on disk.
+///
+/// Must match the name `WidgetWindow` listens for.
+pub const WIDGETS_CHANGED_EVENT: &str = "flux:widgets-changed";
+
+/// Tells every widget to re-read the config.
+///
+/// A widget reads the config when its window opens and never again, which is
+/// fine for a window nobody else writes behind — but Settings, the strip's own
+/// pin picker and the row stepper all write to the same file from elsewhere. A
+/// broadcast is cheaper than a watcher and lands in the same tick as the save.
+pub fn announce_change(app: &AppHandle) {
+    if let Err(e) = app.emit(WIDGETS_CHANGED_EVENT, ()) {
+        eprintln!("flux: could not tell the widgets the config changed: {e}");
+    }
+}
+
+/// How the widgets are dressed. One value, every card — see `widgetTheme.ts`.
+#[tauri::command]
+pub fn set_widget_theme(app: AppHandle, theme: String) -> Result<(), String> {
+    let path = config::config_path(&app)?;
+    let mut cfg = config::load(&path)?;
+    cfg.widget_theme = theme;
+    config::save(&path, &cfg)?;
+    announce_change(&app);
+    Ok(())
+}
 
 /// The label a card's window carries.
 fn label_for(card: &str) -> String {
@@ -77,6 +105,36 @@ pub fn sync(app: &AppHandle) -> Result<(), String> {
     }
 
     Ok(())
+}
+
+/// Where a card was left, but only if that spot still exists.
+///
+/// A saved position can outlive the screen it was saved on. Unplug a monitor,
+/// change one's scaling, or move it in Display Settings, and the coordinates
+/// that were over glass yesterday are over nothing today — physical screen
+/// space is not contiguous when two monitors run at different scale factors,
+/// so there are real holes between them. Windows will not leave a window in
+/// one: it drags it back onto a screen, and the card turns up somewhere its
+/// owner never put it, looking like it moved on its own.
+///
+/// Treating a stale spot as no spot puts the card back in the column instead,
+/// which is at least somewhere the user can find it.
+fn placed_at(window: &tauri::WebviewWindow, cfg: &config::FluxConfig, card: &str) -> Option<[f64; 2]> {
+    let [x, y] = cfg.widget_pos.get(card).copied()?;
+
+    // A monitor list we cannot read is not evidence the spot is bad.
+    let Ok(monitors) = window.available_monitors() else {
+        return Some([x, y]);
+    };
+
+    let lands_on_a_screen = monitors.iter().any(|monitor| {
+        let corner = monitor.position();
+        let size = monitor.size();
+        let (left, top) = (f64::from(corner.x), f64::from(corner.y));
+        x >= left && x < left + f64::from(size.width) && y >= top && y < top + f64::from(size.height)
+    });
+
+    lands_on_a_screen.then_some([x, y])
 }
 
 /// One card, in one window.
@@ -135,10 +193,16 @@ fn open_card(
     // A card that has never been moved is placed by `reflow`, once it has
     // measured itself — only the card knows how tall it has become, and a
     // column of guesses is a column that overlaps.
-    if let Some([x, y]) = cfg.widget_pos.get(card).copied() {
-        if let Err(e) = window.set_position(tauri::PhysicalPosition::new(x, y)) {
-            eprintln!("flux: could not place the {card} widget ({e}); leaving it where it landed");
+    match placed_at(&window, cfg, card) {
+        Some([x, y]) => {
+            if let Err(e) = window.set_position(tauri::PhysicalPosition::new(x, y)) {
+                eprintln!("flux: could not place the {card} widget ({e}); leaving it where it landed");
+            }
         }
+        None if cfg.widget_pos.contains_key(card) => {
+            eprintln!("flux: the {card} widget's saved spot is off every screen; stacking it instead");
+        }
+        None => {}
     }
 
     // Every resize re-flows the unplaced ones. The cards settle a beat after
@@ -166,12 +230,15 @@ fn reflow(app: &AppHandle) {
 
     let mut y: Option<f64> = None;
     for card in &cfg.widget_cards {
-        if cfg.widget_pos.contains_key(card) {
-            continue;
-        }
         let Some(window) = app.get_webview_window(&label_for(card)) else {
             continue;
         };
+        // A card the user has placed keeps its spot and is not part of the
+        // column — unless that spot no longer lands on a screen, in which case
+        // it is treated as unplaced, exactly as it is when the window opens.
+        if placed_at(&window, &cfg, card).is_some() {
+            continue;
+        }
         let (Ok(monitor), Ok(size)) = (window.current_monitor(), window.outer_size()) else {
             continue;
         };
@@ -201,7 +268,9 @@ pub fn set_widget_position(app: AppHandle, card: String, x: f64, y: f64) -> Resu
     let path = config::config_path(&app)?;
     let mut cfg = config::load(&path)?;
     cfg.widget_pos.insert(card, [x, y]);
-    config::save(&path, &cfg)
+    config::save(&path, &cfg)?;
+    announce_change(&app);
+    Ok(())
 }
 
 /// Remembers how big a card was pulled.
@@ -214,7 +283,9 @@ pub fn set_widget_scale(app: AppHandle, card: String, scale: f64) -> Result<(), 
     let path = config::config_path(&app)?;
     let mut cfg = config::load(&path)?;
     cfg.widget_scale.insert(card, scale);
-    config::save(&path, &cfg)
+    config::save(&path, &cfg)?;
+    announce_change(&app);
+    Ok(())
 }
 
 /// Pins an app, or unpins one.
@@ -238,7 +309,9 @@ pub fn set_pin(app: AppHandle, path: String, pinned: bool) -> Result<(), String>
         _ => return Ok(()),
     }
 
-    config::save(&cfg_path, &cfg)
+    config::save(&cfg_path, &cfg)?;
+    announce_change(&app);
+    Ok(())
 }
 
 /// Sets how many tiles fit across the launch strip.
@@ -254,7 +327,9 @@ pub fn set_launch_columns(app: AppHandle, columns: usize) -> Result<(), String> 
     let path = config::config_path(&app)?;
     let mut cfg = config::load(&path)?;
     cfg.launch_columns = columns;
-    config::save(&path, &cfg)
+    config::save(&path, &cfg)?;
+    announce_change(&app);
+    Ok(())
 }
 
 /// Turns the launch strip on its side.
@@ -263,7 +338,9 @@ pub fn set_launch_vertical(app: AppHandle, vertical: bool) -> Result<(), String>
     let path = config::config_path(&app)?;
     let mut cfg = config::load(&path)?;
     cfg.launch_vertical = vertical;
-    config::save(&path, &cfg)
+    config::save(&path, &cfg)?;
+    announce_change(&app);
+    Ok(())
 }
 
 /// Turns the whole layer on or off.

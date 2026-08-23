@@ -43,6 +43,19 @@ export function formatGb(gb: number): string {
 const SEPARATOR = /[\\/]/;
 
 /**
+ * The folder a file sits in, as a path that can be opened.
+ *
+ * The separators are normalised only to find the last one — the slice comes off
+ * the original string, so the path handed back is spelled the way Windows gave
+ * it. A file with no folder in front of it has no parent, which is an empty
+ * string rather than a guess at the current directory.
+ */
+export function parentPath(path: string): string {
+  const cut = path.replace(new RegExp(SEPARATOR.source, "g"), "/").lastIndexOf("/");
+  return cut > 0 ? path.slice(0, cut) : "";
+}
+
+/**
  * The name of the folder a file sits in — not its path.
  *
  * A widget row has room for a word, and "Downloads" tells you which of the
@@ -220,14 +233,45 @@ export function isRunning(target: string, running: readonly string[]): boolean {
  * whole pixel — a fractional tile leaves a seam down one edge of a rounded
  * square at these sizes.
  *
- * Capped, because three tiles across a 360px card would otherwise be a hundred
- * pixels each: a launch strip is a strip, and a tile bigger than its own icon
- * has room for is just a large empty square. A row that does not fill the width
- * is the honest outcome of asking for very few.
+ * Capped at both ends. Three tiles across a 360px card would otherwise be a
+ * hundred pixels each — a launch strip is a strip, and a tile bigger than its
+ * own icon has room for is just a large empty square. Fifteen would be fourteen
+ * pixels each, which is smaller than the icon inside it; past the floor the
+ * caller is expected to give the strip more room rather than draw tiles nobody
+ * can hit. A row that does not fill the width is the honest outcome of asking
+ * for very few.
  */
-export function tileSize(columns: number, available: number, gap: number, max: number): number {
+export function tileSize(
+  columns: number,
+  available: number,
+  gap: number,
+  max: number,
+  min = 1,
+): number {
   const across = Math.max(1, Math.floor(columns));
   const each = (available - gap * (across - 1)) / across;
-  return Math.max(1, Math.min(max, Math.floor(each)));
+  return Math.max(min, Math.min(max, Math.floor(each)));
+}
+
+/**
+ * A network rate, in the unit that makes it readable.
+ *
+ * Kilobytes below a megabyte and megabytes above, both binary — the same 1024
+ * `formatGb` counts in, because two units in one card that disagree about what
+ * a kilo is would be worse than either choice on its own.
+ *
+ * Anything under a kilobyte a second reads as zero. A widget's answer here is
+ * "is anything moving", and four hundred bytes a second is a machine at rest
+ * talking to itself.
+ */
+export function formatRate(bytesPerSecond: number): string {
+  if (!Number.isFinite(bytesPerSecond) || bytesPerSecond < 1024) return "0 KB/s";
+
+  const kb = bytesPerSecond / 1024;
+  if (kb < 1024) return `${Math.round(kb)} KB/s`;
+
+  const mb = kb / 1024;
+  // One decimal up to a hundred, none past it — the same rule storage follows.
+  return mb >= 100 ? `${Math.round(mb)} MB/s` : `${mb.toFixed(1)} MB/s`;
 }
 
