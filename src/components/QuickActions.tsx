@@ -256,10 +256,39 @@ export function QuickActions() {
   return (
     // z-10 so the volume popover, which overhangs the top of this card, is not
     // painted under the panels above it: every Card is its own stacking context.
-    <Card title="Quick Actions" tone="quiet" className="relative z-10">
-      <div className="flex flex-col gap-2">
-        {/* Everyday first, power second — see the group comment above. */}
-        <div className="flex items-stretch gap-2">
+    <Card tone="quiet" className="relative z-10">
+      {/* One row with its name at the head of it, which is how the reference
+          draws this band: "Quick Actions", then eight unfilled glyph-and-word
+          buttons separated by hairlines. It used to be two rows of filled,
+          bordered tiles — the largest graphic in the overlay, for the controls
+          reached for least. */}
+      <div className="short:flex-wrap flex flex-wrap items-center gap-1">
+        <span className="flux-eyebrow-quiet mr-3 shrink-0 whitespace-nowrap">Quick Actions</span>
+
+        {POWER_SAFE.map((action) => (
+          <ActionTile
+            key={action.key}
+            label={action.label}
+            caption={action.label}
+            d={action.d}
+            onClick={(e) => onPower(action, e.currentTarget)}
+          />
+        ))}
+
+        {POWER_DESTRUCTIVE.map((action) => (
+          <ActionTile
+            key={action.key}
+            label={action.label}
+            caption={action.label}
+            d={action.d}
+            tone="danger"
+            onClick={(e) => onPower(action, e.currentTarget)}
+          />
+        ))}
+
+        <GroupRule />
+
+        <>
           {CAPTURE.map((action) => (
             <ActionTile
               key={action.key}
@@ -269,8 +298,6 @@ export function QuickActions() {
               onClick={(e) => onPower(action, e.currentTarget)}
             />
           ))}
-
-          <GroupRule />
 
           <ActionTile
             label={micLabel}
@@ -285,7 +312,7 @@ export function QuickActions() {
             onClick={() => void onMic()}
           />
 
-          <div data-flux-volume="" className="relative flex flex-1">
+          <div data-flux-volume="" className="relative flex">
             <ActionTile
               ref={volumeButton}
               label="Volume"
@@ -309,32 +336,7 @@ export function QuickActions() {
               )}
             </AnimatePresence>
           </div>
-        </div>
-
-        <div className="flex items-stretch gap-2">
-          {POWER_SAFE.map((action) => (
-            <ActionTile
-              key={action.key}
-              label={action.label}
-              caption={action.label}
-              d={action.d}
-              onClick={(e) => onPower(action, e.currentTarget)}
-            />
-          ))}
-
-          <GroupRule />
-
-          {POWER_DESTRUCTIVE.map((action) => (
-            <ActionTile
-              key={action.key}
-              label={action.label}
-              caption={action.label}
-              d={action.d}
-              tone="danger"
-              onClick={(e) => onPower(action, e.currentTarget)}
-            />
-          ))}
-        </div>
+        </>
       </div>
 
       <AnimatePresence>
@@ -361,7 +363,7 @@ export function QuickActions() {
 
 /** The hairline that says "the two on the right are a different kind of thing". */
 function GroupRule() {
-  return <div aria-hidden="true" className="my-1 w-px shrink-0 self-stretch bg-white/10" />;
+  return <div aria-hidden="true" className="mx-1 my-2 w-px shrink-0 self-stretch bg-white/10" />;
 }
 
 interface ActionTileProps {
@@ -405,12 +407,15 @@ function ActionTile({
       // apart from an icon that failed to load — so it is floored at the
       // tertiary tier and the border is left at full strength; the slash and
       // the cursor say "not now", not the invisibility.
-      className={`flex min-w-0 flex-1 flex-col items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-1 py-2 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0a0a0e] ${
+      // A glyph over a word, with no fill and no border: hover is the only box
+      // it ever draws. The disabled colour is still floored at the tertiary
+      // tier — a control you cannot read is worse than one you cannot press.
+      className={`flex shrink-0 flex-col items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0a0a0e] ${
         disabled
           ? "cursor-not-allowed text-[var(--text-tertiary)]"
           : tone === "normal"
-            ? "text-[var(--text-secondary)] hover:border-white/20 hover:bg-white/10 hover:text-[var(--text-primary)]"
-            : "danger-action"
+            ? "text-[var(--text-secondary)] hover:bg-white/10 hover:text-[var(--text-primary)]"
+            : "text-[var(--danger-text)] hover:bg-[var(--danger-soft)]"
       }`}
     >
       <svg
@@ -426,7 +431,7 @@ function ActionTile({
         <path d={d} />
         {slashed && <path d="M4 4 20 20" />}
       </svg>
-      <span aria-hidden="true" className="w-full truncate text-center text-[11px]">
+      <span aria-hidden="true" className="whitespace-nowrap text-center text-[11px]">
         {caption}
       </span>
     </button>
@@ -494,7 +499,7 @@ function VolumePopover({
           onChange={(e) => onChange(Number(e.target.value))}
           className="h-1 flex-1 cursor-pointer appearance-none rounded-full bg-white/15 accent-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--popover)]"
         />
-        <span className="w-8 shrink-0 text-right text-xs tabular-nums text-[var(--text-secondary)]">
+        <span className="w-8 shrink-0 text-right font-mono text-xs tabular-nums text-[var(--text-secondary)]">
           {level}
         </span>
         {/* A rotated square rather than a border-triangle, so it carries the

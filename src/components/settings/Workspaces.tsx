@@ -331,9 +331,9 @@ function WorkspaceCard({
               }`}
             >
               <AppIcon name={name} icon={app?.icon ?? null} size={20} />
-              <span className="min-w-0 flex-1 truncate text-sm text-[var(--text-primary)]">
+              <span className="flux-title min-w-0 flex-1 truncate text-sm text-[var(--text-primary)]">
                 {name}
-                {!app && <span className="ml-2 uppercase text-[var(--text-secondary)]" style={{ fontSize: "var(--text-badge)" }}>missing</span>}
+                {!app && <span className="ml-2 uppercase text-[var(--danger-text)]" style={{ fontSize: "var(--text-badge)" }}>missing</span>}
               </span>
               <button
                 type="button"

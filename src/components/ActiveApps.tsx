@@ -52,7 +52,7 @@ export function ActiveApps({ apps, onRefresh, onFocusSearch }: ActiveAppsProps) 
         apps.length > 0 && (
           <span
             style={{ fontSize: "var(--text-label)" }}
-            className="tabular-nums text-[var(--text-tertiary)]"
+            className="font-mono tabular-nums text-[var(--text-tertiary)]"
           >
             {apps.length}
           </span>
@@ -84,9 +84,12 @@ export function ActiveApps({ apps, onRefresh, onFocusSearch }: ActiveAppsProps) 
             className="flex h-10 min-w-0 max-w-[11rem] shrink-0 items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 text-left transition-colors hover:border-white/20 hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
           >
             <AppIcon name={app.title} icon={app.icon} size={20} />
+            {/* A window title is whatever the app decided to put in its title
+                bar — a sentence, a path, a document name — and it truncates in
+                an 11rem chip. Inter, where readability outranks flavour. */}
             <span
               style={{ fontSize: "var(--text-label)" }}
-              className="truncate text-[var(--text-secondary)]"
+              className="flux-title truncate text-[var(--text-secondary)]"
             >
               {app.title}
             </span>

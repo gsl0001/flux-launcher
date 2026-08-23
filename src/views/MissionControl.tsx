@@ -383,7 +383,7 @@ export function MissionControl({ onBack }: MissionControlProps) {
   return (
     <motion.div variants={section} className="flex h-full w-full flex-col gap-4 p-6">
       <header data-flux-surface="" className="flex items-center gap-4">
-        <h2 className="shrink-0 text-lg font-medium text-white/90">Mission Control</h2>
+        <h2 className="shrink-0 text-lg font-medium text-[var(--text-primary)]">Mission Control</h2>
 
         {/* A real field, with a caret and a placeholder, because the grid is
             typeable and nothing else on screen says so. It used to be a 10px
@@ -408,7 +408,7 @@ export function MissionControl({ onBack }: MissionControlProps) {
             placeholder="Type to filter windows"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            className="h-9 w-full rounded-lg border border-white/10 bg-black/25 pl-3 pr-8 text-sm text-white placeholder:text-white/30 focus-visible:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            className="h-9 w-full rounded-lg border border-white/10 bg-black/25 pl-3 pr-8 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus-visible:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
           />
           {query && (
             <button
@@ -421,14 +421,21 @@ export function MissionControl({ onBack }: MissionControlProps) {
                 inputRef.current?.focus();
               }}
               aria-label="Clear the filter"
-              className="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-white/40 transition hover:bg-white/10 hover:text-white/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+              className="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-[var(--text-tertiary)] transition hover:bg-white/10 hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
             >
               ×
             </button>
           )}
         </div>
 
-        <span role="status" aria-live="polite" className="shrink-0 text-xs text-white/40">
+        {/* A count of open windows is machine data, and this one changes on
+            every keystroke of the filter, so it takes the data face and
+            `tabular-nums` rather than reflowing the row as it counts down. */}
+        <span
+          role="status"
+          aria-live="polite"
+          className="shrink-0 font-mono text-xs tabular-nums text-[var(--text-tertiary)]"
+        >
           {shown.length} {shown.length === 1 ? "window" : "windows"}
         </span>
 
@@ -441,7 +448,7 @@ export function MissionControl({ onBack }: MissionControlProps) {
           // box as wide as a 4K screen is a worse target than a short one, and
           // the way out of the view belongs at the far edge where it has always
           // been.
-          className="ml-auto shrink-0 rounded-lg px-2 py-1 text-xs text-white/50 hover:text-white/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          className="ml-auto shrink-0 rounded-lg px-2 py-1 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
         >
           Back to launcher
         </button>
@@ -548,28 +555,31 @@ function EmptyState({ query }: { query: string }) {
           strokeWidth="1.25"
           strokeLinecap="round"
           strokeLinejoin="round"
-          className="mx-auto mb-3 h-8 w-8 text-white/25"
+          className="mx-auto mb-3 h-8 w-8 text-[var(--text-tertiary)]"
         >
           <rect x="3" y="4" width="18" height="16" rx="2" />
           <path d="M3 9h18" />
           {filtered && <path d="M9 13.5h6" />}
         </svg>
 
-        <h3 className="text-sm font-medium text-white/80">
+        {/* Secondary heading, primary query: the emphasis used to be /80 against
+            plain white, which the opaque tiers have no equivalent of, so the
+            contrast between the two tiers carries it instead. */}
+        <h3 className="text-sm font-medium text-[var(--text-secondary)]">
           {filtered ? (
             <>
               No window matches{" "}
               {/* The word they typed, given back to them: the difference between
                   "nothing matched" and "nothing matched *this*" is whether the
                   user knows a filter is on at all. */}
-              <span className="text-white">{query.trim()}</span>
+              <span className="font-mono text-[var(--text-primary)]">{query.trim()}</span>
             </>
           ) : (
             "Nothing is open yet"
           )}
         </h3>
 
-        <p className="mt-1.5 text-sm text-white/40">
+        <p className="mt-1.5 text-sm text-[var(--text-tertiary)]">
           {filtered
             ? "Press Esc to clear the filter and see every open window."
             : "Mission Control shows every open window. Open something, or head back to the launcher."}

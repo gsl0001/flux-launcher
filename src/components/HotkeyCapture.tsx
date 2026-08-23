@@ -220,20 +220,20 @@ export function HotkeyCapture({
           }}
           className={`flex h-10 min-w-[13rem] items-center justify-center rounded-xl border px-4 font-mono text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
             arming
-              ? "border-[var(--accent)] bg-[var(--accent-soft)] text-white/80"
-              : "border-white/10 bg-black/25 text-white/85 hover:border-white/25 hover:bg-black/40"
+              ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text-primary)]"
+              : "border-white/10 bg-black/25 text-[var(--text-primary)] hover:border-white/25 hover:bg-black/40"
           } ${busy ? "cursor-wait opacity-60" : ""}`}
         >
           {arming ? "Press a shortcut…" : formatHotkey(hotkey)}
         </button>
 
-        <span className="text-xs text-white/35">
+        <span className="text-xs text-[var(--text-secondary)]">
           {arming ? "Esc to cancel" : hint}
         </span>
       </div>
 
       {arming && taken && (
-        <p className="mt-2 text-xs text-white/40">
+        <p className="mt-2 text-xs text-[var(--text-tertiary)]">
           Nothing registering? Another app already owns that combination —
           Windows keeps it for them. Try one with a different key.
         </p>

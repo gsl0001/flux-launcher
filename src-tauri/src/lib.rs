@@ -6,6 +6,7 @@ mod recent;
 mod stats;
 mod thumbs;
 mod usage;
+mod widgets;
 mod windows_list;
 
 use std::sync::Mutex;
@@ -413,6 +414,8 @@ pub fn run() {
             thumbs::capture_window,
             usage::get_usage,
             usage::record_launch,
+            widgets::set_widgets,
+            widgets::set_widget_position,
             set_hotkey,
             get_hotkey_status
         ])
@@ -485,6 +488,15 @@ pub fn run() {
                         "flux: failed to register the {} shortcut {combo}: {e}",
                         slot.label()
                     ),
+                }
+            }
+
+            // The desktop layer comes up with the app when it is switched on, and
+            // a failure is logged rather than fatal: a widget panel that will not
+            // open must not cost the user their launcher.
+            if cfg.widgets {
+                if let Err(e) = widgets::open(app.handle()) {
+                    eprintln!("flux: could not open the desktop widgets: {e}");
                 }
             }
 

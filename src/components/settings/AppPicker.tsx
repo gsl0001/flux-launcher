@@ -72,7 +72,7 @@ export function AppPicker({
   };
 
   if (full) {
-    return <p className="text-xs text-white/45">{full}</p>;
+    return <p className="text-xs text-[var(--text-secondary)]">{full}</p>;
   }
 
   return (
@@ -86,13 +86,13 @@ export function AppPicker({
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={onKeyDown}
-        className="h-9 w-full rounded-lg border border-white/10 bg-black/25 px-3 text-sm text-white placeholder:text-white/30 focus-visible:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+        className="h-9 w-full rounded-lg border border-white/10 bg-black/25 px-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus-visible:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
       />
 
       {query.trim() && (
         <ul className="mt-2 overflow-hidden rounded-lg border border-white/10 bg-black/25">
           {results.length === 0 && (
-            <li className="px-3 py-2 text-xs text-white/35">No app matches that.</li>
+            <li className="px-3 py-2 text-xs text-[var(--text-secondary)]">No app matches that.</li>
           )}
           {results.map((app) => {
             const added = already.has(app.path);
@@ -108,8 +108,10 @@ export function AppPicker({
                   }`}
                 >
                   <AppIcon name={app.name} icon={app.icon} size={22} />
-                  <span className="min-w-0 flex-1 truncate text-sm text-white/85">{app.name}</span>
-                  <span className="shrink-0 text-xs text-white/35">
+                  <span className="flux-title min-w-0 flex-1 truncate text-sm text-[var(--text-primary)]">
+                    {app.name}
+                  </span>
+                  <span className="shrink-0 text-xs text-[var(--text-tertiary)]">
                     {added ? "Added" : "Add"}
                   </span>
                 </button>

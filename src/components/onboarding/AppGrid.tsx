@@ -100,7 +100,11 @@ export function AppGrid({ apps, selected, onChange, max, label, noun }: AppGridP
           // Polite, not an alert: it changes on every click, and the button's
           // own label already says what the click did.
           role="status"
-          className={`shrink-0 text-xs ${
+          // "3 of 9 pinned" is a count, so it takes the data face and holds its
+          // width as the number climbs — the row beside it is a text field, and
+          // a counter that reflows the input on every click is worse than one
+          // that is a pixel wider.
+          className={`shrink-0 font-mono text-xs tabular-nums ${
             full ? "text-[var(--accent-text)]" : "text-[var(--text-tertiary)]"
           }`}
         >
@@ -144,13 +148,13 @@ export function AppGrid({ apps, selected, onChange, max, label, noun }: AppGridP
                   {on && (
                     <span
                       aria-hidden="true"
-                      className="absolute left-1 top-1 flex h-4 w-4 items-center justify-center rounded-full bg-[var(--accent)] text-[10px] font-semibold text-black"
+                      className="absolute left-1 top-1 flex h-4 w-4 items-center justify-center rounded-full bg-[var(--accent)] font-mono text-[10px] font-semibold tabular-nums text-black"
                     >
                       {order}
                     </span>
                   )}
                   <AppIcon name={app.name} icon={app.icon} size={30} />
-                  <span className="w-full truncate text-center text-[11px] text-[var(--text-secondary)]">
+                  <span className="flux-title w-full truncate text-center text-[11px] text-[var(--text-secondary)]">
                     {app.name}
                   </span>
                 </button>
