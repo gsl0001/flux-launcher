@@ -4,6 +4,7 @@ import AppIcon from "./AppIcon";
 import {
   getActiveApps,
   getAudioState,
+  getMediaArt,
   getNotes,
   getNowPlaying,
   getRecentFiles,
@@ -13,7 +14,6 @@ import {
   launchApp,
   mediaControl,
   openPath,
-  openWidgetSettings,
   recordLaunch,
   runAction,
   setLaunchColumns,
@@ -40,6 +40,7 @@ import {
   dueState,
   exeName,
   folderOf,
+  formatClock,
   formatDue,
   formatGb,
   formatRate,
@@ -316,33 +317,20 @@ function Row({ label, value }: { label: string; value: string }) {
 /**
  * Everything a card shows only once it is opened.
  *
- * A line across the full width to say the glance has ended, and — for a card
- * whose open half is a list of readings — Settings at the foot of it, because a
- * gesture nothing on screen mentions is one only the person who wrote it knows
- * about. The clock passes `settings={false}`: what it opens to is a calendar,
- * and a calendar with a link under it is a page, not an object.
+ * A line across the full width to say the glance has ended, and nothing else.
+ * It used to carry a Settings link and each card used to explain itself down
+ * here in a sentence; both are gone. An opened card is somewhere you went to
+ * read a number, and a paragraph about what the card is for is only ever read
+ * once — after that it is furniture in the way of the thing you opened. The
+ * way into Settings is still there: right-click any card.
  */
-function More({ children, settings = true }: { children: ReactNode; settings?: boolean }) {
+function More({ children }: { children: ReactNode }) {
   return (
     <div className="flex flex-col gap-3">
       {/* Pulled out to the card's edges, past its padding: a rule that stops
           short of the sides reads as an underline for the row above it. */}
       <span aria-hidden="true" className="-mx-6 h-px" style={{ background: HAIRLINE }} />
       {children}
-      {settings && (
-        <button
-          type="button"
-          onClick={() =>
-            openWidgetSettings().catch((e) => console.error("flux: settings failed", e))
-          }
-          className="self-start text-[13px] transition-colors focus-visible:outline-none"
-          style={{ color: LABEL.tertiary }}
-          onPointerEnter={(e) => (e.currentTarget.style.color = LABEL.secondary)}
-          onPointerLeave={(e) => (e.currentTarget.style.color = LABEL.tertiary)}
-        >
-          Settings…
-        </button>
-      )}
     </div>
   );
 }
@@ -509,7 +497,7 @@ function ClockDetail({ now }: { now: Date }) {
 
   return (
     <div className="mt-3.5">
-      <More settings={false}>
+      <More>
         {/* Six rows always — see `monthGrid` — so paging does not resize the
             window under the pointer. */}
         <div className="flex flex-col gap-1.5">
@@ -1434,7 +1422,7 @@ export function RecentCard({ expanded }: CardProps) {
       {expanded && (
         // No Settings under this one. The list is long and it is the point of
         // opening the card; a link tacked under it reads as another row.
-        <More settings={false}>
+        <More>
           {files === null ? (
             <Quiet>Looking…</Quiet>
           ) : files.length === 0 ? (
@@ -1795,13 +1783,7 @@ export function WeatherCard({ place, expanded }: CardProps & { place: string }) 
       <Widget className="gap-2 px-6 py-5">
         <Heading>Weather</Heading>
         <Quiet>Set a location in Settings.</Quiet>
-        {expanded && (
-          <div className="mt-1">
-            <More>
-              <Quiet>A city name is all it needs — no account, no API key.</Quiet>
-            </More>
-          </div>
-        )}
+
       </Widget>
     );
   }
@@ -1910,10 +1892,9 @@ function nextHours(data: {
 
 /** How often the card asks what is playing and where the volume sits.
  *
- *  Slower than the meters, because neither of these changes on its own: the
- *  volume moves when somebody moves it, and a track lasts minutes. Both reads
- *  are COM round trips — a device enumeration and a session lookup — and this
- *  card is on the desktop all day. */
+ *  Slower than the meters, because neither changes on its own: the volume moves
+ *  when somebody moves it, and a track lasts minutes. Both reads are COM round
+ *  trips, and this card is on the desktop all day. */
 const AUDIO_MS = 3000;
 
 /** The transport glyphs, and the two faces of the middle one. */
@@ -1924,21 +1905,32 @@ const MEDIA_ICON = {
   next: "M17 6v12M6 6l8 6-8 6z",
 } as const;
 
-/** One transport button. Filled rather than stroked for the two triangles,
- *  which read as arrows at 18px where an outline reads as a shape. */
+/** The speaker, and the two things its right-hand side can say. */
+const SPEAKER_BODY = "M4 9.5h3.5L12 5.5v13L7.5 14.5H4z";
+const SPEAKER_WAVES = "M16 9.2a4 4 0 0 1 0 5.6M18.6 6.8a7.5 7.5 0 0 1 0 10.4";
+const SPEAKER_CROSS = "m16.5 9.5 4 5m0-5-4 5";
+
+/**
+ * One transport button.
+ *
+ * `lead` is the play/pause in the middle, which gets a filled disc behind it.
+ * Nine presses in ten land on that one control, and a row of three identical
+ * glyphs makes the eye pick between them every time.
+ */
 function Transport({
   label,
   path,
-  filled = false,
+  lead = false,
   disabled = false,
   onClick,
 }: {
   label: string;
   path: string;
-  filled?: boolean;
+  lead?: boolean;
   disabled?: boolean;
   onClick: () => void;
 }) {
+  const size = lead ? 34 : 30;
   return (
     <button
       type="button"
@@ -1946,20 +1938,25 @@ function Transport({
       title={label}
       disabled={disabled}
       onClick={onClick}
-      className="flex h-8 w-8 items-center justify-center rounded-full transition-colors hover:bg-[var(--w-hover)] disabled:hover:bg-transparent focus-visible:outline-none"
-      // Dimmed rather than hidden at the ends of what the session allows: a
-      // control that vanishes takes its neighbours with it and the row shifts
-      // under the pointer that was about to press it.
-      style={{ color: disabled ? LABEL.tertiary : LABEL.primary }}
+      className="flex shrink-0 items-center justify-center rounded-full transition active:scale-95 hover:bg-[var(--w-hover)] disabled:hover:bg-transparent focus-visible:outline-none"
+      style={{
+        width: size,
+        height: size,
+        // Dimmed rather than hidden at the ends of what the session allows: a
+        // control that vanishes takes its neighbours with it, and the row moves
+        // under the pointer that was about to press it.
+        color: disabled ? LABEL.tertiary : LABEL.primary,
+        background: lead ? "var(--w-field)" : "transparent",
+      }}
     >
       <svg
         aria-hidden="true"
-        width="18"
-        height="18"
+        width={lead ? 15 : 16}
+        height={lead ? 15 : 16}
         viewBox="0 0 24 24"
-        fill={filled ? "currentColor" : "none"}
+        fill="currentColor"
         stroke="currentColor"
-        strokeWidth={filled ? "1.2" : "1.8"}
+        strokeWidth="1.2"
         strokeLinecap="round"
         strokeLinejoin="round"
       >
@@ -1969,28 +1966,212 @@ function Transport({
   );
 }
 
+/** How long the record takes to come round once.
+ *
+ *  A real LP turns in 1.8 seconds, which on a desktop widget is a distraction
+ *  with a beat. Eight seconds is the same judgement the sky animations reached:
+ *  slow enough that you never catch it moving, present enough that the card is
+ *  not a photograph. */
+const RECORD_TURN = "8s";
+
+/**
+ * The cover, as a record.
+ *
+ * The whole disc is the artwork rather than a sleeve beside a spindle: a 62px
+ * label would show nothing of a cover, and the art is the one thing on this
+ * card a person recognises before reading. What makes it read as a record is
+ * everything laid over it — the grooves, the darkened rim, and the paper label
+ * and spindle hole punched through the middle.
+ *
+ * It turns only while something is playing. A paused record that kept spinning
+ * would be saying the wrong thing, and it is also the one state where holding
+ * still is the more useful signal.
+ */
+function Record({ art, playing, size }: { art: string | null; playing: boolean; size: number }) {
+  return (
+    <span
+      className="relative shrink-0 overflow-hidden rounded-full"
+      style={{
+        width: size,
+        height: size,
+        background: art ? "#0b0b0d" : "var(--w-tile)",
+        // The rim: a record is not a flat circle, and one inset ring is the
+        // whole of the illusion at this size.
+        boxShadow: "inset 0 0 0 1px rgb(0 0 0 / 0.5), inset 0 2px 6px rgb(0 0 0 / 0.35)",
+      }}
+    >
+      {/* No cover, no record. The grooves and the centre label are what make a
+          disc read as one, and laid over a placeholder glyph they only hide it —
+          so an idle card draws the plain tile it would have drawn anyway. */}
+      {!art ? (
+        <span
+          className="flex h-full w-full items-center justify-center"
+          style={{ color: LABEL.tertiary }}
+        >
+          <svg
+            aria-hidden="true"
+            width={Math.round(size * 0.34)}
+            height={Math.round(size * 0.34)}
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+          >
+            <path d="M9 18V6l10-2v12" />
+            <circle cx="6.5" cy="18" r="2.5" />
+            <circle cx="16.5" cy="16" r="2.5" />
+          </svg>
+        </span>
+      ) : (
+        <span
+          aria-hidden="true"
+          data-record={playing ? "turning" : "still"}
+          className="absolute inset-0"
+          style={{
+            animation: playing ? `flux-record ${RECORD_TURN} linear infinite` : undefined,
+          }}
+        >
+          <img src={art} alt="" className="h-full w-full rounded-full object-cover" />
+
+          {/* The grooves. A repeating gradient rather than drawn rings, so the
+              spacing holds at whatever size the card has been pulled to. */}
+          <span
+            className="absolute inset-0 rounded-full"
+            style={{
+              background:
+                "repeating-radial-gradient(circle at 50% 50%, rgb(0 0 0 / 0.2) 0 1px, transparent 1px 4px)",
+            }}
+          />
+          {/* The label and the spindle hole, which is what stops it reading as
+              a round crop of the cover. */}
+          <span
+            className="absolute rounded-full"
+            style={{
+              inset: "35%",
+              background: "rgb(0 0 0 / 0.5)",
+              boxShadow: "0 0 0 1px rgb(255 255 255 / 0.1)",
+            }}
+          />
+          <span
+            className="absolute rounded-full"
+            style={{ inset: "46.5%", background: "var(--w-bg)" }}
+          />
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** A hairline that fills left to right. The card's one shape for "how far
+ *  through something are we", used by the track position and by the volume. */
+function Line({
+  fraction,
+  colour,
+  glide = false,
+}: {
+  fraction: number;
+  colour: string;
+  glide?: boolean;
+}) {
+  return (
+    <span
+      className="relative h-[3px] min-w-0 flex-1 overflow-hidden rounded-full"
+      style={{ background: "var(--w-track)" }}
+    >
+      {/* Full width and scaled down, rather than a width that animates.
+          Animating `width` re-runs layout on every frame, and this particular
+          bar glides continuously for the length of a track on a window that is
+          on screen all day; a transform is handed to the compositor and touches
+          neither layout nor paint. At three pixels tall the squashed corner
+          radius that scaling costs is not visible. */}
+      <span
+        className="absolute inset-0 origin-left rounded-full"
+        style={{
+          transform: `scaleX(${Math.max(0, Math.min(1, fraction))})`,
+          background: colour,
+          // The poll lands every three seconds; a bar that jumped every three
+          // seconds would read as broken. Gliding over exactly the poll
+          // interval makes it continuous without anything having to tick.
+          transition: glide ? `transform ${AUDIO_MS}ms linear` : "none",
+        }}
+      />
+    </span>
+  );
+}
+
+/**
+ * The average colour of a cover, as an `rgb(… / …)` string, or `null`.
+ *
+ * Eight by eight is enough: this is a wash spread across a whole card, not a
+ * palette, and downsampling to 64 pixels is what makes it one cheap read rather
+ * than a walk over ninety thousand. The alpha is low and fixed here rather than
+ * left to the caller, because a cover that happens to be bright white would
+ * otherwise wash the card out completely.
+ *
+ * The art arrives as a `data:` URL, so the canvas is never tainted and
+ * `getImageData` is allowed. A remote URL would throw here instead.
+ */
+function coverWash(url: string): Promise<string | null> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const canvas = document.createElement("canvas");
+        canvas.width = 8;
+        canvas.height = 8;
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
+        if (!ctx) return resolve(null);
+        ctx.drawImage(img, 0, 0, 8, 8);
+        const { data } = ctx.getImageData(0, 0, 8, 8);
+        let r = 0;
+        let g = 0;
+        let b = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          r += data[i];
+          g += data[i + 1];
+          b += data[i + 2];
+        }
+        const pixels = data.length / 4;
+        resolve(`rgb(${Math.round(r / pixels)} ${Math.round(g / pixels)} ${Math.round(b / pixels)} / 0.34)`);
+      } catch {
+        // A tainted canvas or a decode that went wrong is a card without a
+        // wash, which is the state it was in a moment ago anyway.
+        resolve(null);
+      }
+    };
+    img.onerror = () => resolve(null);
+    img.src = url;
+  });
+}
+
 /**
  * The machine's sound, and whatever is currently making it.
  *
- * One card rather than two, because they are one question: "what am I
- * listening to and how loud is it". Windows keeps a single media session list
- * for the whole machine — the one behind the flyout the volume keys raise — so
- * the top half works for Spotify, a browser tab and a video player alike with
- * no integration with any of them.
+ * One card rather than two, because they are one question: what am I listening
+ * to and how loud is it. Windows keeps a single media session list for the
+ * whole machine — the one behind the flyout the volume keys raise — so this
+ * works for Spotify, a browser tab and a video player alike, with no
+ * integration with any of them.
  *
- * The volume is a native range input wearing the theme's own mark colour
- * through `accent-color`. A hand-built slider would be a pointer-capture
- * gesture to write and get wrong, and this one already knows about keyboards,
- * touch and the reduced-motion setting.
+ * **The cover is the anchor.** Every other card here has one thing you read
+ * from across the room; on a media card that thing is not text at all, it is
+ * the artwork, which a person recognises before they have read a word. The
+ * position line under it is what gives the card the live quality the meters and
+ * the clock already have, and the volume drops to a hairline beside the
+ * transport: it is a setting, not the subject.
  */
 export function AudioCard({ expanded }: CardProps) {
   const [audio, setAudio] = useState<AudioState | null>(null);
   const [media, setMedia] = useState<NowPlaying | null>(null);
-  /** The level under the pointer, which is ahead of what the machine has been
+  /** The cover, fetched when the track changes rather than on the poll — see
+   *  `get_media_art`. `null` is both "no art" and "not asked yet". */
+  const [art, setArt] = useState<string | null>(null);
+  /** A colour taken off the cover, for the wash behind the card. */
+  const [wash, setWash] = useState<string | null>(null);
+  /** The level under the pointer, which runs ahead of what the machine has been
    *  told. `null` when nothing is being dragged and the poll owns the value. */
   const [dragged, setDragged] = useState<number | null>(null);
-  /** Read by the poll, so it sees the drag that started since it was scheduled
-   *  rather than the state it closed over. */
   const dragging = useRef(false);
 
   useEffect(() => {
@@ -2017,22 +2198,48 @@ export function AudioCard({ expanded }: CardProps) {
     };
   }, []);
 
+  // Keyed on the title, so the cover is read once per track rather than sixty
+  // kilobytes of base64 every three seconds to redraw the same picture.
+  const track = media?.title ?? "";
+  useEffect(() => {
+    if (!track) {
+      setArt(null);
+      setWash(null);
+      return;
+    }
+    let live = true;
+    getMediaArt().then(
+      (next) => {
+        if (!live) return;
+        setArt(next);
+        if (!next) return setWash(null);
+        void coverWash(next).then((colour) => live && setWash(colour));
+      },
+      (e) => {
+        console.error("flux: widget cover failed", e);
+        if (live) {
+          setArt(null);
+          setWash(null);
+        }
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [track]);
+
   const level = dragged ?? Math.round((audio?.volume ?? 0) * 100);
   /** Nothing is coming out, whichever of the two reasons it is for. */
   const silent = (audio?.muted ?? false) || level === 0;
 
-  /** Sends the level the pointer has reached. The card believes itself
-   *  immediately and the machine catches up, because a slider that waits for a
-   *  COM round trip before it moves feels broken. */
   const slide = (next: number) => {
     dragging.current = true;
     setDragged(next);
     setVolume(next / 100).catch((e) => console.error("flux: volume failed", e));
   };
 
-  /** Hands the value back to the poll. Deferred by one interval, so a reading
-   *  already in flight when the pointer lifted cannot land on top of the value
-   *  the user just chose. */
+  /** Hands the value back to the poll, one interval later, so a reading already
+   *  in flight when the pointer lifted cannot land on top of the user's own. */
   const release = () => {
     window.setTimeout(() => {
       dragging.current = false;
@@ -2048,74 +2255,116 @@ export function AudioCard({ expanded }: CardProps) {
       (e) => console.error("flux: media control failed", e),
     );
 
+  const timed = (media?.duration_s ?? 0) > 0;
+
   return (
-    <Widget className="gap-3.5 px-6 pt-5 pb-[22px]">
-      {media ? (
-        <div className="flex flex-col gap-0.5">
-          <p className="truncate text-[15px] font-medium" style={{ color: LABEL.primary }}>
-            {media.title}
-          </p>
-          {/* Only when there is one. A video and a browser tab routinely carry
-              a title and nothing else, and an empty line under it reads as a
-              card that failed to load half of itself. */}
-          {media.artist && (
-            <p className="truncate text-[13px]" style={{ color: LABEL.secondary }}>
-              {media.artist}
-            </p>
-          )}
-        </div>
-      ) : (
-        <Quiet>Nothing playing.</Quiet>
+    <Widget className="gap-3 px-6 pt-5 pb-[18px]">
+      {/* The cover, spread thin behind the whole card. A record on a flat fill
+          is a picture sitting on a panel; the same colours washed across the
+          card behind it are what make the card look like it belongs to the
+          music. Sampled rather than guessed — see `wash`. */}
+      {wash && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 -z-10"
+          style={{
+            borderRadius: "var(--w-radius)",
+            background: `radial-gradient(120% 100% at 14% 0%, ${wash} 0%, transparent 68%)`,
+            transition: "background 600ms ease",
+          }}
+        />
       )}
 
-      {media && (
-        <div className="-ml-1.5 flex items-center gap-1">
-          <Transport
-            label="Previous"
-            path={MEDIA_ICON.previous}
-            filled
-            disabled={!media.can_previous}
-            onClick={() => void send("previous")}
+      <div className="flex items-center gap-3.5">
+        <Record art={art} playing={media?.playing ?? false} size={58} />
+
+        <span className="flex min-w-0 flex-1 flex-col">
+          {media ? (
+            <>
+              <span
+                className="truncate text-[16px] font-semibold"
+                style={{ color: LABEL.primary, letterSpacing: "var(--w-num-tracking)" }}
+                title={media.title}
+              >
+                {media.title}
+              </span>
+              {/* Artist and app on one line: two facts about the same sound,
+                  and a card this size cannot spend two rows on them. */}
+              <span className="truncate text-[13px]" style={{ color: LABEL.secondary }}>
+                {[media.artist, exeName(media.source)].filter(Boolean).join(" · ")}
+              </span>
+            </>
+          ) : (
+            <Quiet>Nothing playing.</Quiet>
+          )}
+        </span>
+      </div>
+
+      {/* Only when the session says how long the thing is. A live stream has no
+          length, and a bar that could never fill is worse than no bar. */}
+      {media && timed && (
+        <div className="flex items-center gap-2.5">
+          <span
+            className="w-[34px] shrink-0 text-[11px] tabular-nums"
+            style={{ color: LABEL.tertiary }}
+          >
+            {formatClock(media.position_s)}
+          </span>
+          <Line
+            fraction={media.position_s / media.duration_s}
+            colour={RUNNING_DOT}
+            glide={media.playing}
           />
-          <Transport
-            label={media.playing ? "Pause" : "Play"}
-            path={media.playing ? MEDIA_ICON.pause : MEDIA_ICON.play}
-            filled={!media.playing}
-            onClick={() => void send("playpause")}
-          />
-          <Transport
-            label="Next"
-            path={MEDIA_ICON.next}
-            filled
-            disabled={!media.can_next}
-            onClick={() => void send("next")}
-          />
+          <span
+            className="w-[34px] shrink-0 text-right text-[11px] tabular-nums"
+            style={{ color: LABEL.tertiary }}
+          >
+            {formatClock(media.duration_s)}
+          </span>
         </div>
       )}
 
       <div className="flex items-center gap-3">
+        {media && (
+          <span className="-ml-1.5 flex shrink-0 items-center gap-0.5">
+            <Transport
+              label="Previous"
+              path={MEDIA_ICON.previous}
+              disabled={!media.can_previous}
+              onClick={() => void send("previous")}
+            />
+            <Transport
+              label={media.playing ? "Pause" : "Play"}
+              path={media.playing ? MEDIA_ICON.pause : MEDIA_ICON.play}
+              lead
+              onClick={() => void send("playpause")}
+            />
+            <Transport
+              label="Next"
+              path={MEDIA_ICON.next}
+              disabled={!media.can_next}
+              onClick={() => void send("next")}
+            />
+          </span>
+        )}
+
         <button
           type="button"
-          // One predicate for the icon, the label and what the press does.
-          // Read separately they disagree: the machine's mute flag can be off
-          // while the level sits at zero, which drew a crossed-out speaker on a
-          // button that called itself "Mute".
           aria-label={silent ? "Unmute" : "Mute"}
           title={silent ? "Unmute" : "Mute"}
           onClick={() => {
-            // Mute is expressed as a level rather than through a mute flag:
-            // there is no toggle command for the output, and zero is the same
-            // answer to "make it stop" without a second piece of state that
-            // could disagree with the slider.
+            // Mute as a level rather than a flag: there is no toggle command
+            // for the output, and zero is the same answer to "make it stop"
+            // without a second piece of state that could disagree with the bar.
             slide(silent ? 25 : 0);
           }}
           className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-[var(--w-hover)] focus-visible:outline-none"
-          style={{ color: LABEL.secondary }}
+          style={{ color: LABEL.tertiary }}
         >
           <svg
             aria-hidden="true"
-            width="17"
-            height="17"
+            width="15"
+            height="15"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
@@ -2123,15 +2372,14 @@ export function AudioCard({ expanded }: CardProps) {
             strokeLinecap="round"
             strokeLinejoin="round"
           >
-            <path d="M4 9.5h3.5L12 5.5v13L7.5 14.5H4z" />
-            {silent ? (
-              <path d="m16.5 9.5 4 5m0-5-4 5" />
-            ) : (
-              <path d="M16 9.2a4 4 0 0 1 0 5.6M18.6 6.8a7.5 7.5 0 0 1 0 10.4" />
-            )}
+            <path d={SPEAKER_BODY} />
+            <path d={silent ? SPEAKER_CROSS : SPEAKER_WAVES} />
           </svg>
         </button>
 
+        {/* The native control, wearing the theme through `accent-color`. A
+            hand-built slider would be a pointer-capture gesture to write and
+            get wrong; this one already understands keyboards and touch. */}
         <input
           type="range"
           min={0}
@@ -2141,20 +2389,9 @@ export function AudioCard({ expanded }: CardProps) {
           onChange={(e) => slide(Number(e.target.value))}
           onPointerUp={release}
           onKeyUp={release}
-          // The native control, wearing the theme. `accent-color` is the whole
-          // of the styling: a hand-built slider would be a pointer-capture
-          // gesture to write and get wrong, and this one already understands
-          // keyboards, touch and the machine's own reduced-motion setting.
-          className="h-1.5 min-w-0 flex-1 cursor-pointer"
+          className="h-1 min-w-0 flex-1 cursor-pointer"
           style={{ accentColor: "var(--w-mark)" }}
         />
-
-        <span
-          className="w-9 shrink-0 text-right text-[13px] font-medium tabular-nums"
-          style={{ color: LABEL.secondary }}
-        >
-          {level}%
-        </span>
       </div>
 
       {expanded && (
@@ -2180,11 +2417,9 @@ export function AudioCard({ expanded }: CardProps) {
                 {audio?.mic_muted ? "Muted" : "On"}
               </button>
             </div>
-            {/* An AUMID is not a name, but its tail is recognisable —
-                "Spotify.exe", "Chrome" — and it is the only thing that tells
-                you which of three paused things this card is talking about. */}
+            <Row label="Volume" value={`${level}%`} />
             {media?.source && <Row label="Playing from" value={exeName(media.source)} />}
-            {!media && <Quiet>Start something and it will show up here.</Quiet>}
+
           </div>
         </More>
       )}
@@ -2203,40 +2438,63 @@ export function AudioCard({ expanded }: CardProps) {
  * confirmation dialog; this card is furniture sitting on the desktop under
  * whatever else is open, and a single stray click on it must not be able to
  * take the machine down with unsaved work on it. Sleep is left out for the same
- * reason one step down. Everything here is either instant to undo or opens a
- * window.
+ * reason one step down. Everything here either opens a window or is instant to
+ * undo.
  */
-const WIDGET_TOOLS: Array<{ id: ActionId; label: string; d: string }> = [
-  { id: "lock", label: "Lock", d: "M7.5 10.5V8a4.5 4.5 0 0 1 9 0v2.5M6 10.5h12v9H6z" },
+const WIDGET_TOOLS: Array<{ id: ActionId; label: string; d: string; tint: string }> = [
+  {
+    id: "lock",
+    label: "Lock",
+    d: "M7.5 10.5V8a4.5 4.5 0 0 1 9 0v2.5M6 10.5h12v9H6z",
+    tint: "#5ac8fa",
+  },
   {
     id: "clipboard",
     label: "Clipboard",
     d: "M9 4h6v3H9zM7 5H6a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-1M9 12h6M9 16h4",
+    tint: "#bf8cff",
   },
-  { id: "snipping", label: "Snip", d: "M6 4v11a3 3 0 1 0 3 3M18 4v11a3 3 0 1 1-3 3M8 12h8" },
-  { id: "terminal", label: "Terminal", d: "M4 5h16v14H4zM7.5 9.5 10 12l-2.5 2.5M12.5 15H16" },
+  {
+    id: "snipping",
+    label: "Snip",
+    d: "M6 4v11a3 3 0 1 0 3 3M18 4v11a3 3 0 1 1-3 3M8 12h8",
+    tint: "#ffb340",
+  },
+  {
+    id: "terminal",
+    label: "Terminal",
+    d: "M4 5h16v14H4zM7.5 9.5 10 12l-2.5 2.5M12.5 15H16",
+    tint: "#30d158",
+  },
   {
     id: "calculator",
     label: "Calculator",
     d: "M6 3h12v18H6zM9 7h6M9 12h.01M12 12h.01M15 12h.01M9 16h.01M12 16h.01M15 16h.01",
+    tint: "#64d2ff",
   },
   {
     id: "settings_app",
-    label: "Windows settings",
+    label: "Settings",
     d: "M12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5Zm0-6 1.4 2.3 2.7-.4.5 2.7 2.3 1.4-1.4 2.5 1.4 2.5-2.3 1.4-.5 2.7-2.7-.4L12 20.5l-1.4-2.3-2.7.4-.5-2.7L5.1 14.5 6.5 12 5.1 9.5l2.3-1.4.5-2.7 2.7.4L12 3.5Z",
+    tint: "#aab6c3",
   },
 ];
 
 /** How many tools the closed card shows: one row of four. */
 const TOOLS_GLANCE = 4;
 
+/** The tile a tool sits in — the launch strip's geometry, so the two cards read
+ *  as one set. Four across the standard column, with the same gap. */
+const TOOL_TILE = tileSize(TOOLS_GLANCE, CARD_WIDTH - CARD_PAD * 2, TILE_GAP, TILE_MAX, TILE_MIN);
+
 /**
  * The Windows utilities nobody remembers the shortcut for.
  *
- * A grid of what the overlay's own tools panel offers, minus everything that
- * could cost the user work — see `WIDGET_TOOLS`. Labelled, unlike the launch
- * strip: an app icon is something you recognise, and a stroke glyph for
- * "Snip" is something you have to decode.
+ * Labelled, unlike the launch strip: an app icon is something you recognise,
+ * and a stroke glyph for "Snip" is something you have to decode. The tile under
+ * it is the launch strip's, which is the whole reason this stopped looking like
+ * a different card set — a glyph sitting loose on the fill was the only thing
+ * separating them.
  */
 export function ToolsCard({ expanded }: CardProps) {
   /** The tool that just failed, so the card can name it. Cleared by the next
@@ -2256,98 +2514,162 @@ export function ToolsCard({ expanded }: CardProps) {
 
   return (
     <Widget className="gap-3 px-6 pt-5 pb-[18px]">
-      <div className="grid grid-cols-4 gap-2">
+      <div
+        className="grid"
+        style={{
+          gridTemplateColumns: `repeat(${TOOLS_GLANCE}, minmax(0, 1fr))`,
+          gap: TILE_GAP,
+          rowGap: ROW_GAP,
+        }}
+      >
         {shown.map((tool) => (
           <button
             key={tool.id}
             type="button"
             title={tool.label}
             onClick={() => run(tool)}
-            className="flex flex-col items-center gap-1.5 rounded-[14px] py-2.5 transition hover:bg-[var(--w-hover)] active:scale-95 focus-visible:outline-none"
+            className="flex flex-col items-center gap-[7px] transition active:scale-95 focus-visible:outline-none"
           >
-            <svg
-              aria-hidden="true"
-              width="21"
-              height="21"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.6"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              style={{ color: LABEL.primary }}
+            {/* The tool's own colour, twice: a wash in the tile and full
+                strength on the glyph. Literal colours rather than tokens, for
+                the same reason the weather's are — they identify the tool, not
+                the surface it is drawn on, so they must not move with the
+                theme. The wash is faint enough that six of them in a row still
+                read as one card. */}
+            <span
+              className="flex items-center justify-center transition-colors"
+              style={{
+                width: TOOL_TILE,
+                height: TOOL_TILE,
+                borderRadius: "var(--w-tile-radius)",
+                background: `linear-gradient(160deg, ${tool.tint}2e, ${tool.tint}14)`,
+                color: tool.tint,
+              }}
             >
-              <path d={tool.d} />
-            </svg>
-            <span className="text-[11px] leading-none" style={{ color: LABEL.secondary }}>
+              <svg
+                aria-hidden="true"
+                width={Math.round(TOOL_TILE * 0.38)}
+                height={Math.round(TOOL_TILE * 0.38)}
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d={tool.d} />
+              </svg>
+            </span>
+            <span
+              className="w-full truncate text-center text-[11px] leading-none"
+              style={{ color: LABEL.secondary }}
+            >
               {tool.label}
             </span>
           </button>
         ))}
       </div>
 
-      {/* Said out loud rather than logged: a tile that did nothing looks
-          exactly like a tile that worked silently, and every one of these is
-          supposed to put something on screen. */}
+      {/* Said out loud rather than logged: a tile that did nothing looks exactly
+          like a tile that worked silently, and every one of these is supposed to
+          put something on screen. */}
       {failed && (
         <p className="text-[12px]" style={{ color: ALERT }}>
           {failed} could not be opened.
         </p>
       )}
 
-      {expanded && (
-        <More>
-          <Quiet>
-            Restart and shutdown are in the launcher, behind a confirmation —
-            not on a card a stray click can reach.
-          </Quiet>
-        </More>
-      )}
+
     </Widget>
   );
 }
 
 // ---------------------------------------------------------------------------
-// Reminders, to-dos and the note
+// The to-do list
 // ---------------------------------------------------------------------------
 
-/** How many open items the closed card lists. Past this it stops being a
- *  glance and becomes a page you have to read. */
+/** How many open lines the closed card lists. */
 const TASKS_GLANCE = 5;
 
 /** How long the note waits after the last keystroke before it is written. The
- *  file is rewritten whole, and a save per character would be a hundred of
- *  them for one sentence. */
+ *  file is rewritten whole, and a save per character would be a hundred of them
+ *  for one sentence. */
 const NOTE_SAVE_MS = 700;
 
 /**
- * The things you asked yourself to remember, in the three shapes they come in.
+ * The tags a line can carry.
+ *
+ * Colours and nothing else — no names, no editable label set. A tag here is for
+ * telling one kind of thing from another at a glance in a list of five, which a
+ * colour does instantly and a word does not; naming them would be a settings
+ * screen for a widget, and the moment there is a settings screen there is a
+ * taxonomy to maintain. What each colour means is between the user and their
+ * own list.
+ *
+ * Literal colours rather than theme tokens, like the weather's and the tools':
+ * a tag identifies an item, not a surface, so it must not move when the theme
+ * does. Five is the number a person can keep straight without a legend.
+ */
+const TASK_TAGS = [
+  { id: "red", colour: "#ff453a" },
+  { id: "amber", colour: "#ff9f0a" },
+  { id: "green", colour: "#30d158" },
+  { id: "blue", colour: "#5ac8fa" },
+  { id: "violet", colour: "#bf8cff" },
+] as const;
+
+/** The colour a tag names, or `null` for no tag and for a name this build does
+ *  not know — a hand-edited file is allowed to hold either. */
+const tagColour = (tag: string | undefined): string | null =>
+  TASK_TAGS.find((t) => t.id === tag)?.colour ?? null;
+
+/** The next tag round the ring, so one control reaches all six states:
+ *  untagged, the five colours, and back to untagged. */
+const nextTag = (tag: string | undefined): string | undefined => {
+  const at = TASK_TAGS.findIndex((t) => t.id === tag);
+  return at === TASK_TAGS.length - 1 ? undefined : TASK_TAGS[at + 1].id;
+};
+
+/**
+ * The list you keep, and the note beside it.
+ *
+ * A to-do list is a list: every line the same size, in the order you have to
+ * deal with them. An earlier cut promoted the first item to a 17px lead, which
+ * reads as hierarchy in a list of six and as a headline in a list of one — and
+ * a card with one thing on it is the common case. What separates the urgent
+ * from the rest is colour and a due time, not point size.
  *
  * A line with no time on it is a to-do, a line with one is a reminder, and the
  * free text at the bottom is the note. They share a card because they are one
- * list in practice: nobody keeps their shopping in a different place from the
- * thing they have to do at four o'clock.
+ * list in practice: nobody keeps their shopping somewhere other than the thing
+ * they have to do at four o'clock.
  *
- * **The reminding is done by being on screen.** There is no notification, and
- * that is a decision rather than an omission: this card sits on the desktop all
- * day, so an item that has come due turns red where you are already looking. A
- * toast that fires while Flux is behind three windows would need
- * `tauri-plugin-notification` and a permission prompt, which is a different and
- * larger thing than a widget.
+ * **The reminding is done by being on screen**, and that is a decision rather
+ * than an omission: this card sits on the desktop all day, so an item that has
+ * come due turns red where you are already looking. A toast that fires while
+ * Flux is behind three windows would need `tauri-plugin-notification` and a
+ * permission prompt, which is a larger and different thing than a widget.
  */
 export function TasksCard({ expanded }: CardProps) {
   const [store, setStore] = useState<Notes | null>(null);
+  /** Set when the list could not be read. It is not the same as an empty list
+   *  and must never be treated as one — see the load below. */
+  const [unreadable, setUnreadable] = useState(false);
   const [draft, setDraft] = useState("");
-  /** The due time being attached to the line currently being typed, if any.
-   *  Cleared with the draft, because it belongs to that line and not to the
-   *  next one. */
+  /** The due time going on the line being typed, if any. Cleared with the
+   *  draft, because it belongs to that line and not to the next one. */
   const [due, setDue] = useState("");
   const [showDue, setShowDue] = useState(false);
+  /** The tag going on the line being typed, and whether its palette is open.
+   *  Both behave exactly like the due time above, and for the same reason: most
+   *  lines are plain, so neither control is on screen until it is wanted. */
+  const [tag, setTag] = useState<string | undefined>(undefined);
+  const [showTags, setShowTags] = useState(false);
   /** The note as typed, which runs ahead of what has been written to disk. */
   const [note, setNote] = useState("");
   const noteTimer = useRef<number | undefined>(undefined);
-  /** Ticks the clock so an item that comes due while the card is open turns
-   *  red without waiting for something else to cause a render. */
+  /** Ticks the clock so a line that comes due while the card is open turns red
+   *  without waiting for something else to cause a render. */
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -2360,9 +2682,12 @@ export function TasksCard({ expanded }: CardProps) {
       },
       (e) => {
         console.error("flux: widget notes failed", e);
-        // An empty list is somewhere to start; an error would be a card with
-        // nothing to type into.
-        if (live) setStore({ tasks: [], note: "" });
+        // Emphatically *not* an empty list. `store` stays null, which is what
+        // stops anything here writing, because the next thing a card with a
+        // fabricated empty list does is save it over the real file — and that
+        // is a to-do list gone. `useConfig` refuses the same trade for the same
+        // reason, and this card learned it the expensive way.
+        if (live) setUnreadable(true);
       },
     );
     return () => {
@@ -2383,9 +2708,8 @@ export function TasksCard({ expanded }: CardProps) {
   );
 
   /** Writes the whole list. Safe as a whole-blob write for a reason worth
-   *  keeping in view: exactly one window ever draws this file — see
-   *  `notes.rs`, which is why this is not the read-modify-write the config
-   *  commands have to be. */
+   *  keeping in view: exactly one window ever draws this file — see `notes.rs`,
+   *  which is why this is not the read-modify-write the config commands are. */
   const commit = (next: Notes) => {
     setStore(next);
     setNotes(next).catch((e) => console.error("flux: notes save failed", e));
@@ -2399,8 +2723,6 @@ export function TasksCard({ expanded }: CardProps) {
     const at = due ? new Date(due).getTime() : NaN;
     commit({
       ...store,
-      // Newest at the top of its own group; `sortTasks` decides what the card
-      // actually shows.
       tasks: [
         {
           id: crypto.randomUUID(),
@@ -2409,6 +2731,7 @@ export function TasksCard({ expanded }: CardProps) {
           // A picker the user opened and left blank is not a due time, and
           // neither is one that will not parse.
           ...(Number.isFinite(at) ? { due_ms: at } : {}),
+          ...(tag ? { tag } : {}),
         },
         ...store.tasks,
       ],
@@ -2416,6 +2739,8 @@ export function TasksCard({ expanded }: CardProps) {
     setDraft("");
     setDue("");
     setShowDue(false);
+    setTag(undefined);
+    setShowTags(false);
   };
 
   const toggle = (id: string) => {
@@ -2431,13 +2756,21 @@ export function TasksCard({ expanded }: CardProps) {
     commit({ ...store, tasks: store.tasks.filter((t) => t.id !== id) });
   };
 
+  const cycle = (id: string) => {
+    if (!store) return;
+    commit({
+      ...store,
+      tasks: store.tasks.map((t) => (t.id === id ? { ...t, tag: nextTag(t.tag) } : t)),
+    });
+  };
+
   const typeNote = (text: string) => {
     setNote(text);
     window.clearTimeout(noteTimer.current);
     noteTimer.current = window.setTimeout(() => {
-      // Read from the ref-free latest store at fire time rather than the one
-      // this closure captured, so a task ticked while the note was being typed
-      // is not written back out of date.
+      // Read from the latest store at fire time rather than the one this
+      // closure captured, so a line ticked while the note was being typed is
+      // not written back out of date.
       setStore((current) => {
         if (!current) return current;
         const next = { ...current, note: text };
@@ -2454,11 +2787,11 @@ export function TasksCard({ expanded }: CardProps) {
   const overdue = open.filter((t) => dueState(t.due_ms, now) === "overdue").length;
 
   return (
-    <Widget className="gap-3 px-6 pt-5 pb-[18px]">
+    <Widget className="gap-2 px-6 pt-5 pb-[18px]">
       <div className="flex items-baseline justify-between gap-3">
-        <Heading>Tasks</Heading>
-        {/* The count earns its place only when something is late. "4 open" is
-            a number you can see by looking at the list underneath it. */}
+        <Heading>To-do</Heading>
+        {/* The count earns its place only when something is late. "4 open" is a
+            number you can see by looking at the list underneath it. */}
         {overdue > 0 && (
           <span className="text-[12px] font-medium tabular-nums" style={{ color: ALERT }}>
             {overdue} overdue
@@ -2466,36 +2799,50 @@ export function TasksCard({ expanded }: CardProps) {
         )}
       </div>
 
-      {store === null ? (
+      {unreadable ? (
+        // Named rather than silent: a card that says "nothing to do" when it
+        // means "I could not read your list" is a card that lies.
+        <Quiet>Could not read your list.</Quiet>
+      ) : store === null ? (
         <Quiet>Looking…</Quiet>
-      ) : open.length === 0 ? (
+      ) : open.length === 0 && done.length === 0 ? (
         <Quiet>Nothing to do.</Quiet>
       ) : (
         <div className="flex flex-col">
-          {shown.map((task, index) => (
+          {shown.map((task) => (
             <TaskRow
               key={task.id}
               task={task}
               now={now}
-              first={index === 0}
               expanded={expanded}
               onToggle={() => toggle(task.id)}
               onRemove={() => remove(task.id)}
+              onCycle={() => cycle(task.id)}
             />
           ))}
-          {/* What the glance is not showing, rather than a list that silently
-              stops. */}
+
           {!expanded && open.length > shown.length && (
-            <p className="pt-2 text-[12px]" style={{ color: LABEL.tertiary }}>
+            <p className="pt-1.5 text-[12px]" style={{ color: LABEL.tertiary }}>
               {open.length - shown.length} more
             </p>
+          )}
+
+          {/* What is behind you rather than in front of it. Closed, it is one
+              line at the foot; opened, the finished items are listed under it. */}
+          {done.length > 0 && (
+            <div className="flex items-center gap-2.5 pt-2">
+              <Line fraction={done.length / tasks.length} colour={RUNNING_DOT} />
+              <span className="shrink-0 text-[11px] tabular-nums" style={{ color: LABEL.tertiary }}>
+                {done.length} of {tasks.length} done
+              </span>
+            </div>
           )}
         </div>
       )}
 
       {expanded && store !== null && (
         <More>
-          <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-2.5">
             <div className="flex items-center gap-2">
               <input
                 type="text"
@@ -2507,98 +2854,108 @@ export function TasksCard({ expanded }: CardProps) {
                 onKeyDown={(e) => {
                   if (e.key === "Enter") add();
                 }}
-                className="min-w-0 flex-1 rounded-[10px] px-2.5 py-1.5 text-[13px] focus:outline-none"
+                className="min-w-0 flex-1 rounded-[9px] px-2.5 py-1.5 text-[13px] focus:outline-none"
                 style={{ background: "var(--w-field)", color: LABEL.primary }}
               />
-              <button
-                type="button"
-                aria-label="Add a time"
-                title="Add a time"
-                onClick={() => setShowDue((on) => !on)}
-                className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[10px] transition-colors hover:bg-[var(--w-hover)] focus-visible:outline-none"
-                style={{ color: showDue || due ? LABEL.primary : LABEL.tertiary }}
+              {/* Tag and time are the same kind of control — something most
+                  lines do not want — so they behave the same way: a button that
+                  reveals its picker, rather than a picker always on the card. */}
+              <AddTool
+                label={tag ? `Tagged ${tag}` : "Tag this task"}
+                on={showTags || Boolean(tag)}
+                tint={tagColour(tag)}
+                onClick={() => setShowTags((open) => !open)}
               >
-                <svg
-                  aria-hidden="true"
-                  width="16"
-                  height="16"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.7"
-                  strokeLinecap="round"
-                >
-                  <circle cx="12" cy="12" r="8.5" />
-                  <path d="M12 7.5V12l3 2" />
-                </svg>
-              </button>
-              <button
-                type="button"
-                aria-label="Add"
-                title="Add"
-                disabled={!draft.trim()}
-                onClick={add}
-                className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[10px] transition-colors hover:bg-[var(--w-hover)] disabled:hover:bg-transparent focus-visible:outline-none"
-                style={{ color: draft.trim() ? LABEL.primary : LABEL.tertiary }}
+                <circle cx="12" cy="12" r="6.5" />
+              </AddTool>
+              <AddTool
+                label="Add a time"
+                on={showDue || Boolean(due)}
+                onClick={() => setShowDue((open) => !open)}
               >
-                <svg
-                  aria-hidden="true"
-                  width="16"
-                  height="16"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.9"
-                  strokeLinecap="round"
-                >
-                  <path d="M12 5.5v13M5.5 12h13" />
-                </svg>
-              </button>
+                <circle cx="12" cy="12" r="8.5" />
+                <path d="M12 7.5V12l3 2" />
+              </AddTool>
+              <AddTool label="Add" on={Boolean(draft.trim())} disabled={!draft.trim()} onClick={add}>
+                <path d="M12 5.5v13M5.5 12h13" />
+              </AddTool>
             </div>
 
-            {/* The native picker, revealed rather than always present: most
-                lines are to-dos, and a date field on every one of them would
-                make the common case look like the exception. */}
+            {showTags && (
+              <div className="flex items-center gap-2 px-0.5">
+                {TASK_TAGS.map((t) => {
+                  const on = tag === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      aria-label={`Tag the new task ${t.id}`}
+                      aria-pressed={on}
+                      title={t.id}
+                      // Pressing the tag already chosen clears it, so the same
+                      // control reaches "no tag" without a sixth swatch for it.
+                      onClick={() => setTag(on ? undefined : t.id)}
+                      className="h-3 w-3 rounded-full transition focus-visible:outline-none"
+                      style={{
+                        background: t.colour,
+                        boxShadow: on ? `0 0 0 2px var(--w-bg), 0 0 0 3px ${t.colour}` : "none",
+                        opacity: on || !tag ? 1 : 0.4,
+                      }}
+                    />
+                  );
+                })}
+              </div>
+            )}
+
             {showDue && (
               <input
                 type="datetime-local"
                 value={due}
                 aria-label="Due"
                 onChange={(e) => setDue(e.target.value)}
-                className="rounded-[10px] px-2.5 py-1.5 text-[13px] focus:outline-none"
+                className="rounded-[9px] px-2.5 py-1.5 text-[13px] focus:outline-none"
                 style={{ background: "var(--w-field)", color: LABEL.primary }}
               />
             )}
 
             {done.length > 0 && (
-              <div className="flex flex-col">
-                <p className="pb-1 text-[12px]" style={{ color: LABEL.tertiary, ...CAPTION }}>
+              <div className="flex flex-col pt-0.5">
+                <p className="pb-0.5 text-[11px]" style={{ color: LABEL.tertiary, ...CAPTION }}>
                   Done
                 </p>
-                {done.map((task, index) => (
+                {done.map((task) => (
                   <TaskRow
                     key={task.id}
                     task={task}
                     now={now}
-                    first={index === 0}
                     expanded
                     onToggle={() => toggle(task.id)}
                     onRemove={() => remove(task.id)}
+                    onCycle={() => cycle(task.id)}
                   />
                 ))}
               </div>
             )}
 
-            <textarea
-              value={note}
-              placeholder="Note…"
-              aria-label="Note"
-              spellCheck={false}
-              rows={3}
-              onChange={(e) => typeNote(e.target.value)}
-              className="resize-none rounded-[10px] px-2.5 py-2 text-[13px] leading-relaxed focus:outline-none"
-              style={{ background: "var(--w-field)", color: LABEL.primary }}
-            />
+            {/* The note is the third thing this card holds and it was the only
+                one with no name on it. Two rows rather than four: it is a place
+                to put a phone number or a door code, and a box deep enough to
+                write a paragraph in turns the card into a form. */}
+            <div className="flex flex-col gap-1 pt-0.5">
+              <p className="text-[11px]" style={{ color: LABEL.tertiary, ...CAPTION }}>
+                Note
+              </p>
+              <textarea
+                value={note}
+                placeholder="A number, a code, a line to remember…"
+                aria-label="Note"
+                spellCheck={false}
+                rows={2}
+                onChange={(e) => typeNote(e.target.value)}
+                className="resize-none rounded-[9px] px-2.5 py-2 text-[13px] leading-relaxed focus:outline-none"
+                style={{ background: "var(--w-field)", color: LABEL.primary }}
+              />
+            </div>
           </div>
         </More>
       )}
@@ -2606,97 +2963,186 @@ export function TasksCard({ expanded }: CardProps) {
   );
 }
 
-/** One line of the list: a box, the words, and what it is late for. */
+/** One of the three small round buttons on the add row. They are the same shape
+ *  and the same size on purpose: tag, time and add are one row of peers. */
+function AddTool({
+  label,
+  on,
+  tint,
+  disabled = false,
+  onClick,
+  children,
+}: {
+  label: string;
+  on: boolean;
+  tint?: string | null;
+  disabled?: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      disabled={disabled}
+      onClick={onClick}
+      className="flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-[9px] transition-colors hover:bg-[var(--w-hover)] disabled:hover:bg-transparent focus-visible:outline-none"
+      style={{ color: tint ?? (on ? LABEL.primary : LABEL.tertiary) }}
+    >
+      <svg
+        aria-hidden="true"
+        width="15"
+        height="15"
+        viewBox="0 0 24 24"
+        fill={tint ? "currentColor" : "none"}
+        stroke="currentColor"
+        strokeWidth="1.7"
+        strokeLinecap="round"
+      >
+        {children}
+      </svg>
+    </button>
+  );
+}
+
+/** The box at the head of a line. Its border carries the tag, which is what
+ *  keeps a tagged line from growing an extra piece of furniture beside it. */
+function Check({
+  done,
+  late,
+  tint,
+  label,
+  onClick,
+}: {
+  done: boolean;
+  late: boolean;
+  tint: string | null;
+  label: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={done}
+      aria-label={label}
+      onClick={onClick}
+      className="flex h-[16px] w-[16px] shrink-0 items-center justify-center rounded-[5px] border transition-colors focus-visible:outline-none"
+      style={{
+        borderColor: done ? "transparent" : (tint ?? (late ? ALERT : "var(--w-edge)")),
+        borderWidth: tint || late ? 1.5 : 1,
+        background: done ? RUNNING_DOT : "transparent",
+      }}
+    >
+      {done && (
+        <svg
+          aria-hidden="true"
+          width="10"
+          height="10"
+          viewBox="0 0 12 12"
+          fill="none"
+          stroke="var(--w-bg)"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="m2.5 6.2 2.3 2.3 4.7-4.8" />
+        </svg>
+      )}
+    </button>
+  );
+}
+
+/**
+ * One line of the list.
+ *
+ * The tag lives on the checkbox rather than beside it. A separate stripe was a
+ * three-pixel bar floating in the gap to the left of the box, which read as a
+ * rendering fault rather than as a label — and it cost every untagged line the
+ * same indent to keep the column straight. On the box it is free: the border is
+ * already there, already the right height, and already the thing your eye lands
+ * on when you scan a list of checkboxes.
+ */
 function TaskRow({
   task,
   now,
-  first,
   expanded,
   onToggle,
   onRemove,
+  onCycle,
 }: {
   task: Task;
   now: number;
-  first: boolean;
   expanded: boolean;
   onToggle: () => void;
   onRemove: () => void;
+  onCycle: () => void;
 }) {
   const state = dueState(task.due_ms, now);
   const late = !task.done && state === "overdue";
+  const tint = task.done ? null : tagColour(task.tag);
 
   return (
-    <div className="flex flex-col">
-      {!first && (
-        <span aria-hidden="true" className="ml-[26px] h-px" style={{ background: HAIRLINE }} />
-      )}
-      <div className="group/task flex items-center gap-2.5 py-[7px]">
-        <button
-          type="button"
-          role="checkbox"
-          aria-checked={task.done}
-          aria-label={task.done ? `Mark ${task.text} as not done` : `Mark ${task.text} as done`}
-          onClick={onToggle}
-          className="flex h-[17px] w-[17px] shrink-0 items-center justify-center rounded-[5px] border transition-colors focus-visible:outline-none"
-          style={{
-            borderColor: task.done ? "transparent" : late ? ALERT : "var(--w-edge)",
-            background: task.done ? "var(--w-live)" : "transparent",
-          }}
-        >
-          {task.done && (
-            <svg
-              aria-hidden="true"
-              width="11"
-              height="11"
-              viewBox="0 0 12 12"
-              fill="none"
-              stroke="var(--w-bg)"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="m2.5 6.2 2.3 2.3 4.7-4.8" />
-            </svg>
-          )}
-        </button>
+    <div className="group/task flex items-center gap-2.5 py-[5px]">
+      <Check
+        done={task.done}
+        late={late}
+        tint={tint}
+        label={task.done ? `Mark ${task.text} as not done` : `Mark ${task.text} as done`}
+        onClick={onToggle}
+      />
 
+      <span
+        className="min-w-0 flex-1 truncate text-[14px]"
+        style={{
+          color: task.done ? LABEL.tertiary : LABEL.primary,
+          textDecoration: task.done ? "line-through" : "none",
+        }}
+        title={task.text}
+      >
+        {task.text}
+      </span>
+
+      {/* Only a line with a time on it has anything to say here — that is the
+          whole difference between a reminder and a to-do. */}
+      {task.due_ms !== undefined && !task.done && (
         <span
-          className="min-w-0 flex-1 truncate text-[13px]"
-          style={{
-            color: task.done ? LABEL.tertiary : LABEL.primary,
-            textDecoration: task.done ? "line-through" : "none",
-          }}
-          title={task.text}
+          className="shrink-0 text-[12px] tabular-nums"
+          style={{ color: late ? ALERT : state === "today" ? LABEL.secondary : LABEL.tertiary }}
         >
-          {task.text}
+          {formatDue(task.due_ms, now)}
         </span>
+      )}
 
-        {/* Only a task with a time on it has anything to say here — that is the
-            whole difference between a reminder and a to-do. */}
-        {task.due_ms !== undefined && !task.done && (
-          <span
-            className="shrink-0 text-[12px] tabular-nums"
-            style={{ color: late ? ALERT : state === "today" ? LABEL.secondary : LABEL.tertiary }}
+      {/* Retagging and removing are opened-card gestures and appear on hover: a
+          list you glance at should not carry a row of controls. */}
+      {expanded && (
+        <span className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover/task:opacity-100 focus-within:opacity-100">
+          <button
+            type="button"
+            aria-label={`Change the tag on ${task.text}`}
+            title="Change tag"
+            onClick={onCycle}
+            className="flex h-5 w-5 items-center justify-center rounded focus-visible:outline-none"
+            style={{ color: tint ?? LABEL.tertiary }}
           >
-            {formatDue(task.due_ms, now)}
-          </span>
-        )}
-
-        {/* Removal is an opened-card gesture and appears on hover, because a
-            list you glance at should not carry a row of delete buttons. */}
-        {expanded && (
+            <svg aria-hidden="true" width="9" height="9" viewBox="0 0 12 12">
+              <circle cx="6" cy="6" r="5" fill={tint ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.5" />
+            </svg>
+          </button>
           <button
             type="button"
             aria-label={`Remove ${task.text}`}
             title="Remove"
             onClick={onRemove}
-            className="flex h-5 w-5 shrink-0 items-center justify-center rounded opacity-0 transition-opacity group-hover/task:opacity-100 focus-visible:opacity-100 focus-visible:outline-none"
+            className="flex h-5 w-5 items-center justify-center rounded focus-visible:outline-none"
             style={{ color: LABEL.tertiary }}
           >
             <svg
               aria-hidden="true"
-              width="11"
-              height="11"
+              width="10"
+              height="10"
               viewBox="0 0 12 12"
               fill="none"
               stroke="currentColor"
@@ -2706,8 +3152,8 @@ function TaskRow({
               <path d="m2.5 2.5 7 7m0-7-7 7" />
             </svg>
           </button>
-        )}
-      </div>
+        </span>
+      )}
     </div>
   );
 }
@@ -2724,13 +3170,17 @@ function TaskRow({
  * up the launcher and find it. On the desktop it is what it always wanted to
  * be: a button that starts your morning.
  *
- * The count beside each name is how many of its apps are already up, which is
- * also what the press acts on: only the missing ones are launched. That check
- * is deliberately loose and matches the overlay's — a live window whose
- * executable has the same filename counts as that app, so two builds of the
- * same program look identical to it and anything hosted in a shared runtime
- * does not match at all. The failure mode is a re-launch, which Windows mostly
- * answers by focusing what is already open.
+ * **The state is a picture, not a fraction.** One pip per app, filled when that
+ * app is up, so a glance says "most of Dev is open" without anyone reading
+ * "2/4" and doing the arithmetic. A group that is fully up turns green — the
+ * same green the launch strip's running dots use, so one colour keeps one
+ * meaning across the layer.
+ *
+ * The running check is deliberately loose and matches the overlay's: a live
+ * window whose executable has the same filename counts as that app. Two builds
+ * of the same program look identical to it, and anything hosted in a shared
+ * runtime does not match at all. The failure mode is a re-launch, which Windows
+ * mostly answers by focusing what is already open.
  */
 export function WorkspaceCard({
   workspaces,
@@ -2773,14 +3223,15 @@ export function WorkspaceCard({
     };
   }, []);
 
-  const byPath = useMemo(
-    () => new Map((apps ?? []).map((app) => [app.path, app])),
-    [apps],
-  );
+  const byPath = useMemo(() => new Map((apps ?? []).map((app) => [app.path, app])), [apps]);
 
-  /** The apps of `workspace` that are not already up. */
-  const missing = (workspace: Workspace) =>
-    workspace.apps.filter((path) => !isRunning(byPath.get(path)?.target ?? path, running));
+  /** Which of a group's apps are up, as one pass over its list. */
+  const stateOf = (workspace: Workspace) => {
+    const up = workspace.apps.map((path) =>
+      isRunning(byPath.get(path)?.target ?? path, running),
+    );
+    return { up, count: up.filter(Boolean).length };
+  };
 
   const open = async (workspace: Workspace) => {
     if (busy) return;
@@ -2790,7 +3241,9 @@ export function WorkspaceCard({
     // Sequential rather than all at once: a burst of shell launches has the
     // later windows fighting the earlier ones for the foreground.
     const names: string[] = [];
-    for (const path of missing(workspace)) {
+    const { up } = stateOf(workspace);
+    for (const [index, path] of workspace.apps.entries()) {
+      if (up[index]) continue;
       try {
         await launchApp(path);
       } catch (e) {
@@ -2810,26 +3263,20 @@ export function WorkspaceCard({
       <Widget className="gap-2 px-6 py-5">
         <Heading>Workspaces</Heading>
         <Quiet>Group some apps in Settings and they will appear here.</Quiet>
-        {expanded && (
-          <div className="mt-1">
-            <More>
-              <Quiet>A workspace is a set of apps that open together.</Quiet>
-            </More>
-          </div>
-        )}
+
       </Widget>
     );
   }
 
   return (
-    <Widget className="gap-2.5 px-6 pt-5 pb-[18px]">
+    <Widget className="gap-3 px-6 pt-5 pb-[18px]">
       <Heading>Workspaces</Heading>
 
-      <div className="flex flex-col">
+      <div className="flex flex-col gap-1">
         {workspaces.map((workspace) => {
-          const short = missing(workspace).length;
-          const up = workspace.apps.length - short;
-          const all = short === 0 && workspace.apps.length > 0;
+          const { up, count } = stateOf(workspace);
+          const all = workspace.apps.length > 0 && count === workspace.apps.length;
+          const short = workspace.apps.length - count;
           return (
             <button
               key={workspace.name}
@@ -2837,25 +3284,47 @@ export function WorkspaceCard({
               title={
                 all
                   ? `${workspace.name} — everything is already open`
-                  : `Open ${short} of ${workspace.name}`
+                  : `Open ${short} more of ${workspace.name}`
               }
               disabled={busy !== null}
               onClick={() => void open(workspace)}
-              className="flex items-center gap-3 rounded-[10px] px-2 py-2 text-left transition-colors hover:bg-[var(--w-hover)] focus-visible:outline-none"
+              className="flex items-center gap-3 rounded-[12px] px-1.5 py-1.5 text-left transition-colors hover:bg-[var(--w-hover)] focus-visible:outline-none"
             >
-              <span className="shrink-0" style={{ color: all ? RUNNING_DOT : LABEL.secondary }}>
-                <WorkspaceIcon name={workspace.icon} className="h-[18px] w-[18px]" />
+              <span
+                className="flex shrink-0 items-center justify-center"
+                style={{
+                  width: 38,
+                  height: 38,
+                  borderRadius: "var(--w-tile-radius)",
+                  background: "var(--w-tile)",
+                  color: all ? RUNNING_DOT : LABEL.secondary,
+                }}
+              >
+                <WorkspaceIcon name={workspace.icon} className="h-[19px] w-[19px]" />
               </span>
-              <span className="min-w-0 flex-1 truncate text-[14px]" style={{ color: LABEL.primary }}>
-                {workspace.name}
+
+              <span className="flex min-w-0 flex-1 flex-col gap-[5px]">
+                <span className="truncate text-[14px]" style={{ color: LABEL.primary }}>
+                  {workspace.name}
+                </span>
+                {/* One pip per app. A picture of the group's state, rather than
+                    a fraction to be decoded. */}
+                <span className="flex gap-[3px]">
+                  {up.map((isUp, index) => (
+                    <span
+                      key={index}
+                      className="h-[3px] w-[14px] rounded-full"
+                      style={{ background: isUp ? RUNNING_DOT : "var(--w-track)" }}
+                    />
+                  ))}
+                </span>
               </span>
-              {/* How much of it is already up. The one fact a launcher cannot
-                  tell you until you have pressed it. */}
+
               <span
                 className="shrink-0 text-[12px] tabular-nums"
                 style={{ color: all ? RUNNING_DOT : LABEL.tertiary }}
               >
-                {busy === workspace.name ? "opening…" : `${up}/${workspace.apps.length}`}
+                {busy === workspace.name ? "opening…" : all ? "open" : `${short} to go`}
               </span>
             </button>
           );
@@ -2875,7 +3344,7 @@ export function WorkspaceCard({
               <Row
                 key={workspace.name}
                 label={workspace.name}
-                value={`${workspace.apps.length - missing(workspace).length} of ${workspace.apps.length} open`}
+                value={`${stateOf(workspace).count} of ${workspace.apps.length} open`}
               />
             ))}
           </div>

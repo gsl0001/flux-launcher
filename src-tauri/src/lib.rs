@@ -418,6 +418,7 @@ pub fn run() {
             usage::get_usage,
             media::get_now_playing,
             media::media_control,
+            media::get_media_art,
             notes::get_notes,
             notes::set_notes,
             usage::record_launch,

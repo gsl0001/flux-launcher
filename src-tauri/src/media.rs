@@ -97,6 +97,16 @@ pub struct NowPlaying {
     /// is attributable — three things can be paused at once and only one of
     /// them is the one you meant.
     pub source: String,
+    /// Where the track is and how long it runs, in seconds. Both zero when the
+    /// session publishes no timeline — plenty do not, and a progress line drawn
+    /// from nothing would be a bar that never moves rather than an absent one.
+    pub position_s: f64,
+    pub duration_s: f64,
+}
+
+/// WinRT counts in hundred-nanosecond ticks; a card counts in seconds.
+fn seconds(span: windows::Foundation::TimeSpan) -> f64 {
+    span.Duration as f64 / 10_000_000.0
 }
 
 /// The session Windows considers current, or `None` when nothing is playing.
@@ -146,6 +156,10 @@ fn read() -> Result<Option<NowPlaying>, String> {
     // The controls sit one level below the playback info, and a session that
     // will not report them is one whose buttons are all drawn dead.
     let controls = info.Controls().ok();
+    let timeline = session.GetTimelineProperties().ok().and_then(|t| {
+        let (position, end) = (t.Position().ok()?, t.EndTime().ok()?);
+        Some((seconds(position), seconds(end)))
+    });
     Ok(Some(NowPlaying {
         title,
         artist: text(props.Artist()),
@@ -162,7 +176,93 @@ fn read() -> Result<Option<NowPlaying>, String> {
             .and_then(|c| c.IsPreviousEnabled().ok())
             .unwrap_or(false),
         source: text(session.SourceAppUserModelId()),
+        // A session that will not report a timeline is not an error: live
+        // streams have no length, and some apps simply never publish one.
+        position_s: timeline.as_ref().map_or(0.0, |t| t.0),
+        duration_s: timeline.as_ref().map_or(0.0, |t| t.1),
     }))
+}
+
+/// The cover, as a data URL, or `None` when the session carries none.
+///
+/// Its own command rather than a field on the poll above, because the two move
+/// at completely different rates: the position changes every second and the art
+/// changes when the track does. Sending sixty kilobytes of base64 across the
+/// bridge every three seconds to redraw a picture that has not changed would be
+/// most of what this card costs.
+#[tauri::command]
+pub async fn get_media_art() -> Result<Option<String>, String> {
+    on_apartment(read_art).await
+}
+
+fn read_art() -> Result<Option<String>, String> {
+    use windows::Storage::Streams::DataReader;
+
+    let Some(session) = current() else {
+        return Ok(None);
+    };
+    let Ok(props) = session
+        .TryGetMediaPropertiesAsync()
+        .map(IntoFuture::into_future)
+        .map(block_on)
+        .and_then(|r| r)
+    else {
+        return Ok(None);
+    };
+
+    // Every step here is allowed to come to nothing: a session may carry no
+    // thumbnail at all, and the card simply draws its own placeholder.
+    let Ok(reference) = props.Thumbnail() else {
+        return Ok(None);
+    };
+    let Ok(stream) = reference
+        .OpenReadAsync()
+        .map(IntoFuture::into_future)
+        .map(block_on)
+        .and_then(|r| r)
+    else {
+        return Ok(None);
+    };
+
+    let Ok(size) = stream.Size() else {
+        return Ok(None);
+    };
+    // A cover is tens of kilobytes. Anything past a megabyte is not artwork,
+    // and it would be crossing the IPC bridge base64-encoded.
+    if size == 0 || size > 1_000_000 {
+        return Ok(None);
+    }
+
+    let Ok(reader) = DataReader::CreateDataReader(&stream) else {
+        return Ok(None);
+    };
+    if reader
+        .LoadAsync(size as u32)
+        .map(IntoFuture::into_future)
+        .map(block_on)
+        .and_then(|r| r)
+        .is_err()
+    {
+        return Ok(None);
+    }
+
+    let mut bytes = vec![0u8; size as usize];
+    if reader.ReadBytes(&mut bytes).is_err() {
+        return Ok(None);
+    }
+
+    // The stream knows what it is holding; falling back to JPEG rather than
+    // guessing from the bytes, because every player tested serves one.
+    let mime = stream
+        .ContentType()
+        .map(|t| t.to_string())
+        .ok()
+        .filter(|t| t.starts_with("image/"))
+        .unwrap_or_else(|| "image/jpeg".to_string());
+
+    use base64::Engine;
+    let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
+    Ok(Some(format!("data:{mime};base64,{encoded}")))
 }
 
 /// What is playing now.

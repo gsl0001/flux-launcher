@@ -352,3 +352,21 @@ export function sortTasks<T extends { done: boolean; due_ms?: number }>(tasks: r
     return a.due_ms - b.due_ms;
   });
 }
+
+/**
+ * A position in a track, as a clock.
+ *
+ * `m:ss` under an hour and `h:mm:ss` over it, which is what every player prints
+ * and therefore what a person reads without thinking. Seconds are floored, not
+ * rounded: a clock that reaches 3:32 on a 3:32 track before the track ends has
+ * counted past the end, and the one place this is read is beside a bar that has
+ * not finished either.
+ */
+export function formatClock(seconds: number): string {
+  const total = Math.max(0, Math.floor(seconds));
+  const s = total % 60;
+  const m = Math.floor(total / 60) % 60;
+  const h = Math.floor(total / 3600);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
+}

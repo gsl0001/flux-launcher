@@ -279,9 +279,22 @@ export interface NowPlaying {
   can_previous: boolean;
   /** The AppUserModelID of whatever is playing, so "Paused" is attributable. */
   source: string;
+  /** Where the track is and how long it runs, in seconds. Both 0 when the
+   *  session publishes no timeline — a live stream, or an app that never
+   *  reports one — in which case the card draws no progress line at all. */
+  position_s: number;
+  duration_s: number;
 }
 
 export const getNowPlaying = () => invoke<NowPlaying | null>("get_now_playing");
+
+/**
+ * The cover of whatever is playing, as a `data:` URL, or null when there is
+ * none. Its own command rather than a field on `getNowPlaying`, because the two
+ * change at completely different rates — see `media.rs`. Call it when the title
+ * changes, not on every poll.
+ */
+export const getMediaArt = () => invoke<string | null>("get_media_art");
 
 /** "playpause" | "next" | "previous". Rejects when nothing is playing, and
  *  when the app that is playing refuses the request. */
@@ -302,6 +315,10 @@ export interface Task {
   done: boolean;
   /** Epoch milliseconds, absent when there is no time on it. */
   due_ms?: number;
+  /** A colour tag by name — see `TASK_TAGS` in `WidgetCards`, which owns what
+   *  the names mean. A name this build does not know draws no tag rather than
+   *  failing, because the file is hand-editable. */
+  tag?: string;
 }
 
 export interface Notes {

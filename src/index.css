@@ -148,10 +148,20 @@ body {
   }
 }
 
+/* The record on the Sound card, turning at roughly a real 33rpm — one turn
+   every 1.8 seconds is far too fast to sit on a desktop all day, so this is
+   eight seconds, the same reasoning the sky animations settled on. It runs
+   only while something is actually playing, so a paused card is a still one. */
+@keyframes flux-record {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
 /* Someone who has asked their machine to stop moving things has asked this
    too. The icon keeps its shape and its colour; it simply holds still. */
 @media (prefers-reduced-motion: reduce) {
-  [data-sky-motion] {
+  [data-sky-motion],
+  [data-record] {
     animation: none !important;
   }
 }

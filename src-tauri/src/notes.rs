@@ -42,6 +42,12 @@ pub struct Task {
     /// reminder — there is no second kind of record.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub due_ms: Option<u64>,
+    /// A colour tag, by name — see `TASK_TAGS` on the frontend, which owns what
+    /// the names mean. Held as a plain string rather than an enum so a tag this
+    /// build has never heard of survives a round trip instead of being dropped
+    /// on the floor by a stricter reader.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tag: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -149,9 +155,33 @@ pub fn get_notes(app: AppHandle) -> Result<Notes, String> {
 #[tauri::command(async)]
 pub fn set_notes(app: AppHandle, notes: Notes) -> Result<(), String> {
     let path = notes_path(&app)?;
-    let json = serde_json::to_vec_pretty(&sanitize(notes)).map_err(|e| e.to_string())?;
+    let notes = sanitize(notes);
+    let json = serde_json::to_vec_pretty(&notes).map_err(|e| e.to_string())?;
     let _guard = NOTES_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+
+    // Emptying the list is a thing a person is allowed to do, so this does not
+    // refuse the write — it keeps a copy first. The card is the only writer and
+    // it now refuses to save a list it never managed to load, but that guard
+    // lives on the other side of an IPC boundary and this file is the only copy
+    // of something nobody can retype from memory. It has already been lost once.
+    if notes.tasks.is_empty() && !load(&path).tasks.is_empty() {
+        keep_a_copy(&path);
+    }
+
     crate::config::write_atomic(&path, &json)
+}
+
+/// Copies the list aside before it is emptied, to `<name>.last`.
+///
+/// One slot, overwritten each time, and deliberately not the `.bak` the parse
+/// failure uses: those are two different accidents and the second must not
+/// clobber the evidence of the first.
+fn keep_a_copy(path: &Path) {
+    let mut name = path.as_os_str().to_owned();
+    name.push(".last");
+    if let Err(e) = std::fs::copy(path, PathBuf::from(name)) {
+        eprintln!("flux: could not keep a copy of the list before emptying it: {e}");
+    }
 }
 
 #[cfg(test)]
@@ -171,6 +201,7 @@ mod tests {
             text: text.into(),
             done: false,
             due_ms: due,
+            tag: None,
         }
     }
 
@@ -231,6 +262,38 @@ mod tests {
         assert!(backup.exists(), "the bytes that would not parse are kept");
         assert_eq!(std::fs::read(&backup).unwrap(), b"{ not json");
         assert!(path.exists(), "copied, not moved — the card writes here next");
+        std::fs::remove_dir_all(path.parent().unwrap()).ok();
+    }
+
+    /// The list has been lost once already, to a card that fabricated an empty
+    /// list after a failed read and then saved it. The card no longer does
+    /// that; this is the second line of defence, and it is the one that keeps
+    /// the bytes rather than the one that keeps the bug out.
+    #[test]
+    fn emptying_a_list_keeps_a_copy_of_it_first() {
+        let path = temp("emptied");
+        let full = Notes {
+            tasks: vec![task("a", "wash clothes", None)],
+            note: "door code 1234".into(),
+        };
+        crate::config::write_atomic(&path, &serde_json::to_vec_pretty(&full).unwrap()).unwrap();
+
+        // What the bug did: write an empty list over a full one.
+        assert!(!load(&path).tasks.is_empty());
+        if load(&path).tasks.is_empty() {
+            panic!("fixture did not land");
+        }
+        keep_a_copy(&path);
+        crate::config::write_atomic(&path, b"{\"tasks\":[],\"note\":\"\"}").unwrap();
+
+        assert!(load(&path).tasks.is_empty(), "the file is empty, as asked");
+        let kept = path.with_file_name("notes.json.last");
+        assert!(kept.exists(), "the list before it was emptied is kept");
+        let recovered: Notes = serde_json::from_slice(&std::fs::read(&kept).unwrap()).unwrap();
+        assert_eq!(recovered.tasks.len(), 1);
+        assert_eq!(recovered.tasks[0].text, "wash clothes");
+        assert_eq!(recovered.note, "door code 1234");
+
         std::fs::remove_dir_all(path.parent().unwrap()).ok();
     }
 

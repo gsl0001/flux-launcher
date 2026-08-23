@@ -264,7 +264,7 @@ const WIDGET_CARDS: Array<{ id: string; label: string; hint: string }> = [
   { id: "launch", label: "Launch strip", hint: "Your pinned apps, one click away." },
   { id: "recent", label: "Recent files", hint: "The last four things you opened." },
   { id: "audio", label: "Sound", hint: "What is playing, and how loud." },
-  { id: "tasks", label: "Tasks", hint: "Reminders, to-dos and a note." },
+  { id: "tasks", label: "To-do", hint: "Reminders, to-dos and a note." },
   { id: "workspace", label: "Workspaces", hint: "Your app groups, one press each." },
   { id: "tools", label: "Tools", hint: "Lock, clipboard, snip and the terminal." },
 ];

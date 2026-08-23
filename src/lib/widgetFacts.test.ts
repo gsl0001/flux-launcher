@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   dueState,
   folderOf,
+  formatClock,
   formatDue,
   formatGb,
   formatRate,
@@ -434,5 +435,33 @@ describe("task order", () => {
     const original = [task("a", true), task("b", false)];
     sortTasks(original);
     expect(original.map((t) => t.id)).toEqual(["a", "b"]);
+  });
+});
+
+describe("track position", () => {
+  it("prints m:ss under an hour", () => {
+    expect(formatClock(0)).toBe("0:00");
+    expect(formatClock(9)).toBe("0:09");
+    expect(formatClock(72)).toBe("1:12");
+    expect(formatClock(212)).toBe("3:32");
+    expect(formatClock(3599)).toBe("59:59");
+  });
+
+  it("grows an hours field only when there is one", () => {
+    expect(formatClock(3600)).toBe("1:00:00");
+    expect(formatClock(7325)).toBe("2:02:05");
+  });
+
+  /// Floored, not rounded: a clock that reads 3:32 on a 3:32 track before it
+  /// ends has counted past the end, beside a bar that has not filled either.
+  it("floors rather than rounds", () => {
+    expect(formatClock(71.9)).toBe("1:11");
+    expect(formatClock(59.99)).toBe("0:59");
+  });
+
+  /// A session that reports nothing sends zeros, and a negative can only come
+  /// from a clock that moved; neither should print a minus sign.
+  it("never prints a negative", () => {
+    expect(formatClock(-5)).toBe("0:00");
   });
 });
