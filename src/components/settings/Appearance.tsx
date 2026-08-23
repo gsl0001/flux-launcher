@@ -2,10 +2,14 @@ import Card from "../Card";
 import MotionPreview from "./MotionPreview";
 import { AccentSwatches, MotionPicker, OptionButton } from "../AppearancePickers";
 import {
+  LAYOUTS,
+  LAYOUT_HINTS,
+  LAYOUT_LABELS,
   SURFACES,
   SURFACE_HINTS,
   SURFACE_LABELS,
   resolveAccent,
+  resolveLayout,
   resolveMotionName,
   resolveSurface,
 } from "../../lib/appearance";
@@ -48,6 +52,7 @@ interface SectionProps {
 export function Appearance({ config, update }: SectionProps) {
   const accent = resolveAccent(config.accent);
   const surface = resolveSurface(config.surface);
+  const layout = resolveLayout(config.layout);
   const motionName = resolveMotionName(config.motion);
 
   const dimMin = surface === "minimal" ? MINIMAL_OPACITY_MIN : OPACITY.min;
@@ -60,6 +65,22 @@ export function Appearance({ config, update }: SectionProps) {
       <div className="flex min-w-0 flex-col gap-4">
         <Card title="Accent">
           <AccentSwatches value={accent} onChange={(id) => void update({ accent: id })} />
+        </Card>
+
+        <Card title="Layout">
+          {/* Two answers to one question — how much the overlay shows around
+              the field — so one picker rather than a switch per panel. */}
+          <div role="group" aria-label="Overlay layout" className="grid grid-cols-2 gap-2">
+            {LAYOUTS.map((id) => (
+              <OptionButton
+                key={id}
+                label={LAYOUT_LABELS[id]}
+                hint={LAYOUT_HINTS[id]}
+                active={layout === id}
+                onClick={() => void update({ layout: id })}
+              />
+            ))}
+          </div>
         </Card>
 
         <Card title="Surface">

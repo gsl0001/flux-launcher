@@ -1,5 +1,6 @@
 use crate::apps;
 use serde::Serialize;
+use tauri::{AppHandle, Manager};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -16,6 +17,9 @@ const PROBE_CEILING: usize = 100;
 pub struct RecentFile {
     pub name: String,
     pub path: String,
+    /// Path to the cached PNG of the file type's icon, when one could be had.
+    /// `None` falls back to the letter avatar, as everywhere else.
+    pub icon: Option<String>,
     /// The shortcut's own mtime, which Explorer rewrites every time the file is
     /// opened — last *used*, not last edited.
     pub last_used_ms: u64,
@@ -27,7 +31,7 @@ pub struct RecentFile {
 /// The cheap `DirEntry` mtimes decide the order before any shortcut is opened, so
 /// the expensive half — parsing a link and stat-ing its target — runs at most
 /// `PROBE_CEILING` times regardless of how many thousands of shortcuts are there.
-pub fn recent_from_dir(dir: &Path, limit: usize) -> Vec<RecentFile> {
+pub fn recent_from_dir(dir: &Path, limit: usize, icon_cache: Option<&Path>) -> Vec<RecentFile> {
     let Ok(read) = std::fs::read_dir(dir) else {
         return Vec::new(); // no Recent folder yet is an empty list, not an error
     };
@@ -60,14 +64,14 @@ pub fn recent_from_dir(dir: &Path, limit: usize) -> Vec<RecentFile> {
         if out.len() == limit {
             break;
         }
-        if let Some(entry) = parse_recent(&path, last_used_ms) {
+        if let Some(entry) = parse_recent(&path, last_used_ms, icon_cache) {
             out.push(entry);
         }
     }
     out
 }
 
-fn parse_recent(lnk_path: &Path, last_used_ms: u64) -> Option<RecentFile> {
+fn parse_recent(lnk_path: &Path, last_used_ms: u64, icon_cache: Option<&Path>) -> Option<RecentFile> {
     let target = apps::resolve_lnk_target(lnk_path)?;
 
     // Recent holds shortcuts to folders too, and a deleted file leaves its .lnk
@@ -76,12 +80,18 @@ fn parse_recent(lnk_path: &Path, last_used_ms: u64) -> Option<RecentFile> {
         return None;
     }
 
+    // The shell resolves a *file* the same way it resolves a program: by its
+    // path. So the type icon — the .json, the .mp4 — comes from the same cache
+    // the Start Menu index fills, and a file type already seen costs nothing.
+    let icon = icon_cache.and_then(|cache| apps::cache_icon(&target, cache));
+
     Some(RecentFile {
         name: Path::new(&target)
             .file_name()?
             .to_string_lossy()
             .into_owned(),
         path: target,
+        icon,
         last_used_ms,
     })
 }
@@ -90,10 +100,14 @@ fn recent_dir() -> Option<PathBuf> {
     std::env::var_os("APPDATA").map(|base| PathBuf::from(base).join(r"Microsoft\Windows\Recent"))
 }
 
-#[tauri::command]
-pub fn get_recent_files() -> Result<Vec<RecentFile>, String> {
+/// `(async)` for the same reason as `index_apps`: icon extraction is a shell
+/// call per new file type, and a synchronous command would run it on the thread
+/// that owns the webview's message pump.
+#[tauri::command(async)]
+pub fn get_recent_files(app: AppHandle) -> Result<Vec<RecentFile>, String> {
     let dir = recent_dir().ok_or("APPDATA is not set")?;
-    Ok(recent_from_dir(&dir, LIMIT))
+    let cache = app.path().app_data_dir().map(|dir| dir.join("icons")).ok();
+    Ok(recent_from_dir(&dir, LIMIT, cache.as_deref()))
 }
 
 /// Opens a recent file with its associated program, through the same launcher
@@ -151,7 +165,7 @@ mod tests {
         make_lnk(&dir.join("ghost.txt.lnk"), &ghost);
         std::fs::remove_file(&ghost).unwrap();
 
-        let entries = recent_from_dir(&dir, LIMIT);
+        let entries = recent_from_dir(&dir, LIMIT, None);
 
         assert_eq!(
             entries.len(),
@@ -214,7 +228,7 @@ mod tests {
             set_mtime(&lnk, stamp);
         }
 
-        let entries = recent_from_dir(&dir, LIMIT);
+        let entries = recent_from_dir(&dir, LIMIT, None);
 
         assert_eq!(
             entries.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(),
@@ -239,7 +253,7 @@ mod tests {
             set_mtime(&lnk, &format!("2024-01-0{} 09:00", i + 1));
         }
 
-        let entries = recent_from_dir(&dir, LIMIT);
+        let entries = recent_from_dir(&dir, LIMIT, None);
 
         assert_eq!(
             entries.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(),
@@ -251,10 +265,13 @@ mod tests {
     }
 
     /// Hits the real Recent folder, so it is opt-in: `cargo test -- --ignored`.
+    /// Goes through the helper rather than the command: the command needs an
+    /// `AppHandle` for the icon cache, which a unit test has no way to make.
     #[test]
     #[ignore]
     fn recent_returns_entries() {
-        let entries = get_recent_files().unwrap();
+        let dir = recent_dir().expect("APPDATA is not set");
+        let entries = recent_from_dir(&dir, LIMIT, None);
 
         for entry in &entries {
             println!("{} -> {} @{}", entry.name, entry.path, entry.last_used_ms);

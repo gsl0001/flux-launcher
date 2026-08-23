@@ -18,11 +18,23 @@ export interface FluxConfig {
   accent: string;
   /** "glass" | "solid" | "minimal"; resolved through `resolveSurface`. */
   surface: string;
+  /** "workbench" | "sheet"; resolved through `resolveLayout`. How much of
+   *  itself the overlay shows around the search field. */
+  layout: string;
   /** "instant" | "subtle" | "smooth" | "cinematic"; resolved through
    *  `resolveMotion`. Kept as strings on both sides of the bridge so a
    *  hand-edited value cannot fail to deserialise. */
   motion: string;
   autostart: boolean;
+  /** Whether the desktop widget layer is up. */
+  widgets: boolean;
+  /** Where the panel was left, in logical pixels; null until it is first moved. */
+  widget_x: number | null;
+  widget_y: number | null;
+  /** Which widget cards are drawn. Order on screen is the panel's, not this. */
+  widget_cards: string[];
+  /** Where the weather card looks. Empty means unset. */
+  weather_place: string;
   opacity: number;
   pins: string[];
   workspaces: Workspace[];
@@ -45,6 +57,8 @@ export interface AppEntry {
 export interface RecentFile {
   name: string;
   path: string;
+  /** Cached PNG of the file type's icon, or null for the letter avatar. */
+  icon: string | null;
   last_used_ms: number;
 }
 
@@ -135,6 +149,17 @@ export type { Usage, UsageEntry } from "./frecency";
 /** How often and how recently each result key was launched. Rejects only when
  *  the app data dir cannot be resolved; a missing or corrupt file reads empty. */
 export const getUsage = () => invoke<Usage>("get_usage");
+
+// Desktop widgets ----------------------------------------------------------
+
+/** Opens or closes the desktop widget window. The config write is separate and
+ *  the caller's: the window moving is what tells the user the switch took. */
+export const setWidgets = (on: boolean) => invoke<void>("set_widgets", { on });
+
+/** Remembers where the panel was dragged to. Touches only those two fields, so
+ *  it cannot revert a setting changed while the panel was on screen. */
+export const setWidgetPosition = (x: number, y: number) =>
+  invoke<void>("set_widget_position", { x, y });
 
 /** Fire-and-forget: ranking history is never worth failing a launch for. */
 export const recordLaunch = (key: string) => invoke<void>("record_launch", { key });

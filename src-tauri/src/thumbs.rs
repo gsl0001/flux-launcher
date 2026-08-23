@@ -68,12 +68,14 @@ fn capture(hwnd: isize, max_width: u32) -> Result<Option<String>, String> {
         // stale or empty pixels for one. The caller skips these anyway — this is
         // the backstop for a window minimized between listing and capture.
         if IsIconic(hwnd).as_bool() {
+            eprintln!("flux: no thumbnail for {hwnd:?}: minimized");
             return Ok(None);
         }
         // A window that has stopped answering messages will never answer WM_PRINT
         // either, and asking would pin this thread until it recovers. The same
         // hazard `windows_list` sidesteps before it calls GetWindowTextW.
         if IsHungAppWindow(hwnd).as_bool() {
+            eprintln!("flux: no thumbnail for {hwnd:?}: the window is not answering");
             return Ok(None);
         }
     }
@@ -86,10 +88,12 @@ fn capture(hwnd: isize, max_width: u32) -> Result<Option<String>, String> {
     let (tw, th) = scaled_size(width, height, max_width);
 
     let Some(bgra) = grab_pixels(hwnd, width, height, tw, th) else {
+        eprintln!("flux: no thumbnail for {hwnd:?}: the capture itself failed");
         return Ok(None);
     };
     let rgb = bgra_to_rgb(&bgra);
     if is_blank(&rgb) {
+        eprintln!("flux: no thumbnail for {hwnd:?}: the frame came back one flat colour");
         return Ok(None);
     }
 
@@ -226,6 +230,7 @@ fn grab_pixels(hwnd: HWND, width: u32, height: u32, tw: u32, th: u32) -> Option<
         let _ = PatBlt(gdi.src, 0, 0, width as i32, height as i32, BLACKNESS);
 
         if !PrintWindow(hwnd, gdi.src, RENDER_FULL_CONTENT).as_bool() {
+            eprintln!("flux: PrintWindow refused {hwnd:?}");
             return None;
         }
 
@@ -288,6 +293,7 @@ fn grab_pixels(hwnd: HWND, width: u32, height: u32, tw: u32, th: u32) -> Option<
         // the rest of the buffer zeroed, which passes every length check and
         // renders as part of a window sitting above a black band.
         if lines != th as i32 {
+            eprintln!("flux: short readback for {hwnd:?}: {lines} of {th} lines");
             return None;
         }
         Some(bgra)

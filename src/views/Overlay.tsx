@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { motion } from "framer-motion";
 import { getVersion } from "@tauri-apps/api/app";
 
@@ -11,6 +11,7 @@ import SystemRings from "../components/SystemRings";
 import ToolsGrid from "../components/ToolsGrid";
 import WorkspaceBar from "../components/WorkspaceBar";
 import useVisiblePoll from "../lib/useVisiblePoll";
+import { resolveLayout } from "../lib/appearance";
 import { useRefresh } from "../lib/RefreshProvider";
 import { useMotion } from "../lib/MotionProvider";
 import { MAX_PINS } from "../lib/limits";
@@ -105,7 +106,7 @@ function IconRail({ onOpenSettings }: { onOpenSettings: () => void }) {
   );
 }
 
-function Footer({ version }: { version: string }) {
+function Footer({ version, onOpenSettings }: { version: string; onOpenSettings: () => void }) {
   const { section } = useMotion();
 
   return (
@@ -121,27 +122,155 @@ function Footer({ version }: { version: string }) {
       variants={section}
       custom={3}
       data-flux-surface=""
-      className="short:flex-col short:items-start short:gap-1 mt-auto flex items-center justify-between px-1 text-[length:var(--text-label)] text-[color:var(--text-tertiary)]"
+      className="short:flex-col short:items-stretch short:gap-2 mt-auto flex items-center justify-between gap-4 text-[length:var(--text-label)] text-[color:var(--text-tertiary)]"
     >
-      <div className="flex items-center gap-4">
-        <span className="flex items-center gap-2">
-          <span
-            className="h-2 w-2 rounded-full"
-            style={{ background: "var(--accent)", boxShadow: "0 0 8px var(--accent-glow)" }}
-          />
-          Flux is active
-          {version && <span className="font-mono">v{version}</span>}
+      {/* Three chips on their own panels rather than one strip of loose prose:
+          the status badge at one corner, the tip in the middle where it is
+          actually read, and the dismissal at the other corner. */}
+      <span className="flex shrink-0 items-center gap-2.5 rounded-xl px-3 py-2" style={CHIP}>
+        <span
+          aria-hidden="true"
+          className="flex h-6 w-6 items-center justify-center rounded-lg font-semibold"
+          style={{ background: "var(--accent-soft)", color: "var(--accent-text)" }}
+        >
+          F
         </span>
-        <span>
-          Press <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono">Esc</kbd> to close
+        <span className="h-2 w-2 rounded-full" style={{ background: "var(--nominal)" }} />
+        <span className="text-[var(--text-secondary)]">Flux is active</span>
+        {version && <span>v{version}</span>}
+      </span>
+
+      <span className="flex min-w-0 items-center gap-3 rounded-xl px-4 py-2" style={CHIP}>
+        <span aria-hidden="true" style={{ color: "var(--accent-text)" }}>
+          ⚡
         </span>
-      </div>
-      <span>
-        Pro tip: press{" "}
-        <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono">Alt+1-9</kbd> to launch pinned
-        items
+        <span className="truncate">
+          <span className="font-semibold" style={{ color: "var(--accent-text)" }}>
+            Pro Tip:
+          </span>{" "}
+          Press <kbd className="rounded bg-white/10 px-1.5 py-0.5">1-9</kbd> to launch pinned items
+          instantly
+        </span>
+        <button
+          type="button"
+          onClick={onOpenSettings}
+          className="ml-2 shrink-0 rounded-lg px-2 py-1 text-[var(--text-secondary)] transition hover:bg-white/10 hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+        >
+          Settings
+        </button>
+      </span>
+
+      <span className="shrink-0 rounded-xl px-3 py-2" style={CHIP}>
+        Press <kbd className="rounded bg-white/10 px-1.5 py-0.5">Esc</kbd> to close
       </span>
     </motion.footer>
+  );
+}
+
+/** The footer chips share the panel recipe without being `Card`s: they carry
+ *  no heading, no padding scale and no click-away contract. */
+const CHIP = {
+  background: "var(--panel-bg)",
+  border: "1px solid var(--panel-border)",
+  backdropFilter: "blur(var(--panel-blur))",
+} as const;
+
+/**
+ * The command sheet: one column, and the results in place of everything else.
+ *
+ * The other half of the layout setting — see `LAYOUTS` in `lib/appearance`. It
+ * shares every panel the workbench uses (`SearchBar` owns its own dropdown, so
+ * "results in place of everything else" needs no second result list) and drops
+ * the surfaces that exist to be glanced at: pins, windows, workspaces, tools.
+ * Alt+1-9 still launches a pin — the grid was the picture of that shortcut, not
+ * the shortcut itself — and everything else is reachable by typing its name.
+ *
+ * Recent stays, capped and quiet, because a launcher with an empty body under
+ * the field looks broken rather than minimal, and the last thing you opened is
+ * the likeliest thing you want next.
+ */
+function CommandSheet({
+  apps,
+  recents,
+  recentsLoaded,
+  usage,
+  indexing,
+  query,
+  onQueryChange,
+  addMode,
+  onPin,
+  onOpenSettings,
+  searchInput,
+}: {
+  apps: AppEntry[];
+  recents: RecentFile[];
+  recentsLoaded: boolean;
+  usage: Usage;
+  indexing: boolean;
+  query: string;
+  onQueryChange: (next: string) => void;
+  addMode: boolean;
+  onPin: (path: string) => void;
+  onOpenSettings: () => void;
+  searchInput: RefObject<HTMLInputElement | null>;
+}) {
+  const { section } = useMotion();
+
+  return (
+    // Centred rather than top-anchored: with one column and no shelves there is
+    // nothing below to hold the composition down, and a 620px sheet pinned to
+    // the top of a 4K screen reads as a dialog that failed to position itself.
+    //
+    // `min-h-full` + `justify-center` on a wrapper, never auto margins on the
+    // sheet itself: the wrapper grows past the viewport when the content does,
+    // which leaves centring no free space to spend, so a tall sheet top-aligns
+    // and scrolls instead of hiding its head above scrollTop 0.
+    <div className="flex min-h-full w-full flex-col items-center justify-center">
+      <div className="flex w-full max-w-[620px] flex-col gap-3">
+      <motion.div variants={section} custom={0} className="relative z-30">
+        <SearchBar
+          apps={apps}
+          recents={recents}
+          usage={usage}
+          indexing={indexing}
+          query={query}
+          onQueryChange={onQueryChange}
+          addMode={addMode}
+          onPin={onPin}
+          onOpenSettings={onOpenSettings}
+          inputRef={searchInput}
+        />
+      </motion.div>
+
+      <motion.div
+        variants={section}
+        custom={2}
+        className="flex max-h-[min(38vh,420px)] min-h-0 flex-col"
+      >
+        <RecentFiles files={recents} loaded={recentsLoaded} />
+      </motion.div>
+
+      {/* The sheet's whole chrome: what to press, and what the machine is
+          doing. Both at the quietest tier the palette allows — this strip is
+          the price of dropping the panels, not a replacement for them. */}
+      <motion.div
+        variants={section}
+        custom={3}
+        data-flux-surface=""
+        className="short:flex-col short:items-start short:gap-1 flex shrink-0 items-center justify-between gap-4 px-1 text-[length:var(--text-label)] text-[color:var(--text-tertiary)]"
+      >
+        <div className="flex items-center gap-4">
+          <span>
+            <kbd className="font-mono text-[var(--text-secondary)]">Alt+1-9</kbd> pinned
+          </span>
+          <span>
+            <kbd className="font-mono text-[var(--text-secondary)]">Esc</kbd> close
+          </span>
+        </div>
+        <SystemRings variant="line" />
+      </motion.div>
+      </div>
+    </div>
   );
 }
 
@@ -292,6 +421,31 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
     [config.pins, onUpdate],
   );
 
+  const layout = resolveLayout(config.layout);
+
+  if (layout === "sheet") {
+    return (
+      // The same scroll shell as the workbench below, and for the same reason:
+      // `body` has `overflow: hidden`, so without it a viewport too short for
+      // the content cuts the bottom off instead of scrolling.
+      <div className="h-full overflow-y-auto p-6">
+        <CommandSheet
+          apps={apps}
+          recents={recents}
+          recentsLoaded={recentsLoaded}
+          usage={usage}
+          indexing={indexing}
+          query={query}
+          onQueryChange={setQuery}
+          addMode={addMode}
+          onPin={pin}
+          onOpenSettings={onOpenSettings}
+          searchInput={searchInput}
+        />
+      </div>
+    );
+  }
+
   return (
     // Each `motion.div` below is one entrance step, and each declares *which*
     // beat it arrives on rather than inheriting one from DOM order. The old
@@ -329,7 +483,7 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
           kept their heights and drew straight over the bottom row and the
           footer — the same truncation finding 1 is about, wearing a different
           hat. Fixed, the squeeze goes to the scrollbar instead. */}
-      <div className="short:flex-col short:items-stretch flex min-h-0 shrink-0 items-start gap-4">
+      <div className="flux-sheet short:flex-col short:items-stretch flex min-h-0 shrink-0 items-start gap-2 p-3">
         {/* Center column: rail on its left edge, then search / pinned / recent. */}
         {/* gap-4 like every other gap in the overlay; it was the lone gap-3. */}
         <div className="flex min-w-0 flex-1 gap-4">
@@ -429,7 +583,7 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
       <motion.div
         variants={section}
         custom={2}
-        className="short:grid-cols-1 grid shrink-0 grid-cols-[minmax(300px,1fr)_minmax(190px,0.6fr)_minmax(0,1.25fr)] gap-4"
+        className="short:grid-cols-1 grid shrink-0 grid-cols-[minmax(0,1.7fr)_minmax(190px,0.5fr)_minmax(0,1fr)] gap-4"
       >
         <QuickActions />
         <WorkspaceBar
@@ -449,7 +603,7 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
         />
       </motion.div>
 
-      <Footer version={version} />
+      <Footer version={version} onOpenSettings={onOpenSettings} />
     </div>
   );
 }

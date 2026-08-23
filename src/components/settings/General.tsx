@@ -4,7 +4,12 @@ import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import Card from "../Card";
 import HotkeyCapture from "../HotkeyCapture";
 import { useNotify } from "../../lib/notify";
-import { getHotkeyStatus, type FluxConfig, type HotkeyStatus } from "../../lib/commands";
+import {
+  getHotkeyStatus,
+  setWidgets,
+  type FluxConfig,
+  type HotkeyStatus,
+} from "../../lib/commands";
 import type { UseConfig } from "../../lib/useConfig";
 
 interface SectionProps {
@@ -241,6 +246,154 @@ export function General({ config, update }: SectionProps) {
       <Card title="Startup">
         <Autostart config={config} update={update} />
       </Card>
+
+      <Card title="Desktop">
+        <DesktopWidgets config={config} update={update} />
+      </Card>
+    </div>
+  );
+}
+
+/** Every card the widget panel can draw, with the words Settings uses for it.
+ *  The panel owns the order on screen; this is only the menu. */
+const WIDGET_CARDS: Array<{ id: string; label: string; hint: string }> = [
+  { id: "clock", label: "Clock", hint: "Time and the date." },
+  { id: "weather", label: "Weather", hint: "Now, and today's high and low." },
+  { id: "system", label: "System monitor", hint: "CPU, memory, disk and Wi-Fi." },
+  { id: "launch", label: "Launch strip", hint: "Your pinned apps, one click away." },
+  { id: "recent", label: "Recent files", hint: "The last four things you opened." },
+];
+
+/** The switch itself, which three different rows in this file now draw. */
+function Switch({
+  checked,
+  label,
+  disabled = false,
+  onToggle,
+}: {
+  checked: boolean;
+  label: string;
+  disabled?: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      onClick={onToggle}
+      className={`relative h-6 w-11 shrink-0 rounded-full border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+        checked ? "border-[var(--accent)] bg-[var(--accent-soft)]" : "border-white/15 bg-white/5"
+      } ${disabled ? "opacity-50" : ""}`}
+    >
+      <span
+        aria-hidden="true"
+        className="absolute top-1/2 h-4 w-4 -translate-y-1/2 rounded-full transition-all"
+        style={{
+          left: checked ? "calc(100% - 1.25rem)" : "0.25rem",
+          background: checked ? "var(--accent)" : "rgb(255 255 255 / 0.4)",
+        }}
+      />
+    </button>
+  );
+}
+
+/**
+ * The desktop widget layer: whether it is up, and what is on it.
+ *
+ * Unlike autostart, Flux owns this outright — the config is the truth and the
+ * window follows it — so the order is: move the window, and write the config
+ * only if the window agreed. A setting that saved while the panel refused to
+ * open would tell the user it was on and show them nothing.
+ *
+ * The card list and the location write straight through: the panel is watching
+ * the same config and redraws itself, so there is nothing to keep in step here.
+ */
+function DesktopWidgets({ config, update }: SectionProps) {
+  const notify = useNotify();
+  const [busy, setBusy] = useState(false);
+
+  const toggleLayer = async () => {
+    if (busy) return;
+    setBusy(true);
+    const next = !config.widgets;
+    try {
+      await setWidgets(next);
+      await update({ widgets: next });
+    } catch (e) {
+      console.error("flux: widget toggle failed", e);
+      notify(next ? "The desktop widgets could not open." : "The desktop widgets could not close.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const toggleCard = (id: string) => {
+    const on = config.widget_cards.includes(id);
+    void update({
+      widget_cards: on
+        ? config.widget_cards.filter((card) => card !== id)
+        : [...config.widget_cards, id],
+    });
+  };
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex items-center justify-between gap-4">
+        <div>
+          <p className="text-sm text-[var(--text-primary)]">Desktop widgets</p>
+          <p className="text-xs text-[var(--text-secondary)]">
+            A panel parked on the desktop, under your windows. Drag it by the bar at its top; it
+            stays where you leave it.
+          </p>
+        </div>
+        <Switch
+          checked={config.widgets}
+          label="Desktop widgets"
+          disabled={busy}
+          onToggle={() => void toggleLayer()}
+        />
+      </div>
+
+      {/* The card list stays visible while the layer is off — picking what you
+          want before you switch it on is the natural order, and a list that
+          appears only after the switch hides the reason to use the switch. */}
+      <div className="flex flex-col gap-3 border-t border-white/10 pt-4">
+        {WIDGET_CARDS.map((card) => (
+          <div key={card.id} className="flex items-center justify-between gap-4">
+            <div>
+              <p className="text-sm text-[var(--text-primary)]">{card.label}</p>
+              <p className="text-xs text-[var(--text-secondary)]">{card.hint}</p>
+            </div>
+            <Switch
+              checked={config.widget_cards.includes(card.id)}
+              label={card.label}
+              onToggle={() => toggleCard(card.id)}
+            />
+          </div>
+        ))}
+      </div>
+
+      {config.widget_cards.includes("weather") && (
+        <label className="flex flex-col gap-1.5 border-t border-white/10 pt-4">
+          <span className="text-sm text-[var(--text-primary)]">Weather location</span>
+          {/* A place name rather than coordinates, and nothing is guessed from
+              an IP address: a location lookup the user did not ask for is a
+              network call about them rather than for them. */}
+          <input
+            type="text"
+            value={config.weather_place}
+            placeholder="Vancouver"
+            onChange={(e) => void update({ weather_place: e.target.value })}
+            className="h-10 rounded-lg border border-white/10 bg-black/25 px-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus-visible:border-white/25 focus-visible:outline-none"
+          />
+          <span className="text-xs text-[var(--text-secondary)]">
+            A town or city. Forecast from Open-Meteo, which needs no account.
+          </span>
+        </label>
+      )}
     </div>
   );
 }

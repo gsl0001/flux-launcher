@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ACCENTS, SURFACES, resolveAccent, resolveSurface } from "./appearance";
+import { ACCENTS, LAYOUTS, SURFACES, resolveAccent, resolveLayout, resolveSurface } from "./appearance";
 
 describe("appearance", () => {
   it("offers the six accents and three surfaces", () => {
@@ -31,5 +31,25 @@ describe("appearance", () => {
     expect(resolveAccent("toString")).toBe("amber");
     expect(resolveAccent("constructor")).toBe("amber");
     expect(resolveSurface("toString")).toBe("glass");
+  });
+});
+
+describe("resolveLayout", () => {
+  it("keeps a known layout", () => {
+    expect(resolveLayout("sheet")).toBe("sheet");
+    expect(resolveLayout("workbench")).toBe("workbench");
+  });
+
+  it("falls back to the workbench for anything else", () => {
+    // The fallback is what every install had before the setting existed, so a
+    // config written by an older build must not land on the other layout.
+    expect(resolveLayout(undefined)).toBe("workbench");
+    expect(resolveLayout("")).toBe("workbench");
+    expect(resolveLayout("constructor")).toBe("workbench");
+    expect(resolveLayout("SHEET")).toBe("workbench");
+  });
+
+  it("offers both layouts to the picker", () => {
+    expect([...LAYOUTS]).toEqual(["workbench", "sheet"]);
   });
 });

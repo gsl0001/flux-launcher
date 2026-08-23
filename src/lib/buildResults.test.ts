@@ -17,6 +17,7 @@ const app = (name: string, path = `C:\\Apps\\${name}.lnk`): AppEntry => ({
 const file = (name: string, path = `C:\\Docs\\${name}`): RecentFile => ({
   name,
   path,
+  icon: null,
   last_used_ms: NOW,
 });
 

@@ -274,18 +274,18 @@ pub fn index_apps(app: AppHandle) -> Result<Vec<AppEntry>, String> {
         }
     }
 
-    // ponytail: packaged apps get the letter avatar — `systemicons` resolves
-    // icons from file paths and an AUMID has none. Upgrade path is reading the
-    // logo out of the package manifest.
+    // Packaged apps carry their own logo now: `systemicons` resolves icons from
+    // a file path and an AUMID has none, so these are rendered through the shell
+    // image factory instead — see `packaged::cached_logo`.
     //
     // A shell that will not enumerate costs the user their Store apps, not their
     // search, so this logs and leaves the Start Menu index alone.
-    match packaged::list() {
+    match packaged::list(cache.as_deref()) {
         Ok(found) => entries.extend(found.into_iter().map(|app| AppEntry {
             name: app.name,
             path: app.aumid.clone(),
             target: app.aumid,
-            icon: None,
+            icon: app.icon,
             kind: AppKind::Packaged,
         })),
         Err(e) => eprintln!("flux: could not list Store apps ({e}); Start Menu apps only"),

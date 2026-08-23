@@ -14,15 +14,13 @@
  */
 :root {
   /* The three faces, as roles rather than families, so no component names a
-   * font. Flux's content is almost entirely machine data, and the type should
-   * say so: the grotesk labels the instrument, the mono states its readings.
-   *
-   * `--font-title` is Inter and stays Inter. A window title is arbitrary text
-   * of arbitrary length that the user did not write and cannot skim by shape —
-   * there readability outranks flavour, and Inter is the face with no opinion.
+   * font — but all three now resolve to Inter, because the reference design
+   * sets everything in one neutral sans: names, paths, timestamps and key
+   * chips alike. The roles stay separate so a future direction can split them
+   * again without touching a component.
    */
-  --font-ui: "Space Grotesk Variable", "Space Grotesk", system-ui, sans-serif;
-  --font-data: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, monospace;
+  --font-ui: "Inter Variable", Inter, system-ui, sans-serif;
+  --font-data: "Inter Variable", Inter, system-ui, sans-serif;
   --font-title: "Inter Variable", Inter, system-ui, sans-serif;
 
   /* The dim, as colour channels rather than a colour, so the alpha stays
@@ -235,9 +233,14 @@
  */
 :root,
 :root[data-surface="glass"] {
-  --panel-bg: rgb(10 10 14 / 0.55);
-  --panel-border: rgb(255 255 255 / 0.12);
-  --panel-blur: 24px;
+  /* Near-opaque rather than half-transparent, and a much deeper blur: in the
+   * reference the desktop is a colour behind the panels, not a texture through
+   * them. This also removes the wallpaper from every contrast figure in the
+   * app — the panel composites to the same value over a white desktop as over
+   * a black one, which the 0.55 fill could not do. */
+  --panel-bg: rgb(20 21 25 / 0.92);
+  --panel-border: rgb(255 255 255 / 0.07);
+  --panel-blur: 40px;
 }
 
 :root[data-surface="solid"] {
@@ -258,6 +261,31 @@
   --panel-blur: 8px;
 }
 
+/* The one sheet the reference draws: a single rounded panel holding the rail,
+ * the search field, the pinned grid, Recent and the right column. The cards
+ * inside it keep their padding, their headings and their click-away contract
+ * and give up only their own fill, border and blur — six stacked translucent
+ * boxes read as six peers, which is exactly what a launcher is not.
+ *
+ * Written as a descendant rule rather than a `flat` prop on `Card` so nothing
+ * has to be threaded through three components that each build their own Card.
+ */
+.flux-sheet {
+  background: var(--panel-bg);
+  border: 1px solid var(--panel-border);
+  border-radius: 20px;
+  backdrop-filter: blur(var(--panel-blur));
+}
+
+/* `!important` because `Card` carries these three as inline styles — the
+ * surface treatment is user-selected and has to beat utility classes — and an
+ * inline declaration outranks any class rule without it. */
+.flux-sheet [data-flux-surface] {
+  background: transparent !important;
+  border-color: transparent !important;
+  backdrop-filter: none !important;
+}
+
 /* The caps section heading, as one recipe.
  *
  * There were five variants of this single visual idea — differing in size,
@@ -271,19 +299,15 @@
  * rather than as a dashboard.
  */
 .flux-eyebrow {
-  font-size: var(--text-eyebrow);
+  font-size: 0.8125rem;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.14em;
-  color: var(--text-secondary);
+  color: var(--text-primary);
 }
 
 .flux-eyebrow-quiet {
-  font-size: var(--text-eyebrow);
-  font-weight: 500;
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
-  color: var(--text-tertiary);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--text-secondary);
 }
 
 /* Destructive affordances, as a recipe rather than utilities, because one of
