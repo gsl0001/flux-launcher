@@ -3,26 +3,44 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import AppIcon from "./AppIcon";
 import {
   getActiveApps,
+  getAudioState,
+  getNotes,
+  getNowPlaying,
   getRecentFiles,
   getStats,
   getUsage,
   indexApps,
   launchApp,
+  mediaControl,
   openPath,
   openWidgetSettings,
   recordLaunch,
+  runAction,
   setLaunchColumns,
   setLaunchVertical,
+  setNotes,
   setPin,
+  setVolume,
+  toggleMicMute,
+  type ActionId,
   type AppEntry,
+  type AudioState,
+  type MediaAction,
+  type Notes,
+  type NowPlaying,
   type RecentFile,
   type Stats,
+  type Task,
   type Usage,
+  type Workspace,
 } from "../lib/commands";
 import { appKey, rankByFrecency } from "../lib/frecency";
 import { fuzzyScored } from "../lib/fuzzy";
 import {
+  dueState,
+  exeName,
   folderOf,
+  formatDue,
   formatGb,
   formatRate,
   formatSpan,
@@ -31,9 +49,11 @@ import {
   monthGrid,
   parentPath,
   sameDay,
+  sortTasks,
   splitTime,
   tileSize,
 } from "../lib/widgetFacts";
+import { WorkspaceIcon } from "../lib/workspaceIcons";
 
 /**
  * The cards the desktop widget layer can draw.
@@ -1882,4 +1902,985 @@ function nextHours(data: {
     .slice(start + 1, start + 1 + FORECAST_HOURS)
     .map((at, i) => ({ at, tempC: temps[start + 1 + i] }))
     .filter((hour) => typeof hour.tempC === "number");
+}
+
+// ---------------------------------------------------------------------------
+// Sound, and whatever is making it
+// ---------------------------------------------------------------------------
+
+/** How often the card asks what is playing and where the volume sits.
+ *
+ *  Slower than the meters, because neither of these changes on its own: the
+ *  volume moves when somebody moves it, and a track lasts minutes. Both reads
+ *  are COM round trips — a device enumeration and a session lookup — and this
+ *  card is on the desktop all day. */
+const AUDIO_MS = 3000;
+
+/** The transport glyphs, and the two faces of the middle one. */
+const MEDIA_ICON = {
+  previous: "M7 6v12M18 6l-8 6 8 6z",
+  play: "M8 5.5 18 12 8 18.5z",
+  pause: "M9 6v12M15 6v12",
+  next: "M17 6v12M6 6l8 6-8 6z",
+} as const;
+
+/** One transport button. Filled rather than stroked for the two triangles,
+ *  which read as arrows at 18px where an outline reads as a shape. */
+function Transport({
+  label,
+  path,
+  filled = false,
+  disabled = false,
+  onClick,
+}: {
+  label: string;
+  path: string;
+  filled?: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      disabled={disabled}
+      onClick={onClick}
+      className="flex h-8 w-8 items-center justify-center rounded-full transition-colors hover:bg-[var(--w-hover)] disabled:hover:bg-transparent focus-visible:outline-none"
+      // Dimmed rather than hidden at the ends of what the session allows: a
+      // control that vanishes takes its neighbours with it and the row shifts
+      // under the pointer that was about to press it.
+      style={{ color: disabled ? LABEL.tertiary : LABEL.primary }}
+    >
+      <svg
+        aria-hidden="true"
+        width="18"
+        height="18"
+        viewBox="0 0 24 24"
+        fill={filled ? "currentColor" : "none"}
+        stroke="currentColor"
+        strokeWidth={filled ? "1.2" : "1.8"}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d={path} />
+      </svg>
+    </button>
+  );
+}
+
+/**
+ * The machine's sound, and whatever is currently making it.
+ *
+ * One card rather than two, because they are one question: "what am I
+ * listening to and how loud is it". Windows keeps a single media session list
+ * for the whole machine — the one behind the flyout the volume keys raise — so
+ * the top half works for Spotify, a browser tab and a video player alike with
+ * no integration with any of them.
+ *
+ * The volume is a native range input wearing the theme's own mark colour
+ * through `accent-color`. A hand-built slider would be a pointer-capture
+ * gesture to write and get wrong, and this one already knows about keyboards,
+ * touch and the reduced-motion setting.
+ */
+export function AudioCard({ expanded }: CardProps) {
+  const [audio, setAudio] = useState<AudioState | null>(null);
+  const [media, setMedia] = useState<NowPlaying | null>(null);
+  /** The level under the pointer, which is ahead of what the machine has been
+   *  told. `null` when nothing is being dragged and the poll owns the value. */
+  const [dragged, setDragged] = useState<number | null>(null);
+  /** Read by the poll, so it sees the drag that started since it was scheduled
+   *  rather than the state it closed over. */
+  const dragging = useRef(false);
+
+  useEffect(() => {
+    let live = true;
+    const read = () => {
+      getAudioState().then(
+        (next) => {
+          // A reading that lands mid-drag would yank the slider back to where
+          // the machine was a moment ago, under the finger still moving it.
+          if (live && !dragging.current) setAudio(next);
+        },
+        (e) => console.error("flux: widget audio failed", e),
+      );
+      getNowPlaying().then(
+        (next) => live && setMedia(next),
+        (e) => console.error("flux: widget now-playing failed", e),
+      );
+    };
+    void read();
+    const id = setInterval(read, AUDIO_MS);
+    return () => {
+      live = false;
+      clearInterval(id);
+    };
+  }, []);
+
+  const level = dragged ?? Math.round((audio?.volume ?? 0) * 100);
+  /** Nothing is coming out, whichever of the two reasons it is for. */
+  const silent = (audio?.muted ?? false) || level === 0;
+
+  /** Sends the level the pointer has reached. The card believes itself
+   *  immediately and the machine catches up, because a slider that waits for a
+   *  COM round trip before it moves feels broken. */
+  const slide = (next: number) => {
+    dragging.current = true;
+    setDragged(next);
+    setVolume(next / 100).catch((e) => console.error("flux: volume failed", e));
+  };
+
+  /** Hands the value back to the poll. Deferred by one interval, so a reading
+   *  already in flight when the pointer lifted cannot land on top of the value
+   *  the user just chose. */
+  const release = () => {
+    window.setTimeout(() => {
+      dragging.current = false;
+      setDragged(null);
+    }, AUDIO_MS);
+  };
+
+  const send = (action: MediaAction) =>
+    mediaControl(action).then(
+      // The session answers before the app has repainted its own state, so the
+      // card asks again rather than guessing what the press did.
+      () => getNowPlaying().then(setMedia, () => {}),
+      (e) => console.error("flux: media control failed", e),
+    );
+
+  return (
+    <Widget className="gap-3.5 px-6 pt-5 pb-[22px]">
+      {media ? (
+        <div className="flex flex-col gap-0.5">
+          <p className="truncate text-[15px] font-medium" style={{ color: LABEL.primary }}>
+            {media.title}
+          </p>
+          {/* Only when there is one. A video and a browser tab routinely carry
+              a title and nothing else, and an empty line under it reads as a
+              card that failed to load half of itself. */}
+          {media.artist && (
+            <p className="truncate text-[13px]" style={{ color: LABEL.secondary }}>
+              {media.artist}
+            </p>
+          )}
+        </div>
+      ) : (
+        <Quiet>Nothing playing.</Quiet>
+      )}
+
+      {media && (
+        <div className="-ml-1.5 flex items-center gap-1">
+          <Transport
+            label="Previous"
+            path={MEDIA_ICON.previous}
+            filled
+            disabled={!media.can_previous}
+            onClick={() => void send("previous")}
+          />
+          <Transport
+            label={media.playing ? "Pause" : "Play"}
+            path={media.playing ? MEDIA_ICON.pause : MEDIA_ICON.play}
+            filled={!media.playing}
+            onClick={() => void send("playpause")}
+          />
+          <Transport
+            label="Next"
+            path={MEDIA_ICON.next}
+            filled
+            disabled={!media.can_next}
+            onClick={() => void send("next")}
+          />
+        </div>
+      )}
+
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          // One predicate for the icon, the label and what the press does.
+          // Read separately they disagree: the machine's mute flag can be off
+          // while the level sits at zero, which drew a crossed-out speaker on a
+          // button that called itself "Mute".
+          aria-label={silent ? "Unmute" : "Mute"}
+          title={silent ? "Unmute" : "Mute"}
+          onClick={() => {
+            // Mute is expressed as a level rather than through a mute flag:
+            // there is no toggle command for the output, and zero is the same
+            // answer to "make it stop" without a second piece of state that
+            // could disagree with the slider.
+            slide(silent ? 25 : 0);
+          }}
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-[var(--w-hover)] focus-visible:outline-none"
+          style={{ color: LABEL.secondary }}
+        >
+          <svg
+            aria-hidden="true"
+            width="17"
+            height="17"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.7"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M4 9.5h3.5L12 5.5v13L7.5 14.5H4z" />
+            {silent ? (
+              <path d="m16.5 9.5 4 5m0-5-4 5" />
+            ) : (
+              <path d="M16 9.2a4 4 0 0 1 0 5.6M18.6 6.8a7.5 7.5 0 0 1 0 10.4" />
+            )}
+          </svg>
+        </button>
+
+        <input
+          type="range"
+          min={0}
+          max={100}
+          value={level}
+          aria-label="Volume"
+          onChange={(e) => slide(Number(e.target.value))}
+          onPointerUp={release}
+          onKeyUp={release}
+          // The native control, wearing the theme. `accent-color` is the whole
+          // of the styling: a hand-built slider would be a pointer-capture
+          // gesture to write and get wrong, and this one already understands
+          // keyboards, touch and the machine's own reduced-motion setting.
+          className="h-1.5 min-w-0 flex-1 cursor-pointer"
+          style={{ accentColor: "var(--w-mark)" }}
+        />
+
+        <span
+          className="w-9 shrink-0 text-right text-[13px] font-medium tabular-nums"
+          style={{ color: LABEL.secondary }}
+        >
+          {level}%
+        </span>
+      </div>
+
+      {expanded && (
+        <More>
+          <div className="flex flex-col gap-2.5">
+            <div className="flex items-baseline justify-between gap-3">
+              <span className="text-[13px]" style={{ color: LABEL.secondary, ...CAPTION }}>
+                Microphone
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  toggleMicMute().then(
+                    (muted) => setAudio((now) => (now ? { ...now, mic_muted: muted } : now)),
+                    (e) => console.error("flux: mic mute failed", e),
+                  )
+                }
+                className="rounded-md px-2 py-0.5 text-[13px] font-medium transition-colors hover:bg-[var(--w-hover)] focus-visible:outline-none"
+                // The alert colour on "Muted", because a muted microphone is
+                // the state that costs you the first sentence of a meeting.
+                style={{ color: audio?.mic_muted ? ALERT : LABEL.primary }}
+              >
+                {audio?.mic_muted ? "Muted" : "On"}
+              </button>
+            </div>
+            {/* An AUMID is not a name, but its tail is recognisable —
+                "Spotify.exe", "Chrome" — and it is the only thing that tells
+                you which of three paused things this card is talking about. */}
+            {media?.source && <Row label="Playing from" value={exeName(media.source)} />}
+            {!media && <Quiet>Start something and it will show up here.</Quiet>}
+          </div>
+        </More>
+      )}
+    </Widget>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Tools
+// ---------------------------------------------------------------------------
+
+/**
+ * The utilities the card offers, and deliberately not all of them.
+ *
+ * Restart and shutdown are missing on purpose. The overlay offers both behind a
+ * confirmation dialog; this card is furniture sitting on the desktop under
+ * whatever else is open, and a single stray click on it must not be able to
+ * take the machine down with unsaved work on it. Sleep is left out for the same
+ * reason one step down. Everything here is either instant to undo or opens a
+ * window.
+ */
+const WIDGET_TOOLS: Array<{ id: ActionId; label: string; d: string }> = [
+  { id: "lock", label: "Lock", d: "M7.5 10.5V8a4.5 4.5 0 0 1 9 0v2.5M6 10.5h12v9H6z" },
+  {
+    id: "clipboard",
+    label: "Clipboard",
+    d: "M9 4h6v3H9zM7 5H6a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-1M9 12h6M9 16h4",
+  },
+  { id: "snipping", label: "Snip", d: "M6 4v11a3 3 0 1 0 3 3M18 4v11a3 3 0 1 1-3 3M8 12h8" },
+  { id: "terminal", label: "Terminal", d: "M4 5h16v14H4zM7.5 9.5 10 12l-2.5 2.5M12.5 15H16" },
+  {
+    id: "calculator",
+    label: "Calculator",
+    d: "M6 3h12v18H6zM9 7h6M9 12h.01M12 12h.01M15 12h.01M9 16h.01M12 16h.01M15 16h.01",
+  },
+  {
+    id: "settings_app",
+    label: "Windows settings",
+    d: "M12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5Zm0-6 1.4 2.3 2.7-.4.5 2.7 2.3 1.4-1.4 2.5 1.4 2.5-2.3 1.4-.5 2.7-2.7-.4L12 20.5l-1.4-2.3-2.7.4-.5-2.7L5.1 14.5 6.5 12 5.1 9.5l2.3-1.4.5-2.7 2.7.4L12 3.5Z",
+  },
+];
+
+/** How many tools the closed card shows: one row of four. */
+const TOOLS_GLANCE = 4;
+
+/**
+ * The Windows utilities nobody remembers the shortcut for.
+ *
+ * A grid of what the overlay's own tools panel offers, minus everything that
+ * could cost the user work — see `WIDGET_TOOLS`. Labelled, unlike the launch
+ * strip: an app icon is something you recognise, and a stroke glyph for
+ * "Snip" is something you have to decode.
+ */
+export function ToolsCard({ expanded }: CardProps) {
+  /** The tool that just failed, so the card can name it. Cleared by the next
+   *  press rather than on a timer — a message that vanishes on its own is one
+   *  the user has to catch. */
+  const [failed, setFailed] = useState<string | null>(null);
+
+  const shown = expanded ? WIDGET_TOOLS : WIDGET_TOOLS.slice(0, TOOLS_GLANCE);
+
+  const run = (tool: (typeof WIDGET_TOOLS)[number]) => {
+    setFailed(null);
+    runAction(tool.id).catch((e) => {
+      console.error("flux: widget tool failed", tool.id, e);
+      setFailed(tool.label);
+    });
+  };
+
+  return (
+    <Widget className="gap-3 px-6 pt-5 pb-[18px]">
+      <div className="grid grid-cols-4 gap-2">
+        {shown.map((tool) => (
+          <button
+            key={tool.id}
+            type="button"
+            title={tool.label}
+            onClick={() => run(tool)}
+            className="flex flex-col items-center gap-1.5 rounded-[14px] py-2.5 transition hover:bg-[var(--w-hover)] active:scale-95 focus-visible:outline-none"
+          >
+            <svg
+              aria-hidden="true"
+              width="21"
+              height="21"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              style={{ color: LABEL.primary }}
+            >
+              <path d={tool.d} />
+            </svg>
+            <span className="text-[11px] leading-none" style={{ color: LABEL.secondary }}>
+              {tool.label}
+            </span>
+          </button>
+        ))}
+      </div>
+
+      {/* Said out loud rather than logged: a tile that did nothing looks
+          exactly like a tile that worked silently, and every one of these is
+          supposed to put something on screen. */}
+      {failed && (
+        <p className="text-[12px]" style={{ color: ALERT }}>
+          {failed} could not be opened.
+        </p>
+      )}
+
+      {expanded && (
+        <More>
+          <Quiet>
+            Restart and shutdown are in the launcher, behind a confirmation —
+            not on a card a stray click can reach.
+          </Quiet>
+        </More>
+      )}
+    </Widget>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Reminders, to-dos and the note
+// ---------------------------------------------------------------------------
+
+/** How many open items the closed card lists. Past this it stops being a
+ *  glance and becomes a page you have to read. */
+const TASKS_GLANCE = 5;
+
+/** How long the note waits after the last keystroke before it is written. The
+ *  file is rewritten whole, and a save per character would be a hundred of
+ *  them for one sentence. */
+const NOTE_SAVE_MS = 700;
+
+/**
+ * The things you asked yourself to remember, in the three shapes they come in.
+ *
+ * A line with no time on it is a to-do, a line with one is a reminder, and the
+ * free text at the bottom is the note. They share a card because they are one
+ * list in practice: nobody keeps their shopping in a different place from the
+ * thing they have to do at four o'clock.
+ *
+ * **The reminding is done by being on screen.** There is no notification, and
+ * that is a decision rather than an omission: this card sits on the desktop all
+ * day, so an item that has come due turns red where you are already looking. A
+ * toast that fires while Flux is behind three windows would need
+ * `tauri-plugin-notification` and a permission prompt, which is a different and
+ * larger thing than a widget.
+ */
+export function TasksCard({ expanded }: CardProps) {
+  const [store, setStore] = useState<Notes | null>(null);
+  const [draft, setDraft] = useState("");
+  /** The due time being attached to the line currently being typed, if any.
+   *  Cleared with the draft, because it belongs to that line and not to the
+   *  next one. */
+  const [due, setDue] = useState("");
+  const [showDue, setShowDue] = useState(false);
+  /** The note as typed, which runs ahead of what has been written to disk. */
+  const [note, setNote] = useState("");
+  const noteTimer = useRef<number | undefined>(undefined);
+  /** Ticks the clock so an item that comes due while the card is open turns
+   *  red without waiting for something else to cause a render. */
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    let live = true;
+    getNotes().then(
+      (next) => {
+        if (!live) return;
+        setStore(next);
+        setNote(next.note);
+      },
+      (e) => {
+        console.error("flux: widget notes failed", e);
+        // An empty list is somewhere to start; an error would be a card with
+        // nothing to type into.
+        if (live) setStore({ tasks: [], note: "" });
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(id);
+  }, []);
+
+  useEffect(
+    () => () => {
+      window.clearTimeout(noteTimer.current);
+    },
+    [],
+  );
+
+  /** Writes the whole list. Safe as a whole-blob write for a reason worth
+   *  keeping in view: exactly one window ever draws this file — see
+   *  `notes.rs`, which is why this is not the read-modify-write the config
+   *  commands have to be. */
+  const commit = (next: Notes) => {
+    setStore(next);
+    setNotes(next).catch((e) => console.error("flux: notes save failed", e));
+  };
+
+  const tasks = store?.tasks ?? [];
+
+  const add = () => {
+    const text = draft.trim();
+    if (!text || !store) return;
+    const at = due ? new Date(due).getTime() : NaN;
+    commit({
+      ...store,
+      // Newest at the top of its own group; `sortTasks` decides what the card
+      // actually shows.
+      tasks: [
+        {
+          id: crypto.randomUUID(),
+          text,
+          done: false,
+          // A picker the user opened and left blank is not a due time, and
+          // neither is one that will not parse.
+          ...(Number.isFinite(at) ? { due_ms: at } : {}),
+        },
+        ...store.tasks,
+      ],
+    });
+    setDraft("");
+    setDue("");
+    setShowDue(false);
+  };
+
+  const toggle = (id: string) => {
+    if (!store) return;
+    commit({
+      ...store,
+      tasks: store.tasks.map((t) => (t.id === id ? { ...t, done: !t.done } : t)),
+    });
+  };
+
+  const remove = (id: string) => {
+    if (!store) return;
+    commit({ ...store, tasks: store.tasks.filter((t) => t.id !== id) });
+  };
+
+  const typeNote = (text: string) => {
+    setNote(text);
+    window.clearTimeout(noteTimer.current);
+    noteTimer.current = window.setTimeout(() => {
+      // Read from the ref-free latest store at fire time rather than the one
+      // this closure captured, so a task ticked while the note was being typed
+      // is not written back out of date.
+      setStore((current) => {
+        if (!current) return current;
+        const next = { ...current, note: text };
+        setNotes(next).catch((e) => console.error("flux: note save failed", e));
+        return next;
+      });
+    }, NOTE_SAVE_MS);
+  };
+
+  const sorted = sortTasks(tasks);
+  const open = sorted.filter((t) => !t.done);
+  const done = sorted.filter((t) => t.done);
+  const shown = expanded ? open : open.slice(0, TASKS_GLANCE);
+  const overdue = open.filter((t) => dueState(t.due_ms, now) === "overdue").length;
+
+  return (
+    <Widget className="gap-3 px-6 pt-5 pb-[18px]">
+      <div className="flex items-baseline justify-between gap-3">
+        <Heading>Tasks</Heading>
+        {/* The count earns its place only when something is late. "4 open" is
+            a number you can see by looking at the list underneath it. */}
+        {overdue > 0 && (
+          <span className="text-[12px] font-medium tabular-nums" style={{ color: ALERT }}>
+            {overdue} overdue
+          </span>
+        )}
+      </div>
+
+      {store === null ? (
+        <Quiet>Looking…</Quiet>
+      ) : open.length === 0 ? (
+        <Quiet>Nothing to do.</Quiet>
+      ) : (
+        <div className="flex flex-col">
+          {shown.map((task, index) => (
+            <TaskRow
+              key={task.id}
+              task={task}
+              now={now}
+              first={index === 0}
+              expanded={expanded}
+              onToggle={() => toggle(task.id)}
+              onRemove={() => remove(task.id)}
+            />
+          ))}
+          {/* What the glance is not showing, rather than a list that silently
+              stops. */}
+          {!expanded && open.length > shown.length && (
+            <p className="pt-2 text-[12px]" style={{ color: LABEL.tertiary }}>
+              {open.length - shown.length} more
+            </p>
+          )}
+        </div>
+      )}
+
+      {expanded && store !== null && (
+        <More>
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={draft}
+                placeholder="Add a task…"
+                aria-label="Add a task"
+                spellCheck={false}
+                onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") add();
+                }}
+                className="min-w-0 flex-1 rounded-[10px] px-2.5 py-1.5 text-[13px] focus:outline-none"
+                style={{ background: "var(--w-field)", color: LABEL.primary }}
+              />
+              <button
+                type="button"
+                aria-label="Add a time"
+                title="Add a time"
+                onClick={() => setShowDue((on) => !on)}
+                className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[10px] transition-colors hover:bg-[var(--w-hover)] focus-visible:outline-none"
+                style={{ color: showDue || due ? LABEL.primary : LABEL.tertiary }}
+              >
+                <svg
+                  aria-hidden="true"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.7"
+                  strokeLinecap="round"
+                >
+                  <circle cx="12" cy="12" r="8.5" />
+                  <path d="M12 7.5V12l3 2" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                aria-label="Add"
+                title="Add"
+                disabled={!draft.trim()}
+                onClick={add}
+                className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[10px] transition-colors hover:bg-[var(--w-hover)] disabled:hover:bg-transparent focus-visible:outline-none"
+                style={{ color: draft.trim() ? LABEL.primary : LABEL.tertiary }}
+              >
+                <svg
+                  aria-hidden="true"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                >
+                  <path d="M12 5.5v13M5.5 12h13" />
+                </svg>
+              </button>
+            </div>
+
+            {/* The native picker, revealed rather than always present: most
+                lines are to-dos, and a date field on every one of them would
+                make the common case look like the exception. */}
+            {showDue && (
+              <input
+                type="datetime-local"
+                value={due}
+                aria-label="Due"
+                onChange={(e) => setDue(e.target.value)}
+                className="rounded-[10px] px-2.5 py-1.5 text-[13px] focus:outline-none"
+                style={{ background: "var(--w-field)", color: LABEL.primary }}
+              />
+            )}
+
+            {done.length > 0 && (
+              <div className="flex flex-col">
+                <p className="pb-1 text-[12px]" style={{ color: LABEL.tertiary, ...CAPTION }}>
+                  Done
+                </p>
+                {done.map((task, index) => (
+                  <TaskRow
+                    key={task.id}
+                    task={task}
+                    now={now}
+                    first={index === 0}
+                    expanded
+                    onToggle={() => toggle(task.id)}
+                    onRemove={() => remove(task.id)}
+                  />
+                ))}
+              </div>
+            )}
+
+            <textarea
+              value={note}
+              placeholder="Note…"
+              aria-label="Note"
+              spellCheck={false}
+              rows={3}
+              onChange={(e) => typeNote(e.target.value)}
+              className="resize-none rounded-[10px] px-2.5 py-2 text-[13px] leading-relaxed focus:outline-none"
+              style={{ background: "var(--w-field)", color: LABEL.primary }}
+            />
+          </div>
+        </More>
+      )}
+    </Widget>
+  );
+}
+
+/** One line of the list: a box, the words, and what it is late for. */
+function TaskRow({
+  task,
+  now,
+  first,
+  expanded,
+  onToggle,
+  onRemove,
+}: {
+  task: Task;
+  now: number;
+  first: boolean;
+  expanded: boolean;
+  onToggle: () => void;
+  onRemove: () => void;
+}) {
+  const state = dueState(task.due_ms, now);
+  const late = !task.done && state === "overdue";
+
+  return (
+    <div className="flex flex-col">
+      {!first && (
+        <span aria-hidden="true" className="ml-[26px] h-px" style={{ background: HAIRLINE }} />
+      )}
+      <div className="group/task flex items-center gap-2.5 py-[7px]">
+        <button
+          type="button"
+          role="checkbox"
+          aria-checked={task.done}
+          aria-label={task.done ? `Mark ${task.text} as not done` : `Mark ${task.text} as done`}
+          onClick={onToggle}
+          className="flex h-[17px] w-[17px] shrink-0 items-center justify-center rounded-[5px] border transition-colors focus-visible:outline-none"
+          style={{
+            borderColor: task.done ? "transparent" : late ? ALERT : "var(--w-edge)",
+            background: task.done ? "var(--w-live)" : "transparent",
+          }}
+        >
+          {task.done && (
+            <svg
+              aria-hidden="true"
+              width="11"
+              height="11"
+              viewBox="0 0 12 12"
+              fill="none"
+              stroke="var(--w-bg)"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="m2.5 6.2 2.3 2.3 4.7-4.8" />
+            </svg>
+          )}
+        </button>
+
+        <span
+          className="min-w-0 flex-1 truncate text-[13px]"
+          style={{
+            color: task.done ? LABEL.tertiary : LABEL.primary,
+            textDecoration: task.done ? "line-through" : "none",
+          }}
+          title={task.text}
+        >
+          {task.text}
+        </span>
+
+        {/* Only a task with a time on it has anything to say here — that is the
+            whole difference between a reminder and a to-do. */}
+        {task.due_ms !== undefined && !task.done && (
+          <span
+            className="shrink-0 text-[12px] tabular-nums"
+            style={{ color: late ? ALERT : state === "today" ? LABEL.secondary : LABEL.tertiary }}
+          >
+            {formatDue(task.due_ms, now)}
+          </span>
+        )}
+
+        {/* Removal is an opened-card gesture and appears on hover, because a
+            list you glance at should not carry a row of delete buttons. */}
+        {expanded && (
+          <button
+            type="button"
+            aria-label={`Remove ${task.text}`}
+            title="Remove"
+            onClick={onRemove}
+            className="flex h-5 w-5 shrink-0 items-center justify-center rounded opacity-0 transition-opacity group-hover/task:opacity-100 focus-visible:opacity-100 focus-visible:outline-none"
+            style={{ color: LABEL.tertiary }}
+          >
+            <svg
+              aria-hidden="true"
+              width="11"
+              height="11"
+              viewBox="0 0 12 12"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.7"
+              strokeLinecap="round"
+            >
+              <path d="m2.5 2.5 7 7m0-7-7 7" />
+            </svg>
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Workspaces
+// ---------------------------------------------------------------------------
+
+/**
+ * The app groups, one press each.
+ *
+ * A workspace is already a thing this app understands — Settings builds them,
+ * the overlay opens them — and until now the only way to reach one was to bring
+ * up the launcher and find it. On the desktop it is what it always wanted to
+ * be: a button that starts your morning.
+ *
+ * The count beside each name is how many of its apps are already up, which is
+ * also what the press acts on: only the missing ones are launched. That check
+ * is deliberately loose and matches the overlay's — a live window whose
+ * executable has the same filename counts as that app, so two builds of the
+ * same program look identical to it and anything hosted in a shared runtime
+ * does not match at all. The failure mode is a re-launch, which Windows mostly
+ * answers by focusing what is already open.
+ */
+export function WorkspaceCard({
+  workspaces,
+  expanded,
+}: CardProps & { workspaces: Workspace[] }) {
+  const [apps, setApps] = useState<AppEntry[] | null>(null);
+  const [running, setRunning] = useState<readonly string[]>([]);
+  /** The group being started, so a slow launch says something. */
+  const [busy, setBusy] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    // Once per card lifetime, like the launch strip: this is a Start Menu scan
+    // and it is only here to resolve a pin to the executable behind it.
+    indexApps().then(
+      (list) => live && setApps(list),
+      (e) => {
+        console.error("flux: widget app index failed", e);
+        if (live) setApps([]);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let live = true;
+    const read = () =>
+      getActiveApps().then(
+        (list) => live && setRunning(list.map((app) => app.exe)),
+        (e) => console.error("flux: widget running apps failed", e),
+      );
+    void read();
+    const id = setInterval(read, RUNNING_MS);
+    return () => {
+      live = false;
+      clearInterval(id);
+    };
+  }, []);
+
+  const byPath = useMemo(
+    () => new Map((apps ?? []).map((app) => [app.path, app])),
+    [apps],
+  );
+
+  /** The apps of `workspace` that are not already up. */
+  const missing = (workspace: Workspace) =>
+    workspace.apps.filter((path) => !isRunning(byPath.get(path)?.target ?? path, running));
+
+  const open = async (workspace: Workspace) => {
+    if (busy) return;
+    setBusy(workspace.name);
+    setFailed(null);
+
+    // Sequential rather than all at once: a burst of shell launches has the
+    // later windows fighting the earlier ones for the foreground.
+    const names: string[] = [];
+    for (const path of missing(workspace)) {
+      try {
+        await launchApp(path);
+      } catch (e) {
+        console.error("flux: workspace launch failed", path, e);
+        names.push(byPath.get(path)?.name ?? exeName(path));
+      }
+    }
+
+    setBusy(null);
+    // Named, because "some apps failed" leaves the user to work out which of
+    // their four is missing.
+    if (names.length > 0) setFailed(names.join(", "));
+  };
+
+  if (workspaces.length === 0) {
+    return (
+      <Widget className="gap-2 px-6 py-5">
+        <Heading>Workspaces</Heading>
+        <Quiet>Group some apps in Settings and they will appear here.</Quiet>
+        {expanded && (
+          <div className="mt-1">
+            <More>
+              <Quiet>A workspace is a set of apps that open together.</Quiet>
+            </More>
+          </div>
+        )}
+      </Widget>
+    );
+  }
+
+  return (
+    <Widget className="gap-2.5 px-6 pt-5 pb-[18px]">
+      <Heading>Workspaces</Heading>
+
+      <div className="flex flex-col">
+        {workspaces.map((workspace) => {
+          const short = missing(workspace).length;
+          const up = workspace.apps.length - short;
+          const all = short === 0 && workspace.apps.length > 0;
+          return (
+            <button
+              key={workspace.name}
+              type="button"
+              title={
+                all
+                  ? `${workspace.name} — everything is already open`
+                  : `Open ${short} of ${workspace.name}`
+              }
+              disabled={busy !== null}
+              onClick={() => void open(workspace)}
+              className="flex items-center gap-3 rounded-[10px] px-2 py-2 text-left transition-colors hover:bg-[var(--w-hover)] focus-visible:outline-none"
+            >
+              <span className="shrink-0" style={{ color: all ? RUNNING_DOT : LABEL.secondary }}>
+                <WorkspaceIcon name={workspace.icon} className="h-[18px] w-[18px]" />
+              </span>
+              <span className="min-w-0 flex-1 truncate text-[14px]" style={{ color: LABEL.primary }}>
+                {workspace.name}
+              </span>
+              {/* How much of it is already up. The one fact a launcher cannot
+                  tell you until you have pressed it. */}
+              <span
+                className="shrink-0 text-[12px] tabular-nums"
+                style={{ color: all ? RUNNING_DOT : LABEL.tertiary }}
+              >
+                {busy === workspace.name ? "opening…" : `${up}/${workspace.apps.length}`}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {failed && (
+        <p className="text-[12px]" style={{ color: ALERT }}>
+          Could not open {failed}.
+        </p>
+      )}
+
+      {expanded && (
+        <More>
+          <div className="flex flex-col gap-2.5">
+            {workspaces.map((workspace) => (
+              <Row
+                key={workspace.name}
+                label={workspace.name}
+                value={`${workspace.apps.length - missing(workspace).length} of ${workspace.apps.length} open`}
+              />
+            ))}
+          </div>
+        </More>
+      )}
+    </Widget>
+  );
 }

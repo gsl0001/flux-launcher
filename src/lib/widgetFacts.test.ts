@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  dueState,
   folderOf,
+  formatDue,
   formatGb,
   formatRate,
   formatSpan,
@@ -10,6 +12,7 @@ import {
   tileSize,
   monthGrid,
   parentPath,
+  sortTasks,
   sameDay,
   splitTime,
 } from "./widgetFacts";
@@ -345,3 +348,91 @@ describe("parentPath", () => {
   });
 });
 
+
+describe("due times", () => {
+  // A fixed instant, so "today" and "tomorrow" mean something a test can check.
+  // Local time deliberately, because that is the clock the card is read on.
+  const now = new Date(2026, 2, 10, 14, 0).getTime(); // Tue 10 March 2026, 2pm
+  const at = (...parts: [number, number, number, number?, number?]) =>
+    new Date(parts[0], parts[1], parts[2], parts[3] ?? 9, parts[4] ?? 0).getTime();
+
+  it("has no state for a task with no time on it", () => {
+    // The whole difference between a to-do and a reminder: no due time, no
+    // colour, no emphasis, nothing to be late for.
+    expect(dueState(undefined, now)).toBeNull();
+  });
+
+  it("calls a passed time overdue, including this exact moment", () => {
+    expect(dueState(at(2026, 2, 10, 9), now)).toBe("overdue");
+    expect(dueState(at(2026, 1, 1), now)).toBe("overdue");
+    // Due now is due, not upcoming — a reminder that has arrived should read
+    // as arrived rather than sit one second short of saying so.
+    expect(dueState(now, now)).toBe("overdue");
+  });
+
+  it("separates the rest of today from every later day", () => {
+    expect(dueState(at(2026, 2, 10, 17), now)).toBe("today");
+    // One minute past midnight is a different day, not a late tonight.
+    expect(dueState(at(2026, 2, 11, 0, 1), now)).toBe("upcoming");
+  });
+
+  it("names today and tomorrow rather than dating them", () => {
+    expect(formatDue(at(2026, 2, 10, 17, 30), now)).toMatch(/5:30/);
+    expect(formatDue(at(2026, 2, 10, 17, 30), now)).not.toMatch(/Mar|Tomorrow/);
+    expect(formatDue(at(2026, 2, 11, 9), now)).toMatch(/^Tomorrow /);
+  });
+
+  it("uses the weekday inside the coming week and a date past it", () => {
+    // Fri 13 March: three days out, so the weekday identifies it.
+    expect(formatDue(at(2026, 2, 13, 9), now)).toBe("Fri");
+    // Seven days out is a week away, where a weekday would be ambiguous.
+    expect(formatDue(at(2026, 2, 17, 9), now)).toMatch(/17/);
+    expect(formatDue(at(2026, 2, 17, 9), now)).toMatch(/Mar/);
+  });
+
+  it("adds the year only when it is not this one", () => {
+    expect(formatDue(at(2026, 11, 24, 9), now)).not.toMatch(/2026/);
+    expect(formatDue(at(2027, 0, 4, 9), now)).toMatch(/2027/);
+  });
+
+  /// The weekday branch counts calendar days, not 24-hour blocks: a 9am
+  /// reminder six sleeps away is five-and-a-bit days by the clock.
+  it("counts days by the calendar, not by the hour", () => {
+    // Mon 16 March at 9am is 5.8 days from Tue 2pm — inside the week either
+    // way — and Tue 17 March at 9am is 6.8, which the calendar calls seven.
+    expect(formatDue(at(2026, 2, 16, 9), now)).toBe("Mon");
+    expect(formatDue(at(2026, 2, 17, 9), now)).toMatch(/Mar/);
+  });
+});
+
+describe("task order", () => {
+  const task = (id: string, done: boolean, due?: number) => ({ id, done, due_ms: due });
+
+  it("puts what is open above what is finished", () => {
+    const sorted = sortTasks([task("a", true), task("b", false)]);
+    expect(sorted.map((t) => t.id)).toEqual(["b", "a"]);
+  });
+
+  it("puts the soonest deadline first and the undated last", () => {
+    // A to-do has no deadline to be late for, so it cannot outrank one that
+    // does however long it has been sitting there.
+    const sorted = sortTasks([
+      task("no-date", false),
+      task("later", false, 3_000),
+      task("sooner", false, 1_000),
+    ]);
+    expect(sorted.map((t) => t.id)).toEqual(["sooner", "later", "no-date"]);
+  });
+
+  it("leaves finished items in the order they were given", () => {
+    // No completion time is recorded, so any reordering here would be invented.
+    const sorted = sortTasks([task("x", true), task("y", true), task("z", true)]);
+    expect(sorted.map((t) => t.id)).toEqual(["x", "y", "z"]);
+  });
+
+  it("does not mutate what it was handed", () => {
+    const original = [task("a", true), task("b", false)];
+    sortTasks(original);
+    expect(original.map((t) => t.id)).toEqual(["a", "b"]);
+  });
+});

@@ -3,7 +3,17 @@ import { currentMonitor, getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
 import { PhysicalSize } from "@tauri-apps/api/dpi";
 
-import { ClockCard, LaunchCard, RecentCard, SystemCard, WeatherCard } from "../components/WidgetCards";
+import {
+  AudioCard,
+  ClockCard,
+  LaunchCard,
+  RecentCard,
+  SystemCard,
+  TasksCard,
+  ToolsCard,
+  WeatherCard,
+  WorkspaceCard,
+} from "../components/WidgetCards";
 import { resolveWidgetTheme } from "../lib/widgetTheme";
 import {
   WIDGETS_CHANGED_EVENT,
@@ -343,6 +353,12 @@ export function WidgetWindow() {
         />
       )}
       {CARD === "recent" && <RecentCard expanded={expanded} />}
+      {CARD === "audio" && <AudioCard expanded={expanded} />}
+      {CARD === "tools" && <ToolsCard expanded={expanded} />}
+      {CARD === "tasks" && <TasksCard expanded={expanded} />}
+      {CARD === "workspace" && (
+        <WorkspaceCard workspaces={config?.workspaces ?? []} expanded={expanded} />
+      )}
 
       {/* The grip at the head of the card and the resize corner at its foot,
           on the diagonal — a widget is picked up from the top and pulled bigger

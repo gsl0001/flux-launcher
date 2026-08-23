@@ -275,3 +275,80 @@ export function formatRate(bytesPerSecond: number): string {
   return mb >= 100 ? `${Math.round(mb)} MB/s` : `${mb.toFixed(1)} MB/s`;
 }
 
+
+/**
+ * Where a task's due time stands relative to now.
+ *
+ * Three states rather than a number of minutes, because three is all the card
+ * can draw: a colour for one that has passed, an emphasis for one due today,
+ * and nothing at all for the rest. A task with no time on it is a to-do and has
+ * no state — that is the whole difference between the two kinds.
+ */
+export type DueState = "overdue" | "today" | "upcoming";
+
+export function dueState(dueMs: number | undefined, now: number): DueState | null {
+  if (dueMs === undefined) return null;
+  if (dueMs <= now) return "overdue";
+  return sameDay(new Date(dueMs), new Date(now)) ? "today" : "upcoming";
+}
+
+/**
+ * A due time, in the shortest form that still says which one it is.
+ *
+ * Today and tomorrow are named rather than dated, because "tomorrow" is what a
+ * person would say and a date makes them count. Inside the coming week it is
+ * the weekday, which is the same reasoning one step out. Past that a date is
+ * the only thing that identifies the day, and the year is dropped unless it is
+ * not this one — a reminder eleven months out is rare enough to be worth the
+ * extra characters, and one three days out must not spend them.
+ */
+export function formatDue(dueMs: number, now: number): string {
+  const due = new Date(dueMs);
+  const today = new Date(now);
+  const time = due.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+
+  if (sameDay(due, today)) return time;
+
+  const tomorrow = new Date(today);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  if (sameDay(due, tomorrow)) return `Tomorrow ${time}`;
+
+  // Midnight to midnight, so "within a week" counts days rather than the 168
+  // hours from now — a reminder at 9am next Monday set on Sunday evening is six
+  // days away by the clock and five by the calendar, and the weekday is what
+  // reads right for both.
+  const midnight = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const dueMidnight = new Date(due.getFullYear(), due.getMonth(), due.getDate());
+  const days = Math.round((dueMidnight.getTime() - midnight.getTime()) / 86_400_000);
+  if (days > 0 && days < 7) return due.toLocaleDateString([], { weekday: "short" });
+
+  return due.toLocaleDateString([], {
+    day: "numeric",
+    month: "short",
+    ...(due.getFullYear() === today.getFullYear() ? {} : { year: "numeric" }),
+  });
+}
+
+/**
+ * The list in the order the card draws it.
+ *
+ * Open before done, because a finished task is a record and an open one is a
+ * question. Inside the open half, timed before untimed and soonest first: a
+ * reminder is the thing with a deadline and a to-do is the thing without, so a
+ * list that mixed them by insertion order would bury the only two entries that
+ * are actually about to matter.
+ *
+ * Done items keep the order they were given, which is the order they were
+ * added — there is no completion time recorded, and inventing one from the
+ * order they happen to sit in would be a guess wearing a timestamp.
+ */
+export function sortTasks<T extends { done: boolean; due_ms?: number }>(tasks: readonly T[]): T[] {
+  return [...tasks].sort((a, b) => {
+    if (a.done !== b.done) return a.done ? 1 : -1;
+    if (a.done) return 0;
+    if (a.due_ms === undefined && b.due_ms === undefined) return 0;
+    if (a.due_ms === undefined) return 1;
+    if (b.due_ms === undefined) return -1;
+    return a.due_ms - b.due_ms;
+  });
+}

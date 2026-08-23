@@ -167,10 +167,10 @@ pub struct AudioState {
 /// on pool threads that may never have been initialised, and the pool may hand
 /// the same thread to code with different expectations, so each call sets up and
 /// tears down its own apartment.
-struct ComGuard(bool);
+pub(crate) struct ComGuard(bool);
 
 impl ComGuard {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         // S_FALSE means this thread was already initialised the same way — still
         // a successful init that we must balance. RPC_E_CHANGED_MODE means some
         // other apartment already owns the thread; the calls below still work,

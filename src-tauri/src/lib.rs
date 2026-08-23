@@ -4,6 +4,8 @@ mod config;
 mod packaged;
 mod recent;
 mod gpu;
+mod media;
+mod notes;
 mod stats;
 mod thumbs;
 mod usage;
@@ -414,6 +416,10 @@ pub fn run() {
             windows_list::focus_window,
             thumbs::capture_window,
             usage::get_usage,
+            media::get_now_playing,
+            media::media_control,
+            notes::get_notes,
+            notes::set_notes,
             usage::record_launch,
             widgets::set_widgets,
             widgets::set_widget_position,

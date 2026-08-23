@@ -259,3 +259,58 @@ export const focusWindow = (hwnd: number) => invoke<void>("focus_window", { hwnd
  */
 export const captureWindow = (hwnd: number, maxWidth: number) =>
   invoke<string | null>("capture_window", { hwnd, maxWidth });
+
+// Media --------------------------------------------------------------------
+
+/**
+ * Whatever holds the machine's current media session — Spotify, a browser tab,
+ * a video player. `null` is the ordinary "nothing is playing" answer rather
+ * than a failure, and it is also what a session with no title reads as.
+ */
+export interface NowPlaying {
+  title: string;
+  /** Empty for the many sessions that carry no artist — a video, a browser
+   *  tab — in which case the card draws one line instead of two. */
+  artist: string;
+  playing: boolean;
+  /** What the session says it will accept. A live stream has no previous
+   *  track, and drawing a live-looking button for one would be a lie. */
+  can_next: boolean;
+  can_previous: boolean;
+  /** The AppUserModelID of whatever is playing, so "Paused" is attributable. */
+  source: string;
+}
+
+export const getNowPlaying = () => invoke<NowPlaying | null>("get_now_playing");
+
+/** "playpause" | "next" | "previous". Rejects when nothing is playing, and
+ *  when the app that is playing refuses the request. */
+export const mediaControl = (action: MediaAction) =>
+  invoke<void>("media_control", { action });
+
+export type MediaAction = "playpause" | "next" | "previous";
+
+// Notes, to-dos and reminders ----------------------------------------------
+
+/**
+ * One line of the list. A task with no `due_ms` is a to-do; one with a time on
+ * it is a reminder. There is no second kind of record — see `notes.rs`.
+ */
+export interface Task {
+  id: string;
+  text: string;
+  done: boolean;
+  /** Epoch milliseconds, absent when there is no time on it. */
+  due_ms?: number;
+}
+
+export interface Notes {
+  tasks: Task[];
+  note: string;
+}
+
+export const getNotes = () => invoke<Notes>("get_notes");
+
+/** Writes the whole list. Safe as a whole-blob write, unlike the config:
+ *  exactly one window ever draws this file. */
+export const setNotes = (notes: Notes) => invoke<void>("set_notes", { notes });
