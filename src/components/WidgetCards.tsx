@@ -415,7 +415,7 @@ function Step({
       title={label}
       disabled={disabled}
       onClick={onClick}
-      className="flex h-[22px] w-[22px] items-center justify-center rounded-[8px] transition-colors hover:bg-white/10 disabled:hover:bg-transparent focus-visible:outline-none"
+      className="flex h-[22px] w-[22px] items-center justify-center rounded-[8px] transition-colors hover:bg-[var(--w-hover)] disabled:hover:bg-transparent focus-visible:outline-none"
       // Dimmed rather than hidden at the ends of the range: a control that
       // vanishes takes its neighbours with it and the row jumps sideways.
       style={{ color: disabled ? LABEL.tertiary : LABEL.secondary }}
@@ -452,7 +452,7 @@ function MonthStep({
       aria-label={label}
       title={label}
       onClick={onClick}
-      className="flex h-7 w-7 items-center justify-center rounded-lg transition-colors hover:bg-white/10 focus-visible:outline-none"
+      className="flex h-7 w-7 items-center justify-center rounded-lg transition-colors hover:bg-[var(--w-hover)] focus-visible:outline-none"
       style={{ color: LABEL.secondary }}
     >
       <svg
@@ -541,7 +541,7 @@ function ClockDetail({ now }: { now: Date }) {
             type="button"
             title={offset === 0 ? "This month" : "Back to this month"}
             onClick={() => setOffset(0)}
-            className="rounded-lg px-2.5 py-1 text-[14px] font-medium transition-colors hover:bg-white/10 focus-visible:outline-none"
+            className="rounded-lg px-2.5 py-1 text-[14px] font-medium transition-colors hover:bg-[var(--w-hover)] focus-visible:outline-none"
             style={{ color: offset === 0 ? LABEL.primary : LABEL.secondary }}
           >
             {month.toLocaleDateString([], { month: "long", year: "numeric" })}
@@ -837,15 +837,21 @@ export function LaunchCard({
     launchApp(path).catch((e) => console.error("flux: widget launch failed", e));
   };
 
-  /** Pins an app or unpins one, on screen first and on disk after. */
+  /** Pins an app or unpins one, on screen first and on disk after.
+   *
+   *  Both halves go through the functional form for the same reason the row
+   *  stepper keeps a ref: the remove badges are a row of buttons, and two
+   *  pressed inside one frame would otherwise both start from the render's
+   *  `pins` — the second computing its list from a state the first had already
+   *  replaced, so one of the two removals would be silently undone. */
   const pin = (path: string, pinned: boolean) => {
-    const before = pins;
-    setPins(pinned ? [...pins, path] : pins.filter((p) => p !== path));
+    setPins((current) => (pinned ? [...current, path] : current.filter((p) => p !== path)));
     setPin(path, pinned).catch((e) => {
       console.error("flux: pin change failed", e);
-      // Put the strip back rather than leave it showing something the config
-      // does not say.
-      setPins(before);
+      // Put this one back rather than leave the strip showing something the
+      // config does not say — and only this one, so a sibling change that did
+      // land is not rolled back with it.
+      setPins((current) => (pinned ? current.filter((p) => p !== path) : [...current, path]));
     });
   };
 
@@ -1039,7 +1045,7 @@ export function LaunchCard({
               setAdding((on) => !on);
             }}
             className={`flex items-center justify-center border transition active:scale-95 focus-visible:outline-none ${
-              adding ? "border-solid" : "border-dashed hover:bg-white/5"
+              adding ? "border-solid" : "border-dashed hover:bg-[var(--w-hover)]"
             }`}
             style={{
               width: size,
@@ -1141,7 +1147,7 @@ export function LaunchCard({
               aria-label={vertical ? "Lay the strip across" : "Stand the strip up"}
               aria-pressed={vertical}
               onClick={turn}
-              className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[12px] transition-colors hover:bg-white/10"
+              className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[12px] transition-colors hover:bg-[var(--w-hover)]"
               style={{ background: "var(--w-field)", color: LABEL.secondary }}
             >
               <svg
@@ -1180,7 +1186,7 @@ export function LaunchCard({
                   key={app.path}
                   type="button"
                   onClick={() => pin(app.path, true)}
-                  className="flex items-center gap-2.5 rounded-[10px] px-2 py-1.5 text-left transition-colors hover:bg-white/8 focus-visible:outline-none"
+                  className="flex items-center gap-2.5 rounded-[10px] px-2 py-1.5 text-left transition-colors hover:bg-[var(--w-hover)] focus-visible:outline-none"
                 >
                   <AppIcon name={app.name} icon={app.icon} size={22} />
                   <span
@@ -1575,7 +1581,11 @@ const SKY: Sky[] = [
     codes: [95, 96, 99],
     text: "Storm",
     body: "M7 14a4 4 0 0 1 .4-8 5.5 5.5 0 0 1 10.5 1.6A3.5 3.5 0 0 1 17.5 14",
-    moving: "M13 16l-3 4h4l-3 4",
+    // Kept inside the 24-unit box, which the previous bolt was not: it ran to
+    // y=24 exactly, so the last 0.8 of stroke and its round cap fell outside
+    // the viewport an `<svg>` clips to, and the tail was cut off square. This
+    // one ends at 22.7, in the same band the rain and snow fall through.
+    moving: "M12.9 15.4l-2.4 3.3h3l-2.6 3.3",
     motion: "flash",
     tint: "#ffd426",
   },

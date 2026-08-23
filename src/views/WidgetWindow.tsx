@@ -41,8 +41,13 @@ const MARGIN = 24;
 const MIN_SCALE = 0.8;
 const MAX_SCALE = 1.8;
 
-/** The corner marks' colour — the same near-white the cards' labels use. */
-const MARK = "rgb(235 235 245 / 0.9)";
+/** The corner marks' colour, from the theme rather than from here.
+ *
+ *  It was a literal near-white until the themes gained light cards, which is
+ *  exactly the shade you cannot see on one: on `paper` and `dawn` the grip and
+ *  the resize corner were white on cream, so the two gestures a widget has had
+ *  no visible handles at all. `--w-mark` is what each theme sets for this. */
+const MARK = "var(--w-mark)";
 
 /** A size the config can be trusted to hold. The file is hand-editable and the
  *  value is a bare number, so a typo would otherwise open a card at 40x. */

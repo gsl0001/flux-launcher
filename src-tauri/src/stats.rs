@@ -145,6 +145,47 @@ pub fn parse_ssid(output: &str) -> Option<String> {
     None
 }
 
+/// How long a network name is trusted before it is asked for again.
+///
+/// The reading below spawns a process and waits tens of milliseconds for it.
+/// The poll it hangs off runs every two seconds and — since the desktop widget
+/// layer — runs all day rather than only while the overlay is up, so this was
+/// eighteen hundred `netsh` invocations an hour to re-learn a string that
+/// changes when you carry the machine to a different building.
+///
+/// Thirty seconds is well inside how long it takes to notice you have moved,
+/// and it takes the spawn rate down by a factor of fifteen.
+const SSID_TTL: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// The last network name read, and when.
+///
+/// Its own lock rather than a field on `Monitor`, because this has to be read
+/// *outside* the Monitor's lock — that is the whole reason `get_stats` resolves
+/// it before locking, and moving it inside would serialise every poll behind a
+/// process spawn.
+static SSID_CACHE: Mutex<Option<(Option<String>, Instant)>> = Mutex::new(None);
+
+/// The network name, from the last reading while it is still fresh.
+fn cached_ssid() -> Option<String> {
+    {
+        let cache = SSID_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((ssid, read_at)) = cache.as_ref() {
+            if read_at.elapsed() < SSID_TTL {
+                return ssid.clone();
+            }
+        }
+    }
+
+    // Read with the lock released. Two polls arriving together both spawn
+    // `netsh` and both store the same answer, which costs one extra process and
+    // yields the right reading; holding the lock across the spawn would make
+    // every other poll wait behind it, which is what this exists to stop.
+    let fresh = wifi_ssid();
+    let mut cache = SSID_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    *cache = Some((fresh.clone(), Instant::now()));
+    fresh
+}
+
 fn wifi_ssid() -> Option<String> {
     // Without CREATE_NO_WINDOW a console flashes over the overlay every poll.
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -226,8 +267,9 @@ fn sample(monitor: &mut Monitor, wifi_ssid: Option<String>) -> Stats {
 pub fn get_stats(monitor: State<'_, Mutex<Monitor>>) -> Result<Stats, String> {
     // Resolved before the lock is taken: netsh spawns a process and waits tens of
     // milliseconds for it, and holding the Monitor across that would serialise
-    // every other poll behind it.
-    let wifi_ssid = wifi_ssid();
+    // every other poll behind it. Most polls answer from the cache instead — see
+    // `SSID_TTL`.
+    let wifi_ssid = cached_ssid();
     let mut monitor = monitor.lock().map_err(|e| format!("stats lock: {e}"))?;
     Ok(sample(&mut monitor, wifi_ssid))
 }

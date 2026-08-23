@@ -59,9 +59,11 @@ pub struct FluxConfig {
     /// is skipped rather than rejected, so a config from a newer build loses a
     /// card instead of failing to load.
     pub widget_cards: Vec<String>,
-    /// How the widgets are dressed: "slate" | "glass" | "carbon" | "paper".
-    /// Unknown values resolve to slate in the frontend, which is what every
-    /// install looked like before the setting existed.
+    /// How the widgets are dressed. The names live in `widgetTheme.ts` rather
+    /// than being listed here, because a list in a comment is a list that goes
+    /// stale — this one already had, naming four of the seven. Unknown values
+    /// resolve to slate in the frontend, which is what every install looked
+    /// like before the setting existed.
     pub widget_theme: String,
     /// Whether the launch strip runs down the screen instead of across it.
     /// The count below then means tiles per column rather than per row — the

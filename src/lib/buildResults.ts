@@ -48,8 +48,8 @@ export const LIMITS = { total: 8 };
  * ponytail: Google, hardcoded. A config field is the upgrade if it ever matters.
  *
  * The URL is percent-encoded, so `openPath` must not route it through `cmd` —
- * see `apps::needs_explorer` on the Rust side, which is what makes a multi-word
- * query work at all.
+ * see `apps::needs_shell_open` on the Rust side, which is what makes a
+ * multi-word query work at all.
  */
 export const webSearch = (
   query: string,
