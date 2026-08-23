@@ -118,7 +118,7 @@ export function RecentFiles({ files, loaded }: RecentFilesProps) {
                 title={`${file.name}\n${file.path}`}
                 className="flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left transition hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
               >
-                <AppIcon name={file.name} icon={null} size={28} />
+                <AppIcon name={file.name} icon={file.icon} size={28} />
                 <span className="min-w-0 flex-1">
                   {/* A filename is a long title, so it keeps Inter: these are
                       the user's own strings, arbitrary and often near the

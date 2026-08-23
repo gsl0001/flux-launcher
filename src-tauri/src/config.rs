@@ -28,11 +28,31 @@ pub struct FluxConfig {
     /// How panels are drawn: "glass" | "solid" | "minimal". Unknown values
     /// resolve to glass in the frontend rather than rendering untokenised.
     pub surface: String,
+    /// How much the overlay shows: "workbench" | "sheet". Unknown values
+    /// resolve to workbench in the frontend, which is what every install had
+    /// before the setting existed.
+    pub layout: String,
     /// Animation preset: "instant" | "subtle" | "smooth" | "cinematic".
     /// Defaults to subtle, which is exactly the behaviour before presets
     /// existed — an existing install moves identically until it is changed.
     pub motion: String,
     pub autostart: bool,
+    /// Whether the desktop widget layer is up. Off by default: it is furniture
+    /// on the user's desktop, and furniture nobody asked for is clutter.
+    pub widgets: bool,
+    /// Where the panel was left, in logical pixels. `None` means "never moved",
+    /// which parks it top-right of the monitor it opens on. Written by the panel
+    /// itself as it is dragged, not by Settings.
+    pub widget_x: Option<f64>,
+    pub widget_y: Option<f64>,
+    /// Which cards the panel draws, in the order it draws them. An unknown name
+    /// is skipped rather than rejected, so a config from a newer build loses a
+    /// card instead of failing to load.
+    pub widget_cards: Vec<String>,
+    /// Where the weather card looks. Empty means unset, and the card says so
+    /// rather than guessing from an IP address — a location lookup nobody asked
+    /// for is a network call about the user, not for them.
+    pub weather_place: String,
     pub opacity: f32,
     pub pins: Vec<String>,
     pub workspaces: Vec<Workspace>,
@@ -53,8 +73,15 @@ impl Default for FluxConfig {
             mission_hotkey: "Ctrl+Alt+Space".into(),
             accent: "orange".into(),
             surface: "glass".into(),
+            layout: "workbench".into(),
             motion: "subtle".into(),
             autostart: false,
+            widgets: false,
+            widget_x: None,
+            widget_y: None,
+            // Clock and meters: the two that need no setup and no network.
+            widget_cards: vec!["clock".into(), "system".into()],
+            weather_place: String::new(),
             opacity: 0.85,
             pins: Vec::new(),
             workspaces: Vec::new(),
@@ -217,8 +244,14 @@ mod tests {
             mission_hotkey: "Alt+Shift+Space".into(),
             accent: "purple".into(),
             surface: "solid".into(),
+            layout: "sheet".into(),
             motion: "cinematic".into(),
             autostart: true,
+            widgets: true,
+            widget_x: Some(120.0),
+            widget_y: Some(80.0),
+            widget_cards: vec!["clock".into(), "weather".into()],
+            weather_place: "Vancouver".into(),
             opacity: 0.5,
             pins: vec!["C:\\a.exe".into(), "C:\\b.exe".into()],
             workspaces: vec![Workspace {

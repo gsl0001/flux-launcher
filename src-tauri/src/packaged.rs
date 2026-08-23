@@ -1,11 +1,24 @@
-use windows::core::{HSTRING, PWSTR};
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
+use std::path::Path;
+
+use windows::core::{Interface, HSTRING, PWSTR};
+use windows::Win32::Foundation::SIZE;
+use windows::Win32::Graphics::Gdi::{
+    DeleteObject, GetDC, GetDIBits, GetObjectW, ReleaseDC, BITMAP, BITMAPINFO, BITMAPINFOHEADER,
+    BI_RGB, DIB_RGB_COLORS, HBITMAP, HGDIOBJ,
+};
 use windows::Win32::System::Com::{
     CoInitializeEx, CoTaskMemFree, CoUninitialize, COINIT_MULTITHREADED,
 };
 use windows::Win32::UI::Shell::{
-    BHID_EnumItems, IEnumShellItems, IShellItem, SHCreateItemFromParsingName, SIGDN,
-    SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING,
+    BHID_EnumItems, IEnumShellItems, IShellItem, IShellItemImageFactory, SHCreateItemFromParsingName,
+    SIGDN, SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING, SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY,
 };
+
+/// The logo is asked for at 64px to match the Start Menu extraction, so a tile
+/// cannot tell a packaged app from a Win32 one by its sharpness.
+const LOGO_PX: i32 = 64;
 
 /// Initialises COM for the duration of one enumeration.
 ///
@@ -43,6 +56,8 @@ pub struct PackagedApp {
     pub name: String,
     /// The AppUserModelID, which is also how it is launched.
     pub aumid: String,
+    /// Path to the cached PNG of the package logo, when one could be had.
+    pub icon: Option<String>,
 }
 
 /// Every packaged app the shell knows about.
@@ -53,7 +68,7 @@ pub struct PackagedApp {
 ///
 /// Errors are swallowed into an empty list by the caller: a shell that will not
 /// enumerate should cost the user their Store apps, not their search.
-pub fn list() -> Result<Vec<PackagedApp>, String> {
+pub fn list(icon_cache: Option<&Path>) -> Result<Vec<PackagedApp>, String> {
     // Declared first so it is dropped last: every interface below has to be
     // released before the apartment it came from is torn down.
     let _com = ComGuard::new();
@@ -87,7 +102,12 @@ pub fn list() -> Result<Vec<PackagedApp>, String> {
             let Some(name) = display_name(&item, SIGDN_NORMALDISPLAY) else {
                 continue;
             };
-            out.push(PackagedApp { name, aumid });
+            // The logo comes off the shell item we are already holding, which
+            // is the whole reason extraction happens here rather than back in
+            // `index_apps`: re-resolving an AUMID to an item costs another COM
+            // round trip per app, and there are a few hundred of them.
+            let icon = icon_cache.and_then(|cache| cached_logo(&item, &aumid, cache));
+            out.push(PackagedApp { name, aumid, icon });
         }
         Ok(out)
     }
@@ -102,6 +122,144 @@ unsafe fn display_name(item: &IShellItem, kind: SIGDN) -> Option<String> {
     let text = unsafe { raw.to_string() }.ok();
     unsafe { CoTaskMemFree(Some(raw.0 as *const _)) };
     text
+}
+
+/// The package logo as a cached PNG, keyed by AUMID.
+///
+/// Mirrors `apps::cache_icon`, including its zero-byte negative cache: a package
+/// whose logo cannot be read fails the same way every time, and this runs for
+/// every Store app on every showing of the overlay.
+///
+/// Both live in the same directory and cannot collide: one hashes a file system
+/// path, the other an AUMID, and no string is both.
+fn cached_logo(item: &IShellItem, aumid: &str, cache: &Path) -> Option<String> {
+    let mut hasher = DefaultHasher::new();
+    aumid.to_lowercase().hash(&mut hasher);
+    let file = cache.join(format!("{:016x}.png", hasher.finish()));
+
+    match std::fs::metadata(&file) {
+        Ok(meta) if meta.len() == 0 => return None,
+        Ok(_) => return Some(file.to_string_lossy().into_owned()),
+        Err(_) => {}
+    }
+    std::fs::create_dir_all(cache).ok()?;
+
+    let Some(png) = logo_png(item) else {
+        let _ = std::fs::write(&file, b"");
+        return None;
+    };
+
+    // Same temp-and-rename as the Start Menu cache: two indexing passes racing
+    // on one file would otherwise serve its half-written bytes forever.
+    let tmp = file.with_extension(format!("{}.tmp", std::process::id()));
+    std::fs::write(&tmp, png).ok()?;
+    if std::fs::rename(&tmp, &file).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+        if !file.exists() {
+            return None;
+        }
+    }
+    Some(file.to_string_lossy().into_owned())
+}
+
+/// Renders the item's icon through `IShellItemImageFactory` and encodes it.
+///
+/// This is the interface behind the icons Explorer itself draws, so it answers
+/// for a packaged app — where `systemicons`, which resolves from a file path,
+/// has nothing to work with — as well as for anything else the shell can draw.
+///
+/// `SIIGBF_ICONONLY` because the alternative is a *thumbnail*: for some packages
+/// the shell would happily hand back a screenshot-like preview, and a grid of
+/// those is not a row of app icons. `SIIGBF_BIGGERSIZEOK` lets it return the
+/// next size up rather than upscaling a small asset, which is why the bitmap's
+/// real dimensions are read back below instead of assumed to be `LOGO_PX`.
+fn logo_png(item: &IShellItem) -> Option<Vec<u8>> {
+    let factory: IShellItemImageFactory = item.cast().ok()?;
+    let size = SIZE {
+        cx: LOGO_PX,
+        cy: LOGO_PX,
+    };
+    // SAFETY: the factory came from a live item, and the bitmap it returns is
+    // ours to delete — which happens on both paths out below.
+    let bitmap =
+        unsafe { factory.GetImage(size, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK) }.ok()?;
+    let png = bitmap_png(bitmap);
+    unsafe {
+        let _ = DeleteObject(HGDIOBJ(bitmap.0));
+    }
+    png
+}
+
+/// Reads a 32-bit DIB section back out of GDI and encodes it as a PNG.
+///
+/// The shell returns premultiplied BGRA. Nothing here un-premultiplies it: the
+/// icons are composited over a dark panel either way, and the visible error on a
+/// semi-transparent edge pixel is smaller than the halo un-premultiplying badly
+/// would produce. What does need handling is an all-zero alpha channel — some
+/// packages' logos come back with no alpha at all, and trusting that would paint
+/// an invisible icon.
+fn bitmap_png(bitmap: HBITMAP) -> Option<Vec<u8>> {
+    unsafe {
+        let mut header = BITMAP::default();
+        let read = GetObjectW(
+            HGDIOBJ(bitmap.0),
+            std::mem::size_of::<BITMAP>() as i32,
+            Some((&raw mut header).cast()),
+        );
+        if read == 0 {
+            return None;
+        }
+        let (w, h) = (header.bmWidth.max(0) as u32, header.bmHeight.max(0) as u32);
+        if w == 0 || h == 0 {
+            return None;
+        }
+
+        let screen = GetDC(None);
+        if screen.is_invalid() {
+            return None;
+        }
+        let mut info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: w as i32,
+                // Negative asks for top-down rows; the default is bottom-up and
+                // the logo would arrive upside down.
+                biHeight: -(h as i32),
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut bgra = vec![0u8; (w as usize) * (h as usize) * 4];
+        let lines = GetDIBits(
+            screen,
+            bitmap,
+            0,
+            h,
+            Some(bgra.as_mut_ptr().cast()),
+            &mut info,
+            DIB_RGB_COLORS,
+        );
+        ReleaseDC(None, screen);
+        if lines != h as i32 {
+            return None;
+        }
+
+        let opaque = bgra.chunks_exact(4).all(|px| px[3] == 0);
+        let mut rgba = Vec::with_capacity(bgra.len());
+        for px in bgra.chunks_exact(4) {
+            rgba.extend_from_slice(&[px[2], px[1], px[0], if opaque { 255 } else { px[3] }]);
+        }
+
+        let image = image::RgbaImage::from_raw(w, h, rgba)?;
+        let mut png = Vec::new();
+        image
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .ok()?;
+        Some(png)
+    }
 }
 
 /// True for a packaged (Store/UWP) app's AppUserModelID.
@@ -147,7 +305,7 @@ mod tests {
     #[test]
     #[ignore]
     fn the_real_apps_folder_has_packaged_apps() {
-        let apps = list().expect("enumeration failed");
+        let apps = list(None).expect("enumeration failed");
         println!("found {} packaged apps", apps.len());
         for app in apps.iter().take(10) {
             println!("  {} -> {}", app.name, app.aumid);

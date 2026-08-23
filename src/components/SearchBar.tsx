@@ -333,6 +333,19 @@ export function SearchBar({
           Pick an app to pin it — press Esc to cancel.
         </p>
       )}
+      <div className="relative">
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        className="pointer-events-none absolute left-4 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-[var(--text-tertiary)]"
+      >
+        <circle cx="11" cy="11" r="7" />
+        <path d="m16.6 16.6 4.4 4.4" />
+      </svg>
       <input
         ref={inputRef}
         type="text"
@@ -360,8 +373,20 @@ export function SearchBar({
         // stayed lit on the field the target had just left — two answers to
         // "what will Enter do". Focus stays visible as a neutral ring, which is
         // also the fallback if the reticle is ever not on screen.
-        className="h-14 w-full rounded-xl border border-white/10 bg-black/25 px-4 leading-none text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus-visible:border-white/25 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/20"
+        className="h-14 w-full rounded-xl border border-white/10 bg-black/25 pl-12 pr-32 leading-none text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus-visible:border-white/25 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/20"
       />
+      {/* The field's own state, at its right edge: "type to search" while it is
+          empty, and how many results are behind the dropdown once it is not.
+          `aria-hidden` because the combobox already announces both. */}
+      <span
+        aria-hidden="true"
+        style={{ fontSize: "var(--text-label)" }}
+        className="pointer-events-none absolute right-4 top-1/2 flex -translate-y-1/2 items-center gap-2 text-[var(--text-tertiary)]"
+      >
+        {query ? `${results.length} result${results.length === 1 ? "" : "s"}` : "Type to search"}
+        <span className="h-1.5 w-1.5 rounded-full" style={{ background: "var(--nominal)" }} />
+      </span>
+      </div>
 
       {/* Fast and small: the dropdown appears and disappears as fast as the user
           types, so anything longer than a blink would lag behind the query it is

@@ -206,14 +206,6 @@ export function PinnedGrid({
     <Card
       title="Pinned"
       padding="roomy"
-      action={
-        <span
-          style={{ fontSize: "var(--text-label)" }}
-          className="text-[var(--text-tertiary)]"
-        >
-          Right-click a tile to reorder
-        </span>
-      }
     >
       {/* Tiles sized in pixels rather than in columns.
         *
@@ -229,7 +221,7 @@ export function PinnedGrid({
         * `1fr` track stays centred in its share. Without it, three pins on a
         * wide card would each become a 300px square.
         */}
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-3">
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-2">
         {tiles.map((tile, index) => (
           // `layout` so a reorder slides the tiles past each other instead of
           // teleporting them — with the digit badges on, a swap that snapped
@@ -240,7 +232,7 @@ export function PinnedGrid({
             key={tile.path}
             layout
             transition={layoutTransition}
-            className="relative mx-auto w-full max-w-[130px]"
+            className="relative mx-auto w-full max-w-[112px]"
           >
             <motion.button
               whileHover={pinHover}
@@ -293,15 +285,9 @@ export function PinnedGrid({
                   in it. `tabular-nums` keeps the badge one width at 1 and 9,
                   and the data face is what makes it read as the key you press
                   rather than as a count of something. */}
-              {index < 9 && (
-                <span
-                  aria-hidden="true"
-                  style={{ fontSize: "var(--text-badge)" }}
-                  className="pointer-events-none absolute left-1.5 top-1.5 rounded bg-black/50 px-1 font-mono font-semibold tabular-nums text-[var(--text-secondary)]"
-                >
-                  {index + 1}
-                </span>
-              )}
+              {/* No digit badge: the reference design labels these tiles by
+                  their icon alone and advertises Alt+1-9 once, in the tip at the
+                  foot of the screen. The shortcut itself is unchanged. */}
               {/* The dimming that says "not installed" sits on the icon and the
                   name rather than on the whole button, because it used to drag
                   the warning badge below down with it — a warning at 40% of a
@@ -315,7 +301,7 @@ export function PinnedGrid({
                     the only thing in it that identifies the app; at 32 it was a
                     stamp in the middle of a lot of empty glass, and this is the
                     grid the user aims at without reading. */}
-                <AppIcon name={tile.name} icon={tile.icon} size={44} />
+                <AppIcon name={tile.name} icon={tile.icon} size={32} />
                 <span
                   style={{ fontSize: "var(--text-label)" }}
                   className="flux-title w-full truncate text-center text-[var(--text-secondary)]"

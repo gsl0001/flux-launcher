@@ -2,8 +2,20 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import { MotionConfig } from "framer-motion";
 import App from "./App";
+import Widgets from "./views/Widgets";
 import { RefreshProvider } from "./lib/RefreshProvider";
 import "./index.css";
+
+/**
+ * Which root this window is.
+ *
+ * The desktop widget layer is a second window over the same bundle — see
+ * `widgets.rs` — and it wants none of what surrounds `App`: no refresh signal
+ * (nothing shows or hides it), and no config-driven theming beyond the tokens
+ * the stylesheet already carries. Reading the query string here keeps that
+ * split at the door rather than threading a mode through the whole tree.
+ */
+const isWidgets = new URLSearchParams(window.location.search).get("view") === "widgets";
 
 // The provider sits above App so App itself can read the show signal (it uses
 // it to reset the view), not just the panels below it.
@@ -19,9 +31,13 @@ import "./index.css";
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
     <MotionConfig reducedMotion="user">
-      <RefreshProvider>
-        <App />
-      </RefreshProvider>
+      {isWidgets ? (
+        <Widgets />
+      ) : (
+        <RefreshProvider>
+          <App />
+        </RefreshProvider>
+      )}
     </MotionConfig>
   </React.StrictMode>,
 );

@@ -70,7 +70,20 @@ interface Sample {
   cpuKnown: boolean;
 }
 
-export function SystemRings() {
+interface SystemRingsProps {
+  /**
+   * `card` is the panel of three rings the workbench shows. `line` is one row
+   * of numbers for the command sheet, where there is no room for a panel and
+   * the telemetry is a footnote rather than a section.
+   *
+   * One component and not two, because the thresholds, the CPU-baseline dance
+   * and the visible-only polling are the hard parts and both variants need all
+   * three.
+   */
+  variant?: "card" | "line";
+}
+
+export function SystemRings({ variant = "card" }: SystemRingsProps) {
   const [sample, setSample] = useState<Sample | null>(null);
   const [failed, setFailed] = useState(false);
 
@@ -98,6 +111,16 @@ export function SystemRings() {
   const stats = failed ? null : sample?.stats;
   const cpu = sample?.cpuKnown ? stats?.cpu_pct : undefined;
 
+  if (variant === "line") {
+    return (
+      <div className="flex items-center gap-4" aria-label="System">
+        <Reading label="CPU" pct={cpu} />
+        <Reading label="RAM" pct={stats?.ram_pct} />
+        <Reading label="SSD" pct={stats?.disk_pct} />
+      </div>
+    );
+  }
+
   return (
     <Card title="System" tone="quiet" className="shrink-0">
       <div className="grid grid-cols-3 gap-2">
@@ -112,6 +135,41 @@ export function SystemRings() {
       </div>
       <WifiRow ssid={stats?.wifi_ssid ?? null} failed={failed} />
     </Card>
+  );
+}
+
+/**
+ * One reading as a word and a number, for the sheet.
+ *
+ * `role="meter"` like the ring, and for the same reason: it is a value in a
+ * range, and a screen reader should say so rather than read two loose words.
+ */
+function Reading({ label, pct }: { label: string; pct: number | undefined }) {
+  const known = pct !== undefined && Number.isFinite(pct);
+  const rounded = known ? Math.round(Math.min(100, Math.max(0, pct))) : null;
+
+  return (
+    <span
+      role="meter"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={rounded ?? undefined}
+      aria-valuetext={rounded === null ? "unavailable" : undefined}
+      aria-label={label}
+      className="flex items-center gap-1.5"
+      style={{ fontSize: "var(--text-label)" }}
+    >
+      <span aria-hidden="true" className="text-[var(--text-tertiary)]">
+        {label}
+      </span>
+      <span
+        aria-hidden="true"
+        className="font-mono tabular-nums"
+        style={{ color: rounded === null ? "var(--text-tertiary)" : signalColor(pct) }}
+      >
+        {rounded === null ? "—" : rounded}
+      </span>
+    </span>
   );
 }
 

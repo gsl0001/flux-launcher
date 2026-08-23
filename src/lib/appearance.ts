@@ -7,6 +7,18 @@ export const SURFACES = ["glass", "solid", "minimal"] as const;
 export type Surface = (typeof SURFACES)[number];
 
 /**
+ * How much of itself the overlay shows while you use it.
+ *
+ * `workbench` is the shipped composition — search with the pinned grid, the
+ * open windows and the recent list around it. `sheet` is the other end of the
+ * same idea: one column, results in place of everything else, the rest behind a
+ * keystroke. They are two answers to one question, so they are one setting
+ * rather than a pile of per-panel switches.
+ */
+export const LAYOUTS = ["workbench", "sheet"] as const;
+export type Layout = (typeof LAYOUTS)[number];
+
+/**
  * What the first two accents were called before there were six of them.
  *
  * A Map rather than an object literal because the lookup key comes from a file
@@ -28,6 +40,12 @@ export function resolveAccent(name: string | undefined): Accent {
 export function resolveSurface(name: string | undefined): Surface {
   const key = name ?? "";
   return (SURFACES as readonly string[]).includes(key) ? (key as Surface) : "glass";
+}
+
+/** Workbench is the fallback: it is what every existing install already has. */
+export function resolveLayout(name: string | undefined): Layout {
+  const key = name ?? "";
+  return (LAYOUTS as readonly string[]).includes(key) ? (key as Layout) : "workbench";
 }
 
 /** Human labels for the settings UI, so the picker and the tokens cannot drift. */
@@ -59,6 +77,16 @@ export const ACCENT_SWATCHES: Record<Accent, string> = {
   emerald: "#34d399",
   rose: "#fb7185",
   slate: "#94a3b8",
+};
+
+export const LAYOUT_LABELS: Record<Layout, string> = {
+  workbench: "Workbench",
+  sheet: "Command sheet",
+};
+
+export const LAYOUT_HINTS: Record<Layout, string> = {
+  workbench: "Search, pins, windows and recents together",
+  sheet: "One column: search and its results, nothing else",
 };
 
 export const SURFACE_HINTS: Record<Surface, string> = {

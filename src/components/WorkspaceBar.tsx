@@ -121,7 +121,10 @@ export function WorkspaceBar({
 
   return (
     <Card title="Workspaces" tone="quiet">
-      <div className="flex flex-wrap items-center gap-2">
+      {/* A list, not a row of chips: the reference stacks workspaces down the
+          left of the lower band, one row each, so a long name has somewhere to
+          go and the column reads as a menu rather than as a toolbar. */}
+      <div className="flex flex-col items-stretch gap-1">
         {workspaces.map((workspace, index) => (
           <motion.button
             // Names are the user's to repeat; the position disambiguates them.
@@ -138,7 +141,7 @@ export function WorkspaceBar({
             }`}
             disabled={launching}
             onClick={() => void open(workspace)}
-            className={`flex h-10 items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 text-[var(--text-secondary)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+            className={`flex h-10 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[var(--text-secondary)] transition-colors hover:bg-white/5 hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
               launching
                 ? "cursor-not-allowed opacity-50"
                 : "hover:border-white/20 hover:bg-white/10 hover:text-[var(--text-primary)]"
@@ -147,7 +150,7 @@ export function WorkspaceBar({
             <WorkspaceIcon name={workspace.icon} />
             <span
               style={{ fontSize: "var(--text-label)" }}
-              className="max-w-[9rem] truncate"
+              className="min-w-0 flex-1 truncate"
             >
               {workspace.name}
             </span>
@@ -166,7 +169,7 @@ export function WorkspaceBar({
           title="Manage workspaces in Settings"
           onClick={onOpenSettings}
           style={{ fontSize: "var(--text-label)" }}
-          className="flex h-10 items-center gap-1 rounded-xl border border-white/10 px-3 text-[var(--text-tertiary)] transition hover:border-white/25 hover:text-[var(--text-secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          className="flex h-10 w-full items-center gap-2.5 rounded-lg px-2.5 text-[var(--text-tertiary)] transition hover:bg-white/5 hover:text-[var(--text-secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
         >
           Manage in Settings
           <span aria-hidden="true">›</span>
