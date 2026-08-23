@@ -73,8 +73,54 @@ fn label_for(card: &str) -> String {
 /// ways the set can change — the layer toggle, a card toggle, and startup — and
 /// all three want the same answer. Errors are per window and logged: one card
 /// that will not open must not cost the user the other four.
+///
+/// **Main thread only, and never from inside a command.** See `reconcile`.
 pub fn sync(app: &AppHandle) -> Result<(), String> {
     sync_layer(app, None)
+}
+
+/// Runs `work` on the event loop's own turn and waits for what it answers.
+///
+/// This exists because of a deadlock, and the shape of it is worth keeping
+/// written down. Building a window means `WebviewWindowBuilder::build`, which
+/// creates a WebView2 and needs the main thread's message loop to pump while it
+/// initialises. A synchronous `#[tauri::command]` is called *inline from the
+/// IPC handler*, which WebView2 raises on that same main thread — so a command
+/// that built a window was asking the message loop to service a new webview
+/// from inside a callback the message loop had not finished dispatching. The
+/// pump kept answering `WM_NULL`, so the process looked alive and `Responding`
+/// stayed true, while every further command queued behind one that would never
+/// return. What the user saw was the whole app freezing the moment a card was
+/// switched on, with the half-built window left invisible at its opening size.
+///
+/// Startup never hit it because `setup` runs before the event loop starts,
+/// which is exactly why this was only ever reachable through Settings.
+///
+/// The caller must be on a worker — every user of this is `(async)` — because
+/// the wait below is a main thread the caller is not allowed to be.
+fn on_main<T, F>(app: &AppHandle, work: F) -> Result<T, String>
+where
+    F: FnOnce(&AppHandle) -> T + Send + 'static,
+    T: Send + 'static,
+{
+    let (tx, rx) = std::sync::mpsc::channel();
+    let handle = app.clone();
+    app.run_on_main_thread(move || {
+        // A receiver that has gone away means the caller gave up; the work is
+        // still worth doing, so the result is simply dropped.
+        let _ = tx.send(work(&handle));
+    })
+    .map_err(|e| format!("could not reach the main thread: {e}"))?;
+
+    rx.recv()
+        .map_err(|_| "the main thread went away before the widgets were reconciled".to_string())
+}
+
+/// Reconciles the desktop from a command, on the event loop's own turn.
+///
+/// The only entry point the `#[tauri::command(async)]` pair below may use.
+fn reconcile(app: &AppHandle, layer: Option<bool>) -> Result<(), String> {
+    on_main(app, move |app| sync_layer(app, layer))?
 }
 
 /// Which cards the desktop should be showing.
@@ -365,21 +411,21 @@ pub fn set_launch_vertical(app: AppHandle, vertical: bool) -> Result<(), String>
 /// The config write is the frontend's, so this only moves windows — the two are
 /// separate on purpose: a toggle that saved but did not open would be a lie the
 /// next launch tells you about.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_widgets(app: AppHandle, on: bool) -> Result<(), String> {
     // `on` rather than the config's copy of it, and that is the whole point of
     // the parameter: this is called by a switch that is also writing the flag,
     // and the write is not guaranteed to have landed yet. Trusting the file
     // here meant turning the layer on read "off", wanted nothing, and closed
     // every window it was being asked to open.
-    sync_layer(&app, Some(on))
+    reconcile(&app, Some(on))
 }
 
 /// Re-reads the config and reconciles the windows. Settings calls this after
 /// changing which cards are on, so the desktop follows the switches live.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn sync_widgets(app: AppHandle) -> Result<(), String> {
-    sync(&app)
+    reconcile(&app, None)
 }
 
 /// Opens Settings from a widget's context menu.
