@@ -5,13 +5,27 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 /// Explorer keeps far more than this; the launcher only ever shows a short list.
-const LIMIT: usize = 20;
+///
+/// Raised from 20 when folders stopped being discarded. On the machine this was
+/// measured on, keeping them took the survivors of a 40-entry scan from 18 to
+/// 33 — an 83% larger list — so the old cap would have covered a much shorter
+/// span of history than it used to.
+const LIMIT: usize = 30;
 
 /// How many shortcuts may be opened and stat'd before giving up, however few live
 /// files that yielded. Resolving a target touches the filesystem, and a target on
 /// a disconnected network drive blocks for seconds, so a Recent folder full of
 /// dead links must not be allowed to cost more than a bounded number of probes.
 const PROBE_CEILING: usize = 100;
+
+/// What a recent entry points at. Serialised lowercase, like every other enum
+/// crossing this bridge, so the frontend reads `"file"` and `"folder"`.
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum RecentKind {
+    File,
+    Folder,
+}
 
 #[derive(Serialize, Clone)]
 pub struct RecentFile {
@@ -23,6 +37,10 @@ pub struct RecentFile {
     /// The shortcut's own mtime, which Explorer rewrites every time the file is
     /// opened — last *used*, not last edited.
     pub last_used_ms: u64,
+    /// Whether this is a file or a folder. Explorer's Recent holds both, and
+    /// the launcher used to discard every folder — more than a third of the
+    /// list on a machine in daily use.
+    pub kind: RecentKind,
 }
 
 /// Reads the `.lnk` files directly inside `dir` (Explorer's Recent folder is flat)
@@ -74,11 +92,14 @@ pub fn recent_from_dir(dir: &Path, limit: usize, icon_cache: Option<&Path>) -> V
 fn parse_recent(lnk_path: &Path, last_used_ms: u64, icon_cache: Option<&Path>) -> Option<RecentFile> {
     let target = apps::resolve_lnk_target(lnk_path)?;
 
-    // Recent holds shortcuts to folders too, and a deleted file leaves its .lnk
-    // behind; neither belongs in a recent *files* list.
-    if std::fs::metadata(&target).ok()?.is_dir() {
-        return None;
-    }
+    // A deleted file leaves its `.lnk` behind, so a target that will not stat is
+    // still dropped. A folder is not: Explorer's Recent holds both, and a folder
+    // you opened this morning belongs in a list of what you opened.
+    let kind = if std::fs::metadata(&target).ok()?.is_dir() {
+        RecentKind::Folder
+    } else {
+        RecentKind::File
+    };
 
     // The shell resolves a *file* the same way it resolves a program: by its
     // path. So the type icon — the .json, the .mp4 — comes from the same cache
@@ -93,6 +114,7 @@ fn parse_recent(lnk_path: &Path, last_used_ms: u64, icon_cache: Option<&Path>) -
         path: target,
         icon,
         last_used_ms,
+        kind,
     })
 }
 
@@ -211,11 +233,13 @@ mod tests {
     }
 
     #[test]
-    fn skips_folder_targets_and_orders_newest_first() {
+    fn keeps_folder_targets_and_orders_newest_first() {
         let dir = temp_dir("order");
         let folder = dir.join("a folder");
         std::fs::create_dir_all(&folder).unwrap();
-        make_lnk(&dir.join("a folder.lnk"), &folder);
+        let folder_lnk = dir.join("a folder.lnk");
+        make_lnk(&folder_lnk, &folder);
+        set_mtime(&folder_lnk, "2025-01-01 09:00");
 
         for (file, stamp) in [
             ("older.txt", "2024-01-01 09:00"),
@@ -232,9 +256,13 @@ mod tests {
 
         assert_eq!(
             entries.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(),
-            vec!["newer.txt", "older.txt"],
-            "a directory target is not a recent file, and newest comes first"
+            vec!["newer.txt", "a folder", "older.txt"],
+            "the folder is kept, not skipped, and newest comes first"
         );
+        let folder_row = entries.iter().find(|r| r.name == "a folder").expect("folder present");
+        assert_eq!(folder_row.kind, RecentKind::Folder);
+        let file_row = entries.iter().find(|r| r.name == "newer.txt").expect("file present");
+        assert_eq!(file_row.kind, RecentKind::File);
 
         std::fs::remove_dir_all(&dir).unwrap();
     }
