@@ -36,8 +36,9 @@ describe("boost", () => {
   });
 
   it("treats a clock that ran backwards as brand new rather than ancient", () => {
-    // A timestamp in the future would otherwise produce a negative age.
-    expect(boost({ count: 1, last_used_ms: NOW + DAY }, NOW)).toBe(decay(0));
+    // A timestamp in the future would otherwise produce a negative age. The
+    // expected value is one launch at full freshness under the log curve.
+    expect(boost({ count: 1, last_used_ms: NOW + DAY }, NOW)).toBe(5 * Math.log2(2) * decay(0));
   });
 });
 
@@ -68,6 +69,16 @@ describe("rankByFrecency", () => {
       NOW,
     );
     expect(ranked).toEqual(["app:a", "app:b"]);
+  });
+
+  it("lets a well-used entry beat a slightly better match", () => {
+    const scored = [
+      { item: "unused", score: 24 },
+      { item: "daily", score: 20 },
+    ];
+    const usage = { daily: { count: 8, last_used_ms: 1_000 } };
+
+    expect(rankByFrecency(scored, (s) => s, usage, 1_000)).toEqual(["daily", "unused"]);
   });
 
   it("is stable for entries with nothing to separate them", () => {
