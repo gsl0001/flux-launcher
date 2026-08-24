@@ -204,6 +204,25 @@ impl ComGuard {
         let hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
         ComGuard(hr.is_ok())
     }
+
+    /// Whether this thread ended up in the multithreaded apartment.
+    ///
+    /// The same bit as the one above, because the two questions have the same
+    /// answer: every outcome that leaves the thread in the MTA — `S_OK` for a
+    /// fresh init, `S_FALSE` for a nested one — is also an outcome we have to
+    /// balance, and the one that does not, `RPC_E_CHANGED_MODE`, means the
+    /// thread was already an STA and stays one.
+    ///
+    /// Named separately because the callers want different things from it. The
+    /// synchronous COM below is happy either way and only asks so it knows
+    /// whether to uninitialise. `media.rs` is not: it drives WinRT operations
+    /// to completion by parking the thread, and an STA delivers its completions
+    /// through a message pump that a parked thread is not running — so it would
+    /// wait for a wake that never comes, with no timeout, on a pooled thread it
+    /// would never give back. It asks so it can refuse.
+    pub(crate) fn multithreaded(&self) -> bool {
+        self.0
+    }
 }
 
 impl Drop for ComGuard {

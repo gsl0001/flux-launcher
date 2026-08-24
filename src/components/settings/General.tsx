@@ -326,7 +326,13 @@ function DesktopWidgets({ config, update }: SectionProps) {
     const next = !config.widgets;
     try {
       await setWidgets(next);
-      await update({ widgets: next });
+      // `update` reports a failed save by resolving `false` rather than by
+      // throwing, so the result has to be read: without this the windows moved,
+      // the config write failed, and the switch sat there looking settled while
+      // the next launch was going to disagree with it.
+      if (!(await update({ widgets: next }))) {
+        notify("The desktop widgets moved, but the setting could not be saved.");
+      }
     } catch (e) {
       console.error("flux: widget toggle failed", e);
       notify(next ? "The desktop widgets could not open." : "The desktop widgets could not close.");

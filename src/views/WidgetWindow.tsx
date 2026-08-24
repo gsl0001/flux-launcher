@@ -205,22 +205,41 @@ export function WidgetWindow() {
   // every card saved the spot it had just been given, was then treated as
   // "placed", and dropped out of the stack — one card ended up marooned in the
   // middle of the screen. A move that no pointer started is not the user's.
+  //
+  // And not merely *a* pointer: one that came down on the grip. Any press at
+  // all used to arm this, which left the same bug one step further back. The
+  // launch strip's row stepper and its orientation button both change the
+  // card's width; `reflow` places the column from the right edge, so a width
+  // that changes moves the window, `onMoved` fired while the press was still
+  // inside its window, and pressing a button on the strip quietly wrote a
+  // position the user never chose — pinning it out of the stack for good, with
+  // nothing in the UI to undo it. The grip is the only thing that can move this
+  // window, so it is the only thing that may claim a move as the user's.
   useEffect(() => {
     const host = hostWindow();
     if (!host) return;
 
     let dragging = false;
     let timer: number | undefined;
+    let release: number | undefined;
 
-    const down = () => {
-      dragging = true;
+    // `:not(…="false")` because that is Tauri's own spelling for "explicitly
+    // not a drag region", and the resize corner uses it — a bare attribute
+    // selector would match the corner too and arm the flag during a resize,
+    // which is the same bug wearing a different hat.
+    const GRIP = '[data-tauri-drag-region]:not([data-tauri-drag-region="false"])';
+    const down = (e: PointerEvent) => {
+      dragging = !!(e.target as HTMLElement | null)?.closest?.(GRIP);
     };
     // Deferred, because the last `onMoved` of a drag lands after the button is
     // already up — clearing the flag synchronously would lose the final spot.
     // `pointercancel` counts as an up: a native window drag can swallow the
     // real one, and a flag left raised makes the next programmatic move look
     // like the user's.
-    const up = () => window.setTimeout(() => (dragging = false), 500);
+    const up = () => {
+      window.clearTimeout(release);
+      release = window.setTimeout(() => (dragging = false), 500);
+    };
     window.addEventListener("pointerdown", down);
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", up);
@@ -239,6 +258,7 @@ export function WidgetWindow() {
 
     return () => {
       window.clearTimeout(timer);
+      window.clearTimeout(release);
       window.removeEventListener("pointerdown", down);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", up);

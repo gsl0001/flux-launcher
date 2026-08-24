@@ -72,7 +72,17 @@ where
     T: Send + 'static,
 {
     tauri::async_runtime::spawn_blocking(move || {
-        let _com = ComGuard::new();
+        let com = ComGuard::new();
+        // Refused rather than attempted. `block_on` below waits by parking the
+        // thread, which is correct in the multithreaded apartment — the
+        // completion arrives on a pool thread and unparks this one — and a trap
+        // in a single-threaded one, where completions are delivered through a
+        // message pump that a parked thread is not running. It would wait for a
+        // wake that cannot come, forever, holding a thread from a pool that
+        // does not get it back. One failed reading is the cheaper answer.
+        if !com.multithreaded() {
+            return Err("this thread is not in the multithreaded apartment".into());
+        }
         work()
     })
     .await
@@ -236,17 +246,24 @@ fn read_art() -> Result<Option<String>, String> {
     let Ok(reader) = DataReader::CreateDataReader(&stream) else {
         return Ok(None);
     };
-    if reader
+    // What `LoadAsync` actually buffered, which is not necessarily what it was
+    // asked for: it is allowed to come back short, and it does at the end of a
+    // stream. Sizing the buffer from `Size()` and reading the whole of it then
+    // fails inside `ReadBytes` — the cover simply never appears and nothing
+    // says why. Read what is there instead.
+    let Ok(loaded) = reader
         .LoadAsync(size as u32)
         .map(IntoFuture::into_future)
         .map(block_on)
         .and_then(|r| r)
-        .is_err()
-    {
+    else {
+        return Ok(None);
+    };
+    if loaded == 0 {
         return Ok(None);
     }
 
-    let mut bytes = vec![0u8; size as usize];
+    let mut bytes = vec![0u8; loaded as usize];
     if reader.ReadBytes(&mut bytes).is_err() {
         return Ok(None);
     }

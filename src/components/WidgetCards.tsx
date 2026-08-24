@@ -2893,6 +2893,13 @@ const nextTag = (tag: string | undefined): string | undefined => {
  */
 export function TasksCard({ expanded }: CardProps) {
   const [store, setStore] = useState<Notes | null>(null);
+  /** The same list, readable synchronously. The debounced note save needs the
+   *  newest one at the moment it fires, and reading it out of a `setStore`
+   *  updater was the wrong way to get it: an updater has to be a pure function
+   *  of its argument, because React is allowed to run it more than once —
+   *  StrictMode does exactly that in development, which sent every note to
+   *  disk twice. */
+  const latest = useRef<Notes | null>(null);
   /** Set when the list could not be read. It is not the same as an empty list
    *  and must never be treated as one — see the load below. */
   const [unreadable, setUnreadable] = useState(false);
@@ -2909,6 +2916,9 @@ export function TasksCard({ expanded }: CardProps) {
   /** The note as typed, which runs ahead of what has been written to disk. */
   const [note, setNote] = useState("");
   const noteTimer = useRef<number | undefined>(undefined);
+  /** The text the pending save is for. Held beside the timer rather than
+   *  captured by it, so the flush on the way out has something to write. */
+  const pendingNote = useRef("");
   /** Ticks the clock so a line that comes due while the card is open turns red
    *  without waiting for something else to cause a render. */
   const [now, setNow] = useState(() => Date.now());
@@ -2918,6 +2928,7 @@ export function TasksCard({ expanded }: CardProps) {
     getNotes().then(
       (next) => {
         if (!live) return;
+        latest.current = next;
         setStore(next);
         setNote(next.note);
       },
@@ -2941,17 +2952,11 @@ export function TasksCard({ expanded }: CardProps) {
     return () => clearInterval(id);
   }, []);
 
-  useEffect(
-    () => () => {
-      window.clearTimeout(noteTimer.current);
-    },
-    [],
-  );
-
   /** Writes the whole list. Safe as a whole-blob write for a reason worth
    *  keeping in view: exactly one window ever draws this file — see `notes.rs`,
    *  which is why this is not the read-modify-write the config commands are. */
   const commit = (next: Notes) => {
+    latest.current = next;
     setStore(next);
     setNotes(next).catch((e) => console.error("flux: notes save failed", e));
   };
@@ -3005,21 +3010,50 @@ export function TasksCard({ expanded }: CardProps) {
     });
   };
 
+  /** Writes whatever is in the box now. Reads the store from the ref rather
+   *  than from a captured value, so a line ticked while the note was being
+   *  typed is not written back out of date. */
+  const flushNote = () => {
+    noteTimer.current = undefined;
+    const current = latest.current;
+    // Null means the list was never read, and this card never writes over a
+    // file it could not load — see the loader above.
+    if (!current) return;
+    const next = { ...current, note: pendingNote.current };
+    if (next.note === current.note) return;
+    latest.current = next;
+    setStore(next);
+    setNotes(next).catch((e) => console.error("flux: note save failed", e));
+  };
+
   const typeNote = (text: string) => {
     setNote(text);
+    pendingNote.current = text;
     window.clearTimeout(noteTimer.current);
-    noteTimer.current = window.setTimeout(() => {
-      // Read from the latest store at fire time rather than the one this
-      // closure captured, so a line ticked while the note was being typed is
-      // not written back out of date.
-      setStore((current) => {
-        if (!current) return current;
-        const next = { ...current, note: text };
-        setNotes(next).catch((e) => console.error("flux: note save failed", e));
-        return next;
-      });
-    }, NOTE_SAVE_MS);
+    noteTimer.current = window.setTimeout(flushNote, NOTE_SAVE_MS);
   };
+
+  // A note still inside its debounce when the card goes away is written out
+  // rather than dropped. The window closes when the layer is switched off or
+  // the card is unticked, and losing the last thing typed because it landed
+  // within `NOTE_SAVE_MS` of that is the same kind of loss this file has had
+  // once already — small, silent, and impossible to tell from never having
+  // typed it at all.
+  //
+  // Below `flushNote` rather than beside the other effects, so it closes over a
+  // binding that is already initialised where it is written rather than only
+  // where it runs.
+  useEffect(
+    () => () => {
+      if (noteTimer.current === undefined) return;
+      window.clearTimeout(noteTimer.current);
+      flushNote();
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- unmount only:
+    // `flushNote` reads everything it needs from refs, so a fresh one each
+    // render would re-arm this on every keystroke and flush nothing.
+    [],
+  );
 
   const sorted = sortTasks(tasks);
   const open = sorted.filter((t) => !t.done);

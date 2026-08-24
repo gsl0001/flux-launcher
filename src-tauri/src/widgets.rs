@@ -366,7 +366,7 @@ pub fn set_pin(app: AppHandle, path: String, pinned: bool) -> Result<(), String>
     let cfg_path = config::config_path(&app)?;
     let mut cfg = config::load(&cfg_path)?;
 
-    match (pinned, cfg.pins.iter().any(|p| *p == path)) {
+    match (pinned, cfg.pins.contains(&path)) {
         (true, false) => cfg.pins.push(path),
         (false, true) => cfg.pins.retain(|p| *p != path),
         _ => return Ok(()),
