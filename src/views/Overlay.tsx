@@ -201,6 +201,9 @@ function CommandSheet({
   onQueryChange,
   addMode,
   onPin,
+  pins,
+  onPinsChange,
+  onToggleAdd,
   onOpenSettings,
   searchInput,
 }: {
@@ -214,6 +217,9 @@ function CommandSheet({
   onQueryChange: (next: string) => void;
   addMode: boolean;
   onPin: (path: string) => void;
+  pins: string[];
+  onPinsChange: (pins: string[]) => void;
+  onToggleAdd: () => void;
   onOpenSettings: () => void;
   searchInput: RefObject<HTMLInputElement | null>;
 }) {
@@ -243,6 +249,20 @@ function CommandSheet({
           onPin={onPin}
           onOpenSettings={onOpenSettings}
           inputRef={searchInput}
+        />
+      </motion.div>
+
+      {/* The picture of the Alt+1-9 shortcut the chrome strip below promises.
+          The sheet shipped without it, which left the footer naming a shortcut
+          nothing on screen showed. Beat 1 — the slot the workbench gives it. */}
+      <motion.div variants={section} custom={1} className="relative z-20 shrink-0">
+        <PinnedGrid
+          apps={apps}
+          indexing={indexing}
+          pins={pins}
+          onPinsChange={onPinsChange}
+          addMode={addMode}
+          onToggleAdd={onToggleAdd}
         />
       </motion.div>
 
@@ -444,6 +464,9 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
           onQueryChange={setQuery}
           addMode={addMode}
           onPin={pin}
+          pins={config.pins}
+          onPinsChange={setPins}
+          onToggleAdd={toggleAdd}
           onOpenSettings={onOpenSettings}
           searchInput={searchInput}
         />
