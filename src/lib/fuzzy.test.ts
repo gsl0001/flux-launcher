@@ -73,6 +73,31 @@ describe("fuzzy", () => {
     expect(fuzzy("a", ["a b", "a c"], self)).toEqual(["a b", "a c"]);
   });
 
+  it("ranks a compact match above one spread across a long name", () => {
+    // Neither starts a word for "cd", so only how far apart the two matched
+    // characters sit can separate them.
+    expect(fuzzy("cd", ["Cloud Sync Daemon", "Cdx"], self)).toEqual([
+      "Cdx",
+      "Cloud Sync Daemon",
+    ]);
+  });
+
+  it("ranks a name starting with the query above one matching mid-name", () => {
+    // Both have "ex" at a word boundary; only one of them opens with it.
+    expect(fuzzy("ex", ["Media Explorer", "Explorer"], self)).toEqual([
+      "Explorer",
+      "Media Explorer",
+    ]);
+  });
+
+  it("prefers the shorter of two otherwise identical matches", () => {
+    // Same match, same position, same boundaries — only length differs.
+    expect(fuzzy("note", ["Notepad Configuration Utility", "Notepad"], self)).toEqual([
+      "Notepad",
+      "Notepad Configuration Utility",
+    ]);
+  });
+
   it("does not mutate the input array", () => {
     const items = ["Notepad", "Code"];
     fuzzy("o", items, self);

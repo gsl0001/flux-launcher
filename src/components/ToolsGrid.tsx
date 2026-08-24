@@ -70,7 +70,7 @@ export function ToolsGrid({ onOpenSettings }: { onOpenSettings: () => void }) {
 
   return (
     <Card title="Tools" tone="quiet" className="shrink-0">
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-3 gap-2">
         {TOOLS.map((tool) => (
           // The lift used to be a CSS `hover:-translate-y-0.5`; it moved to
           // framer so every tile in the overlay lifts by the same amount over
@@ -90,7 +90,10 @@ export function ToolsGrid({ onOpenSettings }: { onOpenSettings: () => void }) {
             // sits close to the edge at label size.
             title={tool.label}
             onClick={() => (tool.action ? void run(tool.action, tool.label) : onOpenSettings())}
-            className="flex aspect-square w-full flex-col items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/5 text-[var(--text-secondary)] transition-colors hover:border-white/20 hover:bg-white/10 hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            // Not aspect-square: in a 300px column that made each tile a 90px
+            // block of mostly empty glass, and the column's height budget is
+            // the scarce thing on this screen.
+            className="flex w-full flex-col items-center justify-center gap-1 rounded-lg border border-white/10 bg-white/5 py-2 text-[var(--text-secondary)] transition-colors hover:border-white/20 hover:bg-white/10 hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
           >
             <svg
               viewBox="0 0 24 24"

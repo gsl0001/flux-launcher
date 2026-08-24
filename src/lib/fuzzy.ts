@@ -11,24 +11,54 @@ function boundaryIndexOf(hay: string, char: string, from: number): number {
   return -1;
 }
 
+/** The most a single gap may cost.
+ *
+ *  Uncapped, one enormous jump would sink a match that is otherwise perfect —
+ *  a query whose last character only appears at the end of a long name is still
+ *  a match, just a worse one. */
+const GAP_CAP = 6;
+
+/** For a match that opens the name.
+ *
+ *  Distinct from the word-boundary bonus, which fires for a match starting any
+ *  word. Typing "ex" almost always means the thing called Explorer rather than
+ *  the thing whose second word is Explorer.
+ *
+ *  Tuned against the corpus fixture: at 6 it hands "chr" to Character Map,
+ *  whose name genuinely opens with "ch" — Google Chrome's boundary-consecutive
+ *  match wins by a margin of exactly 1, and no launch history backs it up. */
+const START_BONUS = 4;
+
 /** One greedy pass; `preferBoundary` skips ahead to a word start when there is one. */
 function walk(query: string, hay: string, preferBoundary: boolean): number | null {
   let total = 0;
   let at = 0;
   let previous = -1;
+  let first = -1;
 
   for (const char of query) {
     const boundary = preferBoundary ? boundaryIndexOf(hay, char, at) : -1;
     const found = boundary === -1 ? hay.indexOf(char, at) : boundary;
     if (found === -1) return null;
+    if (first === -1) first = found;
     total += 2;
     if (isBoundary(hay, found)) total += 8;
-    if (found === previous + 1) total += 4;
+    // `previous` is guarded: without it the first character of a match at
+    // index 0 collected this bonus by accident of `previous = -1`, which was an
+    // undocumented start bonus. START_BONUS is that reward, made deliberate.
+    if (previous !== -1 && found === previous + 1) total += 4;
+    // Distance costs. Without this, a query scattered across a long name scores
+    // exactly what a tight one scores — which is how "Crop Images: Adobe
+    // Express Photos" tied "Visual Studio Code" for "code".
+    else if (previous >= 0) total -= Math.min(GAP_CAP, found - previous - 1);
     previous = found;
     at = found + 1;
   }
-  return total;
+  return first === 0 ? total + START_BONUS : total;
 }
+
+/** The most that length alone may cost a match. */
+const LENGTH_CAP = 5;
 
 /**
  * Score of `query` against `haystack`, or `null` when it is not a subsequence.
@@ -37,14 +67,20 @@ function walk(query: string, hay: string, preferBoundary: boolean): number | nul
  * (for "st" it takes the `s` inside "Visual" over the "St" in "Studio"), while
  * the boundary-preferring pass can skip past the only characters that complete
  * the match. Whichever succeeds wins; when both do, the better score wins.
+ *
+ * Length is folded in here rather than applied as a sort-time comparator, so
+ * the whole of match quality is one number the fixture test can inspect — and
+ * so exactly one tiebreak (kind, in `buildResults`) lives outside this file.
+ * Ordering must never fall through to input position again: that is what let
+ * an alphabetical index decide which of three tied apps won.
  */
 function score(query: string, haystack: string): number | null {
   const hay = haystack.toLowerCase();
   const preferred = walk(query, hay, true);
   const greedy = walk(query, hay, false);
-  if (preferred === null) return greedy;
-  if (greedy === null) return preferred;
-  return Math.max(preferred, greedy);
+  if (preferred === null && greedy === null) return null;
+  const best = Math.max(preferred ?? -Infinity, greedy ?? -Infinity);
+  return best - Math.min(LENGTH_CAP, Math.floor(hay.length / 8));
 }
 
 export interface Scored<T> {

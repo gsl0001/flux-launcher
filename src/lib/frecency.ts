@@ -32,11 +32,13 @@ const DAY = 86_400_000;
  * (+8 for a word-boundary start, +4 consecutive, +2 per matched character).
  *
  * A cap is the whole reason this feels smart rather than broken: without one, a
- * heavily-used app wins queries it barely matches, and the search bar starts
- * ignoring what you typed. One word-boundary match is enough to break ties
- * between comparable matches and never enough to overturn a better one.
+ * heavily-used entry would win every query it matched at all, however badly.
+ *
+ * Raised from 8 once the orphaned keys were migrated. At 8 the boost could not
+ * break the ties it exists to break — real counts of 1 to 9 produced boosts of
+ * 1 to 3 against scores in the twenties.
  */
-export const BOOST_CAP = 8;
+export const BOOST_CAP = 14;
 
 /** Weight for something last used `ageMs` ago. Bucketed, because the precision
  *  a continuous curve would buy is not precision anyone can perceive. */
@@ -51,7 +53,11 @@ export function boost(entry: UsageEntry | undefined, now: number): number {
   if (!entry) return 0;
   // A future timestamp means the clock moved, not that the entry is ancient.
   const age = Math.max(0, now - entry.last_used_ms);
-  return Math.min(BOOST_CAP, entry.count * decay(age));
+  // Logarithmic in the count: the step from never-opened to opened-twice should
+  // say more than the step from forty times to fifty, and a linear count with a
+  // cap spends its whole range in the first few launches.
+  const weight = 5 * Math.log2(entry.count + 1);
+  return Math.min(BOOST_CAP, weight * decay(age));
 }
 
 /**
@@ -65,12 +71,14 @@ export function rankByFrecency<T>(
   keyOf: (item: T) => string,
   usage: Usage,
   now: number,
+  /** Applied only when total scores are level. Lower sorts first. */
+  tiebreak: (item: T) => number = () => 0,
 ): T[] {
   return scored
     .map((entry) => ({
       item: entry.item,
       total: entry.score + boost(usage[keyOf(entry.item)], now),
     }))
-    .sort((a, b) => b.total - a.total)
+    .sort((a, b) => b.total - a.total || tiebreak(a.item) - tiebreak(b.item))
     .map((entry) => entry.item);
 }

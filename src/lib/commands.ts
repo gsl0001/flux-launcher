@@ -1,6 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 
+import type { CustomCommand } from "./customCommands";
 import type { Usage } from "./frecency";
+
+export type { CustomCommand } from "./customCommands";
 
 // Field names mirror the Rust structs exactly: they are plain serde
 // serialisations with no rename, so snake_case crosses the bridge as-is.
@@ -52,6 +55,9 @@ export interface FluxConfig {
   opacity: number;
   pins: string[];
   workspaces: Workspace[];
+  /** The user's own `/commands`. Built-ins ship in `customCommands.ts` and are
+   *  not stored, so this holds only what somebody actually wrote. */
+  commands: CustomCommand[];
 }
 
 export type AppKind = "win32" | "packaged";
@@ -68,12 +74,16 @@ export interface AppEntry {
   kind: AppKind;
 }
 
+/** What a recent entry points at; `kind` crosses from `RecentKind` in Rust. */
+export type RecentKind = "file" | "folder";
+
 export interface RecentFile {
   name: string;
   path: string;
   /** Cached PNG of the file type's icon, or null for the letter avatar. */
   icon: string | null;
   last_used_ms: number;
+  kind: RecentKind;
 }
 
 export interface Stats {
@@ -178,6 +188,14 @@ export const getHotkeyStatus = () => invoke<HotkeyStatus>("get_hotkey_status");
 export const indexApps = () => invoke<AppEntry[]>("index_apps");
 
 export const launchApp = (path: string) => invoke<void>("launch_app", { path });
+
+/** Runs a program with arguments, for a user's own `/command`.
+ *
+ *  `args` is an argv array rather than a command line, so there is no shell to
+ *  interpret `&&` or `|` — see `run_program` in `apps.rs` and `splitArgs` in
+ *  `customCommands.ts`, which is what builds it. */
+export const runProgram = (path: string, args: string[]) =>
+  invoke<void>("run_program", { path, args });
 
 export const openPath = (path: string) => invoke<void>("open_path", { path });
 

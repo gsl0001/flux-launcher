@@ -2,14 +2,16 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
 import { motion } from "framer-motion";
 import { getVersion } from "@tauri-apps/api/app";
 
-import ActiveApps from "../components/ActiveApps";
-import PinnedGrid from "../components/PinnedGrid";
+import Card from "../components/Card";
+import LiveWindows from "../components/LiveWindows";
+import PinStrip, { usePinHotkeys } from "../components/PinStrip";
 import QuickActions from "../components/QuickActions";
 import RecentFiles from "../components/RecentFiles";
 import SearchBar from "../components/SearchBar";
 import SystemRings from "../components/SystemRings";
 import ToolsGrid from "../components/ToolsGrid";
 import WorkspaceBar from "../components/WorkspaceBar";
+import { AllAppsView, FilesView, WorkspacesView } from "../components/WorkbenchTabs";
 import useVisiblePoll from "../lib/useVisiblePoll";
 import { resolveLayout } from "../lib/appearance";
 import { useRefresh } from "../lib/RefreshProvider";
@@ -24,6 +26,7 @@ import {
   type ActiveApp,
   type AppEntry,
   type FluxConfig,
+  type CustomCommand,
   type RecentFile,
   type Usage,
 } from "../lib/commands";
@@ -41,17 +44,29 @@ import {
 /** How often the open-window list is re-read while the overlay is on screen. */
 const ACTIVE_APPS_POLL_MS = 4000;
 
-const RAIL = [
-  // Simple inline glyphs: no icon dependency lands before Task 10 needs one.
-  { key: "search", title: "Search", d: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm5.6 12.2L21 20.6" },
-  { key: "pinned", title: "Pinned", d: "M4 4h7v7H4V4Zm9 0h7v7h-7V4ZM4 13h7v7H4v-7Zm9 0h7v7h-7v-7Z" },
+/** The workbench's sections. Settings is not one — it swaps the whole view. */
+export type WorkbenchTab = "workbench" | "apps" | "workspaces" | "files";
+
+const RAIL: Array<{ key: WorkbenchTab; title: string; d: string }> = [
+  { key: "workbench", title: "Search", d: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm5.6 12.2L21 20.6" },
+  { key: "apps", title: "All apps", d: "M4 4h7v7H4V4Zm9 0h7v7h-7V4ZM4 13h7v7H4v-7Zm9 0h7v7h-7v-7Z" },
+  { key: "workspaces", title: "Workspaces", d: "M4 5h7v14H4V5Zm10 0h6v6h-6V5Zm0 9h6v5h-6v-5Z" },
   { key: "files", title: "Files", d: "M4 6a2 2 0 0 1 2-2h3l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6Z" },
-  { key: "tools", title: "Tools", d: "M4 5h16M4 12h16M4 19h10" },
-  { key: "settings", title: "Settings", d: "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Zm0-5 1.5 2.6 3-.4.6 3 2.6 1.5-1.6 2.6 1.6 2.6-2.6 1.5-.6 3-3-.4L12 23l-1.5-2.6-3 .4-.6-3L4.3 16.3 5.9 13.7 4.3 11l2.6-1.5.6-3 3 .4L12 4Z" },
 ];
 
-/** Left icon rail. Buttons are inert until Tasks 10-13 wire their targets. */
-function IconRail({ onOpenSettings }: { onOpenSettings: () => void }) {
+const SETTINGS_GLYPH =
+  "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Zm0-5 1.5 2.6 3-.4.6 3 2.6 1.5-1.6 2.6 1.6 2.6-2.6 1.5-.6 3-3-.4L12 23l-1.5-2.6-3 .4-.6-3L4.3 16.3 5.9 13.7 4.3 11l2.6-1.5.6-3 3 .4L12 4Z";
+
+/** Left icon rail: four tabs and, at the bottom, Settings. */
+function IconRail({
+  tab,
+  onTabChange,
+  onOpenSettings,
+}: {
+  tab: WorkbenchTab;
+  onTabChange: (next: WorkbenchTab) => void;
+  onOpenSettings: () => void;
+}) {
   const { section } = useMotion();
 
   return (
@@ -71,7 +86,7 @@ function IconRail({ onOpenSettings }: { onOpenSettings: () => void }) {
       // Hidden below the breakpoint because every vertical pixel there is spoken
       // for and these five buttons are inert; the one that is not — Settings —
       // is also in the Tools card and in search, so nothing becomes unreachable.
-      className="short:hidden flex w-14 shrink-0 flex-col items-center gap-2 self-start rounded-2xl border py-3"
+      className="short:hidden flex w-12 shrink-0 flex-col items-center gap-1.5 self-start rounded-xl border py-2"
       style={{
         background: "var(--panel-bg)",
         borderColor: "var(--panel-border)",
@@ -84,10 +99,15 @@ function IconRail({ onOpenSettings }: { onOpenSettings: () => void }) {
           type="button"
           title={item.title}
           aria-label={item.title}
-          onClick={item.key === "settings" ? onOpenSettings : undefined}
-          // Tasks 10-13 copy this button: keep the focus-visible ring on every
-          // control, it is the only keyboard affordance the overlay has.
-          className="flex h-9 w-9 items-center justify-center rounded-lg text-[var(--text-tertiary)] transition hover:bg-white/10 hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          aria-pressed={tab === item.key}
+          onClick={() => onTabChange(item.key)}
+          // Keep the focus-visible ring on every control: it is the only
+          // keyboard affordance the overlay has.
+          className={`flex h-8 w-8 items-center justify-center rounded-lg transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+            tab === item.key
+              ? "bg-[var(--accent-soft)] text-[var(--accent-text)]"
+              : "text-[var(--text-tertiary)] hover:bg-white/10 hover:text-[var(--text-primary)]"
+          }`}
         >
           <svg
             viewBox="0 0 24 24"
@@ -102,6 +122,25 @@ function IconRail({ onOpenSettings }: { onOpenSettings: () => void }) {
           </svg>
         </button>
       ))}
+      <button
+        type="button"
+        title="Settings"
+        aria-label="Settings"
+        onClick={onOpenSettings}
+        className="mt-1.5 flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-tertiary)] transition hover:bg-white/10 hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+      >
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className="h-[18px] w-[18px]"
+        >
+          <path d={SETTINGS_GLYPH} />
+        </svg>
+      </button>
     </motion.nav>
   );
 }
@@ -191,6 +230,7 @@ const CHIP = {
  */
 function CommandSheet({
   apps,
+  commands,
   recents,
   recentsLoaded,
   usage,
@@ -199,10 +239,12 @@ function CommandSheet({
   onQueryChange,
   addMode,
   onPin,
+  pins,
   onOpenSettings,
   searchInput,
 }: {
   apps: AppEntry[];
+  commands: CustomCommand[];
   recents: RecentFile[];
   recentsLoaded: boolean;
   usage: Usage;
@@ -211,6 +253,7 @@ function CommandSheet({
   onQueryChange: (next: string) => void;
   addMode: boolean;
   onPin: (path: string) => void;
+  pins: string[];
   onOpenSettings: () => void;
   searchInput: RefObject<HTMLInputElement | null>;
 }) {
@@ -230,6 +273,7 @@ function CommandSheet({
       <motion.div variants={section} custom={0} className="relative z-30">
         <SearchBar
           apps={apps}
+          commands={commands}
           recents={recents}
           usage={usage}
           indexing={indexing}
@@ -242,12 +286,20 @@ function CommandSheet({
         />
       </motion.div>
 
+      {/* The picture of the Alt+1-9 shortcut the chrome strip below promises.
+          The sheet shipped without it, which left the footer naming a shortcut
+          nothing on screen showed. Beat 1 — the slot the workbench gives its
+          pins. Launch-only: managing pins stays a workbench/Settings job. */}
+      <motion.div variants={section} custom={1} className="relative z-20 shrink-0">
+        <PinStrip apps={apps} indexing={indexing} pins={pins} />
+      </motion.div>
+
       <motion.div
         variants={section}
         custom={2}
         className="flex max-h-[min(38vh,420px)] min-h-0 flex-col"
       >
-        <RecentFiles files={recents} loaded={recentsLoaded} />
+        <RecentFiles files={recents} apps={apps} usage={usage} loaded={recentsLoaded} />
       </motion.div>
 
       {/* The sheet's whole chrome: what to press, and what the machine is
@@ -298,6 +350,7 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
   const [activeApps, setActiveApps] = useState<ActiveApp[]>([]);
   const [query, setQuery] = useState("");
   const [addMode, setAddMode] = useState(false);
+  const [tab, setTab] = useState<WorkbenchTab>("workbench");
   const searchInput = useRef<HTMLInputElement>(null);
   const refreshKey = useRefresh();
 
@@ -350,11 +403,17 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
   }, [refreshKey]);
 
   // Showing the overlay is a fresh invocation (App resets the view for the same
-  // reason), so neither a stale query nor a half-finished add-mode survives it.
+  // reason), so neither a stale query, a half-finished add-mode nor a tab left
+  // open last time survives it.
   useEffect(() => {
     setQuery("");
     setAddMode(false);
+    setTab("workbench");
   }, [refreshKey]);
+
+  // Armed here, above the tab switch, so Alt+1-9 works whichever tab is open —
+  // the strip that pictures the shortcut only renders on the search tab.
+  usePinHotkeys(config.pins, apps, indexing);
 
   const refreshActiveApps = useCallback(async () => {
     setActiveApps(await getActiveApps());
@@ -399,13 +458,6 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [addMode]);
 
-  const setPins = useCallback(
-    (pins: string[]) => {
-      void onUpdate({ pins });
-    },
-    [onUpdate],
-  );
-
   const pin = useCallback(
     (path: string) => {
       setAddMode(false);
@@ -431,6 +483,7 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
       <div className="h-full overflow-y-auto p-6">
         <CommandSheet
           apps={apps}
+          commands={config.commands ?? []}
           recents={recents}
           recentsLoaded={recentsLoaded}
           usage={usage}
@@ -439,6 +492,7 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
           onQueryChange={setQuery}
           addMode={addMode}
           onPin={pin}
+          pins={config.pins}
           onOpenSettings={onOpenSettings}
           searchInput={searchInput}
         />
@@ -472,7 +526,7 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
     // to survive. `mt-auto` degrades correctly on its own — it resolves to zero
     // the moment there is no free space, so on the laptop the footer simply
     // follows the bottom row into the scroll.
-    <div className="mx-auto flex h-full min-h-0 max-w-[1500px] flex-col gap-4 overflow-y-auto p-6">
+    <div className="mx-auto flex h-full min-h-0 w-full max-w-[1280px] flex-col gap-3 overflow-y-auto p-4">
       {/* `items-start` so neither column is stretched to the other's height: the
           right column has no growing member, so stretching only ever produced
           tall empty panels. Below the breakpoint the two columns stack, which is
@@ -483,18 +537,45 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
           kept their heights and drew straight over the bottom row and the
           footer — the same truncation finding 1 is about, wearing a different
           hat. Fixed, the squeeze goes to the scrollbar instead. */}
-      <div className="flux-sheet short:flex-col short:items-stretch flex min-h-0 shrink-0 items-start gap-2 p-3">
-        {/* Center column: rail on its left edge, then search / pinned / recent. */}
+      {/* `shrink-0`, content-sized: stretching the island to the viewport put
+          the leftover space *inside* the cards — a Recent card of five rows and
+          a tail of empty glass. The island is exactly as tall as what it shows;
+          the dim owns the rest of the screen, which is what a HUD looks like. */}
+      <div className="flux-sheet short:flex-col short:items-stretch flex min-h-0 shrink-0 items-start gap-2 p-2">
+        {/* Center column: rail on its left edge, then the open tab. */}
         {/* gap-4 like every other gap in the overlay; it was the lone gap-3. */}
-        <div className="flex min-w-0 flex-1 gap-4">
-          <IconRail onOpenSettings={onOpenSettings} />
+        <div className="flex min-w-0 flex-1 gap-3">
+          <IconRail tab={tab} onTabChange={setTab} onOpenSettings={onOpenSettings} />
 
-          <div className="flex min-w-0 flex-1 flex-col gap-4">
+          {tab === "apps" && (
+            <motion.div variants={section} custom={0} className="flex max-h-[78vh] min-h-0 min-w-0 flex-1 flex-col">
+              <AllAppsView apps={apps} indexing={indexing} />
+            </motion.div>
+          )}
+          {tab === "workspaces" && (
+            <motion.div variants={section} custom={0} className="flex max-h-[78vh] min-h-0 min-w-0 flex-1 flex-col">
+              <WorkspacesView
+                workspaces={config.workspaces}
+                apps={apps}
+                activeApps={activeApps}
+                onOpenSettings={onOpenSettings}
+              />
+            </motion.div>
+          )}
+          {tab === "files" && (
+            <motion.div variants={section} custom={0} className="flex max-h-[78vh] min-h-0 min-w-0 flex-1 flex-col">
+              <FilesView recents={recents} loaded={recentsLoaded} />
+            </motion.div>
+          )}
+
+          {tab === "workbench" && (
+          <div className="flex min-w-0 flex-1 flex-col gap-3">
             {/* Above everything below it, so the results dropdown is never
                 painted over by the Pinned or Recent card. */}
             <motion.div variants={section} custom={0} className="relative z-30">
               <SearchBar
                 apps={apps}
+                commands={config.commands ?? []}
                 recents={recents}
                 usage={usage}
                 indexing={indexing}
@@ -507,49 +588,90 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
               />
             </motion.div>
 
-            {/* Above Recent for the same reason: the tile context menu opens
-                downwards, over the card underneath. */}
-            <motion.div variants={section} custom={1} className="relative z-20 shrink-0">
-              <PinnedGrid
-                apps={apps}
-                indexing={indexing}
-                pins={config.pins}
-                onPinsChange={setPins}
-                addMode={addMode}
-                onToggleAdd={toggleAdd}
-              />
+            {/* Pins and workspaces directly under the search box: the two
+                one-press launchers, side by side, compact. Managing pins moved
+                to Settings with the compact strip; the + here only opens
+                add-mode, and it stays on screen when the strip is empty —
+                hiding it would trap an empty state with no way back. */}
+            <motion.div
+              variants={section}
+              custom={1}
+              className="relative z-20 flex shrink-0 items-stretch gap-3"
+            >
+              <Card
+                title="Pinned"
+                tone="quiet"
+                className="min-w-0 flex-1"
+                action={
+                  <button
+                    type="button"
+                    onClick={toggleAdd}
+                    aria-pressed={addMode}
+                    style={{ fontSize: "var(--text-label)" }}
+                    className="rounded px-1 text-[var(--text-secondary)] transition hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                  >
+                    {addMode ? "Cancel" : "+ Add"}
+                  </button>
+                }
+              >
+                {config.pins.length === 0 ? (
+                  <p
+                    style={{ fontSize: "var(--text-label)" }}
+                    className="text-[var(--text-secondary)]"
+                  >
+                    Nothing pinned. Press + Add and pick an app.
+                  </p>
+                ) : (
+                  <PinStrip
+                    apps={apps}
+                    indexing={indexing}
+                    pins={config.pins}
+                    armHotkeys={false}
+                    align="start"
+                  />
+                )}
+              </Card>
+              <div className="w-[clamp(220px,22vw,280px)] shrink-0">
+                <WorkspaceBar
+                  workspaces={config.workspaces}
+                  apps={apps}
+                  activeApps={activeApps}
+                  onOpenSettings={onOpenSettings}
+                />
+              </div>
             </motion.div>
 
-            {/* A height budget rather than `flex-1`. Filling the column made
-                Recent the only card that grew, so on a 4K screen it bottomed out
-                ~484px below where the right column stopped and the composition
-                never closed. Capped, the list scrolls inside itself — which is
-                what "View all" already assumed.
-
-                What the cap leaves is a ~274px band of bare dim between the
-                bottom row and the footer at 2099×1181 CSS (this 4K display),
-                and it is left there on purpose. The two candidate fixes both
-                move the emptiness rather than remove it: growing the right
-                column closes at most the 151px by which it falls short of this
-                one, and buys that by inflating two cards that have nothing more
-                to show — the same tall-empty-panel problem `self-start` was
-                added to the icon rail to fix — while lifting the Recent cap
-                puts the composition back where this comment starts. A truly
-                closed 4K layout wants the vertical space distributed, and that
-                fights the top-anchoring the short-viewport scroll depends on.
-                */}
+            {/* Natural height with a ceiling, not `flex-1`: the card is as
+                tall as its five rows, and only "View all" meets the cap and
+                scrolls inside itself. Stretching put the column's slack inside
+                this card as empty glass. */}
             <motion.div
               variants={section}
               custom={2}
-              className="flex max-h-[min(46vh,520px)] min-h-0 flex-col"
+              className="flex max-h-[420px] min-h-0 shrink-0 flex-col"
             >
-              <RecentFiles files={recents} loaded={recentsLoaded} />
+              <RecentFiles files={recents} apps={apps} usage={usage} loaded={recentsLoaded} />
+            </motion.div>
+
+            {/* The strip of live windows closes the column: what is open right
+                now, as pictures rather than a list — Mission Control's capture
+                path at a glance. */}
+            <motion.div variants={section} custom={2} className="shrink-0">
+              <LiveWindows
+                windows={activeApps}
+                onRefresh={() => {
+                  refreshActiveApps().catch((e) =>
+                    console.error("flux: active apps refresh failed", e),
+                  );
+                }}
+              />
             </motion.div>
           </div>
+          )}
         </div>
 
-        {/* Right column: tools and system stats. Both are ambient, which each
-            card says for itself through `Card`'s `tone="quiet"`.
+        {/* Right column: tools, system stats, quick actions. All ambient, which
+            each card says for itself through `Card`'s `tone="quiet"`.
             Stacked, it goes two-up rather than full width: Tools is a fixed
             three-column grid of aspect-square tiles, so handing it 1010px blew
             one 257px card up to 708px and cost the folded region a whole
@@ -557,51 +679,13 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
         <motion.div
           variants={section}
           custom={1}
-          className="short:grid short:w-full short:grid-cols-2 flex w-[clamp(280px,26vw,340px)] shrink-0 flex-col gap-4"
+          className="short:grid short:w-full short:grid-cols-2 flex w-[clamp(250px,22vw,300px)] shrink-0 flex-col gap-3"
         >
           <ToolsGrid onOpenSettings={onOpenSettings} />
           <SystemRings />
+          <QuickActions />
         </motion.div>
       </div>
-
-      {/* Bottom row. */}
-      {/* The tracks follow what each card actually holds. The old
-          1.2fr/1fr/1.4fr gave Workspaces 370px of card around a single 140px
-          button while Active Apps — the one genuinely variable, scrolling list —
-          had to make do with a share rather than the remainder. So Workspaces
-          gets a floor and the smallest share, and Active Apps gets the most.
-
-          Quick Actions sits between them rather than on `auto`: it was eight
-          fixed 40px buttons when this was written, which `auto` would have sized
-          exactly, but it is now two rows of four flexible ones — and against
-          `min-w-0` children `auto` resolves to min-content and wraps the labels.
-
-          minmax(0, …) on that last track rather than a bare fr: a grid track's
-          default minimum is its content, so the active-apps strip — as wide as
-          the number of open windows — would push the other two columns down to
-          their icons. */}
-      <motion.div
-        variants={section}
-        custom={2}
-        className="short:grid-cols-1 grid shrink-0 grid-cols-[minmax(0,1.7fr)_minmax(190px,0.5fr)_minmax(0,1fr)] gap-4"
-      >
-        <QuickActions />
-        <WorkspaceBar
-          workspaces={config.workspaces}
-          apps={apps}
-          activeApps={activeApps}
-          onOpenSettings={onOpenSettings}
-        />
-        <ActiveApps
-          apps={activeApps}
-          onRefresh={() => {
-            refreshActiveApps().catch((e) =>
-              console.error("flux: active apps refresh failed", e),
-            );
-          }}
-          onFocusSearch={() => searchInput.current?.focus()}
-        />
-      </motion.div>
 
       <Footer version={version} onOpenSettings={onOpenSettings} />
     </div>

@@ -244,7 +244,7 @@ function Ring({
       aria-label={label}
       className="flex flex-col items-center gap-1"
     >
-      <div className="relative w-full max-w-[86px]">
+      <div className="relative w-full max-w-[70px]">
         <svg viewBox="0 0 64 64" aria-hidden="true" className="w-full">
           <circle
             cx="32"

@@ -19,6 +19,7 @@ const file = (name: string, path = `C:\\Docs\\${name}`): RecentFile => ({
   path,
   icon: null,
   last_used_ms: NOW,
+  kind: "file",
 });
 
 const tool = (name: string): Result => ({
@@ -192,6 +193,39 @@ describe("buildResults", () => {
     });
 
     expect(results).toHaveLength(LIMITS.total);
+  });
+
+  it("puts an app above a file when nothing else separates them", () => {
+    const rows = buildResults({
+      query: "report",
+      apps: [{ name: "report", path: "C:\\r.exe", target: "C:\\r.exe", icon: null, kind: "win32" }],
+      recents: [{ name: "report", path: "C:\\docs\\report", icon: null, last_used_ms: 1, kind: "file" }],
+      tools: [],
+      usage: {},
+      addMode: false,
+      indexing: false,
+      now: 1_000,
+      launchApp: () => {},
+      openPath: () => {},
+    });
+
+    expect(rows.map((r) => r.kind)).toEqual(["app", "file"]);
+  });
+
+  it("keeps a recent's type icon and marks folders as folders", () => {
+    const rows = build({
+      query: "x",
+      recents: [
+        { name: "x.mp4", path: "C:\\x.mp4", icon: "C:\\icons\\mp4.png", last_used_ms: 2, kind: "file" },
+        { name: "xdir", path: "C:\\xdir", icon: null, last_used_ms: 1, kind: "folder" },
+      ],
+    });
+
+    const file = rows.find((r) => r.name === "x.mp4");
+    const folder = rows.find((r) => r.name === "xdir");
+    expect(file?.icon).toBe("C:\\icons\\mp4.png");
+    expect(file?.glyph).toBeUndefined();
+    expect(folder?.glyph).toBe("folder");
   });
 
   it("labels a packaged app rather than repeating its AUMID", () => {
