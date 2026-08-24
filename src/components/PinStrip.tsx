@@ -11,22 +11,15 @@ const basename = (path: string) => {
   return path.split(/[\\/]/).pop()?.replace(/\.[^.]+$/, "") || path;
 };
 
-interface PinStripProps {
-  apps: AppEntry[];
-  /** True while the app index is still being read — a pin the index has not
-   *  reached yet is not missing, the same distinction PinnedGrid draws. */
-  indexing: boolean;
-  pins: string[];
-}
-
 /**
- * The sheet's picture of Alt+1-9: one compact row, a digit on each tile.
+ * Alt+1-9 launches the pin at the digit's position, from anywhere.
  *
- * Launch-only on purpose. The workbench's PinnedGrid owns add-mode, reordering
- * and the unpin menu; the sheet is the minimal layout, so its strip only shows
- * what the digits do. Managing pins means the workbench or Settings.
+ * A hook rather than PinStrip's own effect, because the workbench swaps its
+ * centre between tabs: the strip may be unmounted while the footer still
+ * promises the shortcut. The view mounts this once, tab-independent, and the
+ * strip stays a pure picture of it. The sheet's PinStrip arms it itself.
  */
-export function PinStrip({ apps, indexing, pins }: PinStripProps) {
+export function usePinHotkeys(pins: string[], apps: AppEntry[], indexing: boolean) {
   const notify = useNotify();
   const byPath = useMemo(() => new Map(apps.map((app) => [app.path, app])), [apps]);
 
@@ -44,10 +37,6 @@ export function PinStrip({ apps, indexing, pins }: PinStripProps) {
     [notify],
   );
 
-  // Alt+1-9, the same contract PinnedGrid arms in the workbench. It has to
-  // live here too: the listener belongs to the component that pictures the
-  // shortcut, and the sheet does not render PinnedGrid — which is exactly how
-  // the sheet shipped with a footer naming a shortcut that did nothing.
   useEffect(() => {
     const onKeyDown = (e: globalThis.KeyboardEvent) => {
       if (!e.altKey || e.ctrlKey || e.metaKey) return;
@@ -68,6 +57,30 @@ export function PinStrip({ apps, indexing, pins }: PinStripProps) {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [pins, byPath, indexing, launch]);
+
+  return { byPath, launch };
+}
+
+interface PinStripProps {
+  apps: AppEntry[];
+  /** True while the app index is still being read — a pin the index has not
+   *  reached yet is not missing, the same distinction PinnedGrid draws. */
+  indexing: boolean;
+  pins: string[];
+  /** The workbench passes false and arms `usePinHotkeys` itself, once, above
+   *  its tab switch — otherwise the shortcut dies whenever the strip is on a
+   *  hidden tab. The sheet keeps the default. */
+  armHotkeys?: boolean;
+}
+
+/**
+ * The compact picture of Alt+1-9: one row, a digit on each tile.
+ *
+ * Launch-only on purpose. Managing pins means Settings, or the + on the card
+ * that hosts this strip. */
+export function PinStrip({ apps, indexing, pins, armHotkeys = true }: PinStripProps) {
+  const armed = usePinHotkeys(armHotkeys ? pins : [], apps, indexing);
+  const { byPath, launch } = armed;
 
   if (pins.length === 0) return null;
 

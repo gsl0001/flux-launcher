@@ -17,7 +17,7 @@ const DAY = 24 * HOUR;
  * Coarse relative time — "2m ago". Anything under a minute, including the
  * small negative gaps a file's clock skew can produce, reads as "just now".
  */
-function timeAgo(ms: number): string {
+export function timeAgo(ms: number): string {
   const gap = Date.now() - ms;
   if (gap < MINUTE) return "just now";
   if (gap < HOUR) return `${Math.floor(gap / MINUTE)}m ago`;
