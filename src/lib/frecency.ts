@@ -14,6 +14,17 @@ export interface UsageEntry {
 
 export type Usage = Record<string, UsageEntry>;
 
+/**
+ * The usage key for an app, as one function rather than a template literal at
+ * every call site.
+ *
+ * The prefix is what keeps an app and a file of the same path apart, and it is
+ * load-bearing in a way that is easy to miss: anything that records a launch
+ * under a bare path writes a key nothing else ever reads, so the launch counts
+ * and the thing ranking by them quietly stop being about the same apps.
+ */
+export const appKey = (path: string) => `app:${path}`;
+
 const DAY = 86_400_000;
 
 /**

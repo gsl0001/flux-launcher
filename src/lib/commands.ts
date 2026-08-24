@@ -28,11 +28,25 @@ export interface FluxConfig {
   autostart: boolean;
   /** Whether the desktop widget layer is up. */
   widgets: boolean;
-  /** Where the panel was left, in logical pixels; null until it is first moved. */
-  widget_x: number | null;
-  widget_y: number | null;
+  /** Where each card was left, in physical pixels, keyed by card name. A card
+   *  with no entry has never been moved. */
+  widget_pos: Record<string, [number, number]>;
+  /** How big each card was pulled, as a multiplier on its drawn size. A card
+   *  with no entry is at 1. */
+  widget_scale: Record<string, number>;
   /** Which widget cards are drawn. Order on screen is the panel's, not this. */
   widget_cards: string[];
+  /** How the widgets are dressed; resolved through `resolveWidgetTheme`. */
+  widget_theme: string;
+  /** Which utilities the tools card draws, in order. An unknown id is skipped
+   *  rather than drawn, so a config from a newer build loses a tile. */
+  widget_tools: string[];
+  /** Whether the launch strip runs down rather than across; the count below
+   *  then means tiles per column. */
+  launch_vertical: boolean;
+  /** How many tiles fit across the launch strip; the tiles are sized to suit.
+   *  Clamped to 3..=8 on load. */
+  launch_columns: number;
   /** Where the weather card looks. Empty means unset. */
   weather_place: string;
   opacity: number;
@@ -68,6 +82,21 @@ export interface Stats {
   disk_pct: number;
   /** `null` means no associated Wi-Fi network, which is not the same as offline. */
   wifi_ssid: string | null;
+  /** The quantities behind the three percentages, in GiB — what an expanded
+   *  widget card prints once "is it full" has been answered. */
+  ram_used_gb: number;
+  ram_total_gb: number;
+  disk_free_gb: number;
+  disk_total_gb: number;
+  /** Seconds since boot; formatted at the call site. */
+  uptime_s: number;
+  /** How busy the graphics adapter is, or `null` on a machine that publishes
+   *  no counter for it — which is a different thing from idle, and drawn as
+   *  no row rather than as a zero. */
+  gpu_pct: number | null;
+  /** Bytes per second across every interface since the previous poll. */
+  net_down_bps: number;
+  net_up_bps: number;
 }
 
 export interface AudioState {
@@ -97,7 +126,19 @@ export type ActionId =
   | "clipboard"
   | "terminal"
   | "calculator"
-  | "settings_app";
+  | "settings_app"
+  // Windows plus one key: the shortcuts people know exist and cannot recall.
+  | "emoji"
+  | "task_view"
+  | "show_desktop"
+  | "project"
+  // Shell folders and settings pages, which are several clicks away otherwise.
+  | "explorer"
+  | "downloads"
+  | "recycle_bin"
+  | "sound_settings"
+  | "bluetooth"
+  | "task_manager";
 
 // Config -------------------------------------------------------------------
 
@@ -156,10 +197,49 @@ export const getUsage = () => invoke<Usage>("get_usage");
  *  the caller's: the window moving is what tells the user the switch took. */
 export const setWidgets = (on: boolean) => invoke<void>("set_widgets", { on });
 
-/** Remembers where the panel was dragged to. Touches only those two fields, so
- *  it cannot revert a setting changed while the panel was on screen. */
-export const setWidgetPosition = (x: number, y: number) =>
-  invoke<void>("set_widget_position", { x, y });
+/** Remembers where one card was dragged to. Touches only that card's entry, so
+ *  it cannot revert a setting changed while the card was on screen. */
+export const setWidgetPosition = (card: string, x: number, y: number) =>
+  invoke<void>("set_widget_position", { card, x, y });
+
+/** Remembers how big one card was pulled. Same shape as the position write, and
+ *  for the same reason: it touches only that card's entry. */
+export const setWidgetScale = (card: string, scale: number) =>
+  invoke<void>("set_widget_scale", { card, scale });
+
+/** Pins an app or unpins one, touching only that entry. The whole-config write
+ *  `setConfig` does would post back a pin list the widget read when its window
+ *  opened, undoing anything Settings changed in between. */
+export const setPin = (path: string, pinned: boolean) =>
+  invoke<void>("set_pin", { path, pinned });
+
+/** Sets how many tiles fit across the launch strip. Touches only that field,
+ *  for the same reason `setPin` does. */
+export const setLaunchColumns = (columns: number) =>
+  invoke<void>("set_launch_columns", { columns });
+
+/** Dresses every widget. One value, every card. */
+export const setWidgetTheme = (theme: string) => invoke<void>("set_widget_theme", { theme });
+
+/** Broadcast by Rust whenever something a widget draws from has changed on
+ *  disk. Must match `WIDGETS_CHANGED_EVENT` in `widgets.rs`. */
+export const WIDGETS_CHANGED_EVENT = "flux:widgets-changed";
+
+/** Turns the launch strip on its side. */
+export const setLaunchVertical = (vertical: boolean) =>
+  invoke<void>("set_launch_vertical", { vertical });
+
+/** Which utilities the tools card draws. Read-modify-write on the Rust side, so
+ *  a card holding a stale config cannot revert anything else. */
+export const setWidgetTools = (tools: string[]) =>
+  invoke<void>("set_widget_tools", { tools });
+
+/** Reconciles the desktop windows with the config — a window per card that is
+ *  switched on, and none for the rest. */
+export const syncWidgets = () => invoke<void>("sync_widgets");
+
+/** Opens Settings from a widget's context menu. */
+export const openWidgetSettings = () => invoke<void>("open_widget_settings");
 
 /** Fire-and-forget: ranking history is never worth failing a launch for. */
 export const recordLaunch = (key: string) => invoke<void>("record_launch", { key });
@@ -199,3 +279,83 @@ export const focusWindow = (hwnd: number) => invoke<void>("focus_window", { hwnd
  */
 export const captureWindow = (hwnd: number, maxWidth: number) =>
   invoke<string | null>("capture_window", { hwnd, maxWidth });
+
+// Media --------------------------------------------------------------------
+
+/**
+ * Whatever holds the machine's current media session — Spotify, a browser tab,
+ * a video player. `null` is the ordinary "nothing is playing" answer rather
+ * than a failure, and it is also what a session with no title reads as.
+ */
+export interface NowPlaying {
+  title: string;
+  /** Empty for the many sessions that carry no artist — a video, a browser
+   *  tab — in which case the card draws one line instead of two. */
+  artist: string;
+  playing: boolean;
+  /** What the session says it will accept. A live stream has no previous
+   *  track, and drawing a live-looking button for one would be a lie. */
+  can_next: boolean;
+  can_previous: boolean;
+  /** The AppUserModelID of whatever is playing, so "Paused" is attributable. */
+  source: string;
+  /** Where the track is and how long it runs, in seconds. Both 0 when the
+   *  session publishes no timeline — a live stream, or an app that never
+   *  reports one — in which case the card draws no progress line at all. */
+  position_s: number;
+  duration_s: number;
+}
+
+export const getNowPlaying = () => invoke<NowPlaying | null>("get_now_playing");
+
+/**
+ * The cover of whatever is playing, as a `data:` URL, or null when there is
+ * none. Its own command rather than a field on `getNowPlaying`, because the two
+ * change at completely different rates — see `media.rs`. Call it when the title
+ * changes, not on every poll.
+ */
+export const getMediaArt = () => invoke<string | null>("get_media_art");
+
+/**
+ * The logo of a packaged app, by its AppUserModelID — the shape a media
+ * session reports itself as. `null` for a Win32 session, which reports
+ * something else entirely and gets no logo rather than a wrong one.
+ */
+export const getAppLogo = (aumid: string) =>
+  invoke<string | null>("get_app_logo", { aumid });
+
+/** "playpause" | "next" | "previous". Rejects when nothing is playing, and
+ *  when the app that is playing refuses the request. */
+export const mediaControl = (action: MediaAction) =>
+  invoke<void>("media_control", { action });
+
+export type MediaAction = "playpause" | "next" | "previous";
+
+// Notes, to-dos and reminders ----------------------------------------------
+
+/**
+ * One line of the list. A task with no `due_ms` is a to-do; one with a time on
+ * it is a reminder. There is no second kind of record — see `notes.rs`.
+ */
+export interface Task {
+  id: string;
+  text: string;
+  done: boolean;
+  /** Epoch milliseconds, absent when there is no time on it. */
+  due_ms?: number;
+  /** A colour tag by name — see `TASK_TAGS` in `WidgetCards`, which owns what
+   *  the names mean. A name this build does not know draws no tag rather than
+   *  failing, because the file is hand-editable. */
+  tag?: string;
+}
+
+export interface Notes {
+  tasks: Task[];
+  note: string;
+}
+
+export const getNotes = () => invoke<Notes>("get_notes");
+
+/** Writes the whole list. Safe as a whole-blob write, unlike the config:
+ *  exactly one window ever draws this file. */
+export const setNotes = (notes: Notes) => invoke<void>("set_notes", { notes });

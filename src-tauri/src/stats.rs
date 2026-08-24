@@ -1,8 +1,11 @@
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use sysinfo::{DiskRefreshKind, Disks, MemoryRefreshKind, System};
+use std::time::Instant;
+use sysinfo::{DiskRefreshKind, Disks, MemoryRefreshKind, Networks, System};
 use tauri::State;
+
+use crate::gpu::Gpu;
 
 #[derive(Serialize, Clone, Debug)]
 pub struct Stats {
@@ -14,6 +17,32 @@ pub struct Stats {
     /// is deliberately the only connectivity signal: a companion `connected` flag
     /// derived from it reads as "has internet" and would be wrong on every desktop.
     pub wifi_ssid: Option<String>,
+    /// The same three readings again, as the quantities behind the percentages.
+    /// A meter answers "is it full"; these answer "how much is left", which is
+    /// the question the moment you care enough to look twice. GiB, because that
+    /// is the unit Windows itself prints.
+    pub ram_used_gb: f32,
+    pub ram_total_gb: f32,
+    pub disk_free_gb: f32,
+    pub disk_total_gb: f32,
+    /// Seconds since boot. Formatted by the caller — how coarse it should be
+    /// depends on how much room there is to print it.
+    pub uptime_s: u64,
+    /// How busy the graphics adapter is, or `None` on a machine that publishes
+    /// no counter for it — a virtual machine, a remote session, a driver that
+    /// does not register one. `None` means "no answer", and the card draws no
+    /// GPU row rather than a zero that would read as "idle".
+    pub gpu_pct: Option<f32>,
+    /// Bytes per second across every interface, since the previous poll. A
+    /// rate rather than a total: what a widget can say about a network is
+    /// whether anything is moving through it right now.
+    pub net_down_bps: f64,
+    pub net_up_bps: f64,
+}
+
+/// Bytes as the unit a storage figure is read in.
+fn gib(bytes: u64) -> f32 {
+    bytes as f32 / (1024.0 * 1024.0 * 1024.0)
 }
 
 /// The probes that must outlive a single poll. sysinfo derives CPU usage from the
@@ -24,6 +53,16 @@ pub struct Stats {
 pub struct Monitor {
     system: System,
     disks: Disks,
+    networks: Networks,
+    /// When the last poll happened, which is what turns the byte counts below
+    /// into a rate. Measured rather than assumed from the poll interval: a
+    /// widget that has been asleep, or a machine that has been busy, does not
+    /// call this every two seconds on the dot.
+    last: Option<Instant>,
+    /// `None` when this machine publishes no GPU counter. Opened once, because
+    /// a PDH query is a subscription and re-opening it each poll would throw
+    /// away the baseline every reading is measured against.
+    gpu: Option<Gpu>,
 }
 
 impl Monitor {
@@ -33,6 +72,9 @@ impl Monitor {
             // baseline and so reads 0%, every poll after it is real.
             system: System::new(),
             disks: Disks::new(),
+            networks: Networks::new_with_refreshed_list(),
+            last: None,
+            gpu: Gpu::new(),
         }
     }
 }
@@ -62,16 +104,21 @@ fn system_drive() -> PathBuf {
 /// so used is the difference. A mount point that is not in the list reads 0, which
 /// the ring draws as empty — better than failing a whole poll over one of four
 /// numbers.
-fn disk_pct(disks: &Disks, mount: &Path) -> f32 {
+fn disk_usage(disks: &Disks, mount: &Path) -> (f32, f32, f32) {
     disks
         .list()
         .iter()
         .find(|d| d.mount_point() == mount)
         .map(|d| {
             let total = d.total_space();
-            used_pct(total.saturating_sub(d.available_space()), total)
+            let free = d.available_space();
+            (
+                used_pct(total.saturating_sub(free), total),
+                gib(free),
+                gib(total),
+            )
         })
-        .unwrap_or(0.0)
+        .unwrap_or((0.0, 0.0, 0.0))
 }
 
 /// Pulls the connected network name out of `netsh wlan show interfaces`.
@@ -96,6 +143,47 @@ pub fn parse_ssid(output: &str) -> Option<String> {
         }
     }
     None
+}
+
+/// How long a network name is trusted before it is asked for again.
+///
+/// The reading below spawns a process and waits tens of milliseconds for it.
+/// The poll it hangs off runs every two seconds and — since the desktop widget
+/// layer — runs all day rather than only while the overlay is up, so this was
+/// eighteen hundred `netsh` invocations an hour to re-learn a string that
+/// changes when you carry the machine to a different building.
+///
+/// Thirty seconds is well inside how long it takes to notice you have moved,
+/// and it takes the spawn rate down by a factor of fifteen.
+const SSID_TTL: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// The last network name read, and when.
+///
+/// Its own lock rather than a field on `Monitor`, because this has to be read
+/// *outside* the Monitor's lock — that is the whole reason `get_stats` resolves
+/// it before locking, and moving it inside would serialise every poll behind a
+/// process spawn.
+static SSID_CACHE: Mutex<Option<(Option<String>, Instant)>> = Mutex::new(None);
+
+/// The network name, from the last reading while it is still fresh.
+fn cached_ssid() -> Option<String> {
+    {
+        let cache = SSID_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((ssid, read_at)) = cache.as_ref() {
+            if read_at.elapsed() < SSID_TTL {
+                return ssid.clone();
+            }
+        }
+    }
+
+    // Read with the lock released. Two polls arriving together both spawn
+    // `netsh` and both store the same answer, which costs one extra process and
+    // yields the right reading; holding the lock across the spawn would make
+    // every other poll wait behind it, which is what this exists to stop.
+    let fresh = wifi_ssid();
+    let mut cache = SSID_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    *cache = Some((fresh.clone(), Instant::now()));
+    fresh
 }
 
 fn wifi_ssid() -> Option<String> {
@@ -133,11 +221,41 @@ fn sample(monitor: &mut Monitor, wifi_ssid: Option<String>) -> Stats {
         .disks
         .refresh_specifics(true, DiskRefreshKind::nothing().with_storage());
 
+    let (disk_pct, disk_free_gb, disk_total_gb) = disk_usage(&monitor.disks, &system_drive());
+
+    // Networks report bytes since the previous refresh, so the rate needs the
+    // gap between the two. The first poll has no previous refresh to measure
+    // against and reports nothing moving, exactly as the first CPU reading does.
+    monitor.networks.refresh(true);
+    let now = Instant::now();
+    let elapsed = monitor.last.replace(now).map(|then| now - then);
+    let (net_down_bps, net_up_bps) = match elapsed {
+        Some(gap) if gap.as_secs_f64() > 0.0 => {
+            let seconds = gap.as_secs_f64();
+            let down: u64 = monitor.networks.values().map(|n| n.received()).sum();
+            let up: u64 = monitor.networks.values().map(|n| n.transmitted()).sum();
+            (down as f64 / seconds, up as f64 / seconds)
+        }
+        _ => (0.0, 0.0),
+    };
+
+    let gpu_pct = monitor.gpu.as_mut().and_then(Gpu::read);
+
     Stats {
         cpu_pct: monitor.system.global_cpu_usage(),
         ram_pct: used_pct(monitor.system.used_memory(), monitor.system.total_memory()),
-        disk_pct: disk_pct(&monitor.disks, &system_drive()),
+        disk_pct,
         wifi_ssid,
+        ram_used_gb: gib(monitor.system.used_memory()),
+        ram_total_gb: gib(monitor.system.total_memory()),
+        disk_free_gb,
+        disk_total_gb,
+        // Not part of the refresh above: sysinfo reads it from the OS on every
+        // call rather than from the `System` it keeps.
+        uptime_s: System::uptime(),
+        gpu_pct,
+        net_down_bps,
+        net_up_bps,
     }
 }
 
@@ -149,8 +267,9 @@ fn sample(monitor: &mut Monitor, wifi_ssid: Option<String>) -> Stats {
 pub fn get_stats(monitor: State<'_, Mutex<Monitor>>) -> Result<Stats, String> {
     // Resolved before the lock is taken: netsh spawns a process and waits tens of
     // milliseconds for it, and holding the Monitor across that would serialise
-    // every other poll behind it.
-    let wifi_ssid = wifi_ssid();
+    // every other poll behind it. Most polls answer from the cache instead — see
+    // `SSID_TTL`.
+    let wifi_ssid = cached_ssid();
     let mut monitor = monitor.lock().map_err(|e| format!("stats lock: {e}"))?;
     Ok(sample(&mut monitor, wifi_ssid))
 }

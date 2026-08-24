@@ -11,8 +11,8 @@ use windows::Win32::System::Com::{
 };
 use windows::Win32::System::Shutdown::LockWorkStation;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_LWIN,
-    VK_V,
+    SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_D,
+    VK_LWIN, VK_OEM_PERIOD, VK_P, VK_TAB, VK_V,
 };
 
 /// Without this the `cmd`/`rundll32` host flashes a console window over the
@@ -29,8 +29,16 @@ pub enum Action {
     Shutdown(&'static str),
     /// Handed to `apps::start`, which opens it the way Explorer would.
     Uri(&'static str),
-    /// Win+V, the system clipboard history flyout.
-    ClipboardHistory,
+    /// Windows plus one key, held and released in order.
+    ///
+    /// This started as a single `ClipboardHistory` variant for Win+V. It is
+    /// general now because the rest of the family — the emoji panel, task view,
+    /// show desktop, the projection flyout — is exactly the same gesture with a
+    /// different second key, and they are the best entries this card has: a
+    /// shortcut nobody remembers is precisely what a button is for.
+    WinChord(VIRTUAL_KEY),
+    /// Spawned by name, for the handful that are plain executables on PATH.
+    Run(&'static str),
     Terminal,
 }
 
@@ -47,8 +55,22 @@ pub fn resolve(id: &str) -> Result<Action, String> {
         // rather than jumping straight to video. Ceiling: no way to force the
         // record tab. Upgrade path: none public; would need UI automation.
         "screenshot" | "screen_record" | "snipping" => Action::Uri("ms-screenclip:"),
-        "clipboard" => Action::ClipboardHistory,
+        "clipboard" => Action::WinChord(VK_V),
+        // The four the card exists for: every one of these is a keystroke a
+        // person knows exists and cannot recall.
+        "emoji" => Action::WinChord(VK_OEM_PERIOD),
+        "task_view" => Action::WinChord(VK_TAB),
+        "show_desktop" => Action::WinChord(VK_D),
+        "project" => Action::WinChord(VK_P),
         "terminal" => Action::Terminal,
+        // Shell folders, which are three clicks away otherwise.
+        "explorer" => Action::Uri("shell:MyComputerFolder"),
+        "downloads" => Action::Uri("shell:Downloads"),
+        "recycle_bin" => Action::Uri("shell:RecycleBinFolder"),
+        // Settings pages people go looking for by name.
+        "sound_settings" => Action::Uri("ms-settings:sound"),
+        "bluetooth" => Action::Uri("ms-settings:bluetooth"),
+        "task_manager" => Action::Run("taskmgr"),
         // `calc:` is not a registered scheme on Windows 11 — `cmd /C start`
         // fails silently in a process we no longer watch, so nothing opens and
         // nothing reports it. The Calculator app registers `calculator:`.
@@ -90,7 +112,8 @@ fn execute(action: Action) -> Result<(), String> {
         // The frontend confirms before invoking; the backend just does it.
         Action::Shutdown(flag) => spawn("shutdown", &[flag, "/t", "0"]),
         Action::Uri(uri) => crate::apps::start(uri),
-        Action::ClipboardHistory => clipboard_history(),
+        Action::WinChord(key) => win_chord(key),
+        Action::Run(program) => spawn(program, &[]),
         Action::Terminal => {
             if on_path("wt.exe") {
                 crate::apps::start("wt.exe")
@@ -101,10 +124,13 @@ fn execute(action: Action) -> Result<(), String> {
     }
 }
 
-/// Sends Win+V. The flyout attaches to whatever window has focus, so the
-/// caller must hide the overlay *before* invoking this — otherwise Windows
-/// opens clipboard history over an overlay that is about to take focus back.
-fn clipboard_history() -> Result<(), String> {
+/// Sends Windows plus one key.
+///
+/// Every flyout this raises attaches to whatever window has focus, so a caller
+/// that is itself focused must stand aside *first* — the overlay hides before
+/// invoking these. The desktop widgets never take focus, so a press there needs
+/// no such dance.
+fn win_chord(vk: VIRTUAL_KEY) -> Result<(), String> {
     fn key(vk: VIRTUAL_KEY, up: bool) -> INPUT {
         INPUT {
             r#type: INPUT_KEYBOARD,
@@ -124,8 +150,8 @@ fn clipboard_history() -> Result<(), String> {
 
     let inputs = [
         key(VK_LWIN, false),
-        key(VK_V, false),
-        key(VK_V, true),
+        key(vk, false),
+        key(vk, true),
         key(VK_LWIN, true),
     ];
     let size = std::mem::size_of::<INPUT>() as i32;
@@ -139,7 +165,7 @@ fn clipboard_history() -> Result<(), String> {
     // subsequent keystroke becomes a shortcut. Best-effort release both keys.
     // Nothing useful is left to do if this send is blocked too.
     if sent > 0 {
-        let release = [key(VK_V, true), key(VK_LWIN, true)];
+        let release = [key(vk, true), key(VK_LWIN, true)];
         unsafe { SendInput(&release, size) };
     }
 
@@ -167,16 +193,35 @@ pub struct AudioState {
 /// on pool threads that may never have been initialised, and the pool may hand
 /// the same thread to code with different expectations, so each call sets up and
 /// tears down its own apartment.
-struct ComGuard(bool);
+pub(crate) struct ComGuard(bool);
 
 impl ComGuard {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         // S_FALSE means this thread was already initialised the same way — still
         // a successful init that we must balance. RPC_E_CHANGED_MODE means some
         // other apartment already owns the thread; the calls below still work,
         // but the uninit is not ours to make.
         let hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
         ComGuard(hr.is_ok())
+    }
+
+    /// Whether this thread ended up in the multithreaded apartment.
+    ///
+    /// The same bit as the one above, because the two questions have the same
+    /// answer: every outcome that leaves the thread in the MTA — `S_OK` for a
+    /// fresh init, `S_FALSE` for a nested one — is also an outcome we have to
+    /// balance, and the one that does not, `RPC_E_CHANGED_MODE`, means the
+    /// thread was already an STA and stays one.
+    ///
+    /// Named separately because the callers want different things from it. The
+    /// synchronous COM below is happy either way and only asks so it knows
+    /// whether to uninitialise. `media.rs` is not: it drives WinRT operations
+    /// to completion by parking the thread, and an STA delivers its completions
+    /// through a message pump that a parked thread is not running — so it would
+    /// wait for a wake that never comes, with no timeout, on a pooled thread it
+    /// would never give back. It asks so it can refuse.
+    pub(crate) fn multithreaded(&self) -> bool {
+        self.0
     }
 }
 
@@ -278,10 +323,23 @@ mod tests {
             ("screenshot", Action::Uri("ms-screenclip:")),
             ("screen_record", Action::Uri("ms-screenclip:")),
             ("snipping", Action::Uri("ms-screenclip:")),
-            ("clipboard", Action::ClipboardHistory),
+            ("clipboard", Action::WinChord(VK_V)),
             ("terminal", Action::Terminal),
             ("calculator", Action::Uri("calculator:")),
             ("settings_app", Action::Uri("ms-settings:")),
+            // The keystrokes the widget card offers. Every one of these is a
+            // shortcut people know exists and cannot recall, which is the whole
+            // argument for putting it on a button.
+            ("emoji", Action::WinChord(VK_OEM_PERIOD)),
+            ("task_view", Action::WinChord(VK_TAB)),
+            ("show_desktop", Action::WinChord(VK_D)),
+            ("project", Action::WinChord(VK_P)),
+            ("explorer", Action::Uri("shell:MyComputerFolder")),
+            ("downloads", Action::Uri("shell:Downloads")),
+            ("recycle_bin", Action::Uri("shell:RecycleBinFolder")),
+            ("sound_settings", Action::Uri("ms-settings:sound")),
+            ("bluetooth", Action::Uri("ms-settings:bluetooth")),
+            ("task_manager", Action::Run("taskmgr")),
         ];
         for (id, action) in expected {
             assert_eq!(resolve(id).unwrap(), action, "id {id}");

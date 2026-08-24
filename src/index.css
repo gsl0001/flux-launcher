@@ -5,6 +5,10 @@
 @import "@fontsource-variable/inter";
 @import "@fontsource-variable/space-grotesk";
 @import "@fontsource-variable/jetbrains-mono";
+/* The fourth face, and the only one that is not for reading prose:
+   Workbench draws its glyphs as dots, and the two dotted themes use it
+   for readouts and labels only — see the theme blocks at the foot. */
+@import "@fontsource-variable/workbench";
 @import "./theme.css";
 
 /* Tailwind's `font-mono` is repointed at the data role rather than at a family,
@@ -90,4 +94,528 @@ body {
 
 .flux-scroll::-webkit-scrollbar-thumb:hover {
   background: rgb(255 255 255 / 0.28);
+}
+
+/* The weather card's sky, moving.
+ *
+ * Keyframes rather than the app's motion presets: those describe how the
+ * overlay arrives and leaves, and a widget never arrives — it sits on the
+ * desktop for days. What moves here is weather, which is a loop with no
+ * beginning.
+ *
+ * Everything is slow on purpose. A widget you notice twice is a widget you end
+ * up moving out of the way, so the sun takes a minute and a half to come round
+ * and the cloud drifts a single pixel each way. */
+@keyframes flux-sky-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes flux-sky-drift {
+  0%,
+  100% {
+    transform: translateX(-1px);
+  }
+  50% {
+    transform: translateX(1px);
+  }
+}
+
+/* Drops start above where they are drawn and fade out below it, so the rain
+   reads as falling past the cloud rather than as a line stretching. */
+@keyframes flux-sky-fall {
+  0% {
+    opacity: 0;
+    transform: translateY(-2.5px);
+  }
+  35% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
+
+@keyframes flux-sky-flash {
+  0%,
+  70%,
+  100% {
+    opacity: 1;
+  }
+  78% {
+    opacity: 0.25;
+  }
+  86% {
+    opacity: 1;
+  }
+}
+
+/* The record on the Sound card, turning at roughly a real 33rpm — one turn
+   every 1.8 seconds is far too fast to sit on a desktop all day, so this is
+   eight seconds, the same reasoning the sky animations settled on. It runs
+   only while something is actually playing, so a paused card is a still one. */
+@keyframes flux-record {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+/* Someone who has asked their machine to stop moving things has asked this
+   too. The icon keeps its shape and its colour; it simply holds still. */
+@media (prefers-reduced-motion: reduce) {
+  [data-sky-motion],
+  [data-record] {
+    animation: none !important;
+  }
+}
+
+/* The desktop widgets' themes.
+ *
+ * Every card is written against these properties and names no colour, no face
+ * and no corner of its own, so a theme is this block and nothing else — see
+ * `widgetTheme.ts`. The default sits on `[data-widget-theme]` itself so a card
+ * whose theme name is missing or unknown still paints something.
+ *
+ * A theme is not a palette. Seven recolourings of the same card are seven of
+ * the same card, and which one is on is a thing only the person who chose it
+ * ever notices. So each of these sets four things that change what the object
+ * is rather than what shade it is: the face the text is set in, the face the
+ * readouts are set in, the edge the card draws, and how round it is. Colour is
+ * the fifth of those, not the whole of it.
+ *
+ * Three of the four faces are the app's own bundled variable fonts, so a theme
+ * costs no extra request. `paper` is the exception and asks for Georgia, which
+ * has shipped with Windows for thirty years, and falls through to the generic
+ * serif if it ever does not.
+ *
+ * The edge is an inset shadow rather than a border, for two reasons. The widget
+ * window is exactly the size of the card it holds, so anything painting outside
+ * the card box is clipped — an outer shadow leaves a cut band along the window
+ * edge instead of a falloff. And a border would change a box the card has
+ * already measured for the window. An inset ring is neither of those.
+ *
+ * `--w-tile` is a gradient on the themes that want depth under an app icon and
+ * flat on the ones whose whole point is that they have none.
+ */
+[data-widget-theme] {
+  /* Slate — the platform's own widget, and what every install that has never
+     chosen a theme is already looking at. Neutral face, no edge at all, deeply
+     rounded: the shape Windows and macOS both settled on. Nothing here may
+     change without changing what those installs see. */
+  --w-font: "Inter Variable", Inter, system-ui, sans-serif;
+  --w-font-num: "Inter Variable", Inter, system-ui, sans-serif;
+  /* The face a label is set in, which is the card's own text face unless a
+     theme says otherwise. Only the dotted themes do: a name like "CPU" is short
+     enough to survive a display face, where a file name is not. */
+  --w-font-label: inherit;
+  /* Variable-font axes for the faces that have them. `normal` means "whatever
+     the face defaults to", and a face without these axes ignores them — which
+     is why this can sit on the label and readout rules without touching the
+     sans everything else is set in. */
+  --w-font-var: normal;
+  --w-tracking: 0em;
+  --w-num-tracking: -0.035em;
+  --w-label-case: none;
+  --w-label-tracking: 0em;
+  --w-label-style: normal;
+  --w-ring: none;
+  --w-radius: 26px;
+  --w-tile-radius: 29%;
+  /* The wash a control takes under the pointer. A token rather than a
+     white overlay, because white over `paper` and `dawn` is white over
+     white: those two darken instead, which is the same gesture and the
+     opposite colour. */
+  --w-hover: rgb(255 255 255 / 0.1);
+
+  --w-bg: rgb(28 28 30 / 0.72);
+  --w-text: #ffffff;
+  --w-text-2: rgb(235 235 245 / 0.6);
+  --w-text-3: rgb(235 235 245 / 0.3);
+  --w-line: rgb(84 84 88 / 0.36);
+  --w-field: rgb(235 235 245 / 0.08);
+  --w-panel: rgb(235 235 245 / 0.06);
+  --w-track: rgb(235 235 245 / 0.16);
+  --w-tile: linear-gradient(160deg, #3b3b40, #232327);
+  --w-edge: rgb(235 235 245 / 0.2);
+  --w-live: #30d158;
+  --w-warn: #ff9f0a;
+  --w-alert: #ff453a;
+  --w-alert-soft: rgb(255 69 58 / 0.3);
+  --w-mark: rgb(235 235 245 / 0.9);
+  /* No backdrop blur on any theme, and not for the reason it looks like.
+   *
+   * It renders correctly: Chromium clips it to the card radius, a transparent
+   * Tauri window does give it the desktop to sample, and the card really does
+   * frost the wallpaper. What it costs is the process.
+   *
+   * Measured twice, both times the same. First with the filter on the card
+   * itself; then again with the material moved to a static childless layer, on
+   * the theory that the repaints — the clock ticking, the meters moving, the
+   * weather icon turning — were forcing the backdrop to be re-blurred.
+   * Isolating it bought about a minute:
+   *
+   *     20s responding  ·  40s responding  ·  60s blocked, and CPU stops
+   *
+   * Blocked rather than busy, at ten seconds of CPU: the process stops
+   * answering window messages while five desktop-level windows each ask the
+   * compositor to blur a region of a 4K wallpaper behind them.
+   *
+   * The fill carries the material on its own instead, which is why it is
+   * denser than it would need to be behind a blur. If this is ever revisited,
+   * the thing to watch is `Responding` on the process over a couple of
+   * minutes — it looks perfect in a screenshot right up until it stops. */
+  --w-blur: none;
+
+  /* Set here rather than on each card: a face and a tracking are inherited, so
+     one declaration on the root dresses every glyph in the window, including
+     the ones inside controls that the CSS reset points back at `inherit`. */
+  font-family: var(--w-font);
+  letter-spacing: var(--w-tracking);
+}
+
+/* Readouts wear the numeral face of the theme.
+ *
+ * `tabular-nums` is the marker the cards already use for "a number that changes
+ * and must not shuffle sideways while it does" — the clock, the meters, the
+ * percentages, the calendar. It is on every one of them and on nothing else,
+ * which makes it the selector for the numeral face too, and saves threading a
+ * style object through eleven call sites that would drift apart in a month. */
+[data-widget-theme] .tabular-nums {
+  font-family: var(--w-font-num);
+  font-variation-settings: var(--w-font-var);
+}
+
+/* Glass — a pane, lit from above.
+ *
+ * The lightest fill of the set, so most of what you see through it is the
+ * wallpaper. What makes it read as glass rather than as a weak slate is the
+ * edge: a bright line along the top only, the way a real sheet catches light at
+ * its lip, with a far fainter ring carrying it round the rest. The tracking
+ * opens a hair for the same reason — thin, wide and bright. */
+[data-widget-theme="glass"] {
+  --w-tracking: 0.012em;
+  --w-num-tracking: -0.02em;
+  --w-label-tracking: 0.06em;
+  --w-radius: 30px;
+  --w-tile-radius: 30%;
+  --w-hover: rgb(255 255 255 / 0.14);
+  --w-ring:
+    inset 0 1px 0 rgb(255 255 255 / 0.4),
+    inset 0 0 0 1px rgb(255 255 255 / 0.1);
+
+  --w-bg: rgb(60 64 74 / 0.42);
+  --w-text-2: rgb(240 244 250 / 0.72);
+  --w-text-3: rgb(240 244 250 / 0.42);
+  --w-line: rgb(255 255 255 / 0.16);
+  --w-field: rgb(255 255 255 / 0.12);
+  --w-panel: rgb(255 255 255 / 0.08);
+  --w-track: rgb(255 255 255 / 0.2);
+  --w-tile: linear-gradient(160deg, rgb(255 255 255 / 0.22), rgb(255 255 255 / 0.08));
+  --w-edge: rgb(255 255 255 / 0.28);
+}
+
+/* Carbon — a readout, not a card.
+ *
+ * Everything is monospaced, the corners are square enough to read as a bezel
+ * rather than a rounded rectangle, and the labels are the small tracked
+ * capitals an instrument prints above a value. The fill goes nearly opaque and
+ * nearly black: this is the one to choose when the wallpaper is busy enough
+ * that anything translucent turns to soup.
+ *
+ * The ring and the tiles carry a trace of green rather than being neutral grey.
+ * It is a few percent of hue and it is the whole difference between "dark
+ * theme" and "phosphor", which is the object being imitated. */
+[data-widget-theme="carbon"] {
+  --w-font: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, Consolas, monospace;
+  --w-font-num: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, Consolas, monospace;
+  --w-tracking: -0.012em;
+  --w-num-tracking: -0.02em;
+  --w-label-case: uppercase;
+  --w-label-tracking: 0.18em;
+  --w-radius: 4px;
+  --w-tile-radius: 8%;
+  --w-hover: rgb(122 235 190 / 0.12);
+  --w-ring: inset 0 0 0 1px rgb(122 235 190 / 0.16);
+
+  --w-bg: rgb(8 10 10 / 0.94);
+  --w-text: #eafaf3;
+  --w-text-2: rgb(214 236 228 / 0.62);
+  --w-text-3: rgb(214 236 228 / 0.32);
+  --w-line: rgb(122 235 190 / 0.12);
+  --w-field: rgb(122 235 190 / 0.07);
+  --w-panel: rgb(122 235 190 / 0.05);
+  --w-track: rgb(214 236 228 / 0.14);
+  --w-tile: rgb(122 235 190 / 0.07);
+  --w-edge: rgb(122 235 190 / 0.28);
+  --w-mark: rgb(234 250 243 / 0.9);
+}
+
+/* Paper — a printed card.
+ *
+ * Set in a serif, ruled with a real ink line, and square enough at the corners
+ * to have come off a press rather than out of a compositor. The captions are
+ * italic, which is what a caption has been for four hundred years and what
+ * separates this from "the light theme".
+ *
+ * The numerals are the exception and stay sans. Georgia figures are old-style
+ * and not tabular: a clock set in them would change width every minute and hop
+ * its digits above and below the line, which is charming on a page and wrong on
+ * something you read the time off.
+ *
+ * The status colours darken with the card, because the greens and reds that
+ * read on a black fill are neon on a white one. */
+[data-widget-theme="paper"] {
+  --w-font: Georgia, "Iowan Old Style", "Times New Roman", serif;
+  --w-num-tracking: -0.03em;
+  --w-label-style: italic;
+  --w-label-tracking: 0.005em;
+  --w-radius: 3px;
+  --w-tile-radius: 6%;
+  --w-hover: rgb(22 22 26 / 0.08);
+  --w-ring: inset 0 0 0 1px rgb(22 22 26 / 0.42);
+
+  --w-bg: rgb(246 246 244 / 0.9);
+  --w-text: #16161a;
+  --w-text-2: rgb(22 22 26 / 0.66);
+  --w-text-3: rgb(22 22 26 / 0.38);
+  --w-line: rgb(22 22 26 / 0.16);
+  --w-field: rgb(22 22 26 / 0.06);
+  --w-panel: rgb(22 22 26 / 0.04);
+  --w-track: rgb(22 22 26 / 0.12);
+  --w-tile: rgb(22 22 26 / 0.07);
+  --w-edge: rgb(22 22 26 / 0.2);
+  --w-live: #1a8f3c;
+  --w-warn: #b26a00;
+  --w-alert: #c9261a;
+  --w-alert-soft: rgb(201 38 26 / 0.16);
+  --w-mark: rgb(22 22 26 / 0.7);
+}
+
+/* Everforest — the soft one.
+ *
+ * The low-contrast forest scheme by sainnhe, Dark Medium variant, and the only
+ * theme here with no edge worth the name: the corner does all the shape-making
+ * at 34px, round enough that a narrow card reads as a lozenge. Set in a
+ * geometric sans with the readouts pulled tight — round shapes, round corners,
+ * nothing sharp anywhere.
+ *
+ * Primary type is lifted two steps off the upstream `#D3C6AA`: that measures
+ * about 5.8:1 over a white wallpaper, and these cards have only their own fill
+ * to hold contrast with. The lift takes it to ~5.3:1 over white and ~7.5:1 over
+ * mid-grey.
+ *
+ * The meters lean on hue rather than lightness — mint at 150 degrees against
+ * tan at 40 — because aqua and yellow sit close in luminance here. At a 6px bar
+ * that is what tells them apart. */
+[data-widget-theme="everforest"] {
+  --w-font: "Space Grotesk Variable", "Space Grotesk", system-ui, sans-serif;
+  --w-font-num: "Space Grotesk Variable", "Space Grotesk", system-ui, sans-serif;
+  --w-tracking: -0.005em;
+  --w-num-tracking: -0.045em;
+  --w-label-tracking: 0.015em;
+  --w-radius: 34px;
+  --w-tile-radius: 34%;
+  --w-hover: rgb(211 198 170 / 0.1);
+  --w-ring: inset 0 0 0 1px rgb(211 198 170 / 0.08);
+
+  --w-bg: rgb(45 53 59 / 0.8);
+  --w-text: #e8e0ce;
+  --w-text-2: #bdb69f;
+  --w-text-3: #859289;
+  --w-line: rgb(211 198 170 / 0.16);
+  --w-field: rgb(211 198 170 / 0.08);
+  --w-panel: rgb(211 198 170 / 0.06);
+  --w-track: rgb(211 198 170 / 0.18);
+  --w-tile: linear-gradient(160deg, #475258, #343f44);
+  --w-edge: rgb(211 198 170 / 0.24);
+  --w-live: #83c092;
+  --w-warn: #dbbc7f;
+  --w-alert: #e67e80;
+  --w-alert-soft: rgb(230 126 128 / 0.3);
+  --w-mark: rgb(211 198 170 / 0.85);
+}
+
+/* Kanagawa — ink, and numbers carved into it.
+ *
+ * The scheme by rebelot, drawn from the Hokusai wave, and the one card here
+ * whose fill is not neutral: a violet-black with sand type, which is what keeps
+ * it distinct from the greys rather than a seventh shade of them. The inset
+ * panel goes darker than the card instead of lighter, the way ink pools.
+ *
+ * It wears the heaviest edge of the seven — two pixels of sand, a frame rather
+ * than a hairline — and it is the only theme that mixes faces: the words in the
+ * neutral sans and every number in the mono, which is the division a woodblock
+ * makes between what is drawn and what is cut.
+ *
+ * Not the upstream `samuraiRed` for the alert: it measures about 2.9:1 on this
+ * fill, under the 3:1 a meter bar needs. `waveRed` carries the role instead. */
+[data-widget-theme="kanagawa"] {
+  --w-font-num: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, Consolas, monospace;
+  --w-num-tracking: -0.03em;
+  --w-label-case: uppercase;
+  --w-label-tracking: 0.1em;
+  --w-radius: 12px;
+  --w-tile-radius: 14%;
+  --w-hover: rgb(220 215 186 / 0.1);
+  --w-ring: inset 0 0 0 2px rgb(220 215 186 / 0.26);
+
+  --w-bg: rgb(31 31 40 / 0.82);
+  --w-text: #dcd7ba;
+  --w-text-2: #c8c093;
+  --w-text-3: #938aa9;
+  --w-line: rgb(84 84 109 / 0.5);
+  --w-field: rgb(220 215 186 / 0.07);
+  --w-panel: rgb(22 22 29 / 0.45);
+  --w-track: rgb(84 84 109 / 0.6);
+  --w-tile: linear-gradient(160deg, #363646, #2a2a37);
+  --w-edge: rgb(156 171 202 / 0.3);
+  --w-live: #98bb6c;
+  --w-warn: #ff9e3b;
+  --w-alert: #e46876;
+  --w-alert-soft: rgb(228 104 118 / 0.3);
+  --w-mark: rgb(220 215 186 / 0.8);
+}
+
+/* Dawn — the quiet one.
+ *
+ * Rosé Pine Dawn: warm cream, plum-grey ink. The other light theme, and
+ * deliberately not a warmer Paper — Paper is a cool neutral with near-black
+ * serif type and a hard ink rule; this is a warm base, a geometric sans, open
+ * tracking, and an edge that is embossed rather than drawn: a white line along
+ * the top lip and almost nothing round the rest. Two ways of being light rather
+ * than two shades of it.
+ *
+ * The upstream `gold` measures about 1.9:1 on this base — invisible at 6px — so
+ * the three meter colours keep their hues and are re-luminanced. Caution and
+ * healthy are the tight pair; hue and saturation carry them. Tertiary text is
+ * marginal at ~3:1, which is fine for a timestamp and wrong for anything you
+ * have to read — the same trade `paper` already makes. */
+[data-widget-theme="dawn"] {
+  --w-font: "Space Grotesk Variable", "Space Grotesk", system-ui, sans-serif;
+  --w-font-num: "Space Grotesk Variable", "Space Grotesk", system-ui, sans-serif;
+  --w-tracking: 0.01em;
+  --w-num-tracking: -0.02em;
+  --w-label-tracking: 0.05em;
+  --w-radius: 22px;
+  --w-tile-radius: 26%;
+  --w-hover: rgb(70 66 97 / 0.08);
+  --w-ring:
+    inset 0 1px 0 rgb(255 255 255 / 0.95),
+    inset 0 0 0 1px rgb(70 66 97 / 0.18);
+
+  --w-bg: rgb(250 244 237 / 0.92);
+  --w-text: #464261;
+  --w-text-2: #6b678a;
+  --w-text-3: #8b869c;
+  --w-line: rgb(70 66 97 / 0.14);
+  --w-field: rgb(70 66 97 / 0.06);
+  --w-panel: rgb(242 233 225 / 0.75);
+  --w-track: rgb(70 66 97 / 0.14);
+  --w-tile: linear-gradient(160deg, rgb(255 250 243 / 0.95), rgb(242 233 225 / 0.85));
+  --w-edge: rgb(70 66 97 / 0.22);
+  --w-live: #2f7a4f;
+  --w-warn: #a8730f;
+  --w-alert: #a3374f;
+  --w-alert-soft: rgb(163 55 79 / 0.3);
+  --w-mark: rgb(70 66 97 / 0.55);
+}
+
+/* Matrix — a lit dot-matrix display.
+ *
+ * The two themes below are the same idea in two lights, and they are the first
+ * here to change the shape of the letters rather than only their colour. The
+ * readouts and the labels are set in Workbench, whose glyphs are drawn as
+ * actual dots; everything else — a track title, a file name, a task — stays in
+ * the neutral sans, because a dot font is a display face and arbitrary text set
+ * in one is a puzzle.
+ *
+ * `BLED` is how much each dot spreads. At 0 the dots stand apart; by 30 they
+ * have merged into strokes and the whole point is gone; by 55 it is simply a
+ * bold face. This one sits at 24, where the dots have just grown into each
+ * other — which is what a real board looks like lit, the phosphor blooming
+ * slightly past its cell — and it is still legible at twelve pixels. Halftone
+ * below sits at 0, and the two together are the whole reason this axis is worth
+ * a token: one face, two materials.
+ *
+ * Amber on near-black, and deliberately not the green `carbon` already uses:
+ * two dark instrument themes that were both green would be one theme with two
+ * names. The meters keep three distinguishable colours rather than going
+ * monochrome — a departure board has nothing to say about disk usage, and a
+ * reading that cannot show a warning is decoration. */
+[data-widget-theme="matrix"] {
+  --w-font: "Inter Variable", Inter, system-ui, sans-serif;
+  --w-font-num: "Workbench Variable", "Workbench", ui-monospace, monospace;
+  --w-font-label: "Workbench Variable", "Workbench", ui-monospace, monospace;
+  --w-font-var: "BLED" 24, "SCAN" 0;
+  --w-tracking: 0em;
+  /* Positive, where every other theme pulls its readouts tight: a dot face is
+     already wide and its glyphs need air between them or the dots of one digit
+     read as part of the next. */
+  --w-num-tracking: 0.02em;
+  --w-label-case: uppercase;
+  --w-label-tracking: 0.16em;
+  --w-label-style: normal;
+  --w-radius: 8px;
+  --w-tile-radius: 10%;
+  --w-ring: inset 0 0 0 1px rgb(255 179 64 / 0.22);
+  --w-hover: rgb(255 179 64 / 0.12);
+
+  --w-bg: rgb(10 9 8 / 0.94);
+  --w-text: #ffb340;
+  --w-text-2: rgb(255 179 64 / 0.62);
+  --w-text-3: rgb(255 179 64 / 0.34);
+  --w-line: rgb(255 179 64 / 0.16);
+  --w-field: rgb(255 179 64 / 0.08);
+  --w-panel: rgb(255 179 64 / 0.05);
+  --w-track: rgb(255 179 64 / 0.18);
+  --w-tile: rgb(255 179 64 / 0.09);
+  --w-edge: rgb(255 179 64 / 0.32);
+  --w-live: #5ad46a;
+  --w-warn: #ffd426;
+  --w-alert: #ff5f56;
+  --w-alert-soft: rgb(255 95 86 / 0.3);
+  --w-mark: rgb(255 179 64 / 0.85);
+}
+
+/* Halftone — the same dots, printed.
+ *
+ * `BLED` at 0, so every dot stands on its own: on paper the dots are the
+ * texture rather than the glow, and the moment they touch it stops being a
+ * halftone and becomes ordinary bold type. Ink on newsprint, with the same hard
+ * corner and hairline rule `paper` uses — the two are cousins, and the letters
+ * are what tells them apart.
+ *
+ * Not a light version of Matrix. Amber inverted onto white is unreadable, and a
+ * print theme has no business glowing. */
+[data-widget-theme="halftone"] {
+  --w-font: "Inter Variable", Inter, system-ui, sans-serif;
+  --w-font-num: "Workbench Variable", "Workbench", ui-monospace, monospace;
+  --w-font-label: "Workbench Variable", "Workbench", ui-monospace, monospace;
+  --w-font-var: "BLED" 0, "SCAN" 0;
+  --w-tracking: 0em;
+  --w-num-tracking: 0.03em;
+  --w-label-case: uppercase;
+  --w-label-tracking: 0.16em;
+  --w-label-style: normal;
+  --w-radius: 4px;
+  --w-tile-radius: 6%;
+  --w-ring: inset 0 0 0 1px rgb(26 26 28 / 0.38);
+  --w-hover: rgb(26 26 28 / 0.08);
+
+  --w-bg: rgb(247 245 239 / 0.94);
+  --w-text: #1a1a1c;
+  --w-text-2: rgb(26 26 28 / 0.66);
+  --w-text-3: rgb(26 26 28 / 0.38);
+  --w-line: rgb(26 26 28 / 0.16);
+  --w-field: rgb(26 26 28 / 0.06);
+  --w-panel: rgb(26 26 28 / 0.04);
+  --w-track: rgb(26 26 28 / 0.14);
+  --w-tile: rgb(26 26 28 / 0.07);
+  --w-edge: rgb(26 26 28 / 0.22);
+  --w-live: #1a7f3c;
+  --w-warn: #a86a00;
+  --w-alert: #c0261a;
+  --w-alert-soft: rgb(192 38 26 / 0.16);
+  --w-mark: rgb(26 26 28 / 0.7);
 }

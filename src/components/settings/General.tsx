@@ -7,6 +7,7 @@ import { useNotify } from "../../lib/notify";
 import {
   getHotkeyStatus,
   setWidgets,
+  syncWidgets,
   type FluxConfig,
   type HotkeyStatus,
 } from "../../lib/commands";
@@ -262,6 +263,10 @@ const WIDGET_CARDS: Array<{ id: string; label: string; hint: string }> = [
   { id: "system", label: "System monitor", hint: "CPU, memory, disk and Wi-Fi." },
   { id: "launch", label: "Launch strip", hint: "Your pinned apps, one click away." },
   { id: "recent", label: "Recent files", hint: "The last four things you opened." },
+  { id: "audio", label: "Sound", hint: "What is playing, and how loud." },
+  { id: "tasks", label: "To-do", hint: "Reminders, to-dos and a note." },
+  { id: "workspace", label: "Workspaces", hint: "Your app groups, one press each." },
+  { id: "tools", label: "Tools", hint: "Lock, clipboard, snip and the terminal." },
 ];
 
 /** The switch itself, which three different rows in this file now draw. */
@@ -321,7 +326,13 @@ function DesktopWidgets({ config, update }: SectionProps) {
     const next = !config.widgets;
     try {
       await setWidgets(next);
-      await update({ widgets: next });
+      // `update` reports a failed save by resolving `false` rather than by
+      // throwing, so the result has to be read: without this the windows moved,
+      // the config write failed, and the switch sat there looking settled while
+      // the next launch was going to disagree with it.
+      if (!(await update({ widgets: next }))) {
+        notify("The desktop widgets moved, but the setting could not be saved.");
+      }
     } catch (e) {
       console.error("flux: widget toggle failed", e);
       notify(next ? "The desktop widgets could not open." : "The desktop widgets could not close.");
@@ -330,13 +341,19 @@ function DesktopWidgets({ config, update }: SectionProps) {
     }
   };
 
-  const toggleCard = (id: string) => {
+  const toggleCard = async (id: string) => {
     const on = config.widget_cards.includes(id);
-    void update({
+    await update({
       widget_cards: on
         ? config.widget_cards.filter((card) => card !== id)
         : [...config.widget_cards, id],
     });
+    // The config is the truth and the windows follow it, so the write comes
+    // first and this puts the desktop in step with it — without it a card
+    // switched on would not appear until the next launch.
+    if (config.widgets) {
+      syncWidgets().catch((e) => console.error("flux: widget sync failed", e));
+    }
   };
 
   return (
@@ -370,7 +387,7 @@ function DesktopWidgets({ config, update }: SectionProps) {
             <Switch
               checked={config.widget_cards.includes(card.id)}
               label={card.label}
-              onToggle={() => toggleCard(card.id)}
+              onToggle={() => void toggleCard(card.id)}
             />
           </div>
         ))}

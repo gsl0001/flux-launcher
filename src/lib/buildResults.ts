@@ -1,5 +1,5 @@
 import { fuzzyScored, type Scored } from "./fuzzy";
-import { rankByFrecency, type Usage } from "./frecency";
+import { rankByFrecency, type Usage, appKey } from "./frecency";
 import type { AppEntry, RecentFile } from "./commands";
 
 /** One row of the search dropdown, whatever source it was built from. */
@@ -48,8 +48,8 @@ export const LIMITS = { total: 8 };
  * ponytail: Google, hardcoded. A config field is the upgrade if it ever matters.
  *
  * The URL is percent-encoded, so `openPath` must not route it through `cmd` —
- * see `apps::needs_explorer` on the Rust side, which is what makes a multi-word
- * query work at all.
+ * see `apps::needs_shell_open` on the Rust side, which is what makes a
+ * multi-word query work at all.
  */
 export const webSearch = (
   query: string,
@@ -125,7 +125,7 @@ export function buildResults({
   const appRows = fuzzyScored(query, apps, (a) => a.name).map<Scored<Result>>((scored) => ({
     score: scored.score,
     item: {
-      key: `app:${scored.item.path}`,
+      key: appKey(scored.item.path),
       kind: "app",
       name: scored.item.name,
       // A packaged app's target is just its AUMID again, so it says nothing.
