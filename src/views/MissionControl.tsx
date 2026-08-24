@@ -6,6 +6,7 @@ import WindowTile, { exeName } from "../components/WindowTile";
 import { moveSelection, resolveSelection, type ArrowKey } from "../lib/gridNav";
 import { fuzzy } from "../lib/fuzzy";
 import { captureWindow, focusWindow, getActiveApps, type ActiveApp } from "../lib/commands";
+import { recall as recallShot, remember as rememberShot } from "../lib/shotCache";
 import hide from "../lib/hide";
 import { useRefresh, useVisibility } from "../lib/RefreshProvider";
 import { useMotion } from "../lib/MotionProvider";
@@ -116,7 +117,17 @@ export function MissionControl({ onBack }: MissionControlProps) {
   // the arrivals.
   useEffect(() => {
     let live = true;
-    setShots(new Map());
+    // Minimized windows cannot be captured, but their last picture from an
+    // earlier capture still identifies them — seed those from the session
+    // cache; the tile's "Minimized" badge marks the picture as a memory.
+    setShots(
+      new Map(
+        windows.flatMap((w) => {
+          const cached = w.minimized ? recallShot(w.hwnd) : null;
+          return cached ? [[w.hwnd, cached] as const] : [];
+        }),
+      ),
+    );
     const targets = windows.filter((w) => !w.minimized).map((w) => w.hwnd);
     // Every target is pending before a single worker starts, so no tile spends
     // its first frame claiming to have settled.
@@ -142,6 +153,7 @@ export function MissionControl({ onBack }: MissionControlProps) {
           // A null shot is an ordinary answer — protected content, or a blank
           // frame — and the tile keeps its icon, which is its final state.
           if (live && shot) {
+            rememberShot(hwnd, shot);
             setShots((prev) => new Map(prev).set(hwnd, shot));
           }
         } catch (e) {

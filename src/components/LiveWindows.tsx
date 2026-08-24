@@ -6,6 +6,7 @@ import hide from "../lib/hide";
 import { useNotify } from "../lib/notify";
 import useVisiblePoll from "../lib/useVisiblePoll";
 import { captureWindow, focusWindow, type ActiveApp } from "../lib/commands";
+import { recall as recallShot, remember as rememberShot } from "../lib/shotCache";
 
 /** Wide enough to recognise a window by its content, small enough that a
  *  full strip of captures costs less than one Mission Control opening. */
@@ -54,7 +55,10 @@ export function LiveWindows({ windows, onRefresh }: LiveWindowsProps) {
         for (let hwnd = queue.shift(); hwnd !== undefined; hwnd = queue.shift()) {
           try {
             const shot = await captureWindow(hwnd, THUMB_WIDTH);
-            if (shot) setShots((prev) => new Map(prev).set(hwnd, shot));
+            if (shot) {
+              rememberShot(hwnd, shot);
+              setShots((prev) => new Map(prev).set(hwnd, shot));
+            }
           } catch (e) {
             // A closed window mid-capture is ordinary; the icon tile stands.
             console.error("flux: window capture failed", hwnd, e);
@@ -103,7 +107,9 @@ export function LiveWindows({ windows, onRefresh }: LiveWindowsProps) {
       ) : (
         <ul className="flux-scroll flex gap-2 overflow-x-auto pb-1">
           {windows.map((w) => {
-            const shot = shots.get(w.hwnd) ?? null;
+            // A minimized window cannot be photographed now; its last capture
+            // from the session cache still says which window it is.
+            const shot = shots.get(w.hwnd) ?? (w.minimized ? recallShot(w.hwnd) : null);
             return (
               <li key={w.hwnd} className="shrink-0">
                 <button
@@ -113,7 +119,15 @@ export function LiveWindows({ windows, onRefresh }: LiveWindowsProps) {
                   title={w.title}
                   className="flex w-[148px] flex-col gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] p-1.5 text-left transition hover:border-white/20 hover:bg-white/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
                 >
-                  <span className="flex h-[82px] w-full items-center justify-center overflow-hidden rounded-lg bg-black/40">
+                  <span className="relative flex h-[82px] w-full items-center justify-center overflow-hidden rounded-lg bg-black/40">
+                    {w.minimized && shot && (
+                      <span
+                        style={{ fontSize: "var(--text-badge)" }}
+                        className="absolute right-1 top-1 z-10 rounded bg-black/70 px-1 py-0.5 text-[var(--text-secondary)]"
+                      >
+                        Minimized
+                      </span>
+                    )}
                     {shot ? (
                       /* object-contain, the call Mission Control's review
                          already made: cover crops the window's edges, and a
