@@ -256,15 +256,12 @@ export function QuickActions() {
   return (
     // z-10 so the volume popover, which overhangs the top of this card, is not
     // painted under the panels above it: every Card is its own stacking context.
-    <Card tone="quiet" className="relative z-10">
-      {/* One row with its name at the head of it, which is how the reference
-          draws this band: "Quick Actions", then eight unfilled glyph-and-word
-          buttons separated by hairlines. It used to be two rows of filled,
-          bordered tiles — the largest graphic in the overlay, for the controls
-          reached for least. */}
-      <div className="short:flex-wrap flex flex-wrap items-center gap-1">
-        <span className="flux-eyebrow-quiet mr-3 shrink-0 whitespace-nowrap">Quick Actions</span>
-
+    <Card title="Quick Actions" tone="quiet" className="relative z-10">
+      {/* A four-column grid, like Tools above it. This card was drawn for the
+          old wide bottom band — inline label, a run of tiles, hairline
+          dividers — and in a 280px column that wrapped into ragged rows with
+          the dividers stranded at the wrap edges. */}
+      <div className="grid grid-cols-4 gap-1">
         {POWER_SAFE.map((action) => (
           <ActionTile
             key={action.key}
@@ -285,8 +282,6 @@ export function QuickActions() {
             onClick={(e) => onPower(action, e.currentTarget)}
           />
         ))}
-
-        <GroupRule />
 
         <>
           {CAPTURE.map((action) => (
@@ -362,10 +357,6 @@ export function QuickActions() {
 }
 
 /** The hairline that says "the two on the right are a different kind of thing". */
-function GroupRule() {
-  return <div aria-hidden="true" className="mx-1 my-2 w-px shrink-0 self-stretch bg-white/10" />;
-}
-
 interface ActionTileProps {
   /** The full name, announced and shown on hover. */
   label: string;
@@ -410,7 +401,7 @@ function ActionTile({
       // A glyph over a word, with no fill and no border: hover is the only box
       // it ever draws. The disabled colour is still floored at the tertiary
       // tier — a control you cannot read is worse than one you cannot press.
-      className={`flex shrink-0 flex-col items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0a0a0e] ${
+      className={`flex w-full flex-col items-center justify-center gap-1 rounded-lg px-1 py-2 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0a0a0e] ${
         disabled
           ? "cursor-not-allowed text-[var(--text-tertiary)]"
           : tone === "normal"
