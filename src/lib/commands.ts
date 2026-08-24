@@ -298,22 +298,6 @@ export const focusWindow = (hwnd: number) => invoke<void>("focus_window", { hwnd
 export const captureWindow = (hwnd: number, maxWidth: number) =>
   invoke<string | null>("capture_window", { hwnd, maxWidth });
 
-/** One live-preview slot, in physical pixels of the overlay's client area. */
-export interface PreviewRect {
-  source: number;
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
-
-/** Replaces the DWM live thumbnails with exactly these. Cheap to call on every
- *  relayout — an already-registered window is moved, not re-captured. */
-export const setWindowPreviews = (rects: PreviewRect[]) =>
-  invoke<void>("set_window_previews", { rects });
-
-export const clearWindowPreviews = () => invoke<void>("clear_window_previews");
-
 // Media --------------------------------------------------------------------
 
 /**

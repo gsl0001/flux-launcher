@@ -668,7 +668,6 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
             <motion.div variants={section} custom={2} className="shrink-0">
               <LiveWindows
                 windows={activeApps}
-                suspended={query.trim().length > 0 || addMode}
                 onRefresh={() => {
                   refreshActiveApps().catch((e) =>
                     console.error("flux: active apps refresh failed", e),
