@@ -212,8 +212,24 @@ export function buildResults({
     },
   }));
 
+  /** Kind is the only tiebreak outside the scorer, and deliberately the weakest
+   *  signal in the stack.
+   *
+   *  The single-pool merge here replaced an apps-then-tools-then-files order
+   *  that was an artifact of three sources being built separately. A hard tier
+   *  would put that back. Applying kind only when score and boost are level
+   *  gives apps-first without letting a barely-matching app beat a file the
+   *  user plainly meant. */
+  const KIND_ORDER: Record<Result["kind"], number> = { app: 0, tool: 1, file: 2 };
+
   const rank = (rows: Scored<Result>[]) =>
-    rankByFrecency(rows, (result) => result.key, usage, now).slice(0, LIMITS.total);
+    rankByFrecency(
+      rows,
+      (result) => result.key,
+      usage,
+      now,
+      (result) => KIND_ORDER[result.kind],
+    ).slice(0, LIMITS.total);
 
   // Add-mode can only pin apps, so the other kinds would be dead rows. An empty
   // list mid-scan reads as "you own no apps by that name", which is a lie.

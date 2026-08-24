@@ -194,6 +194,25 @@ describe("buildResults", () => {
     expect(results).toHaveLength(LIMITS.total);
   });
 
+  it("puts an app above a file when nothing else separates them", () => {
+    const rows = buildResults({
+      query: "report",
+      apps: [{ name: "report", path: "C:\\r.exe", target: "C:\\r.exe", icon: null, kind: "win32" }],
+      // No `kind` field here: `RecentFile` does not gain one until Task 9, and
+      // an excess property on an object literal is a type error.
+      recents: [{ name: "report", path: "C:\\docs\\report", icon: null, last_used_ms: 1 }],
+      tools: [],
+      usage: {},
+      addMode: false,
+      indexing: false,
+      now: 1_000,
+      launchApp: () => {},
+      openPath: () => {},
+    });
+
+    expect(rows.map((r) => r.kind)).toEqual(["app", "file"]);
+  });
+
   it("labels a packaged app rather than repeating its AUMID", () => {
     const aumid = "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App";
     const launchApp = vi.fn();

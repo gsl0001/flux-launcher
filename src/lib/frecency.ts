@@ -65,12 +65,14 @@ export function rankByFrecency<T>(
   keyOf: (item: T) => string,
   usage: Usage,
   now: number,
+  /** Applied only when total scores are level. Lower sorts first. */
+  tiebreak: (item: T) => number = () => 0,
 ): T[] {
   return scored
     .map((entry) => ({
       item: entry.item,
       total: entry.score + boost(usage[keyOf(entry.item)], now),
     }))
-    .sort((a, b) => b.total - a.total)
+    .sort((a, b) => b.total - a.total || tiebreak(a.item) - tiebreak(b.item))
     .map((entry) => entry.item);
 }
