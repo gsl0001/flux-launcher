@@ -526,7 +526,7 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
     // to survive. `mt-auto` degrades correctly on its own — it resolves to zero
     // the moment there is no free space, so on the laptop the footer simply
     // follows the bottom row into the scroll.
-    <div className="mx-auto flex h-full min-h-0 max-w-[1500px] flex-col gap-3 overflow-y-auto p-4">
+    <div className="mx-auto flex h-full min-h-0 w-full max-w-[1280px] flex-col gap-3 overflow-y-auto p-4">
       {/* `items-start` so neither column is stretched to the other's height: the
           right column has no growing member, so stretching only ever produced
           tall empty panels. Below the breakpoint the two columns stack, which is
@@ -537,24 +537,23 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
           kept their heights and drew straight over the bottom row and the
           footer — the same truncation finding 1 is about, wearing a different
           hat. Fixed, the squeeze goes to the scrollbar instead. */}
-      {/* `flex-1` rather than the old `shrink-0`: the live-windows strip now
-          anchors the centre column's bottom, so the column can safely fill the
-          viewport and hand the slack to Recent — which scrolls inside itself —
-          instead of leaving a band of bare dim above the footer. The right
-          column keeps `items-start` sizing via its own content. */}
-      <div className="flux-sheet short:flex-col short:items-stretch flex min-h-0 flex-1 items-start gap-2 p-2">
+      {/* `shrink-0`, content-sized: stretching the island to the viewport put
+          the leftover space *inside* the cards — a Recent card of five rows and
+          a tail of empty glass. The island is exactly as tall as what it shows;
+          the dim owns the rest of the screen, which is what a HUD looks like. */}
+      <div className="flux-sheet short:flex-col short:items-stretch flex min-h-0 shrink-0 items-start gap-2 p-2">
         {/* Center column: rail on its left edge, then the open tab. */}
         {/* gap-4 like every other gap in the overlay; it was the lone gap-3. */}
-        <div className="flex min-w-0 flex-1 gap-3 self-stretch">
+        <div className="flex min-w-0 flex-1 gap-3">
           <IconRail tab={tab} onTabChange={setTab} onOpenSettings={onOpenSettings} />
 
           {tab === "apps" && (
-            <motion.div variants={section} custom={0} className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <motion.div variants={section} custom={0} className="flex max-h-[78vh] min-h-0 min-w-0 flex-1 flex-col">
               <AllAppsView apps={apps} indexing={indexing} />
             </motion.div>
           )}
           {tab === "workspaces" && (
-            <motion.div variants={section} custom={0} className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <motion.div variants={section} custom={0} className="flex max-h-[78vh] min-h-0 min-w-0 flex-1 flex-col">
               <WorkspacesView
                 workspaces={config.workspaces}
                 apps={apps}
@@ -564,7 +563,7 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
             </motion.div>
           )}
           {tab === "files" && (
-            <motion.div variants={section} custom={0} className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <motion.div variants={section} custom={0} className="flex max-h-[78vh] min-h-0 min-w-0 flex-1 flex-col">
               <FilesView recents={recents} loaded={recentsLoaded} />
             </motion.div>
           )}
@@ -642,16 +641,14 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
               </div>
             </motion.div>
 
-            {/* `flex-1`, where an earlier layout needed a viewport cap: back
-                then Recent was the column's last card, so growing it dangled
-                the composition's bottom edge. The live-windows strip anchors
-                that edge now, so Recent is exactly the card that should absorb
-                the slack — it scrolls inside itself, which "View all" already
-                assumed. */}
+            {/* Natural height with a ceiling, not `flex-1`: the card is as
+                tall as its five rows, and only "View all" meets the cap and
+                scrolls inside itself. Stretching put the column's slack inside
+                this card as empty glass. */}
             <motion.div
               variants={section}
               custom={2}
-              className="flex min-h-0 flex-1 flex-col"
+              className="flex max-h-[420px] min-h-0 shrink-0 flex-col"
             >
               <RecentFiles files={recents} apps={apps} usage={usage} loaded={recentsLoaded} />
             </motion.div>
