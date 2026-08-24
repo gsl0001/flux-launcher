@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
 /// One entry per launchable thing, keyed by the string the result list uses.
-#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct UsageEntry {
     pub count: u32,
     pub last_used_ms: u64,
@@ -30,6 +30,39 @@ fn usage_path(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(dir.join(USAGE_FILE))
 }
 
+/// The namespaces a key may already carry.
+///
+/// This list is the one fact the migration below depends on. A namespace added
+/// later must be added here too, or its keys will be rewritten as app keys.
+const KNOWN_PREFIXES: [&str; 3] = ["app:", "file:", "tool:"];
+
+/// Brings keys written by an older build into the form `appKey()` produces.
+///
+/// Early builds recorded a launch under the bare path. `appKey()` was added to
+/// stop that — see the note on it in `frecency.ts` — but nothing migrated what
+/// was already on disk, so that history became unreadable: four entries in a
+/// real file, one of them an app with four launches and a boost of zero.
+///
+/// Idempotent, so `load` can run it every time rather than needing a one-shot
+/// path and a flag to remember it happened.
+fn migrate(usage: Usage) -> Usage {
+    let mut out = Usage::new();
+    for (key, entry) in usage {
+        let known = key == "web" || KNOWN_PREFIXES.iter().any(|p| key.starts_with(p));
+        let key = if known { key } else { format!("app:{key}") };
+
+        out.entry(key)
+            .and_modify(|existing: &mut UsageEntry| {
+                // Both halves of a split history count, and the newer of the two
+                // timestamps is the one that decides how much the boost decays.
+                existing.count += entry.count;
+                existing.last_used_ms = existing.last_used_ms.max(entry.last_used_ms);
+            })
+            .or_insert(entry);
+    }
+    out
+}
+
 /// Ranking history is a nicety, so every failure here reads as "no history"
 /// rather than propagating. Losing the ordering hint is invisible; failing a
 /// launch because a counter file went bad would not be.
@@ -46,10 +79,15 @@ pub fn load(path: &Path) -> Usage {
     // unparseable, the same trap the config hit.
     let text = String::from_utf8_lossy(&bytes);
     let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
-    serde_json::from_str(text).unwrap_or_else(|e| {
-        eprintln!("flux: {path:?} is not valid usage history ({e}); starting fresh");
-        Usage::new()
-    })
+    // Migrated on every read rather than once: `load` is called inside
+    // `record_at`'s read-modify-write, so the repaired map is written back the
+    // next time anything is launched, with no separate write path to get wrong.
+    serde_json::from_str(text)
+        .map(migrate)
+        .unwrap_or_else(|e| {
+            eprintln!("flux: {path:?} is not valid usage history ({e}); starting fresh");
+            Usage::new()
+        })
 }
 
 pub fn save(path: &Path, usage: &Usage) -> Result<(), String> {
@@ -196,6 +234,61 @@ mod tests {
             "every launch should be counted, and the file should still parse"
         );
         std::fs::remove_dir_all(path.parent().unwrap()).ok();
+    }
+
+    /// A bare key from a build that predates `appKey()` is an app key.
+    #[test]
+    fn a_bare_key_becomes_an_app_key() {
+        let mut usage = Usage::new();
+        usage.insert(
+            "Claude_pzs8sxrjxfjjc!Claude".into(),
+            UsageEntry { count: 4, last_used_ms: 100 },
+        );
+
+        let migrated = migrate(usage);
+
+        assert_eq!(migrated.len(), 1);
+        let entry = migrated.get("app:Claude_pzs8sxrjxfjjc!Claude").expect("rewritten");
+        assert_eq!(entry.count, 4);
+    }
+
+    /// Where both forms exist the history is split across them and must add up.
+    #[test]
+    fn a_bare_key_merges_into_its_prefixed_twin() {
+        let mut usage = Usage::new();
+        usage.insert("X!App".into(), UsageEntry { count: 6, last_used_ms: 100 });
+        usage.insert("app:X!App".into(), UsageEntry { count: 2, last_used_ms: 900 });
+
+        let migrated = migrate(usage);
+
+        assert_eq!(migrated.len(), 1);
+        let entry = migrated.get("app:X!App").expect("merged");
+        assert_eq!(entry.count, 8, "both halves of the history count");
+        assert_eq!(entry.last_used_ms, 900, "the newer timestamp wins");
+    }
+
+    #[test]
+    fn known_prefixes_and_web_are_left_alone() {
+        let mut usage = Usage::new();
+        for key in ["app:a", "file:b", "tool:c", "web"] {
+            usage.insert(key.into(), UsageEntry { count: 1, last_used_ms: 1 });
+        }
+
+        let migrated = migrate(usage.clone());
+
+        assert_eq!(migrated, usage, "an already-migrated file is unchanged");
+    }
+
+    /// Running it twice must equal running it once — `load` calls it every time.
+    #[test]
+    fn migrating_twice_changes_nothing_more() {
+        let mut usage = Usage::new();
+        usage.insert("bare".into(), UsageEntry { count: 1, last_used_ms: 1 });
+
+        let once = migrate(usage);
+        let twice = migrate(once.clone());
+
+        assert_eq!(once, twice);
     }
 
     #[test]
