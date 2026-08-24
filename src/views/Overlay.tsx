@@ -251,7 +251,7 @@ function CommandSheet({
         custom={2}
         className="flex max-h-[min(38vh,420px)] min-h-0 flex-col"
       >
-        <RecentFiles files={recents} loaded={recentsLoaded} />
+        <RecentFiles files={recents} apps={apps} usage={usage} loaded={recentsLoaded} />
       </motion.div>
 
       {/* The sheet's whole chrome: what to press, and what the machine is
@@ -549,7 +549,7 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
               custom={2}
               className="flex max-h-[min(46vh,520px)] min-h-0 flex-col"
             >
-              <RecentFiles files={recents} loaded={recentsLoaded} />
+              <RecentFiles files={recents} apps={apps} usage={usage} loaded={recentsLoaded} />
             </motion.div>
           </div>
         </div>

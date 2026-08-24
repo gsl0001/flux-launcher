@@ -5,7 +5,9 @@ import Card from "./Card";
 import hide from "../lib/hide";
 import { dirname } from "../lib/buildResults";
 import { useNotify } from "../lib/notify";
-import { openPath, type RecentFile } from "../lib/commands";
+import { mergeRecents, type RecentItem } from "../lib/recentList";
+import { openPath, launchApp, type AppEntry, type RecentFile } from "../lib/commands";
+import type { Usage } from "../lib/frecency";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -47,32 +49,39 @@ function Skeleton() {
 
 interface RecentFilesProps {
   files: RecentFile[];
+  /** The app index, for turning launch history into rows. Joined here rather
+   *  than fetched: `Overlay` already holds both. */
+  apps: AppEntry[];
+  usage: Usage;
   /** Whether the scan has come back at all, as opposed to having come back
-   *  empty. Without it "No recent files." is on screen for the length of every
+   *  empty. Without it "Nothing recent." is on screen for the length of every
    *  scan, on every showing — the same trap MissionControl's `loaded` avoids. */
   loaded: boolean;
 }
 
-export function RecentFiles({ files, loaded }: RecentFilesProps) {
+export function RecentFiles({ files, apps, usage, loaded }: RecentFilesProps) {
   const [expanded, setExpanded] = useState(false);
   const notify = useNotify();
 
-  const open = async (file: RecentFile) => {
+  const open = async (item: RecentItem) => {
     try {
-      await openPath(file.path);
+      // A folder and a file both go through the shell; an app is launched, so
+      // that its launch is recorded and it keeps its place in this list.
+      await (item.kind === "app" ? launchApp(item.path) : openPath(item.path));
     } catch (e) {
-      // The file may have been moved or deleted since the scan; staying open
-      // is better than hiding on a launch that did not happen. The message
-      // says the likely cause rather than the exception, because this list is
-      // a snapshot and "it moved" is what almost always happened.
-      console.error("flux: could not open recent file", file.path, e);
-      notify(`${file.name} could not be opened — it may have been moved or deleted.`);
+      // It may have been moved or deleted since the scan; staying open is
+      // better than hiding on a launch that did not happen. The message says
+      // the likely cause rather than the exception, because this list is a
+      // snapshot and "it moved" is what almost always happened.
+      console.error("flux: could not open recent item", item.path, e);
+      notify(`${item.name} could not be opened — it may have been moved or deleted.`);
       return;
     }
     hide();
   };
 
-  const shown = files.slice(0, expanded ? EXPANDED : COLLAPSED);
+  const items = mergeRecents({ apps, usage, recents: files });
+  const shown = items.slice(0, expanded ? EXPANDED : COLLAPSED);
 
   return (
     <Card
@@ -80,7 +89,7 @@ export function RecentFiles({ files, loaded }: RecentFilesProps) {
       padding="roomy"
       className="flex min-h-0 flex-1 flex-col"
       action={
-        files.length > COLLAPSED && (
+        items.length > COLLAPSED && (
           <button
             type="button"
             onClick={() => setExpanded((e) => !e)}
@@ -101,24 +110,29 @@ export function RecentFiles({ files, loaded }: RecentFilesProps) {
             style={{ fontSize: "var(--text-label)" }}
             className="text-[var(--text-secondary)]"
           >
-            No recent files.
+            Nothing recent.
           </p>
         ) : (
           <Skeleton />
         )
       ) : (
         <ul className="flux-scroll flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
-          {shown.map((file) => (
-            <li key={file.path}>
+          {shown.map((item) => (
+            <li key={item.key}>
               <button
                 type="button"
-                onClick={() => void open(file)}
+                onClick={() => void open(item)}
+                aria-label={
+                  item.kind === "app"
+                    ? `Launch ${item.name}`
+                    : `Open ${item.kind} ${item.name}`
+                }
                 // Both lines truncate, and the full path is the only thing that
-                // tells two files with the same name in different trees apart.
-                title={`${file.name}\n${file.path}`}
+                // tells two entries with the same name in different trees apart.
+                title={`${item.name}\n${item.path}`}
                 className="flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left transition hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
               >
-                <AppIcon name={file.name} icon={file.icon} size={28} />
+                <AppIcon name={item.name} icon={item.icon} size={28} />
                 <span className="min-w-0 flex-1">
                   {/* A filename is a long title, so it keeps Inter: these are
                       the user's own strings, arbitrary and often near the
@@ -127,7 +141,7 @@ export function RecentFiles({ files, loaded }: RecentFilesProps) {
                     style={{ fontSize: "var(--text-body)" }}
                     className="flux-title block truncate text-[var(--text-primary)]"
                   >
-                    {file.name}
+                    {item.name}
                   </span>
                   {/* The folder, not the path: the path ends in the name on the
                       line above, so it was mostly a longer copy of it — and the
@@ -139,7 +153,7 @@ export function RecentFiles({ files, loaded }: RecentFilesProps) {
                     style={{ fontSize: "var(--text-label)" }}
                     className="block truncate font-mono text-[var(--text-tertiary)]"
                   >
-                    {dirname(file.path)}
+                    {dirname(item.path)}
                   </span>
                 </span>
                 {/* "2m ago" is a reading off a clock, so it takes the data face
@@ -149,7 +163,7 @@ export function RecentFiles({ files, loaded }: RecentFilesProps) {
                   style={{ fontSize: "var(--text-label)" }}
                   className="shrink-0 font-mono tabular-nums text-[var(--text-tertiary)]"
                 >
-                  {timeAgo(file.last_used_ms)}
+                  {timeAgo(item.last_used_ms)}
                 </span>
               </button>
             </li>
