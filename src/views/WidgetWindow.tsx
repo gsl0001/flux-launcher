@@ -14,6 +14,7 @@ import {
   WeatherCard,
   WorkspaceCard,
 } from "../components/WidgetCards";
+import { startsADrag } from "../lib/dragRegion";
 import { resolveWidgetTheme } from "../lib/widgetTheme";
 import {
   WIDGETS_CHANGED_EVENT,
@@ -214,7 +215,8 @@ export function WidgetWindow() {
   // inside its window, and pressing a button on the strip quietly wrote a
   // position the user never chose — pinning it out of the stack for good, with
   // nothing in the UI to undo it. The grip is the only thing that can move this
-  // window, so it is the only thing that may claim a move as the user's.
+  // window, so it is the only thing that may claim a move as the user's — see
+  // `startsADrag`, which is a module of its own so that rule has a test.
   useEffect(() => {
     const host = hostWindow();
     if (!host) return;
@@ -223,13 +225,8 @@ export function WidgetWindow() {
     let timer: number | undefined;
     let release: number | undefined;
 
-    // `:not(…="false")` because that is Tauri's own spelling for "explicitly
-    // not a drag region", and the resize corner uses it — a bare attribute
-    // selector would match the corner too and arm the flag during a resize,
-    // which is the same bug wearing a different hat.
-    const GRIP = '[data-tauri-drag-region]:not([data-tauri-drag-region="false"])';
     const down = (e: PointerEvent) => {
-      dragging = !!(e.target as HTMLElement | null)?.closest?.(GRIP);
+      dragging = startsADrag(e.target);
     };
     // Deferred, because the last `onMoved` of a drag lands after the button is
     // already up — clearing the flag synchronously would lose the final spot.

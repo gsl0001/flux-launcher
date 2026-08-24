@@ -4,8 +4,11 @@
  * A card is opened for a second and closed again, so everything here answers in
  * the shortest form that is still true — "3d 4h", not "3 days, 4 hours, 12
  * minutes". They live outside the components because a formatter with an
- * off-by-one is invisible on screen until the one day of the year it is wrong,
- * and these are the only part of the widget layer a test can reach.
+ * off-by-one is invisible on screen until the one day of the year it is wrong.
+ *
+ * They were once the only part of the widget layer a test could reach. That is
+ * no longer true — `dragRegion` renders the cards themselves under jsdom — but
+ * it is still the cheapest part, and a formatter has no business needing a DOM.
  */
 
 /**
