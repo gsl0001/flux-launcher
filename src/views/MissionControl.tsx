@@ -25,7 +25,7 @@ import { useNotify } from "../lib/notify";
  *  480 rather than 400 because a tile is up to 360 CSS px wide and this display
  *  is at 183% scaling: 400 was already being upscaled to a visibly soft image
  *  before the tiles were capped, and worse when they were ~483px each. */
-const THUMB_WIDTH = 480;
+const THUMB_WIDTH = 640;
 
 /** How many captures are in flight at once. Each one is tens of milliseconds of
  *  another process's window being copied; all of them at once buys nothing and
@@ -33,10 +33,12 @@ const THUMB_WIDTH = 480;
 const CONCURRENCY = 4;
 
 /** Tile width: never narrower than a window is recognisable at, never wider
- *  than a 480px capture can fill without going soft. How many fit is the
+ *  than the capture can fill without going soft. Raised from 280/360 together
+ *  with THUMB_WIDTH (480 → 640, the same upscale ratio at 183% display
+ *  scaling), so the bigger tiles cost sharpness nothing. How many fit is the
  *  screen's business, not a constant's — see `columns` below. */
-const TILE_MIN = 280;
-const TILE_MAX = 360;
+const TILE_MIN = 360;
+const TILE_MAX = 480;
 
 /** What the grid is assumed to be until it has been measured once, on the very
  *  first paint. Only the accessibility row grouping and the arrow keys read it,
