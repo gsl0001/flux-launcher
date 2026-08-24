@@ -1,63 +1,97 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef } from "react";
 
 import AppIcon from "./AppIcon";
 import Card from "./Card";
 import hide from "../lib/hide";
 import { useNotify } from "../lib/notify";
-import { captureWindow, focusWindow, type ActiveApp } from "../lib/commands";
+import {
+  clearWindowPreviews,
+  focusWindow,
+  setWindowPreviews,
+  type ActiveApp,
+  type PreviewRect,
+} from "../lib/commands";
 
-/** Wide enough to recognise a window by its content, small enough that a
- *  full strip of captures costs less than one Mission Control opening. */
-const THUMB_WIDTH = 320;
-
-/** Mission Control runs 4; this strip shares an opening with the rest of the
- *  overlay, so it takes one worker fewer. */
-const CONCURRENCY = 3;
+/** The entrance animation is still travelling when the strip first mounts, so
+ *  the first measurement is retaken once the longest preset has settled. */
+const SETTLE_MS = 700;
 
 interface LiveWindowsProps {
   windows: ActiveApp[];
+  /** True while something draws over the strip's region — the search dropdown,
+   *  add-mode. DWM paints thumbnails over everything in our window, dropdown
+   *  included, so the previews step aside rather than bleed through it. */
+  suspended: boolean;
   /** Re-reads the list; used when a handle turns out to be stale. */
   onRefresh: () => void;
 }
 
 /**
- * The open windows as a strip of live previews — Mission Control's capture
- * path at a glance, without leaving the overlay.
+ * The open windows as a strip of genuinely live previews.
  *
- * Snapshots, not streams: one capture per window per showing, exactly like
- * Mission Control. A minimized or protected window has no picture to take, so
- * its tile keeps the icon — that is a settled state, not a failure.
+ * DWM thumbnails, not captures: the compositor draws each source window into
+ * a rectangle of ours — the taskbar-hover machinery — so the previews move,
+ * play video, and cost nothing per frame. The frontend's whole job is telling
+ * Rust where the rectangles are: measured from the tiles, in physical pixels,
+ * re-sent on scroll, resize, list changes and after the entrance settles.
+ * Minimized windows have nothing composited to mirror, so they keep the icon.
  */
-export function LiveWindows({ windows, onRefresh }: LiveWindowsProps) {
+export function LiveWindows({ windows, suspended, onRefresh }: LiveWindowsProps) {
   const notify = useNotify();
-  const [shots, setShots] = useState<Map<number, string>>(new Map());
-  // A window already captured this showing is not re-captured when the poll
-  // reorders the list; the ref survives renders without re-arming the effect.
-  const taken = useRef(new Set<number>());
+  const slots = useRef(new Map<number, HTMLElement>());
+  const frame = useRef(0);
+
+  const measure = useCallback(() => {
+    cancelAnimationFrame(frame.current);
+    frame.current = requestAnimationFrame(() => {
+      const scale = window.devicePixelRatio;
+      const rects: PreviewRect[] = [];
+      for (const target of windows) {
+        if (target.minimized) continue;
+        const el = slots.current.get(target.hwnd);
+        if (!el) continue;
+        const box = el.getBoundingClientRect();
+        if (box.width === 0) continue;
+        rects.push({
+          source: target.hwnd,
+          x: Math.round(box.left * scale),
+          y: Math.round(box.top * scale),
+          w: Math.round(box.width * scale),
+          h: Math.round(box.height * scale),
+        });
+      }
+      setWindowPreviews(rects).catch((e) =>
+        console.error("flux: could not place window previews", e),
+      );
+    });
+  }, [windows]);
 
   useEffect(() => {
-    let live = true;
-    const queue = windows
-      .filter((w) => !w.minimized && !taken.current.has(w.hwnd))
-      .map((w) => w.hwnd);
-    queue.forEach((hwnd) => taken.current.add(hwnd));
-
-    const worker = async () => {
-      for (let hwnd = queue.shift(); hwnd !== undefined; hwnd = queue.shift()) {
-        try {
-          const shot = await captureWindow(hwnd, THUMB_WIDTH);
-          if (live && shot) setShots((prev) => new Map(prev).set(hwnd, shot));
-        } catch (e) {
-          // A closed window mid-capture is ordinary; the icon tile stands.
-          console.error("flux: window capture failed", hwnd, e);
-        }
-      }
-    };
-    void Promise.all(Array.from({ length: CONCURRENCY }, worker));
+    if (suspended) {
+      clearWindowPreviews().catch((e) =>
+        console.error("flux: could not clear window previews", e),
+      );
+      return;
+    }
+    measure();
+    const settle = setTimeout(measure, SETTLE_MS);
+    window.addEventListener("resize", measure);
     return () => {
-      live = false;
+      clearTimeout(settle);
+      window.removeEventListener("resize", measure);
     };
-  }, [windows]);
+  }, [measure, suspended]);
+
+  // The registrations must not outlive the strip: a thumbnail pointing at a
+  // closed window is a leaked handle with no owner.
+  useEffect(
+    () => () => {
+      clearWindowPreviews().catch((e) =>
+        console.error("flux: could not clear window previews", e),
+      );
+    },
+    [],
+  );
 
   const focus = async (target: ActiveApp) => {
     try {
@@ -91,38 +125,40 @@ export function LiveWindows({ windows, onRefresh }: LiveWindowsProps) {
           Nothing is open.
         </p>
       ) : (
-        <ul className="flux-scroll flex gap-3 overflow-x-auto pb-1">
-          {windows.map((w) => {
-            const shot = shots.get(w.hwnd) ?? null;
-            return (
-              <li key={w.hwnd} className="shrink-0">
-                <button
-                  type="button"
-                  onClick={() => void focus(w)}
-                  aria-label={`Focus ${w.title}`}
-                  title={w.title}
-                  className="flex w-[180px] flex-col gap-2 rounded-xl border border-white/10 bg-white/[0.03] p-2 text-left transition hover:border-white/20 hover:bg-white/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+        <ul className="flux-scroll flex gap-3 overflow-x-auto pb-1" onScroll={measure}>
+          {windows.map((w) => (
+            <li key={w.hwnd} className="shrink-0">
+              <button
+                type="button"
+                onClick={() => void focus(w)}
+                aria-label={`Focus ${w.title}`}
+                title={w.title}
+                className="flex w-[180px] flex-col gap-2 rounded-xl border border-white/10 bg-white/[0.03] p-2 text-left transition hover:border-white/20 hover:bg-white/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+              >
+                <span
+                  ref={(el) => {
+                    if (el) slots.current.set(w.hwnd, el);
+                    else slots.current.delete(w.hwnd);
+                  }}
+                  // The icon underneath is the settled fallback: DWM draws the
+                  // live window over this box once the rect is registered, and
+                  // for a minimized window nothing ever does.
+                  className="flex h-[100px] w-full items-center justify-center overflow-hidden rounded-lg bg-black/40"
                 >
-                  <span className="flex h-[100px] w-full items-center justify-center overflow-hidden rounded-lg bg-black/40">
-                    {shot ? (
-                      <img src={shot} alt="" className="h-full w-full object-cover" draggable={false} />
-                    ) : (
-                      <AppIcon name={w.title} icon={w.icon} size={32} />
-                    )}
+                  <AppIcon name={w.title} icon={w.icon} size={32} />
+                </span>
+                <span className="flex w-full min-w-0 items-center gap-2">
+                  <AppIcon name={w.title} icon={w.icon} size={16} />
+                  <span
+                    style={{ fontSize: "var(--text-label)" }}
+                    className="min-w-0 truncate text-[var(--text-primary)]"
+                  >
+                    {w.title}
                   </span>
-                  <span className="flex w-full min-w-0 items-center gap-2">
-                    <AppIcon name={w.title} icon={w.icon} size={16} />
-                    <span
-                      style={{ fontSize: "var(--text-label)" }}
-                      className="min-w-0 truncate text-[var(--text-primary)]"
-                    >
-                      {w.title}
-                    </span>
-                  </span>
-                </button>
-              </li>
-            );
-          })}
+                </span>
+              </button>
+            </li>
+          ))}
         </ul>
       )}
     </Card>

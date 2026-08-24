@@ -2,6 +2,7 @@ mod actions;
 mod apps;
 mod config;
 mod packaged;
+mod preview;
 mod recent;
 mod gpu;
 mod media;
@@ -416,6 +417,8 @@ pub fn run() {
             windows_list::get_active_apps,
             windows_list::focus_window,
             thumbs::capture_window,
+            preview::set_window_previews,
+            preview::clear_window_previews,
             usage::get_usage,
             media::get_now_playing,
             media::media_control,
