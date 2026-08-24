@@ -4,6 +4,7 @@ import { getVersion } from "@tauri-apps/api/app";
 
 import ActiveApps from "../components/ActiveApps";
 import PinnedGrid from "../components/PinnedGrid";
+import PinStrip from "../components/PinStrip";
 import QuickActions from "../components/QuickActions";
 import RecentFiles from "../components/RecentFiles";
 import SearchBar from "../components/SearchBar";
@@ -202,8 +203,6 @@ function CommandSheet({
   addMode,
   onPin,
   pins,
-  onPinsChange,
-  onToggleAdd,
   onOpenSettings,
   searchInput,
 }: {
@@ -218,8 +217,6 @@ function CommandSheet({
   addMode: boolean;
   onPin: (path: string) => void;
   pins: string[];
-  onPinsChange: (pins: string[]) => void;
-  onToggleAdd: () => void;
   onOpenSettings: () => void;
   searchInput: RefObject<HTMLInputElement | null>;
 }) {
@@ -254,16 +251,10 @@ function CommandSheet({
 
       {/* The picture of the Alt+1-9 shortcut the chrome strip below promises.
           The sheet shipped without it, which left the footer naming a shortcut
-          nothing on screen showed. Beat 1 — the slot the workbench gives it. */}
+          nothing on screen showed. Beat 1 — the slot the workbench gives its
+          pins. Launch-only: managing pins stays a workbench/Settings job. */}
       <motion.div variants={section} custom={1} className="relative z-20 shrink-0">
-        <PinnedGrid
-          apps={apps}
-          indexing={indexing}
-          pins={pins}
-          onPinsChange={onPinsChange}
-          addMode={addMode}
-          onToggleAdd={onToggleAdd}
-        />
+        <PinStrip apps={apps} indexing={indexing} pins={pins} />
       </motion.div>
 
       <motion.div
@@ -465,8 +456,6 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
           addMode={addMode}
           onPin={pin}
           pins={config.pins}
-          onPinsChange={setPins}
-          onToggleAdd={toggleAdd}
           onOpenSettings={onOpenSettings}
           searchInput={searchInput}
         />
