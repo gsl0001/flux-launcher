@@ -82,6 +82,14 @@ describe("fuzzy", () => {
     ]);
   });
 
+  it("ranks a name starting with the query above one matching mid-name", () => {
+    // Both have "ex" at a word boundary; only one of them opens with it.
+    expect(fuzzy("ex", ["Media Explorer", "Explorer"], self)).toEqual([
+      "Explorer",
+      "Media Explorer",
+    ]);
+  });
+
   it("does not mutate the input array", () => {
     const items = ["Notepad", "Code"];
     fuzzy("o", items, self);

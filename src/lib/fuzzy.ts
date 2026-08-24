@@ -18,19 +18,35 @@ function boundaryIndexOf(hay: string, char: string, from: number): number {
  *  a match, just a worse one. */
 const GAP_CAP = 6;
 
+/** For a match that opens the name.
+ *
+ *  Distinct from the word-boundary bonus, which fires for a match starting any
+ *  word. Typing "ex" almost always means the thing called Explorer rather than
+ *  the thing whose second word is Explorer.
+ *
+ *  Tuned against the corpus fixture: at 6 it hands "chr" to Character Map,
+ *  whose name genuinely opens with "ch" — Google Chrome's boundary-consecutive
+ *  match wins by a margin of exactly 1, and no launch history backs it up. */
+const START_BONUS = 4;
+
 /** One greedy pass; `preferBoundary` skips ahead to a word start when there is one. */
 function walk(query: string, hay: string, preferBoundary: boolean): number | null {
   let total = 0;
   let at = 0;
   let previous = -1;
+  let first = -1;
 
   for (const char of query) {
     const boundary = preferBoundary ? boundaryIndexOf(hay, char, at) : -1;
     const found = boundary === -1 ? hay.indexOf(char, at) : boundary;
     if (found === -1) return null;
+    if (first === -1) first = found;
     total += 2;
     if (isBoundary(hay, found)) total += 8;
-    if (found === previous + 1) total += 4;
+    // `previous` is guarded: without it the first character of a match at
+    // index 0 collected this bonus by accident of `previous = -1`, which was an
+    // undocumented start bonus. START_BONUS is that reward, made deliberate.
+    if (previous !== -1 && found === previous + 1) total += 4;
     // Distance costs. Without this, a query scattered across a long name scores
     // exactly what a tight one scores — which is how "Crop Images: Adobe
     // Express Photos" tied "Visual Studio Code" for "code".
@@ -38,7 +54,7 @@ function walk(query: string, hay: string, preferBoundary: boolean): number | nul
     previous = found;
     at = found + 1;
   }
-  return total;
+  return first === 0 ? total + START_BONUS : total;
 }
 
 /**
