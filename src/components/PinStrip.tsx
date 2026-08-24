@@ -71,6 +71,9 @@ interface PinStripProps {
    *  its tab switch — otherwise the shortcut dies whenever the strip is on a
    *  hidden tab. The sheet keeps the default. */
   armHotkeys?: boolean;
+  /** The sheet centres the strip under its search box; inside a titled card
+   *  the content lines up with the left-set title instead. */
+  align?: "center" | "start";
 }
 
 /**
@@ -78,14 +81,22 @@ interface PinStripProps {
  *
  * Launch-only on purpose. Managing pins means Settings, or the + on the card
  * that hosts this strip. */
-export function PinStrip({ apps, indexing, pins, armHotkeys = true }: PinStripProps) {
+export function PinStrip({
+  apps,
+  indexing,
+  pins,
+  armHotkeys = true,
+  align = "center",
+}: PinStripProps) {
   const armed = usePinHotkeys(armHotkeys ? pins : [], apps, indexing);
   const { byPath, launch } = armed;
 
   if (pins.length === 0) return null;
 
   return (
-    <ul className="flex flex-wrap justify-center gap-1.5">
+    <ul
+      className={`flex flex-wrap gap-1.5 ${align === "center" ? "justify-center" : "justify-start"}`}
+    >
       {pins.map((path, i) => {
         const app = byPath.get(path) ?? null;
         const name = app?.name ?? basename(path);

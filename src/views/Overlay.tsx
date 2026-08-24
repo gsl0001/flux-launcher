@@ -537,10 +537,15 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
           kept their heights and drew straight over the bottom row and the
           footer — the same truncation finding 1 is about, wearing a different
           hat. Fixed, the squeeze goes to the scrollbar instead. */}
-      <div className="flux-sheet short:flex-col short:items-stretch flex min-h-0 shrink-0 items-start gap-2 p-2">
+      {/* `flex-1` rather than the old `shrink-0`: the live-windows strip now
+          anchors the centre column's bottom, so the column can safely fill the
+          viewport and hand the slack to Recent — which scrolls inside itself —
+          instead of leaving a band of bare dim above the footer. The right
+          column keeps `items-start` sizing via its own content. */}
+      <div className="flux-sheet short:flex-col short:items-stretch flex min-h-0 flex-1 items-start gap-2 p-2">
         {/* Center column: rail on its left edge, then the open tab. */}
         {/* gap-4 like every other gap in the overlay; it was the lone gap-3. */}
-        <div className="flex min-w-0 flex-1 gap-3">
+        <div className="flex min-w-0 flex-1 gap-3 self-stretch">
           <IconRail tab={tab} onTabChange={setTab} onOpenSettings={onOpenSettings} />
 
           {tab === "apps" && (
@@ -623,6 +628,7 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
                     indexing={indexing}
                     pins={config.pins}
                     armHotkeys={false}
+                    align="start"
                   />
                 )}
               </Card>
@@ -636,28 +642,16 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
               </div>
             </motion.div>
 
-            {/* A height budget rather than `flex-1`. Filling the column made
-                Recent the only card that grew, so on a 4K screen it bottomed out
-                ~484px below where the right column stopped and the composition
-                never closed. Capped, the list scrolls inside itself — which is
-                what "View all" already assumed.
-
-                What the cap leaves is a ~274px band of bare dim between the
-                bottom row and the footer at 2099×1181 CSS (this 4K display),
-                and it is left there on purpose. The two candidate fixes both
-                move the emptiness rather than remove it: growing the right
-                column closes at most the 151px by which it falls short of this
-                one, and buys that by inflating two cards that have nothing more
-                to show — the same tall-empty-panel problem `self-start` was
-                added to the icon rail to fix — while lifting the Recent cap
-                puts the composition back where this comment starts. A truly
-                closed 4K layout wants the vertical space distributed, and that
-                fights the top-anchoring the short-viewport scroll depends on.
-                */}
+            {/* `flex-1`, where an earlier layout needed a viewport cap: back
+                then Recent was the column's last card, so growing it dangled
+                the composition's bottom edge. The live-windows strip anchors
+                that edge now, so Recent is exactly the card that should absorb
+                the slack — it scrolls inside itself, which "View all" already
+                assumed. */}
             <motion.div
               variants={section}
               custom={2}
-              className="flex max-h-[min(34vh,380px)] min-h-0 flex-col"
+              className="flex min-h-0 flex-1 flex-col"
             >
               <RecentFiles files={recents} apps={apps} usage={usage} loaded={recentsLoaded} />
             </motion.div>
