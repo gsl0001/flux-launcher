@@ -7,9 +7,9 @@ import { useNotify } from "../lib/notify";
 import useVisiblePoll from "../lib/useVisiblePoll";
 import { captureWindow, focusWindow, type ActiveApp } from "../lib/commands";
 
-/** Mission Control's capture width: the strip's tiles match its grid now,
- *  so the pictures deserve the same pixels. */
-const THUMB_WIDTH = 480;
+/** Wide enough to recognise a window by its content, small enough that a
+ *  full strip of captures costs less than one Mission Control opening. */
+const THUMB_WIDTH = 280;
 
 /** Mission Control runs 4; this strip shares an opening with the rest of the
  *  overlay, so it takes one worker fewer. */
@@ -111,16 +111,16 @@ export function LiveWindows({ windows, onRefresh }: LiveWindowsProps) {
                   onClick={() => void focus(w)}
                   aria-label={`Focus ${w.title}`}
                   title={w.title}
-                  className="flex w-[280px] flex-col gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] p-1.5 text-left transition hover:border-white/20 hover:bg-white/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                  className="flex w-[148px] flex-col gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] p-1.5 text-left transition hover:border-white/20 hover:bg-white/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
                 >
-                  <span className="flex aspect-video w-full items-center justify-center overflow-hidden rounded-lg bg-black/40">
+                  <span className="flex h-[82px] w-full items-center justify-center overflow-hidden rounded-lg bg-black/40">
                     {shot ? (
                       /* object-contain, the call Mission Control's review
                          already made: cover crops the window's edges, and a
                          preview that hides part of a window misidentifies it. */
                       <img src={shot} alt="" className="h-full w-full object-contain" draggable={false} />
                     ) : (
-                      <AppIcon name={w.title} icon={w.icon} size={32} />
+                      <AppIcon name={w.title} icon={w.icon} size={26} />
                     )}
                   </span>
                   <span className="flex w-full min-w-0 items-center gap-2">
