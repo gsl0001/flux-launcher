@@ -73,6 +73,15 @@ describe("fuzzy", () => {
     expect(fuzzy("a", ["a b", "a c"], self)).toEqual(["a b", "a c"]);
   });
 
+  it("ranks a compact match above one spread across a long name", () => {
+    // Neither starts a word for "cd", so only how far apart the two matched
+    // characters sit can separate them.
+    expect(fuzzy("cd", ["Cloud Sync Daemon", "Cdx"], self)).toEqual([
+      "Cdx",
+      "Cloud Sync Daemon",
+    ]);
+  });
+
   it("does not mutate the input array", () => {
     const items = ["Notepad", "Code"];
     fuzzy("o", items, self);

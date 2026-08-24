@@ -11,6 +11,13 @@ function boundaryIndexOf(hay: string, char: string, from: number): number {
   return -1;
 }
 
+/** The most a single gap may cost.
+ *
+ *  Uncapped, one enormous jump would sink a match that is otherwise perfect —
+ *  a query whose last character only appears at the end of a long name is still
+ *  a match, just a worse one. */
+const GAP_CAP = 6;
+
 /** One greedy pass; `preferBoundary` skips ahead to a word start when there is one. */
 function walk(query: string, hay: string, preferBoundary: boolean): number | null {
   let total = 0;
@@ -24,6 +31,10 @@ function walk(query: string, hay: string, preferBoundary: boolean): number | nul
     total += 2;
     if (isBoundary(hay, found)) total += 8;
     if (found === previous + 1) total += 4;
+    // Distance costs. Without this, a query scattered across a long name scores
+    // exactly what a tight one scores — which is how "Crop Images: Adobe
+    // Express Photos" tied "Visual Studio Code" for "code".
+    else if (previous >= 0) total -= Math.min(GAP_CAP, found - previous - 1);
     previous = found;
     at = found + 1;
   }
