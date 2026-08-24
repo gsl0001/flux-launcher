@@ -548,12 +548,12 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
           <IconRail tab={tab} onTabChange={setTab} onOpenSettings={onOpenSettings} />
 
           {tab === "apps" && (
-            <motion.div variants={section} custom={0} className="flex max-h-[78vh] min-h-0 min-w-0 flex-1 flex-col">
+            <motion.div variants={section} custom={0} className="flex h-[78vh] min-h-0 min-w-0 flex-1 flex-col">
               <AllAppsView apps={apps} indexing={indexing} />
             </motion.div>
           )}
           {tab === "workspaces" && (
-            <motion.div variants={section} custom={0} className="flex max-h-[78vh] min-h-0 min-w-0 flex-1 flex-col">
+            <motion.div variants={section} custom={0} className="flex h-[78vh] min-h-0 min-w-0 flex-1 flex-col">
               <WorkspacesView
                 workspaces={config.workspaces}
                 apps={apps}
@@ -563,7 +563,7 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
             </motion.div>
           )}
           {tab === "files" && (
-            <motion.div variants={section} custom={0} className="flex max-h-[78vh] min-h-0 min-w-0 flex-1 flex-col">
+            <motion.div variants={section} custom={0} className="flex h-[78vh] min-h-0 min-w-0 flex-1 flex-col">
               <FilesView recents={recents} loaded={recentsLoaded} />
             </motion.div>
           )}
