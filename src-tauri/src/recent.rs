@@ -104,10 +104,11 @@ fn parse_recent(lnk_path: &Path, last_used_ms: u64, icon_cache: Option<&Path>) -
     // The shell resolves a *file* the same way it resolves a program: by its
     // path. So the type icon — the .json, the .mp4 — comes from the same cache
     // the Start Menu index fills, and a file type already seen costs nothing.
-    // Folders skip it: the shell answers with a generic page, and the frontend
-    // draws its own folder glyph for an entry that has no icon.
+    // Folders take the stock Windows folder icon instead: `cache_icon` asks the
+    // shell with FILE_ATTRIBUTE_NORMAL, which hands a directory the generic
+    // page. One shared `folder.png`, extracted once, the same icon Explorer draws.
     let icon = match kind {
-        RecentKind::Folder => None,
+        RecentKind::Folder => icon_cache.and_then(apps::folder_icon),
         RecentKind::File => icon_cache.and_then(|cache| apps::cache_icon(&target, cache)),
     };
 

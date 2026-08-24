@@ -31,23 +31,6 @@ export function AppIcon({ name, icon, size = 32, folder = false }: AppIconProps)
   // attempt instead of inheriting the previous icon's failure.
   const [failed, setFailed] = useState<string | null>(null);
 
-  // Before the image: the shell hands folders a generic page icon, and a
-  // cached copy of that must not outrank the glyph that actually says folder.
-  if (folder) {
-    return (
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 24 24"
-        width={size}
-        height={size}
-        className="shrink-0 text-[var(--text-secondary)]"
-        fill="currentColor"
-      >
-        <path d="M3 6a2 2 0 0 1 2-2h4.2a2 2 0 0 1 1.4.6L12 6h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6Z" />
-      </svg>
-    );
-  }
-
   const src =
     icon && icon !== failed
       ? icon.startsWith("data:")
@@ -67,6 +50,23 @@ export function AppIcon({ name, icon, size = 32, folder = false }: AppIconProps)
         className="shrink-0 rounded-md object-contain"
         style={{ width: size, height: size }}
       />
+    );
+  }
+
+  // A folder whose stock-icon extraction failed still must not wear a letter
+  // avatar — that is the costume of an app. The glyph is the fallback.
+  if (folder) {
+    return (
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 24 24"
+        width={size}
+        height={size}
+        className="shrink-0 text-[var(--text-secondary)]"
+        fill="currentColor"
+      >
+        <path d="M3 6a2 2 0 0 1 2-2h4.2a2 2 0 0 1 1.4.6L12 6h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6Z" />
+      </svg>
     );
   }
 

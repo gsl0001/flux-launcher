@@ -227,6 +227,125 @@ pub(crate) fn cache_icon(target: &str, cache: &Path) -> Option<String> {
     Some(file.to_string_lossy().into_owned())
 }
 
+/// The stock Windows folder icon, extracted once and cached as `folder.png`.
+///
+/// `systemicons` cannot produce this: it asks the shell with
+/// `SHGFI_USEFILEATTRIBUTES | FILE_ATTRIBUTE_NORMAL`, which treats every path
+/// as an ordinary file — a directory comes back as the generic page. The stock
+/// icon API asks for the folder by name instead, so this matches Explorer.
+pub(crate) fn folder_icon(cache: &Path) -> Option<String> {
+    let file = cache.join("folder.png");
+    // Same negative-cache contract as `cache_icon`: zero bytes means "failed
+    // once, do not retry on every scan".
+    match std::fs::metadata(&file) {
+        Ok(meta) if meta.len() == 0 => return None,
+        Ok(_) => return Some(file.to_string_lossy().into_owned()),
+        Err(_) => {}
+    }
+    std::fs::create_dir_all(cache).ok()?;
+    let Some(png) = stock_folder_png() else {
+        let _ = std::fs::write(&file, b"");
+        return None;
+    };
+    let tmp = file.with_extension(format!("{}.tmp", std::process::id()));
+    std::fs::write(&tmp, png).ok()?;
+    if std::fs::rename(&tmp, &file).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+        if !file.exists() {
+            return None;
+        }
+    }
+    Some(file.to_string_lossy().into_owned())
+}
+
+/// `SIID_FOLDER` as PNG bytes, alpha intact, or `None` on any API failure.
+fn stock_folder_png() -> Option<Vec<u8>> {
+    use windows::Win32::Graphics::Gdi::{
+        DeleteObject, GetDC, GetDIBits, ReleaseDC, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
+        DIB_RGB_COLORS,
+    };
+    use windows::Win32::UI::Shell::{
+        SHGetStockIconInfo, SHGSI_ICON, SHGSI_LARGEICON, SHSTOCKICONINFO, SIID_FOLDER,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, GetIconInfo, ICONINFO};
+
+    unsafe {
+        let mut info = SHSTOCKICONINFO {
+            cbSize: std::mem::size_of::<SHSTOCKICONINFO>() as u32,
+            ..Default::default()
+        };
+        SHGetStockIconInfo(SIID_FOLDER, SHGSI_ICON | SHGSI_LARGEICON, &mut info).ok()?;
+        let icon = info.hIcon;
+
+        let mut icon_info = ICONINFO::default();
+        let got = GetIconInfo(icon, &mut icon_info).is_ok();
+        // The icon itself is no longer needed once its bitmaps are in hand.
+        let _ = DestroyIcon(icon);
+        if !got {
+            return None;
+        }
+        // GetIconInfo hands out both bitmaps as owned copies; free them on
+        // every path from here.
+        let color = icon_info.hbmColor;
+        let mask = icon_info.hbmMask;
+        let free = || {
+            let _ = DeleteObject(color.into());
+            let _ = DeleteObject(mask.into());
+        };
+
+        let dc = GetDC(None);
+        let mut header = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        // First call with no buffer fills the header with the bitmap's shape.
+        if GetDIBits(dc, color, 0, 0, None, &mut header, DIB_RGB_COLORS) == 0 {
+            let _ = ReleaseDC(None, dc);
+            free();
+            return None;
+        }
+        let width = header.bmiHeader.biWidth.max(0) as u32;
+        let height = header.bmiHeader.biHeight.unsigned_abs();
+        if width == 0 || height == 0 {
+            let _ = ReleaseDC(None, dc);
+            free();
+            return None;
+        }
+
+        // 32bpp top-down BGRA, which a modern stock icon carries alpha in.
+        header.bmiHeader.biBitCount = 32;
+        header.bmiHeader.biCompression = BI_RGB.0;
+        header.bmiHeader.biHeight = -(height as i32);
+        let mut bgra = vec![0u8; (width * height * 4) as usize];
+        let rows = GetDIBits(
+            dc,
+            color,
+            0,
+            height,
+            Some(bgra.as_mut_ptr().cast()),
+            &mut header,
+            DIB_RGB_COLORS,
+        );
+        let _ = ReleaseDC(None, dc);
+        free();
+        if rows == 0 {
+            return None;
+        }
+
+        for px in bgra.chunks_exact_mut(4) {
+            px.swap(0, 2); // BGRA → RGBA
+        }
+        let img = image::RgbaImage::from_raw(width, height, bgra)?;
+        let mut png = Vec::new();
+        img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .ok()?;
+        Some(png)
+    }
+}
+
 /// True when `png` carries no visible pixels — every pixel fully transparent —
 /// or when it does not decode at all. Undecodable bytes count as blank because
 /// there is nothing useful to serve from them either.
