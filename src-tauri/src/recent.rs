@@ -104,7 +104,12 @@ fn parse_recent(lnk_path: &Path, last_used_ms: u64, icon_cache: Option<&Path>) -
     // The shell resolves a *file* the same way it resolves a program: by its
     // path. So the type icon — the .json, the .mp4 — comes from the same cache
     // the Start Menu index fills, and a file type already seen costs nothing.
-    let icon = icon_cache.and_then(|cache| apps::cache_icon(&target, cache));
+    // Folders skip it: the shell answers with a generic page, and the frontend
+    // draws its own folder glyph for an entry that has no icon.
+    let icon = match kind {
+        RecentKind::Folder => None,
+        RecentKind::File => icon_cache.and_then(|cache| apps::cache_icon(&target, cache)),
+    };
 
     Some(RecentFile {
         name: Path::new(&target)
