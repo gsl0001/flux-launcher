@@ -481,7 +481,7 @@ export function SearchBar({
                     i === active ? "bg-white/6" : "hover:bg-white/5"
                   }`}
                 >
-                  <AppIcon name={result.name} icon={result.icon} size={28} />
+                  <AppIcon name={result.name} icon={result.icon} size={28} folder={result.folder} />
                   <span className="min-w-0 flex-1">
                     {/* An app or file name is a long title — arbitrary text,
                         truncating, and not ours — so it keeps Inter. */}

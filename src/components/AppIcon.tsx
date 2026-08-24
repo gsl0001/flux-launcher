@@ -12,6 +12,9 @@ interface AppIconProps {
   icon: string | null;
   /** Edge length in pixels. */
   size?: number;
+  /** A folder has no PNG to extract, and a letter avatar makes it look like an
+   *  app. True swaps the fallback for a folder glyph. */
+  folder?: boolean;
 }
 
 /**
@@ -22,7 +25,7 @@ interface AppIconProps {
  * Outside a Tauri window `convertFileSrc` returns a URL nothing serves, which
  * lands on the same fallback as a missing icon rather than a broken image.
  */
-export function AppIcon({ name, icon, size = 32 }: AppIconProps) {
+export function AppIcon({ name, icon, size = 32, folder = false }: AppIconProps) {
   // Keyed by src rather than a bare boolean: a tile reused for a different app
   // (React recycles these rows as the search results change) must get a fresh
   // attempt instead of inheriting the previous icon's failure.
@@ -47,6 +50,21 @@ export function AppIcon({ name, icon, size = 32 }: AppIconProps) {
         className="shrink-0 rounded-md object-contain"
         style={{ width: size, height: size }}
       />
+    );
+  }
+
+  if (folder) {
+    return (
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 24 24"
+        width={size}
+        height={size}
+        className="shrink-0 text-[var(--text-secondary)]"
+        fill="currentColor"
+      >
+        <path d="M3 6a2 2 0 0 1 2-2h4.2a2 2 0 0 1 1.4.6L12 6h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6Z" />
+      </svg>
     );
   }
 

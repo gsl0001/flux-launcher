@@ -23,6 +23,9 @@ export interface Result {
   /** Tooltip: the full path the `detail` line abbreviates. Tools have none. */
   title?: string;
   icon: string | null;
+  /** A recent folder. Still `kind: "file"` for ranking — see `KIND_ORDER` —
+   *  but the row draws a folder glyph instead of a letter avatar. */
+  folder?: boolean;
   /** Set on apps only — the value stored in `config.pins`. */
   pinPath?: string;
   run: () => void | Promise<void>;
@@ -249,7 +252,10 @@ export function buildResults({
       name: scored.item.name,
       detail: dirname(scored.item.path),
       title: `${scored.item.name}\n${scored.item.path}`,
-      icon: null,
+      // The scan already cached the type icon; dropping it here was why every
+      // file in the dropdown wore a letter avatar.
+      icon: scored.item.icon,
+      folder: scored.item.kind === "folder",
       run: () => openPath(scored.item.path),
     },
   }));

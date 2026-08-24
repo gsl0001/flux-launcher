@@ -212,6 +212,22 @@ describe("buildResults", () => {
     expect(rows.map((r) => r.kind)).toEqual(["app", "file"]);
   });
 
+  it("keeps a recent's type icon and marks folders as folders", () => {
+    const rows = build({
+      query: "x",
+      recents: [
+        { name: "x.mp4", path: "C:\\x.mp4", icon: "C:\\icons\\mp4.png", last_used_ms: 2, kind: "file" },
+        { name: "xdir", path: "C:\\xdir", icon: null, last_used_ms: 1, kind: "folder" },
+      ],
+    });
+
+    const file = rows.find((r) => r.name === "x.mp4");
+    const folder = rows.find((r) => r.name === "xdir");
+    expect(file?.icon).toBe("C:\\icons\\mp4.png");
+    expect(file?.folder).toBe(false);
+    expect(folder?.folder).toBe(true);
+  });
+
   it("labels a packaged app rather than repeating its AUMID", () => {
     const aumid = "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App";
     const launchApp = vi.fn();
