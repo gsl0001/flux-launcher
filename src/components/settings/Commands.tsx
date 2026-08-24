@@ -7,6 +7,7 @@ import {
   BUILTIN_COMMANDS,
   PLACEHOLDER,
   commandProblem,
+  expand,
   type CommandKind,
   type CustomCommand,
 } from "../../lib/customCommands";
@@ -114,6 +115,24 @@ export function Commands({ config, update }: CommandsProps) {
   };
 
   const kind = KINDS.find((k) => k.id === draft.kind) ?? KINDS[0];
+
+  /**
+   * What the draft will actually do, spelled out as you type.
+   *
+   * The form used to answer that question only after Save, through
+   * `commandProblem` — a preview is the friendlier order. "your words" stands
+   * in for the arguments so the placeholder's effect is visible, not described.
+   */
+  const previewName = draft.name.trim() || "name";
+  const previewTarget = draft.target.trim();
+  const takesArgs = draft.kind !== "action" && `${draft.target}${draft.args ?? ""}`.includes(PLACEHOLDER);
+  const preview = !previewTarget
+    ? null
+    : draft.kind === "action"
+      ? `Type /${previewName} → ${BUILTIN_COMMANDS.find((b) => b.target === previewTarget)?.description?.toLowerCase() ?? previewTarget}`
+      : takesArgs
+        ? `Type /${previewName} your words → opens ${expand(previewTarget, "your words", { encode: draft.kind === "url" })}`
+        : `Type /${previewName} → opens ${previewTarget}`;
 
   return (
     <div className="flex flex-col gap-4">
@@ -256,7 +275,7 @@ export function Commands({ config, update }: CommandsProps) {
                 style={{ fontSize: "var(--text-label)" }}
                 className="text-[var(--text-secondary)]"
               >
-                Arguments
+                Arguments <span className="text-[var(--text-tertiary)]">(optional)</span>
               </span>
               <input
                 type="text"
@@ -269,9 +288,16 @@ export function Commands({ config, update }: CommandsProps) {
             </label>
           )}
 
+          {draft.kind !== "action" && previewTarget && !takesArgs && (
+            <p style={{ fontSize: "var(--text-label)" }} className="text-[var(--text-tertiary)]">
+              Tip: put <span className="font-mono">{PLACEHOLDER}</span> where your words should go —
+              without it the command takes no arguments.
+            </p>
+          )}
+
           <label className="flex flex-col gap-1">
             <span style={{ fontSize: "var(--text-label)" }} className="text-[var(--text-secondary)]">
-              Description
+              Description <span className="text-[var(--text-tertiary)]">(optional)</span>
             </span>
             <input
               type="text"
@@ -281,6 +307,15 @@ export function Commands({ config, update }: CommandsProps) {
               className={field}
             />
           </label>
+
+          {preview && (
+            <p
+              style={{ fontSize: "var(--text-label)" }}
+              className="rounded-lg bg-white/5 px-3 py-2 font-mono text-[var(--text-secondary)]"
+            >
+              {preview}
+            </p>
+          )}
 
           {error && (
             <p
