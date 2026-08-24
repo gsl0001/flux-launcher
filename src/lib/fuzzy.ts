@@ -57,6 +57,9 @@ function walk(query: string, hay: string, preferBoundary: boolean): number | nul
   return first === 0 ? total + START_BONUS : total;
 }
 
+/** The most that length alone may cost a match. */
+const LENGTH_CAP = 5;
+
 /**
  * Score of `query` against `haystack`, or `null` when it is not a subsequence.
  *
@@ -64,14 +67,20 @@ function walk(query: string, hay: string, preferBoundary: boolean): number | nul
  * (for "st" it takes the `s` inside "Visual" over the "St" in "Studio"), while
  * the boundary-preferring pass can skip past the only characters that complete
  * the match. Whichever succeeds wins; when both do, the better score wins.
+ *
+ * Length is folded in here rather than applied as a sort-time comparator, so
+ * the whole of match quality is one number the fixture test can inspect — and
+ * so exactly one tiebreak (kind, in `buildResults`) lives outside this file.
+ * Ordering must never fall through to input position again: that is what let
+ * an alphabetical index decide which of three tied apps won.
  */
 function score(query: string, haystack: string): number | null {
   const hay = haystack.toLowerCase();
   const preferred = walk(query, hay, true);
   const greedy = walk(query, hay, false);
-  if (preferred === null) return greedy;
-  if (greedy === null) return preferred;
-  return Math.max(preferred, greedy);
+  if (preferred === null && greedy === null) return null;
+  const best = Math.max(preferred ?? -Infinity, greedy ?? -Infinity);
+  return best - Math.min(LENGTH_CAP, Math.floor(hay.length / 8));
 }
 
 export interface Scored<T> {

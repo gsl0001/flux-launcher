@@ -90,6 +90,14 @@ describe("fuzzy", () => {
     ]);
   });
 
+  it("prefers the shorter of two otherwise identical matches", () => {
+    // Same match, same position, same boundaries — only length differs.
+    expect(fuzzy("note", ["Notepad Configuration Utility", "Notepad"], self)).toEqual([
+      "Notepad",
+      "Notepad Configuration Utility",
+    ]);
+  });
+
   it("does not mutate the input array", () => {
     const items = ["Notepad", "Code"];
     fuzzy("o", items, self);
