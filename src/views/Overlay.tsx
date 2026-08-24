@@ -548,12 +548,12 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
           <IconRail tab={tab} onTabChange={setTab} onOpenSettings={onOpenSettings} />
 
           {tab === "apps" && (
-            <motion.div variants={section} custom={0} className="flex h-[78vh] min-h-0 min-w-0 flex-1 flex-col">
+            <motion.div variants={section} initial="hidden" animate="show" custom={0} className="flex h-[78vh] min-h-0 min-w-0 flex-1 flex-col">
               <AllAppsView apps={apps} indexing={indexing} />
             </motion.div>
           )}
           {tab === "workspaces" && (
-            <motion.div variants={section} custom={0} className="flex h-[78vh] min-h-0 min-w-0 flex-1 flex-col">
+            <motion.div variants={section} initial="hidden" animate="show" custom={0} className="flex h-[78vh] min-h-0 min-w-0 flex-1 flex-col">
               <WorkspacesView
                 workspaces={config.workspaces}
                 apps={apps}
@@ -563,16 +563,18 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
             </motion.div>
           )}
           {tab === "files" && (
-            <motion.div variants={section} custom={0} className="flex h-[78vh] min-h-0 min-w-0 flex-1 flex-col">
+            <motion.div variants={section} initial="hidden" animate="show" custom={0} className="flex h-[78vh] min-h-0 min-w-0 flex-1 flex-col">
               <FilesView recents={recents} loaded={recentsLoaded} />
             </motion.div>
           )}
 
           {tab === "workbench" && (
           <div className="flex min-w-0 flex-1 flex-col gap-3">
-            {/* Above everything below it, so the results dropdown is never
-                painted over by the Pinned or Recent card. */}
-            <motion.div variants={section} custom={0} className="relative z-30">
+            {/* Every section in this block declares its own initial/animate:
+                the tab switch remounts them long after the root's entrance
+                controls fired, and a variants-only child mounted then stays
+                parked on "hidden" — the whole tab renders invisible. */}
+            <motion.div variants={section} initial="hidden" animate="show" custom={0} className="relative z-30">
               <SearchBar
                 apps={apps}
                 commands={config.commands ?? []}
@@ -595,6 +597,8 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
                 hiding it would trap an empty state with no way back. */}
             <motion.div
               variants={section}
+              initial="hidden"
+              animate="show"
               custom={1}
               className="relative z-20 flex shrink-0 items-stretch gap-3"
             >
@@ -647,6 +651,8 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
                 this card as empty glass. */}
             <motion.div
               variants={section}
+              initial="hidden"
+              animate="show"
               custom={2}
               className="flex max-h-[420px] min-h-0 shrink-0 flex-col"
             >
@@ -656,7 +662,7 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
             {/* The strip of live windows closes the column: what is open right
                 now, as pictures rather than a list — Mission Control's capture
                 path at a glance. */}
-            <motion.div variants={section} custom={2} className="shrink-0">
+            <motion.div variants={section} initial="hidden" animate="show" custom={2} className="shrink-0">
               <LiveWindows
                 windows={activeApps}
                 onRefresh={() => {
