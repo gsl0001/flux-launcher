@@ -116,7 +116,9 @@ export function PinStrip({
               {digit && (
                 <span
                   aria-hidden="true"
-                  style={{ fontSize: "10px" }}
+                  // --text-badge is the scale's floor — "pin digits, status
+                  // chips. Nothing smaller." — and this is exactly a pin digit.
+                  style={{ fontSize: "var(--text-badge)" }}
                   className="absolute right-0.5 top-0.5 font-mono leading-none text-[var(--text-tertiary)]"
                 >
                   {digit}

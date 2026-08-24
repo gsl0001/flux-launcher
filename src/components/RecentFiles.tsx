@@ -41,7 +41,9 @@ function Skeleton() {
   return (
     <ul aria-hidden="true" className="flex flex-col gap-1">
       {Array.from({ length: COLLAPSED }, (_, i) => (
-        <li key={i} className="h-[42px] animate-pulse rounded-lg bg-white/5" />
+        // The real row's height: 24px icon + 4px padding each side. A taller
+        // skeleton makes the list visibly jump when the files land.
+        <li key={i} className="h-[34px] animate-pulse rounded-lg bg-white/5" />
       ))}
     </ul>
   );

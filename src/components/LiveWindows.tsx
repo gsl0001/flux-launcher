@@ -115,7 +115,10 @@ export function LiveWindows({ windows, onRefresh }: LiveWindowsProps) {
                 >
                   <span className="flex h-[82px] w-full items-center justify-center overflow-hidden rounded-lg bg-black/40">
                     {shot ? (
-                      <img src={shot} alt="" className="h-full w-full object-cover" draggable={false} />
+                      /* object-contain, the call Mission Control's review
+                         already made: cover crops the window's edges, and a
+                         preview that hides part of a window misidentifies it. */
+                      <img src={shot} alt="" className="h-full w-full object-contain" draggable={false} />
                     ) : (
                       <AppIcon name={w.title} icon={w.icon} size={26} />
                     )}

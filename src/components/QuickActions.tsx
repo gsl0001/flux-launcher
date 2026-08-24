@@ -422,7 +422,11 @@ function ActionTile({
         <path d={d} />
         {slashed && <path d="M4 4 20 20" />}
       </svg>
-      <span aria-hidden="true" className="whitespace-nowrap text-center text-[11px]">
+      <span
+        aria-hidden="true"
+        style={{ fontSize: "var(--text-badge)" }}
+        className="whitespace-nowrap text-center"
+      >
         {caption}
       </span>
     </button>
