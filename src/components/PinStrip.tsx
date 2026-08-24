@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 
 import AppIcon from "./AppIcon";
 import hide from "../lib/hide";
@@ -30,21 +30,49 @@ export function PinStrip({ apps, indexing, pins }: PinStripProps) {
   const notify = useNotify();
   const byPath = useMemo(() => new Map(apps.map((app) => [app.path, app])), [apps]);
 
+  const launch = useCallback(
+    async (path: string, name: string) => {
+      try {
+        await launchApp(path);
+      } catch (e) {
+        console.error("flux: could not launch pin", path, e);
+        notify(`${name} could not be launched.`);
+        return;
+      }
+      hide();
+    },
+    [notify],
+  );
+
+  // Alt+1-9, the same contract PinnedGrid arms in the workbench. It has to
+  // live here too: the listener belongs to the component that pictures the
+  // shortcut, and the sheet does not render PinnedGrid — which is exactly how
+  // the sheet shipped with a footer naming a shortcut that did nothing.
+  useEffect(() => {
+    const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey) return;
+      // `code` is the physical key the badge names; `key` is the fallback for
+      // input that carries no scan code (remapping tools, automation).
+      const digit = /^Digit([1-9])$/.exec(e.code)?.[1] ?? (/^[1-9]$/.test(e.key) ? e.key : null);
+      if (!digit) return;
+
+      const path = pins[Number(digit) - 1];
+      if (!path) return;
+      const app = byPath.get(path) ?? null;
+      // Known-gone launches nothing; not-yet-indexed launches by path, so the
+      // shortcut works from the first frame of the scan.
+      if (app === null && !indexing) return;
+      e.preventDefault();
+      void launch(path, app?.name ?? basename(path));
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [pins, byPath, indexing, launch]);
+
   if (pins.length === 0) return null;
 
-  const launch = async (path: string, name: string) => {
-    try {
-      await launchApp(path);
-    } catch (e) {
-      console.error("flux: could not launch pin", path, e);
-      notify(`${name} could not be launched.`);
-      return;
-    }
-    hide();
-  };
-
   return (
-    <ul className="flex flex-wrap gap-1.5">
+    <ul className="flex flex-wrap justify-center gap-1.5">
       {pins.map((path, i) => {
         const app = byPath.get(path) ?? null;
         const name = app?.name ?? basename(path);
