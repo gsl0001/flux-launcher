@@ -7,7 +7,7 @@ import {
 } from "./widgetTheme";
 
 describe("widget themes", () => {
-  it("offers the seven", () => {
+  it("offers the nine", () => {
     expect([...WIDGET_THEMES]).toEqual([
       "slate",
       "glass",
@@ -16,6 +16,8 @@ describe("widget themes", () => {
       "everforest",
       "kanagawa",
       "dawn",
+      "matrix",
+      "halftone",
     ]);
   });
 

@@ -5,6 +5,10 @@
 @import "@fontsource-variable/inter";
 @import "@fontsource-variable/space-grotesk";
 @import "@fontsource-variable/jetbrains-mono";
+/* The fourth face, and the only one that is not for reading prose:
+   Workbench draws its glyphs as dots, and the two dotted themes use it
+   for readouts and labels only — see the theme blocks at the foot. */
+@import "@fontsource-variable/workbench";
 @import "./theme.css";
 
 /* Tailwind's `font-mono` is repointed at the data role rather than at a family,
@@ -201,6 +205,15 @@ body {
      change without changing what those installs see. */
   --w-font: "Inter Variable", Inter, system-ui, sans-serif;
   --w-font-num: "Inter Variable", Inter, system-ui, sans-serif;
+  /* The face a label is set in, which is the card's own text face unless a
+     theme says otherwise. Only the dotted themes do: a name like "CPU" is short
+     enough to survive a display face, where a file name is not. */
+  --w-font-label: inherit;
+  /* Variable-font axes for the faces that have them. `normal` means "whatever
+     the face defaults to", and a face without these axes ignores them — which
+     is why this can sit on the label and readout rules without touching the
+     sans everything else is set in. */
+  --w-font-var: normal;
   --w-tracking: 0em;
   --w-num-tracking: -0.035em;
   --w-label-case: none;
@@ -270,6 +283,7 @@ body {
  * style object through eleven call sites that would drift apart in a month. */
 [data-widget-theme] .tabular-nums {
   font-family: var(--w-font-num);
+  font-variation-settings: var(--w-font-var);
 }
 
 /* Glass — a pane, lit from above.
@@ -505,4 +519,103 @@ body {
   --w-alert: #a3374f;
   --w-alert-soft: rgb(163 55 79 / 0.3);
   --w-mark: rgb(70 66 97 / 0.55);
+}
+
+/* Matrix — a lit dot-matrix display.
+ *
+ * The two themes below are the same idea in two lights, and they are the first
+ * here to change the shape of the letters rather than only their colour. The
+ * readouts and the labels are set in Workbench, whose glyphs are drawn as
+ * actual dots; everything else — a track title, a file name, a task — stays in
+ * the neutral sans, because a dot font is a display face and arbitrary text set
+ * in one is a puzzle.
+ *
+ * `BLED` is how much each dot spreads. At 0 the dots stand apart; by 30 they
+ * have merged into strokes and the whole point is gone; by 55 it is simply a
+ * bold face. This one sits at 24, where the dots have just grown into each
+ * other — which is what a real board looks like lit, the phosphor blooming
+ * slightly past its cell — and it is still legible at twelve pixels. Halftone
+ * below sits at 0, and the two together are the whole reason this axis is worth
+ * a token: one face, two materials.
+ *
+ * Amber on near-black, and deliberately not the green `carbon` already uses:
+ * two dark instrument themes that were both green would be one theme with two
+ * names. The meters keep three distinguishable colours rather than going
+ * monochrome — a departure board has nothing to say about disk usage, and a
+ * reading that cannot show a warning is decoration. */
+[data-widget-theme="matrix"] {
+  --w-font: "Inter Variable", Inter, system-ui, sans-serif;
+  --w-font-num: "Workbench Variable", "Workbench", ui-monospace, monospace;
+  --w-font-label: "Workbench Variable", "Workbench", ui-monospace, monospace;
+  --w-font-var: "BLED" 24, "SCAN" 0;
+  --w-tracking: 0em;
+  /* Positive, where every other theme pulls its readouts tight: a dot face is
+     already wide and its glyphs need air between them or the dots of one digit
+     read as part of the next. */
+  --w-num-tracking: 0.02em;
+  --w-label-case: uppercase;
+  --w-label-tracking: 0.16em;
+  --w-label-style: normal;
+  --w-radius: 8px;
+  --w-tile-radius: 10%;
+  --w-ring: inset 0 0 0 1px rgb(255 179 64 / 0.22);
+  --w-hover: rgb(255 179 64 / 0.12);
+
+  --w-bg: rgb(10 9 8 / 0.94);
+  --w-text: #ffb340;
+  --w-text-2: rgb(255 179 64 / 0.62);
+  --w-text-3: rgb(255 179 64 / 0.34);
+  --w-line: rgb(255 179 64 / 0.16);
+  --w-field: rgb(255 179 64 / 0.08);
+  --w-panel: rgb(255 179 64 / 0.05);
+  --w-track: rgb(255 179 64 / 0.18);
+  --w-tile: rgb(255 179 64 / 0.09);
+  --w-edge: rgb(255 179 64 / 0.32);
+  --w-live: #5ad46a;
+  --w-warn: #ffd426;
+  --w-alert: #ff5f56;
+  --w-alert-soft: rgb(255 95 86 / 0.3);
+  --w-mark: rgb(255 179 64 / 0.85);
+}
+
+/* Halftone — the same dots, printed.
+ *
+ * `BLED` at 0, so every dot stands on its own: on paper the dots are the
+ * texture rather than the glow, and the moment they touch it stops being a
+ * halftone and becomes ordinary bold type. Ink on newsprint, with the same hard
+ * corner and hairline rule `paper` uses — the two are cousins, and the letters
+ * are what tells them apart.
+ *
+ * Not a light version of Matrix. Amber inverted onto white is unreadable, and a
+ * print theme has no business glowing. */
+[data-widget-theme="halftone"] {
+  --w-font: "Inter Variable", Inter, system-ui, sans-serif;
+  --w-font-num: "Workbench Variable", "Workbench", ui-monospace, monospace;
+  --w-font-label: "Workbench Variable", "Workbench", ui-monospace, monospace;
+  --w-font-var: "BLED" 0, "SCAN" 0;
+  --w-tracking: 0em;
+  --w-num-tracking: 0.03em;
+  --w-label-case: uppercase;
+  --w-label-tracking: 0.16em;
+  --w-label-style: normal;
+  --w-radius: 4px;
+  --w-tile-radius: 6%;
+  --w-ring: inset 0 0 0 1px rgb(26 26 28 / 0.38);
+  --w-hover: rgb(26 26 28 / 0.08);
+
+  --w-bg: rgb(247 245 239 / 0.94);
+  --w-text: #1a1a1c;
+  --w-text-2: rgb(26 26 28 / 0.66);
+  --w-text-3: rgb(26 26 28 / 0.38);
+  --w-line: rgb(26 26 28 / 0.16);
+  --w-field: rgb(26 26 28 / 0.06);
+  --w-panel: rgb(26 26 28 / 0.04);
+  --w-track: rgb(26 26 28 / 0.14);
+  --w-tile: rgb(26 26 28 / 0.07);
+  --w-edge: rgb(26 26 28 / 0.22);
+  --w-live: #1a7f3c;
+  --w-warn: #a86a00;
+  --w-alert: #c0261a;
+  --w-alert-soft: rgb(192 38 26 / 0.16);
+  --w-mark: rgb(26 26 28 / 0.7);
 }

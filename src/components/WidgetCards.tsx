@@ -210,6 +210,11 @@ const CAPTION = {
   textTransform: "var(--w-label-case)",
   letterSpacing: "var(--w-label-tracking)",
   fontStyle: "var(--w-label-style)",
+  // Its own face, and the axes that face is drawn with. `inherit` and `normal`
+  // for every theme but the two dotted ones, where a label is short enough to
+  // be set in a display face without becoming a puzzle.
+  fontFamily: "var(--w-font-label)",
+  fontVariationSettings: "var(--w-font-var)",
 } as const;
 
 /** Filled track colours, on the same thresholds the overlay uses so a colour
