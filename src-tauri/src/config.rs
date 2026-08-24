@@ -85,6 +85,32 @@ pub struct FluxConfig {
     pub opacity: f32,
     pub pins: Vec<String>,
     pub workspaces: Vec<Workspace>,
+    /// The user's own `/commands`. Built-ins are not in here — they ship in
+    /// `customCommands.ts` and need no storage, so this file holds only what
+    /// somebody actually wrote.
+    pub commands: Vec<CustomCommand>,
+}
+
+/// One `/command` the user wrote.
+///
+/// `kind` is a plain string rather than an enum for the same reason
+/// `widget_theme` is: a config written by a newer build must lose a command
+/// rather than fail to load, and a stricter reader here would take the whole
+/// file down over one unfamiliar word.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct CustomCommand {
+    /// Stable across renames — the launch history is keyed on it.
+    pub id: String,
+    /// What you type after the slash.
+    pub name: String,
+    /// "url" | "app" | "path" | "action"; resolved in `customCommands.ts`.
+    pub kind: String,
+    /// The URL template, executable, file path or action id.
+    pub target: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub args: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -124,6 +150,7 @@ impl Default for FluxConfig {
             weather_place: String::new(),
             opacity: 0.85,
             pins: Vec::new(),
+            commands: Vec::new(),
             workspaces: Vec::new(),
         }
     }
@@ -305,6 +332,14 @@ mod tests {
             weather_place: "Vancouver".into(),
             opacity: 0.5,
             pins: vec!["C:\\a.exe".into(), "C:\\b.exe".into()],
+            commands: vec![CustomCommand {
+                id: "c1".into(),
+                name: "gh".into(),
+                kind: "url".into(),
+                target: "https://github.com/search?q={query}".into(),
+                args: None,
+                description: Some("Search GitHub".into()),
+            }],
             workspaces: vec![Workspace {
                 name: "Dev".into(),
                 icon: "code".into(),
@@ -349,6 +384,10 @@ mod tests {
         assert_eq!(loaded.motion, original.motion);
         assert_eq!(loaded.autostart, original.autostart);
         assert_eq!(loaded.opacity, original.opacity);
+        // The whole command, not just its count: `kind` and `target` are what a
+        // stricter reader would have choked on, and `args: None` must survive a
+        // `skip_serializing_if` round trip rather than coming back as a string.
+        assert_eq!(loaded.commands, original.commands);
         assert_eq!(loaded.pins, original.pins);
         assert_eq!(loaded.workspaces.len(), 1);
         assert_eq!(loaded.workspaces[0].name, "Dev");

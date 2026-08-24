@@ -401,6 +401,41 @@ pub fn launch_app(path: String) -> Result<(), String> {
     open(&path)
 }
 
+/// Runs a program with arguments, for a user's own `/command`.
+///
+/// **An argv array, never a command line.** `launch_app` above routes through
+/// the shell, which is right for "open the thing this path names" and is why
+/// `launch_command_line` has to refuse a `"` or a `%` — it is building a string
+/// that `cmd` will parse. This one hands the pieces to `CreateProcess`
+/// separately, so there is no shell in the picture at all: `&&`, `|` and `>`
+/// arrive at the program as characters in an argument, because nothing between
+/// here and it is looking for operators.
+///
+/// That is what makes a user-authored command with arguments safe enough to
+/// ship without a confirmation step. It launches and forgets, exactly as every
+/// other launch here does — it does not wait, capture output or report an exit
+/// code, and a command that needs any of those is a different feature.
+#[tauri::command(async)]
+pub fn run_program(path: String, args: Vec<String>) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+
+    // Without this a console flashes over the overlay for the fraction of a
+    // second the process takes to get going, the same as in `actions::spawn`.
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    if path.trim().is_empty() {
+        return Err("a command with no program to run".into());
+    }
+
+    Command::new(&path)
+        .args(&args)
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("could not run {path}: {e}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

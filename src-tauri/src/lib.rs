@@ -405,6 +405,7 @@ pub fn run() {
             config::set_config,
             apps::index_apps,
             apps::launch_app,
+            apps::run_program,
             recent::get_recent_files,
             recent::open_path,
             stats::get_stats,
