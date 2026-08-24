@@ -19,6 +19,7 @@ const file = (name: string, path = `C:\\Docs\\${name}`): RecentFile => ({
   path,
   icon: null,
   last_used_ms: NOW,
+  kind: "file",
 });
 
 const tool = (name: string): Result => ({
@@ -198,9 +199,7 @@ describe("buildResults", () => {
     const rows = buildResults({
       query: "report",
       apps: [{ name: "report", path: "C:\\r.exe", target: "C:\\r.exe", icon: null, kind: "win32" }],
-      // No `kind` field here: `RecentFile` does not gain one until Task 9, and
-      // an excess property on an object literal is a type error.
-      recents: [{ name: "report", path: "C:\\docs\\report", icon: null, last_used_ms: 1 }],
+      recents: [{ name: "report", path: "C:\\docs\\report", icon: null, last_used_ms: 1, kind: "file" }],
       tools: [],
       usage: {},
       addMode: false,

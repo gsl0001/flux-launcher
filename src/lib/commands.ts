@@ -74,12 +74,16 @@ export interface AppEntry {
   kind: AppKind;
 }
 
+/** What a recent entry points at; `kind` crosses from `RecentKind` in Rust. */
+export type RecentKind = "file" | "folder";
+
 export interface RecentFile {
   name: string;
   path: string;
   /** Cached PNG of the file type's icon, or null for the letter avatar. */
   icon: string | null;
   last_used_ms: number;
+  kind: RecentKind;
 }
 
 export interface Stats {
