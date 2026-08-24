@@ -86,7 +86,7 @@ function IconRail({
       // Hidden below the breakpoint because every vertical pixel there is spoken
       // for and these five buttons are inert; the one that is not — Settings —
       // is also in the Tools card and in search, so nothing becomes unreachable.
-      className="short:hidden flex w-14 shrink-0 flex-col items-center gap-2 self-start rounded-2xl border py-3"
+      className="short:hidden flex w-12 shrink-0 flex-col items-center gap-1.5 self-start rounded-xl border py-2"
       style={{
         background: "var(--panel-bg)",
         borderColor: "var(--panel-border)",
@@ -103,7 +103,7 @@ function IconRail({
           onClick={() => onTabChange(item.key)}
           // Keep the focus-visible ring on every control: it is the only
           // keyboard affordance the overlay has.
-          className={`flex h-9 w-9 items-center justify-center rounded-lg transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+          className={`flex h-8 w-8 items-center justify-center rounded-lg transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
             tab === item.key
               ? "bg-[var(--accent-soft)] text-[var(--accent-text)]"
               : "text-[var(--text-tertiary)] hover:bg-white/10 hover:text-[var(--text-primary)]"
@@ -127,7 +127,7 @@ function IconRail({
         title="Settings"
         aria-label="Settings"
         onClick={onOpenSettings}
-        className="mt-2 flex h-9 w-9 items-center justify-center rounded-lg text-[var(--text-tertiary)] transition hover:bg-white/10 hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+        className="mt-1.5 flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-tertiary)] transition hover:bg-white/10 hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
       >
         <svg
           viewBox="0 0 24 24"
@@ -526,7 +526,7 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
     // to survive. `mt-auto` degrades correctly on its own — it resolves to zero
     // the moment there is no free space, so on the laptop the footer simply
     // follows the bottom row into the scroll.
-    <div className="mx-auto flex h-full min-h-0 max-w-[1500px] flex-col gap-4 overflow-y-auto p-6">
+    <div className="mx-auto flex h-full min-h-0 max-w-[1500px] flex-col gap-3 overflow-y-auto p-4">
       {/* `items-start` so neither column is stretched to the other's height: the
           right column has no growing member, so stretching only ever produced
           tall empty panels. Below the breakpoint the two columns stack, which is
@@ -537,10 +537,10 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
           kept their heights and drew straight over the bottom row and the
           footer — the same truncation finding 1 is about, wearing a different
           hat. Fixed, the squeeze goes to the scrollbar instead. */}
-      <div className="flux-sheet short:flex-col short:items-stretch flex min-h-0 shrink-0 items-start gap-2 p-3">
+      <div className="flux-sheet short:flex-col short:items-stretch flex min-h-0 shrink-0 items-start gap-2 p-2">
         {/* Center column: rail on its left edge, then the open tab. */}
         {/* gap-4 like every other gap in the overlay; it was the lone gap-3. */}
-        <div className="flex min-w-0 flex-1 gap-4">
+        <div className="flex min-w-0 flex-1 gap-3">
           <IconRail tab={tab} onTabChange={setTab} onOpenSettings={onOpenSettings} />
 
           {tab === "apps" && (
@@ -565,7 +565,7 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
           )}
 
           {tab === "workbench" && (
-          <div className="flex min-w-0 flex-1 flex-col gap-4">
+          <div className="flex min-w-0 flex-1 flex-col gap-3">
             {/* Above everything below it, so the results dropdown is never
                 painted over by the Pinned or Recent card. */}
             <motion.div variants={section} custom={0} className="relative z-30">
@@ -592,7 +592,7 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
             <motion.div
               variants={section}
               custom={1}
-              className="relative z-20 flex shrink-0 items-stretch gap-4"
+              className="relative z-20 flex shrink-0 items-stretch gap-3"
             >
               <Card
                 title="Pinned"
@@ -626,7 +626,7 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
                   />
                 )}
               </Card>
-              <div className="w-[clamp(240px,24vw,320px)] shrink-0">
+              <div className="w-[clamp(220px,22vw,280px)] shrink-0">
                 <WorkspaceBar
                   workspaces={config.workspaces}
                   apps={apps}
@@ -657,7 +657,7 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
             <motion.div
               variants={section}
               custom={2}
-              className="flex max-h-[min(38vh,440px)] min-h-0 flex-col"
+              className="flex max-h-[min(34vh,380px)] min-h-0 flex-col"
             >
               <RecentFiles files={recents} apps={apps} usage={usage} loaded={recentsLoaded} />
             </motion.div>
@@ -688,7 +688,7 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
         <motion.div
           variants={section}
           custom={1}
-          className="short:grid short:w-full short:grid-cols-2 flex w-[clamp(280px,26vw,340px)] shrink-0 flex-col gap-4"
+          className="short:grid short:w-full short:grid-cols-2 flex w-[clamp(250px,22vw,300px)] shrink-0 flex-col gap-3"
         >
           <ToolsGrid onOpenSettings={onOpenSettings} />
           <SystemRings />

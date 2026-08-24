@@ -99,9 +99,9 @@ export function PinStrip({ apps, indexing, pins, armHotkeys = true }: PinStripPr
               onClick={() => void launch(path, name)}
               aria-label={digit ? `Launch ${name} (Alt+${digit})` : `Launch ${name}`}
               title={name}
-              className="relative flex h-10 w-10 items-center justify-center rounded-lg bg-white/5 transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] disabled:opacity-40"
+              className="relative flex h-9 w-9 items-center justify-center rounded-lg bg-white/5 transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] disabled:opacity-40"
             >
-              <AppIcon name={name} icon={app?.icon ?? null} size={22} />
+              <AppIcon name={name} icon={app?.icon ?? null} size={20} />
               {digit && (
                 <span
                   aria-hidden="true"

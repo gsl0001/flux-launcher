@@ -1,18 +1,28 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
 import AppIcon from "./AppIcon";
 import Card from "./Card";
 import hide from "../lib/hide";
 import { useNotify } from "../lib/notify";
+import useVisiblePoll from "../lib/useVisiblePoll";
 import { captureWindow, focusWindow, type ActiveApp } from "../lib/commands";
 
 /** Wide enough to recognise a window by its content, small enough that a
  *  full strip of captures costs less than one Mission Control opening. */
-const THUMB_WIDTH = 320;
+const THUMB_WIDTH = 280;
 
 /** Mission Control runs 4; this strip shares an opening with the rest of the
  *  overlay, so it takes one worker fewer. */
 const CONCURRENCY = 3;
+
+/** How often every tile is re-captured while the overlay is on screen.
+ *
+ *  The genuinely live answer — DWM thumbnails — cannot draw here: the overlay
+ *  is a transparent (layered) window, and the compositor refuses to render
+ *  thumbnails into those. So the strip refreshes its snapshots instead: a
+ *  second-old picture of a moving window still reads as live at 150px, and
+ *  the poll stops with the overlay hidden, so the idle cost is zero. */
+const REFRESH_MS = 1000;
 
 interface LiveWindowsProps {
   windows: ActiveApp[];
@@ -21,43 +31,43 @@ interface LiveWindowsProps {
 }
 
 /**
- * The open windows as a strip of live previews — Mission Control's capture
- * path at a glance, without leaving the overlay.
+ * The open windows as a strip of refreshing previews — Mission Control's
+ * capture path, re-taken once a second while the overlay is up.
  *
- * Snapshots, not streams: one capture per window per showing, exactly like
- * Mission Control. A minimized or protected window has no picture to take, so
- * its tile keeps the icon — that is a settled state, not a failure.
+ * A minimized or protected window has no picture to take, so its tile keeps
+ * the icon — that is a settled state, not a failure. A stale shot is kept on
+ * screen until its replacement lands, so the strip never flickers back to
+ * icons between passes.
  */
 export function LiveWindows({ windows, onRefresh }: LiveWindowsProps) {
   const notify = useNotify();
   const [shots, setShots] = useState<Map<number, string>>(new Map());
-  // A window already captured this showing is not re-captured when the poll
-  // reorders the list; the ref survives renders without re-arming the effect.
-  const taken = useRef(new Set<number>());
+  // One pass at a time: a slow capture must queue behind itself, not overlap.
+  const capturing = useRef(false);
 
-  useEffect(() => {
-    let live = true;
-    const queue = windows
-      .filter((w) => !w.minimized && !taken.current.has(w.hwnd))
-      .map((w) => w.hwnd);
-    queue.forEach((hwnd) => taken.current.add(hwnd));
-
-    const worker = async () => {
-      for (let hwnd = queue.shift(); hwnd !== undefined; hwnd = queue.shift()) {
-        try {
-          const shot = await captureWindow(hwnd, THUMB_WIDTH);
-          if (live && shot) setShots((prev) => new Map(prev).set(hwnd, shot));
-        } catch (e) {
-          // A closed window mid-capture is ordinary; the icon tile stands.
-          console.error("flux: window capture failed", hwnd, e);
+  const capturePass = useCallback(async () => {
+    if (capturing.current) return;
+    capturing.current = true;
+    try {
+      const queue = windows.filter((w) => !w.minimized).map((w) => w.hwnd);
+      const worker = async () => {
+        for (let hwnd = queue.shift(); hwnd !== undefined; hwnd = queue.shift()) {
+          try {
+            const shot = await captureWindow(hwnd, THUMB_WIDTH);
+            if (shot) setShots((prev) => new Map(prev).set(hwnd, shot));
+          } catch (e) {
+            // A closed window mid-capture is ordinary; the icon tile stands.
+            console.error("flux: window capture failed", hwnd, e);
+          }
         }
-      }
-    };
-    void Promise.all(Array.from({ length: CONCURRENCY }, worker));
-    return () => {
-      live = false;
-    };
+      };
+      await Promise.all(Array.from({ length: CONCURRENCY }, worker));
+    } finally {
+      capturing.current = false;
+    }
   }, [windows]);
+
+  useVisiblePoll(capturePass, REFRESH_MS);
 
   const focus = async (target: ActiveApp) => {
     try {
@@ -91,7 +101,7 @@ export function LiveWindows({ windows, onRefresh }: LiveWindowsProps) {
           Nothing is open.
         </p>
       ) : (
-        <ul className="flux-scroll flex gap-3 overflow-x-auto pb-1">
+        <ul className="flux-scroll flex gap-2 overflow-x-auto pb-1">
           {windows.map((w) => {
             const shot = shots.get(w.hwnd) ?? null;
             return (
@@ -101,13 +111,13 @@ export function LiveWindows({ windows, onRefresh }: LiveWindowsProps) {
                   onClick={() => void focus(w)}
                   aria-label={`Focus ${w.title}`}
                   title={w.title}
-                  className="flex w-[180px] flex-col gap-2 rounded-xl border border-white/10 bg-white/[0.03] p-2 text-left transition hover:border-white/20 hover:bg-white/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                  className="flex w-[148px] flex-col gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] p-1.5 text-left transition hover:border-white/20 hover:bg-white/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
                 >
-                  <span className="flex h-[100px] w-full items-center justify-center overflow-hidden rounded-lg bg-black/40">
+                  <span className="flex h-[82px] w-full items-center justify-center overflow-hidden rounded-lg bg-black/40">
                     {shot ? (
                       <img src={shot} alt="" className="h-full w-full object-cover" draggable={false} />
                     ) : (
-                      <AppIcon name={w.title} icon={w.icon} size={32} />
+                      <AppIcon name={w.title} icon={w.icon} size={26} />
                     )}
                   </span>
                   <span className="flex w-full min-w-0 items-center gap-2">
