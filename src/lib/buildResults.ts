@@ -6,6 +6,7 @@ import {
   matchCommands,
   parseSlash,
   takesArguments,
+  FLUX_SETTINGS,
   type CustomCommand,
 } from "./customCommands";
 import type { AppEntry, RecentFile } from "./commands";
@@ -23,9 +24,10 @@ export interface Result {
   /** Tooltip: the full path the `detail` line abbreviates. Tools have none. */
   title?: string;
   icon: string | null;
-  /** A recent folder. Still `kind: "file"` for ranking — see `KIND_ORDER` —
-   *  but the row draws a folder glyph instead of a letter avatar. */
-  folder?: boolean;
+  /** Rows that are not apps and have no image draw this instead of a letter
+   *  avatar: `folder` for a recent folder (still `kind: "file"` for ranking —
+   *  see `KIND_ORDER`), `command` for a `/command` row. */
+  glyph?: "folder" | "command";
   /** Set on apps only — the value stored in `config.pins`. */
   pinPath?: string;
   run: () => void | Promise<void>;
@@ -146,6 +148,9 @@ export function buildCommandResults({
           name: wanted && parsed.args ? `/${command.name} ${parsed.args}` : `/${command.name}`,
           detail,
           icon: null,
+          glyph: "command" as const,
+          // Settings swaps the view; hiding would close the overlay it opens in.
+          keepOpen: command.kind === "action" && command.target === FLUX_SETTINGS,
           run: () => run(command, parsed.args),
         },
       };
@@ -255,7 +260,7 @@ export function buildResults({
       // The scan already cached the type icon; dropping it here was why every
       // file in the dropdown wore a letter avatar.
       icon: scored.item.icon,
-      folder: scored.item.kind === "folder",
+      glyph: scored.item.kind === "folder" ? ("folder" as const) : undefined,
       run: () => openPath(scored.item.path),
     },
   }));

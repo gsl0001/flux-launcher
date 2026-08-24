@@ -224,8 +224,8 @@ describe("buildResults", () => {
     const file = rows.find((r) => r.name === "x.mp4");
     const folder = rows.find((r) => r.name === "xdir");
     expect(file?.icon).toBe("C:\\icons\\mp4.png");
-    expect(file?.folder).toBe(false);
-    expect(folder?.folder).toBe(true);
+    expect(file?.glyph).toBeUndefined();
+    expect(folder?.glyph).toBe("folder");
   });
 
   it("labels a packaged app rather than repeating its AUMID", () => {

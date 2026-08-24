@@ -217,18 +217,27 @@ export function Commands({ config, update }: CommandsProps) {
               {draft.kind === "action" ? "Action" : "Opens"}
             </span>
             {draft.kind === "action" ? (
-              <select
-                value={draft.target}
-                onChange={(e) => setDraft((d) => ({ ...d, target: e.target.value }))}
-                className={field}
-              >
-                <option value="">Choose an action…</option>
+              // The app's own tile picker rather than a native <select>: the
+              // closed control themed fine, but the popup list is drawn by the
+              // OS in its own light chrome and nothing here can restyle it.
+              <div role="group" aria-label="Action" className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                 {BUILTIN_COMMANDS.map((builtin) => (
-                  <option key={builtin.target} value={builtin.target}>
+                  <button
+                    key={builtin.target}
+                    type="button"
+                    aria-pressed={draft.target === builtin.target}
+                    onClick={() => setDraft((d) => ({ ...d, target: builtin.target }))}
+                    style={{ fontSize: "var(--text-label)" }}
+                    className={`rounded-lg border px-3 py-2 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                      draft.target === builtin.target
+                        ? "border-[var(--accent)] text-[var(--text-primary)]"
+                        : "border-white/10 text-[var(--text-secondary)] hover:border-white/20"
+                    }`}
+                  >
                     {builtin.description ?? builtin.target}
-                  </option>
+                  </button>
                 ))}
-              </select>
+              </div>
             ) : (
               <input
                 type="text"

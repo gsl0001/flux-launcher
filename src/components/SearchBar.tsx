@@ -138,7 +138,7 @@ function Reticle({ box, arm, transition }: { box: Box; arm: number; transition: 
 
 /** The real bridge, gathered once. `runCommand` takes its effects as
  *  parameters so a test can hand it fakes; this is what the app hands it. */
-const COMMAND_EFFECTS: CommandEffects = {
+const COMMAND_EFFECTS: Omit<CommandEffects, "openSettings"> = {
   openPath,
   launchApp,
   runProgram,
@@ -233,9 +233,15 @@ export function SearchBar({
             commands,
             usage,
             now: Date.now(),
-            run: (command, args) => runCommand(command, args, COMMAND_EFFECTS),
+            run: (command, args) =>
+              runCommand(command, args, {
+                ...COMMAND_EFFECTS,
+                // The one effect that is a prop rather than a Tauri call, so it
+                // joins the bundle here instead of at module scope.
+                openSettings: async () => onOpenSettings(),
+              }),
           }),
-    [query, commands, usage, addMode],
+    [query, commands, usage, addMode, onOpenSettings],
   );
 
   // The ranking itself lives in `buildResults`, where it can be tested without a
@@ -481,7 +487,7 @@ export function SearchBar({
                     i === active ? "bg-white/6" : "hover:bg-white/5"
                   }`}
                 >
-                  <AppIcon name={result.name} icon={result.icon} size={28} folder={result.folder} />
+                  <AppIcon name={result.name} icon={result.icon} size={28} glyph={result.glyph} />
                   <span className="min-w-0 flex-1">
                     {/* An app or file name is a long title — arbitrary text,
                         truncating, and not ours — so it keeps Inter. */}

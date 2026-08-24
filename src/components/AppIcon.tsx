@@ -12,9 +12,10 @@ interface AppIconProps {
   icon: string | null;
   /** Edge length in pixels. */
   size?: number;
-  /** A folder has no PNG to extract, and a letter avatar makes it look like an
-   *  app. True swaps the fallback for a folder glyph. */
-  folder?: boolean;
+  /** Some rows are not apps and must not wear an app's letter-avatar costume:
+   *  a folder whose stock icon failed to extract, or a `/command`, which has no
+   *  image at all. Selects the drawn fallback for those. */
+  glyph?: "folder" | "command";
 }
 
 /**
@@ -25,7 +26,7 @@ interface AppIconProps {
  * Outside a Tauri window `convertFileSrc` returns a URL nothing serves, which
  * lands on the same fallback as a missing icon rather than a broken image.
  */
-export function AppIcon({ name, icon, size = 32, folder = false }: AppIconProps) {
+export function AppIcon({ name, icon, size = 32, glyph }: AppIconProps) {
   // Keyed by src rather than a bare boolean: a tile reused for a different app
   // (React recycles these rows as the search results change) must get a fresh
   // attempt instead of inheriting the previous icon's failure.
@@ -53,9 +54,7 @@ export function AppIcon({ name, icon, size = 32, folder = false }: AppIconProps)
     );
   }
 
-  // A folder whose stock-icon extraction failed still must not wear a letter
-  // avatar — that is the costume of an app. The glyph is the fallback.
-  if (folder) {
+  if (glyph === "folder") {
     return (
       <svg
         aria-hidden="true"
@@ -66,6 +65,26 @@ export function AppIcon({ name, icon, size = 32, folder = false }: AppIconProps)
         fill="currentColor"
       >
         <path d="M3 6a2 2 0 0 1 2-2h4.2a2 2 0 0 1 1.4.6L12 6h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6Z" />
+      </svg>
+    );
+  }
+
+  if (glyph === "command") {
+    return (
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 24 24"
+        width={size}
+        height={size}
+        className="shrink-0 rounded-md border border-white/10 bg-white/5 p-1 text-[var(--text-secondary)]"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d="M5 7l5 5-5 5" />
+        <path d="M13 17h6" />
       </svg>
     );
   }

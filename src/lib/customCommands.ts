@@ -67,6 +67,11 @@ export function parseSlash(query: string): ParsedSlash | null {
 /** Where a command's arguments go in its target. */
 export const PLACEHOLDER = "{query}";
 
+/** The action target that opens Flux's own Settings. Not an `actions.rs` id —
+ *  the settings view is a frontend swap, so `runCommand` needs `openSettings`
+ *  and the result row must keep the overlay open while the view changes. */
+export const FLUX_SETTINGS = "flux_settings";
+
 /**
  * Puts `args` into `template` wherever the placeholder is.
  *
@@ -172,6 +177,10 @@ export const BUILTIN_COMMANDS: CustomCommand[] = [
   { id: "builtin:desktop", name: "desktop", kind: "action", target: "show_desktop", description: "Show the desktop" },
   { id: "builtin:project", name: "project", kind: "action", target: "project", description: "Projection settings" },
   { id: "builtin:clipboard", name: "clipboard", kind: "action", target: "clipboard", description: "Clipboard history" },
+
+  // Flux's own settings. Not an `actions.rs` id: the settings view is a
+  // frontend swap, so `runCommand` routes this target to `openSettings`.
+  { id: "builtin:config", name: "config", kind: "action", target: FLUX_SETTINGS, description: "Open Flux Settings" },
 
   // Places and panels several clicks away otherwise.
   { id: "builtin:files", name: "files", kind: "action", target: "explorer", description: "This PC" },

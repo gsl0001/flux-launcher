@@ -11,7 +11,7 @@
  * which belong in a function whose whole job is to fire and forget.
  */
 
-import { expand, splitArgs, type CustomCommand } from "./customCommands";
+import { expand, splitArgs, FLUX_SETTINGS, type CustomCommand } from "./customCommands";
 
 /** The action ids this file maps onto something other than `run_action`. */
 const MEDIA: Record<string, "playpause" | "next" | "previous"> = {
@@ -30,6 +30,8 @@ export interface CommandEffects {
   runAction: (id: string) => Promise<unknown>;
   mediaControl: (action: "playpause" | "next" | "previous") => Promise<unknown>;
   toggleMicMute: () => Promise<unknown>;
+  /** Swaps to the Settings view. A view change, not a Tauri call. */
+  openSettings: () => Promise<unknown>;
 }
 
 /**
@@ -68,6 +70,10 @@ export async function runCommand(
     }
 
     case "action": {
+      if (command.target === FLUX_SETTINGS) {
+        await effects.openSettings();
+        return;
+      }
       const transport = MEDIA[command.target];
       if (transport) {
         await effects.mediaControl(transport);

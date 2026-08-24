@@ -11,6 +11,7 @@ const spies = (): CommandEffects & Record<string, ReturnType<typeof vi.fn>> =>
     runAction: vi.fn(async () => {}),
     mediaControl: vi.fn(async () => {}),
     toggleMicMute: vi.fn(async () => {}),
+    openSettings: vi.fn(async () => {}),
   }) as never;
 
 const cmd = (over: Partial<CustomCommand>): CustomCommand => ({
@@ -83,6 +84,13 @@ describe("app commands", () => {
 });
 
 describe("action commands", () => {
+  it("routes the settings target to the view swap, not run_action", async () => {
+    const fx = spies();
+    await runCommand(cmd({ kind: "action", target: "flux_settings" }), "", fx);
+    expect(fx.openSettings).toHaveBeenCalled();
+    expect(fx.runAction).not.toHaveBeenCalled();
+  });
+
   it("routes the media transport to the media session", async () => {
     const fx = spies();
     await runCommand(cmd({ kind: "action", target: "media_playpause" }), "", fx);
