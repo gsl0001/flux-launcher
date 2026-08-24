@@ -58,7 +58,7 @@ Run in PowerShell from the repo root:
 $dir = "src\lib\__fixtures__"
 New-Item -ItemType Directory -Force $dir | Out-Null
 $all = Get-StartApps | ForEach-Object {
-  [pscustomobject]@{ name = $_.Name; path = $_.AppID; kind = if ($_.AppID -match '!') { "packaged" } else { "shortcut" } }
+  [pscustomobject]@{ name = $_.Name; path = $_.AppID; kind = if ($_.AppID -match '!') { "packaged" } else { "win32" } }
 } | Sort-Object name -Unique
 $json = $all | ConvertTo-Json -Depth 3
 [System.IO.File]::WriteAllText("$dir\apps.json", $json, (New-Object System.Text.UTF8Encoding($false)))
@@ -76,6 +76,11 @@ node -e "const a=require('./src/lib/__fixtures__/apps.json');const n=a.map(x=>x.
 ```
 
 Expected: `ok 230 apps` (the count may differ on another machine; the four names must all be present, because the pinned expectations below are about them).
+
+The `kind` written by that script must be one of `AppKind` in `commands.ts` —
+`win32` or `packaged`, and nothing else. An invented third value type-checks
+nowhere and fails three tasks later with a message about the fixture rather than
+about the script that wrote it.
 
 - [ ] **Step 3: Copy the launch history**
 
@@ -439,7 +444,7 @@ Append to `src/lib/buildResults.test.ts` inside its top-level describe:
   it("puts an app above a file when nothing else separates them", () => {
     const rows = buildResults({
       query: "report",
-      apps: [{ name: "report", path: "C:\\r.exe", target: "C:\\r.exe", icon: null, kind: "shortcut" }],
+      apps: [{ name: "report", path: "C:\\r.exe", target: "C:\\r.exe", icon: null, kind: "win32" }],
       // No `kind` field here: `RecentFile` does not gain one until Task 9, and
       // an excess property on an object literal is a type error.
       recents: [{ name: "report", path: "C:\\docs\\report", icon: null, last_used_ms: 1 }],
@@ -949,7 +954,7 @@ const app = (name: string, path: string): AppEntry => ({
   path,
   target: path,
   icon: null,
-  kind: "shortcut",
+  kind: "win32",
 });
 
 const file = (name: string, at: number, kind: RecentFile["kind"] = "file"): RecentFile => ({
@@ -1104,7 +1109,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: async () => null }));
 afterEach(cleanup);
 
 const apps: AppEntry[] = [
-  { name: "Claude", path: "C:\\claude.exe", target: "C:\\claude.exe", icon: null, kind: "shortcut" },
+  { name: "Claude", path: "C:\\claude.exe", target: "C:\\claude.exe", icon: null, kind: "win32" },
 ];
 const files: RecentFile[] = [
   { name: "notes.txt", path: "C:\\notes.txt", icon: null, last_used_ms: 300, kind: "file" },

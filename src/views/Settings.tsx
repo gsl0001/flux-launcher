@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import About from "../components/settings/About";
+import Commands from "../components/settings/Commands";
 import Appearance from "../components/settings/Appearance";
 import General from "../components/settings/General";
 import Pins from "../components/settings/Pins";
@@ -29,6 +30,7 @@ const SECTIONS = [
   { id: "appearance", label: "Appearance" },
   { id: "pins", label: "Pins" },
   { id: "workspaces", label: "Workspaces" },
+  { id: "commands", label: "Commands" },
   { id: "about", label: "About" },
 ] as const;
 
@@ -133,6 +135,7 @@ export function Settings({ config, onUpdate, onBack }: SettingsProps) {
           {section === "workspaces" && (
             <Workspaces config={config} update={onUpdate} apps={apps} />
           )}
+          {section === "commands" && <Commands config={config} update={onUpdate} />}
           {section === "about" && <About update={onUpdate} />}
         </div>
       </div>

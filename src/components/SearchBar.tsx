@@ -11,16 +11,21 @@ import { AnimatePresence, motion, useReducedMotion, type Transition } from "fram
 
 import AppIcon from "./AppIcon";
 import Card from "./Card";
-import { buildResults, type Result } from "../lib/buildResults";
+import { buildCommandResults, buildResults, type Result } from "../lib/buildResults";
 import hide from "../lib/hide";
 import { useMotion } from "../lib/MotionProvider";
 import { useNotify } from "../lib/notify";
 import { useRefresh } from "../lib/RefreshProvider";
+import { runCommand, type CommandEffects } from "../lib/runCommand";
 import {
+  mediaControl,
   openPath,
   recordLaunch,
   runAction,
+  runProgram,
+  toggleMicMute,
   launchApp,
+  type CustomCommand,
   type AppEntry,
   type RecentFile,
   type Usage,
@@ -131,8 +136,21 @@ function Reticle({ box, arm, transition }: { box: Box; arm: number; transition: 
   );
 }
 
+/** The real bridge, gathered once. `runCommand` takes its effects as
+ *  parameters so a test can hand it fakes; this is what the app hands it. */
+const COMMAND_EFFECTS: CommandEffects = {
+  openPath,
+  launchApp,
+  runProgram,
+  runAction: (id) => runAction(id as Parameters<typeof runAction>[0]),
+  mediaControl,
+  toggleMicMute,
+};
+
 interface SearchBarProps {
   apps: AppEntry[];
+  /** The user's own `/commands`, from the config. */
+  commands: CustomCommand[];
   recents: RecentFile[];
   /** Launch history from `get_usage`; `{}` ranks by match score alone. */
   usage: Usage;
@@ -151,6 +169,7 @@ interface SearchBarProps {
 
 export function SearchBar({
   apps,
+  commands,
   recents,
   usage,
   indexing,
@@ -200,9 +219,28 @@ export function SearchBar({
     [onOpenSettings],
   );
 
+  // A `/` query is a different question, so it gets a different answer: only
+  // commands, no apps and no files. `buildCommandResults` returns null when the
+  // query is not one, which is what falls through to the ordinary search below.
+  //
+  // Not in `addMode`: that mode exists to pin an app, and a command is not one.
+  const commandRows = useMemo<Result[] | null>(
+    () =>
+      addMode
+        ? null
+        : buildCommandResults({
+            query,
+            commands,
+            usage,
+            now: Date.now(),
+            run: (command, args) => runCommand(command, args, COMMAND_EFFECTS),
+          }),
+    [query, commands, usage, addMode],
+  );
+
   // The ranking itself lives in `buildResults`, where it can be tested without a
   // rendered component — three more sub-projects are about to add sources to it.
-  const results = useMemo<Result[]>(
+  const searchRows = useMemo<Result[]>(
     () =>
       buildResults({
         query,
@@ -218,6 +256,8 @@ export function SearchBar({
       }),
     [query, apps, recents, tools, addMode, indexing, usage],
   );
+
+  const results = commandRows ?? searchRows;
 
   // A shrinking result list must not leave the highlight past the end, where
   // Enter would silently do nothing.

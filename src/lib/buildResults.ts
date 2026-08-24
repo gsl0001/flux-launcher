@@ -1,5 +1,13 @@
 import { fuzzyScored, type Scored } from "./fuzzy";
 import { rankByFrecency, type Usage, appKey } from "./frecency";
+import {
+  allCommands,
+  expand,
+  matchCommands,
+  parseSlash,
+  takesArguments,
+  type CustomCommand,
+} from "./customCommands";
 import type { AppEntry, RecentFile } from "./commands";
 
 /** One row of the search dropdown, whatever source it was built from. */
@@ -80,6 +88,69 @@ export const indexingRow = (): Result => ({
   hint: true,
   run: () => {},
 });
+
+export interface BuildCommandResultsInput {
+  query: string;
+  /** The user's own commands. Built-ins are added here, not by the caller. */
+  commands: CustomCommand[];
+  usage: Usage;
+  now: number;
+  /** Injected so this stays pure: performing a command needs Tauri, and
+   *  deciding which rows to show does not. */
+  run: (command: CustomCommand, args: string) => Promise<void>;
+}
+
+/**
+ * The rows a `/` query offers, or `null` when the query is not one.
+ *
+ * `null` and `[]` say different things and the caller depends on both: `null`
+ * means "this is an ordinary search, rank it normally", while an empty array
+ * means "this *is* a command query and nothing matched" — which must show an
+ * empty list rather than falling back to searching apps for the word after the
+ * slash.
+ *
+ * Slash mode is exclusive on purpose. A mode that also offered apps and files
+ * would make `/` a hint rather than a switch, and the value of a command prefix
+ * is that you know exactly what you are looking at before you finish typing.
+ */
+export function buildCommandResults({
+  query,
+  commands,
+  usage,
+  now,
+  run,
+}: BuildCommandResultsInput): Result[] | null {
+  const parsed = parseSlash(query);
+  if (!parsed) return null;
+
+  const rows = matchCommands(parsed.name, allCommands(commands)).map<Scored<Result>>(
+    (command) => {
+      const wanted = takesArguments(command);
+      const detail = wanted || !parsed.args
+        ? (command.description ?? expand(command.target, parsed.args, { encode: false }))
+        : // Typing arguments at a command with nowhere to put them would
+          // otherwise look like it was working.
+          "Takes no arguments";
+
+      return {
+        // Every match is equally good — `matchCommands` has already ordered
+        // them — so frecency alone decides, which puts the command you actually
+        // use at the top of a bare `/`.
+        score: 0,
+        item: {
+          key: `cmd:${command.id}`,
+          kind: "tool",
+          name: wanted && parsed.args ? `/${command.name} ${parsed.args}` : `/${command.name}`,
+          detail,
+          icon: null,
+          run: () => run(command, parsed.args),
+        },
+      };
+    },
+  );
+
+  return rankByFrecency(rows, (result) => result.key, usage, now).slice(0, LIMITS.total);
+}
 
 export interface BuildResultsInput {
   query: string;

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   BUILTIN_COMMANDS,
+  commandProblem,
   expand,
   matchCommands,
   parseSlash,
@@ -162,5 +163,60 @@ describe("splitArgs", () => {
    *  characters in a string rather than operators. */
   it("does not treat shell metacharacters as anything", () => {
     expect(splitArgs("a && b | c")).toEqual(["a", "&&", "b", "|", "c"]);
+  });
+});
+
+describe("commandProblem", () => {
+  const mine = [cmd({ id: "a", name: "gh" })];
+  const ok = { name: "yt", kind: "url" as const, target: "https://youtube.com/results?q={query}" };
+
+  it("accepts a well-formed command", () => {
+    expect(commandProblem(ok, mine)).toBeNull();
+  });
+
+  it("needs a name", () => {
+    expect(commandProblem({ ...ok, name: "  " }, mine)).toMatch(/name/i);
+  });
+
+  /** The name is everything up to the first space, so one containing a space
+   *  could never be typed in full. */
+  it("refuses a name with a space in it", () => {
+    expect(commandProblem({ ...ok, name: "my cmd" }, mine)).toMatch(/space/i);
+  });
+
+  it("refuses a name that already includes the slash", () => {
+    expect(commandProblem({ ...ok, name: "/yt" }, mine)).toMatch(/slash/i);
+  });
+
+  it("refuses a name another command already has", () => {
+    expect(commandProblem({ ...ok, name: "GH" }, mine)).toMatch(/already/i);
+  });
+
+  it("lets a command keep its own name while being edited", () => {
+    expect(commandProblem({ ...ok, name: "gh" }, mine, "a")).toBeNull();
+  });
+
+  it("needs a target", () => {
+    expect(commandProblem({ ...ok, target: "" }, mine)).toMatch(/open/i);
+  });
+
+  it("says something different when an action has no target", () => {
+    expect(commandProblem({ name: "x", kind: "action", target: "" }, mine)).toMatch(/do/i);
+  });
+
+  /** A schemeless URL is handed to the shell as a file path and fails silently
+   *  in a process nobody is watching. */
+  it("refuses a web address with no scheme", () => {
+    expect(commandProblem({ ...ok, target: "youtube.com" }, mine)).toMatch(/https/i);
+  });
+
+  it("accepts a non-http scheme", () => {
+    expect(commandProblem({ ...ok, target: "ms-settings:display" }, mine)).toBeNull();
+  });
+
+  it("does not demand a scheme of a path", () => {
+    expect(
+      commandProblem({ name: "work", kind: "path", target: "D:\projects" }, mine),
+    ).toBeNull();
   });
 });

@@ -185,6 +185,50 @@ export const BUILTIN_COMMANDS: CustomCommand[] = [
 ];
 
 /**
+ * Why `draft` cannot be saved, or `null` when it can.
+ *
+ * Here rather than in the editor because these are rules about what a command
+ * *is*, not about how a form behaves, and every one of them exists to stop a
+ * command that would look saved and never fire.
+ */
+export function commandProblem(
+  draft: Pick<CustomCommand, "name" | "kind" | "target">,
+  existing: CustomCommand[],
+  exceptId?: string,
+): string | null {
+  const name = draft.name.trim();
+  if (!name) return "Give the command a name.";
+
+  // The name is everything up to the first space — see `parseSlash` — so a name
+  // with a space in it could never be typed in full.
+  if (/\s/.test(name)) return "A command name cannot contain a space.";
+
+  // Typing the slash into the name field is the obvious mistake, and it would
+  // produce a command you invoke with `//gh`.
+  if (name.startsWith("/")) return "Leave the slash out — it is added for you.";
+
+  const taken = existing.some(
+    (c) => c.id !== exceptId && c.name.trim().toLowerCase() === name.toLowerCase(),
+  );
+  if (taken) return "There is already a command with that name.";
+
+  const target = draft.target.trim();
+  if (!target) {
+    return draft.kind === "action"
+      ? "Choose what the command should do."
+      : "Give the command something to open.";
+  }
+
+  // A URL with no scheme is handed to the shell as a file path, which fails
+  // silently in a process nobody is watching.
+  if (draft.kind === "url" && !/^[a-z][a-z0-9+.-]*:/i.test(target)) {
+    return "A web command needs a full address, starting with https://";
+  }
+
+  return null;
+}
+
+/**
  * Built-ins and the user's own, as one list.
  *
  * A user command wins a name collision, so `/lock` can be made to mean whatever

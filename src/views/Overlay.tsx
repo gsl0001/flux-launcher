@@ -24,6 +24,7 @@ import {
   type ActiveApp,
   type AppEntry,
   type FluxConfig,
+  type CustomCommand,
   type RecentFile,
   type Usage,
 } from "../lib/commands";
@@ -191,6 +192,7 @@ const CHIP = {
  */
 function CommandSheet({
   apps,
+  commands,
   recents,
   recentsLoaded,
   usage,
@@ -203,6 +205,7 @@ function CommandSheet({
   searchInput,
 }: {
   apps: AppEntry[];
+  commands: CustomCommand[];
   recents: RecentFile[];
   recentsLoaded: boolean;
   usage: Usage;
@@ -230,6 +233,7 @@ function CommandSheet({
       <motion.div variants={section} custom={0} className="relative z-30">
         <SearchBar
           apps={apps}
+          commands={commands}
           recents={recents}
           usage={usage}
           indexing={indexing}
@@ -431,6 +435,7 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
       <div className="h-full overflow-y-auto p-6">
         <CommandSheet
           apps={apps}
+          commands={config.commands ?? []}
           recents={recents}
           recentsLoaded={recentsLoaded}
           usage={usage}
@@ -495,6 +500,7 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
             <motion.div variants={section} custom={0} className="relative z-30">
               <SearchBar
                 apps={apps}
+                commands={config.commands ?? []}
                 recents={recents}
                 usage={usage}
                 indexing={indexing}
