@@ -202,7 +202,36 @@ pub const VISIBILITY_EVENT: &str = "flux:visibility";
 ///
 /// Announcing only on success keeps the frontend's idea of the window in step
 /// with the window.
+/// Moves the overlay to the monitor the cursor is on, before it shows.
+///
+/// The window is `fullscreen: true`, and a fullscreen window is pinned to
+/// whichever monitor it entered fullscreen on — the primary, from startup — so
+/// on a multi-monitor desk the overlay always appeared away from where the
+/// user was working. A fullscreen window ignores `set_position`, so the move
+/// is drop-move-restore, and only when the target actually differs: the dance
+/// costs a visible flicker on the monitor the window is leaving.
+///
+/// Every failure returns silently: a launcher that shows on the wrong monitor
+/// beats one that refuses to show.
+fn move_to_cursor_monitor<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
+    let Ok(cursor) = window.cursor_position() else {
+        return;
+    };
+    let Ok(Some(target)) = window.monitor_from_point(cursor.x, cursor.y) else {
+        return;
+    };
+    if let Ok(Some(current)) = window.current_monitor() {
+        if current.position() == target.position() {
+            return;
+        }
+    }
+    let _ = window.set_fullscreen(false);
+    let _ = window.set_position(*target.position());
+    let _ = window.set_fullscreen(true);
+}
+
 fn show_overlay<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
+    move_to_cursor_monitor(window);
     if window.show().is_err() {
         return;
     }
