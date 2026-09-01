@@ -2,15 +2,20 @@ use serde::Serialize;
 use std::ffi::c_void;
 use tauri::{AppHandle, Manager};
 use windows::core::{BOOL, PWSTR};
-use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM};
-use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
+use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT};
+use windows::Win32::Graphics::Dwm::{
+    DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS,
+};
+use windows::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+};
 use windows::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetWindowLongPtrW, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId,
-    IsIconic, IsWindow, IsWindowVisible, SetForegroundWindow, ShowWindow, GWL_EXSTYLE, SW_RESTORE,
-    WS_EX_TOOLWINDOW,
+    EnumWindows, GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
+    GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, SetForegroundWindow, ShowWindow,
+    GWL_EXSTYLE, SW_RESTORE, WS_EX_TOOLWINDOW,
 };
 
 // ponytail: icon cards not DWM thumbnails, upgrade path DwmRegisterThumbnail
@@ -26,6 +31,13 @@ pub struct ActiveApp {
     /// Minimized windows are listed but never captured — `PrintWindow` has
     /// nothing on screen to copy — so the grid labels them instead.
     pub minimized: bool,
+    /// The visible frame as x, y, width, height in virtual-desktop physical
+    /// pixels. Meaningless for a minimized window (Windows parks those at
+    /// -32000), which the frontend never places spatially anyway.
+    pub rect: [i32; 4],
+    /// The monitor holding the window, same space and shape as `rect` — its
+    /// origin matches what Tauri's `currentMonitor()` reports as `position`.
+    pub monitor: [i32; 4],
 }
 
 /// Everything the keep/drop decision needs, read off a window in one pass.
@@ -136,6 +148,48 @@ fn exe_path(pid: u32) -> Option<String> {
     }
 }
 
+/// The window's visible frame. DWM's answer first, because `GetWindowRect`
+/// includes the invisible resize borders — about 7px of nothing on each side —
+/// and a spatial layout built on those would draw every window slightly wider
+/// than it looks on screen.
+fn frame_rect(hwnd: HWND) -> [i32; 4] {
+    let mut r = RECT::default();
+    // SAFETY: both calls tolerate a window that died in between, leaving the
+    // zeroed default rather than faulting.
+    unsafe {
+        if DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_EXTENDED_FRAME_BOUNDS,
+            (&raw mut r).cast::<c_void>(),
+            size_of::<RECT>() as u32,
+        )
+        .is_err()
+        {
+            let _ = GetWindowRect(hwnd, &mut r);
+        }
+    }
+    [r.left, r.top, r.right - r.left, r.bottom - r.top]
+}
+
+/// The full rect of the monitor nearest the window — nearest rather than
+/// intersecting, so a window straddling two screens still belongs somewhere.
+fn monitor_rect(hwnd: HWND) -> [i32; 4] {
+    let mut info = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: MONITOR_DEFAULTTONEAREST guarantees a live monitor handle even
+    // for a stale hwnd, and the info query only writes to our struct.
+    unsafe {
+        let mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        if !GetMonitorInfoW(mon, &mut info).as_bool() {
+            return [0, 0, 0, 0];
+        }
+    }
+    let r = info.rcMonitor;
+    [r.left, r.top, r.right - r.left, r.bottom - r.top]
+}
+
 /// EnumWindows hands each top-level window to this; `lparam` is the `Vec` below.
 unsafe extern "system" fn push_hwnd(hwnd: HWND, lparam: LPARAM) -> BOOL {
     // SAFETY: `lparam` is the pointer `enumerate_hwnds` passed in, and EnumWindows
@@ -175,6 +229,8 @@ fn active_windows() -> Result<Vec<ActiveApp>, String> {
             // SAFETY: `handle` survived the filter above, so it was live a moment
             // ago; a window closed since reports false rather than faulting.
             minimized: unsafe { IsIconic(handle) }.as_bool(),
+            rect: frame_rect(handle),
+            monitor: monitor_rect(handle),
         });
     }
     Ok(out)

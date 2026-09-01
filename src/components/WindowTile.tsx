@@ -34,9 +34,9 @@ interface WindowTileProps {
  * a spinner instead of it, and why it is driven by `pending` rather than by the
  * absence of a shot. A bare icon means settled.
  *
- * A `gridcell` rather than a plain button, and only the selected one is a tab
- * stop: the grid is one control with an internal cursor, so Tab moves past it
- * the way it moves past a listbox, and the arrow keys move inside it. Memoized
+ * An `option` rather than a plain button, and only the selected one is a tab
+ * stop: the listbox is one control with an internal cursor, so Tab moves past
+ * it the way it moves past any listbox, and the arrow keys move inside it. Memoized
  * because thumbnails land one at a time — twenty windows would otherwise
  * re-render every tile twenty times over as the grid fills in.
  */
@@ -55,7 +55,7 @@ function Tile({ window, shot, pending, selected, onFocus, onHover }: WindowTileP
       // The filter input keeps DOM focus while the arrows move the selection, so
       // it points at this through `aria-activedescendant` — which needs a real id.
       id={`flux-tile-${window.hwnd}`}
-      role="gridcell"
+      role="option"
       aria-selected={selected}
       tabIndex={selected ? 0 : -1}
       whileHover={hoverLift}
@@ -71,7 +71,11 @@ function Tile({ window, shot, pending, selected, onFocus, onHover }: WindowTileP
       }`}
       // `transition-colors` rather than Tailwind's blanket `transition`, which
       // would put a CSS easing on the transform framer is already animating.
-      className={`group flex flex-col overflow-hidden rounded-xl border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+      // `w-full` because the tile no longer lives only in a grid whose tracks
+      // size it: in Mission Control's minimized strip each tile sits in a
+      // fixed-width wrapper, and without an own width the button shrink-wraps
+      // its title row — every tile a different width, overlapping neighbours.
+      className={`group flex w-full flex-col overflow-hidden rounded-xl border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
         selected
           ? "border-[var(--accent)] ring-2 ring-[var(--accent)]"
           : "border-white/10 hover:border-white/25"

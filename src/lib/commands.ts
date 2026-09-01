@@ -123,6 +123,13 @@ export interface ActiveApp {
   /** Minimized windows are listed but never captured — there is nothing on
    * screen to copy — so the grid labels them instead of showing a thumbnail. */
   minimized: boolean;
+  /** The visible frame: x, y, width, height in virtual-desktop physical px.
+   *  Meaningless while `minimized` — Windows parks those off-screen. */
+  rect: [number, number, number, number];
+  /** The monitor holding the window, same space and shape. Its origin matches
+   *  `currentMonitor()`'s `position`, which is how Mission Control keeps each
+   *  screen to its own windows. */
+  monitor: [number, number, number, number];
 }
 
 export type ActionId =

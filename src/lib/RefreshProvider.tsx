@@ -8,7 +8,6 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import { HIDE_SETTLED_EVENT, VISIBILITY_EVENT } from "./hide";
@@ -133,10 +132,15 @@ export function RefreshProvider({ children }: { children: ReactNode }) {
       }));
     };
 
-    // Rust's half. Only ever `true`: the hotkeys and both tray items all reach
-    // the window through `request_view`, which shows and never hides.
+    // Rust's half. Listened on *this window's* channel rather than globally:
+    // the provider now runs in the Mission Control satellites as well as the
+    // main window, Rust addresses each with `emit_to`, and a global listener
+    // would hand every window every other window's showings. `true` when Rust
+    // shows this window; `false` only from `hide_others`, when a dismissal in
+    // one overlay window takes the rest down.
     let unlisten: (() => void) | undefined;
-    listen<boolean>(VISIBILITY_EVENT, ({ payload }) => apply(payload))
+    getCurrentWindow()
+      .listen<boolean>(VISIBILITY_EVENT, ({ payload }) => apply(payload))
       .then((fn) => {
         if (live) unlisten = fn;
         else fn();

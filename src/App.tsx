@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { motion, useAnimationControls } from "framer-motion";
+import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import Card from "./components/Card";
@@ -25,8 +26,14 @@ import {
   type FluxView,
 } from "./lib/openView";
 import { NotifyProvider, NotifyStrip } from "./lib/notify";
-import { useIsShowing, useRecheckVisibility, useRefresh } from "./lib/RefreshProvider";
+import {
+  useIsShowing,
+  useRecheckVisibility,
+  useRefresh,
+  useVisibility,
+} from "./lib/RefreshProvider";
 import { useConfig } from "./lib/useConfig";
+import useShotSweep from "./lib/useShotSweep";
 
 /**
  * Esc and losing focus dismiss the overlay. Clicking the dimmed background is
@@ -248,6 +255,27 @@ function App() {
   useEffect(() => {
     branchRef.current = branch;
   }, [branch]);
+
+  // The Mission Control satellites — one fullscreen overlay per monitor this
+  // window is not on — follow the drawn view. The frontend drives this rather
+  // than Rust because only the frontend knows what is actually on screen: the
+  // hotkey's toggle case, "Back to launcher", and a pending view all resolve
+  // here. Down-transitions while hidden are `hide_others`' job (a dismissal
+  // takes every overlay window with it), so this only acts while visible.
+  // `refreshKey` is a dependency because a second Mission Control showing
+  // arrives with `branch` already "mission" — without it the satellites would
+  // come up for the first showing only.
+  const visible = useVisibility();
+  useEffect(() => {
+    if (!visible) return;
+    invoke("set_mission_sats", { up: branch === "mission" }).catch((e: unknown) =>
+      console.error("flux: could not sync the mission satellites", e),
+    );
+  }, [visible, branch, refreshKey]);
+
+  // While Flux idles in the tray, keep photographing the desktop so minimized
+  // windows always have a last picture to show.
+  useShotSweep();
 
   const openSettings = useCallback(() => setView("settings"), []);
   const back = useCallback(() => setView("overlay"), []);

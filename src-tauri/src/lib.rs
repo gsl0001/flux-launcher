@@ -17,7 +17,7 @@ use std::sync::Mutex;
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
-    AppHandle, Emitter, Manager, State,
+    AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder,
 };
 use tauri_plugin_autostart::MacosLauncher;
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
@@ -238,8 +238,134 @@ fn show_overlay<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
     let _ = window.set_focus();
     // A lost emit after a successful show would leave the frontend convinced it
     // is hidden (no polls, no refetch) until the next cycle — leave a trace.
-    if let Err(e) = window.emit(VISIBILITY_EVENT, true) {
+    //
+    // Targeted at the main window rather than broadcast: the Mission Control
+    // satellites listen on this channel too, and a launcher showing must not
+    // wake a hidden satellite into capturing a desktop nobody can see.
+    if let Err(e) = window.emit_to("main", VISIBILITY_EVENT, true) {
         eprintln!("flux: visibility emit failed: {e}");
+    }
+}
+
+/// The windows that make Mission Control cover every monitor at once.
+///
+/// The main window shows on the cursor's monitor; each *other* monitor gets a
+/// satellite — a fullscreen overlay window of its own, labelled `mission-<n>`,
+/// rendering Mission Control standalone (see `main.tsx`). Each satellite runs
+/// the same per-monitor filter the main view does, so each screen shows its own
+/// windows, the way each macOS display does.
+const MISSION_SAT_PREFIX: &str = "mission-";
+
+/// Shows a satellite on every monitor the main overlay is not about to be on.
+///
+/// Windows are created once and then reused across showings, like the widget
+/// windows. Every failure is logged and skipped: Mission Control on fewer
+/// monitors beats Mission Control on none.
+fn sync_mission_sats<R: tauri::Runtime>(app: &AppHandle<R>) {
+    let Some(main) = app.get_webview_window("main") else {
+        return;
+    };
+    let Ok(monitors) = main.available_monitors() else {
+        return;
+    };
+    // Where the main window is headed — the cursor's monitor, the same answer
+    // `move_to_cursor_monitor` is about to act on — falling back to where it is.
+    let anchor = main
+        .cursor_position()
+        .ok()
+        .and_then(|c| main.monitor_from_point(c.x, c.y).ok().flatten())
+        .or_else(|| main.current_monitor().ok().flatten())
+        .map(|m| *m.position());
+
+    let mut index = 0usize;
+    for monitor in monitors {
+        if Some(*monitor.position()) == anchor {
+            continue;
+        }
+        let label = format!("{MISSION_SAT_PREFIX}{index}");
+        index += 1;
+        let window = match app.get_webview_window(&label) {
+            Some(w) => w,
+            None => {
+                let built = WebviewWindowBuilder::new(
+                    app,
+                    &label,
+                    WebviewUrl::App("index.html?view=mission-sat".into()),
+                )
+                .title("Flux")
+                .transparent(true)
+                .background_color(tauri::window::Color(0, 0, 0, 0))
+                .decorations(false)
+                .shadow(false)
+                .always_on_top(true)
+                .skip_taskbar(true)
+                // Never activatable: a click on a satellite must not pull focus
+                // off the main window, whose blur is a dismissal in release
+                // builds — focusable(false) is what lets a satellite tile be
+                // clicked without the whole of Mission Control vanishing under
+                // the pointer mid-press.
+                .focusable(false)
+                .focused(false)
+                .visible(false)
+                .build();
+                match built {
+                    Ok(w) => w,
+                    Err(e) => {
+                        eprintln!("flux: could not create the {label} window: {e}");
+                        continue;
+                    }
+                }
+            }
+        };
+        // The same drop-move-restore dance as the main overlay: a fullscreen
+        // window is pinned to its monitor and ignores set_position.
+        let _ = window.set_fullscreen(false);
+        let _ = window.set_position(*monitor.position());
+        let _ = window.set_fullscreen(true);
+        if window.show().is_err() {
+            continue;
+        }
+        if let Err(e) = app.emit_to(label.as_str(), VISIBILITY_EVENT, true) {
+            eprintln!("flux: satellite visibility emit failed: {e}");
+        }
+    }
+}
+
+/// Hides every satellite that is up. Safe to call when none are.
+fn hide_mission_sats<R: tauri::Runtime>(app: &AppHandle<R>) {
+    for (label, window) in app.webview_windows() {
+        if !label.starts_with(MISSION_SAT_PREFIX) {
+            continue;
+        }
+        if !window.is_visible().unwrap_or(false) {
+            continue;
+        }
+        let _ = app.emit_to(label.as_str(), VISIBILITY_EVENT, false);
+        let _ = window.hide();
+    }
+}
+
+/// Hides every overlay window except the calling one.
+///
+/// `lib/hide.ts` calls this alongside hiding its own window, so a dismissal
+/// anywhere — Esc on the main overlay, a click-away on a satellite — takes the
+/// whole of Mission Control down at once. Each hidden window is told, on its
+/// own channel, so its React tree stops capturing and clears.
+#[tauri::command]
+fn hide_others(app: AppHandle, window: tauri::WebviewWindow) {
+    let caller = window.label().to_string();
+    for (label, w) in app.webview_windows() {
+        if label == caller {
+            continue;
+        }
+        if label != "main" && !label.starts_with(MISSION_SAT_PREFIX) {
+            continue;
+        }
+        if !w.is_visible().unwrap_or(false) {
+            continue;
+        }
+        let _ = app.emit_to(label.as_str(), VISIBILITY_EVENT, false);
+        let _ = w.hide();
     }
 }
 
@@ -283,11 +409,30 @@ pub(crate) fn request_view<R: tauri::Runtime>(app: &tauri::AppHandle<R>, view: &
     };
     // Emitted even when the window is already up: that showing is exactly the
     // case only the frontend can resolve.
-    if let Err(e) = window.emit(OPEN_VIEW_EVENT, view) {
+    if let Err(e) = window.emit_to("main", OPEN_VIEW_EVENT, view) {
         eprintln!("flux: open-view emit failed: {e}");
     }
     if !window.is_visible().unwrap_or(false) {
         show_overlay(&window);
+    }
+    // The satellites are deliberately not touched here. The frontend owns the
+    // current view — only it can tell "open Mission Control" from "Mission
+    // Control is up, put it away" — so it also owns whether the satellites
+    // should be up, through the `set_mission_sats` command. Rust deciding here
+    // would race the frontend's answer on exactly the toggle case.
+}
+
+/// Puts the satellites up or down, as the main window's view dictates.
+///
+/// `async` so the window creation inside `sync_mission_sats` runs off the
+/// main thread — the build itself is proxied to the event loop, which is free
+/// because nothing here blocks it.
+#[tauri::command(async)]
+fn set_mission_sats(app: AppHandle, up: bool) {
+    if up {
+        sync_mission_sats(&app);
+    } else {
+        hide_mission_sats(&app);
     }
 }
 
@@ -464,7 +609,9 @@ pub fn run() {
             widgets::sync_widgets,
             widgets::open_widget_settings,
             set_hotkey,
-            get_hotkey_status
+            get_hotkey_status,
+            hide_others,
+            set_mission_sats
         ])
         .setup(|app| {
             // The CPU reading is a delta between two refreshes of the same probe,

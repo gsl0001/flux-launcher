@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
+import { currentMonitor } from "@tauri-apps/api/window";
 
 import Card from "../components/Card";
+import AppIcon from "../components/AppIcon";
 import WindowTile, { exeName } from "../components/WindowTile";
-import { moveSelection, resolveSelection, type ArrowKey } from "../lib/gridNav";
+import { resolveSelection } from "../lib/gridNav";
 import { fuzzy } from "../lib/fuzzy";
 import { captureWindow, focusWindow, getActiveApps, type ActiveApp } from "../lib/commands";
 import { recall as recallShot, remember as rememberShot } from "../lib/shotCache";
@@ -13,38 +15,39 @@ import { useMotion } from "../lib/MotionProvider";
 import { useNotify } from "../lib/notify";
 
 /**
- * Every open window at a glance: pick one and Flux gets out of the way.
+ * Every open window at a glance, laid out the way the desktop actually is.
  *
- * The grid does not wait for thumbnails. It draws from the window list the
- * moment that arrives — icon and title are enough to recognise a window — and
- * swaps captures in as they land, a few at a time. A twenty-window desktop would
- * otherwise stall on the captures before showing anything at all.
+ * macOS-style: each tile sits where its window sits and is as big as its
+ * window is, scaled down to fit the stage — a maximized browser is a huge
+ * tile, a calculator is a small one, and both are exactly where your hand
+ * already knows they are. The overlay opens on the monitor the cursor is on,
+ * and the stage shows only that monitor's windows, so each screen gets its
+ * own Mission Control the way each Mac display does. Minimized windows have
+ * no place on screen, so they line up in a strip along the bottom instead.
+ *
+ * The stage does not wait for thumbnails. It draws from the window list the
+ * moment that arrives — icon, size and position are enough to recognise a
+ * window — and swaps captures in as they land, a few at a time.
  */
 
-/** Wide enough to recognise a window, small enough to encode quickly.
+/** Wide enough to stay sharp at spatial size, small enough to encode quickly.
  *
- *  480 rather than 400 because a tile is up to 360 CSS px wide and this display
- *  is at 183% scaling: 400 was already being upscaled to a visibly soft image
- *  before the tiles were capped, and worse when they were ~483px each. */
-const THUMB_WIDTH = 640;
+ *  Spatial tiles are much bigger than the old grid's: a maximized window maps
+ *  to most of the stage, which at 4K/183% scaling is ~2000 CSS px across.
+ *  1280 is the compromise between that and the capture+encode cost per
+ *  window; full-res would double both for sharpness nobody dwells on. */
+const THUMB_WIDTH = 1280;
 
 /** How many captures are in flight at once. Each one is tens of milliseconds of
  *  another process's window being copied; all of them at once buys nothing and
  *  makes the first tile arrive later. */
 const CONCURRENCY = 4;
 
-/** Tile width: never narrower than a window is recognisable at, never wider
- *  than the capture can fill without going soft. Raised from 280/360 together
- *  with THUMB_WIDTH (480 → 640, the same upscale ratio at 183% display
- *  scaling), so the bigger tiles cost sharpness nothing. How many fit is the
- *  screen's business, not a constant's — see `columns` below. */
-const TILE_MIN = 360;
-const TILE_MAX = 480;
+/** x, y, width, height — the shape both `rect` and `monitor` cross the bridge as. */
+type Rect4 = [number, number, number, number];
 
-/** What the grid is assumed to be until it has been measured once, on the very
- *  first paint. Only the accessibility row grouping and the arrow keys read it,
- *  and both are corrected in the same frame. */
-const COLUMNS_FALLBACK = 4;
+/** Breathing room between the stage's edge and the outermost tiles. */
+const STAGE_PAD = 16;
 
 interface MissionControlProps {
   onBack: () => void;
@@ -63,10 +66,12 @@ export function MissionControl({ onBack }: MissionControlProps) {
   // empty. Without it "No open windows." is on screen for the third of a second
   // the enumeration takes, on every single showing.
   const [loaded, setLoaded] = useState(false);
-  // The selection is a window, not a position in the grid. See `resolveSelection`.
+  // The selection is a window, not a position in the layout. See `resolveSelection`.
   const [selectedHwnd, setSelectedHwnd] = useState<number | null>(null);
-  // Measured, not chosen — the grid's track count is now the browser's answer.
-  const [columns, setColumns] = useState(COLUMNS_FALLBACK);
+  // Which monitor the overlay is on, in the same physical-pixel space the Rust
+  // side reports each window's monitor in. Null until the (fast) query answers,
+  // or if it fails — the stage then shows every window rather than none.
+  const [mon, setMon] = useState<Rect4 | null>(null);
   const refreshKey = useRefresh();
   const visible = useVisibility();
 
@@ -78,9 +83,15 @@ export function MissionControl({ onBack }: MissionControlProps) {
     return list;
   }, []);
 
-  // Re-read on every showing: the desktop moves on while Flux is down.
+  // Re-read on every showing: the desktop moves on while Flux is down, and the
+  // overlay may have opened on a different monitor this time.
   useEffect(() => {
     let live = true;
+    void currentMonitor()
+      .then((m) => {
+        if (live && m) setMon([m.position.x, m.position.y, m.size.width, m.size.height]);
+      })
+      .catch((e) => console.error("flux: could not read the current monitor", e));
     void load().catch((e) => {
       if (live) console.error("flux: could not list windows", e);
     });
@@ -94,9 +105,9 @@ export function MissionControl({ onBack }: MissionControlProps) {
   // list takes about a third of a second to come back and the entrance fade is
   // under a fifth of it, so a reopen would paint the *previous* desktop —
   // thumbnails, filter, badge and all — for long enough to read. A showing is a
-  // fresh invocation of Flux, not a resumed session. It also stops roughly a
-  // megabyte of base64 and up to twenty live <img> elements being pinned for the
-  // rest of the session behind a window nobody can see.
+  // fresh invocation of Flux, not a resumed session. It also stops several
+  // megabytes of base64 being pinned for the rest of the session behind a
+  // window nobody can see.
   useEffect(() => {
     if (visible) return;
     setShots(new Map());
@@ -104,12 +115,21 @@ export function MissionControl({ onBack }: MissionControlProps) {
     setWindows([]);
     setQuery("");
     setSelectedHwnd(null);
+    setMon(null);
     setLoaded(false);
   }, [visible]);
 
-  // Captures, a few at a time, in the order the grid renders them. They die with
-  // the view rather than being held for a reopen that would find every thumbnail
-  // stale anyway.
+  /** Whether a window lives on the monitor the overlay is on. With no monitor
+   *  answer yet, everything qualifies — a stage showing too much beats one
+   *  showing nothing. */
+  const onThisMonitor = useCallback(
+    (w: ActiveApp) => !mon || (w.monitor[0] === mon[0] && w.monitor[1] === mon[1]),
+    [mon],
+  );
+
+  // Captures, a few at a time. Only this monitor's windows: the others are not
+  // drawn, and their captures would be pure cost. They die with the view rather
+  // than being held for a reopen that would find every thumbnail stale anyway.
   //
   // ponytail: a refetch — after a stale handle, say — empties the map and
   // re-captures every window, including the ones that did not change. Upgrade
@@ -117,18 +137,20 @@ export function MissionControl({ onBack }: MissionControlProps) {
   // the arrivals.
   useEffect(() => {
     let live = true;
-    // Minimized windows cannot be captured, but their last picture from an
-    // earlier capture still identifies them — seed those from the session
-    // cache; the tile's "Minimized" badge marks the picture as a memory.
+    // Every window seeds from the cache, not just the minimized ones: a
+    // reopening view paints its last pictures instantly and the fresh captures
+    // replace them as they land. For minimized windows — which cannot be
+    // captured at all — the cached picture is the preview, persisted across
+    // sessions; the tile's "Minimized" badge marks it as a memory.
     setShots(
       new Map(
         windows.flatMap((w) => {
-          const cached = w.minimized ? recallShot(w.hwnd) : null;
+          const cached = recallShot(w.hwnd);
           return cached ? [[w.hwnd, cached] as const] : [];
         }),
       ),
     );
-    const targets = windows.filter((w) => !w.minimized).map((w) => w.hwnd);
+    const targets = windows.filter((w) => !w.minimized && onThisMonitor(w)).map((w) => w.hwnd);
     // Every target is pending before a single worker starts, so no tile spends
     // its first frame claiming to have settled.
     setPending(new Set(targets));
@@ -142,7 +164,7 @@ export function MissionControl({ onBack }: MissionControlProps) {
       });
 
     // ponytail: a hung window parks its worker for the rest of the showing —
-    // `captureWindow` has no deadline, so three quarters of the grid fills in
+    // `captureWindow` has no deadline, so three quarters of the stage fills in
     // and the remainder waits on a process that is not answering. Upgrade path:
     // race each capture against a timeout and move on.
     const worker = async () => {
@@ -158,7 +180,7 @@ export function MissionControl({ onBack }: MissionControlProps) {
           }
         } catch (e) {
           // A window that closed mid-capture is ordinary too, and routine while
-          // the grid fills in. Never left to reject unhandled.
+          // the stage fills in. Never left to reject unhandled.
           console.error("flux: capture failed", e);
         } finally {
           // Settled either way: a failed capture is as final as a blank one, and
@@ -172,108 +194,116 @@ export function MissionControl({ onBack }: MissionControlProps) {
     return () => {
       live = false;
     };
-  }, [windows]);
+  }, [windows, onThisMonitor]);
 
   const shown = useMemo(() => {
     if (!query.trim()) return windows;
     return fuzzy(query, windows, (w) => `${w.title} ${exeName(w.exe)}`);
   }, [query, windows]);
 
+  // The stage's windows: on screen, on this monitor, in left-to-right reading
+  // order so the arrow keys walk them the way the eye does. Minimized windows
+  // follow at the end — they are the bottom strip, on every monitor, because a
+  // minimized window is nowhere and so belongs to no screen in particular.
+  const spatial = useMemo(
+    () =>
+      shown
+        .filter((w) => !w.minimized && onThisMonitor(w))
+        .sort((a, b) => a.rect[0] - b.rect[0] || a.rect[1] - b.rect[1]),
+    [shown, onThisMonitor],
+  );
+  const minimized = useMemo(() => shown.filter((w) => w.minimized), [shown]);
+  const ordered = useMemo(() => [...spatial, ...minimized], [spatial, minimized]);
+
   const selected = useMemo(
-    () => resolveSelection(shown.map((w) => w.hwnd), selectedHwnd),
-    [shown, selectedHwnd],
+    () => resolveSelection(ordered.map((w) => w.hwnd), selectedHwnd),
+    [ordered, selectedHwnd],
   );
   // What the ring is actually drawn on, which is not always what is held: the
   // filter can drop the held window, and then the selection resolves to the top
   // result instead. The focus below has to follow the resolved answer.
-  const activeHwnd = shown[selected]?.hwnd ?? null;
+  const activeHwnd = ordered[selected]?.hwnd ?? null;
 
-  // Rows exist for the accessibility tree, not for the layout — `display:
-  // contents` leaves the tiles as the CSS grid's own children, so a `grid`
-  // containing `row`s containing `gridcell`s costs nothing on screen.
-  const rows = useMemo(() => {
-    const out: ActiveApp[][] = [];
-    for (let i = 0; i < shown.length; i += columns) out.push(shown.slice(i, i + columns));
-    return out;
-  }, [shown, columns]);
-
-  const gridRef = useRef<HTMLDivElement>(null);
+  // The stage's own size, measured, because the mapping below is a projection
+  // from monitor pixels to stage pixels and needs both ends of it.
+  const stageRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-
-  /**
-   * How many columns the grid actually rendered.
-   *
-   * The track count is the browser's answer now, not ours — `auto-fit` decides
-   * it from the width — and two things downstream have to agree with it or the
-   * view breaks in ways nothing would catch: `moveSelection` needs the real
-   * column count or Down jumps the wrong distance, and the `row` grouping above
-   * would describe a shape the screen reader's user is not looking at.
-   *
-   * Read back off `getComputedStyle` rather than recomputed from the width,
-   * because gaps, padding and the scrollbar are all in the browser's arithmetic
-   * and none of them are in ours. Collapsed `auto-fit` tracks report `0px`, and
-   * dropping them is what makes this the number of columns in *use* — six
-   * windows in a grid eight tracks wide is a six-column grid, and Down from the
-   * first tile should stay put.
-   */
-  const measure = useCallback(() => {
-    const grid = gridRef.current;
-    if (!grid) return;
-    const tracks = getComputedStyle(grid)
-      .gridTemplateColumns.split(" ")
-      .filter((t) => parseFloat(t) > 0);
-    setColumns(Math.max(1, tracks.length));
-  }, []);
+  const [stage, setStage] = useState({ w: 0, h: 0 });
 
   useEffect(() => {
-    const grid = gridRef.current;
-    if (!grid) return;
+    const el = stageRef.current;
+    if (!el) return;
+    const measure = () => setStage({ w: el.clientWidth, h: el.clientHeight });
     measure();
-    // The window is full-screen and does not resize in normal use, but the
-    // display can change scaling underneath it and a second monitor can arrive.
     const observer = new ResizeObserver(measure);
-    observer.observe(grid);
+    observer.observe(el);
     return () => observer.disconnect();
-    // `shown.length` because `auto-fit` collapses the tracks nothing is in: the
-    // grid's own width never changes when the filter drops half the windows, so
-    // a ResizeObserver alone would never hear about it.
-  }, [measure, shown.length]);
+    // Remeasure when the stage first mounts after an empty state, too — the
+    // observer is (re)attached because the element itself is new.
+  }, [spatial.length > 0, minimized.length > 0]);
+
+  /**
+   * The projection: monitor space → stage space, uniform scale, centred.
+   *
+   * The reference space is the monitor's own rect, so a maximized window fills
+   * the stage the way it fills the screen and everything else keeps its size
+   * *relative to the screen*, which is what makes the layout legible as "my
+   * desktop, smaller". When the monitor is unknown the union of the windows
+   * stands in — everything still lands somewhere sensible, just unanchored.
+   *
+   * ponytail: overlapping windows overlap here too, exactly as they do on the
+   * desktop — hover and selection raise a tile above its neighbours. Upgrade
+   * path: macOS-style de-overlap packing, if buried windows prove hard to hit.
+   */
+  const place = useMemo(() => {
+    const space: Rect4 = mon ??
+      (spatial.length
+        ? [
+            Math.min(...spatial.map((w) => w.rect[0])),
+            Math.min(...spatial.map((w) => w.rect[1])),
+            Math.max(...spatial.map((w) => w.rect[0] + w.rect[2])) -
+              Math.min(...spatial.map((w) => w.rect[0])),
+            Math.max(...spatial.map((w) => w.rect[1] + w.rect[3])) -
+              Math.min(...spatial.map((w) => w.rect[1])),
+          ]
+        : [0, 0, 1, 1]);
+    const availW = Math.max(0, stage.w - STAGE_PAD * 2);
+    const availH = Math.max(0, stage.h - STAGE_PAD * 2);
+    if (!availW || !availH || !space[2] || !space[3]) return null;
+    const scale = Math.min(availW / space[2], availH / space[3]);
+    const offX = STAGE_PAD + (availW - space[2] * scale) / 2;
+    const offY = STAGE_PAD + (availH - space[3] * scale) / 2;
+    return (w: ActiveApp) => ({
+      left: offX + (w.rect[0] - space[0]) * scale,
+      top: offY + (w.rect[1] - space[1]) * scale,
+      width: Math.max(24, w.rect[2] * scale),
+      height: Math.max(16, w.rect[3] * scale),
+    });
+  }, [mon, spatial, stage]);
 
   /**
    * The selection and the keyboard focus are one cursor, not two.
    *
    * The tiles are real buttons, so Tab reaches them, and until this existed the
    * browser's focus and the accent ring could sit on different windows — two
-   * rings on screen, and Enter obeying the invisible one. Moving real focus with
-   * the selection is also what gets a tile below the fold onto the screen: the
-   * arrow keys are `preventDefault`ed so the browser will not scroll for them.
-   *
-   * `preventScroll` with an explicit `nearest` afterwards rather than letting
-   * `focus()` scroll: `nearest` does nothing at all when the tile is already
-   * fully visible, which matters because the pointer moves this cursor too and a
-   * grid that shifted under the mouse would be unusable.
+   * rings on screen, and Enter obeying the invisible one.
    *
    * The filter input is the one thing this will not take focus from, and it has
-   * to be: pulling focus onto a tile on the keystroke that filtered the grid
+   * to be: pulling focus onto a tile on the keystroke that filtered the layout
    * would make the field impossible to type a second character into. While it
    * holds focus the cursor is still one thing — the input carries it as
-   * `aria-activedescendant`, and the scroll below still happens — so the arrow
-   * keys reach a tile below the fold exactly as they did before.
+   * `aria-activedescendant`.
    */
   useEffect(() => {
     if (activeHwnd === null) return;
-    const tile = gridRef.current?.querySelector<HTMLElement>(
+    const tile = listRef.current?.querySelector<HTMLElement>(
       `[data-flux-tile="${activeHwnd}"]`,
     );
     if (!tile) return;
     if (document.activeElement !== inputRef.current) tile.focus({ preventScroll: true });
-    tile.scrollIntoView({ block: "nearest" });
-    // `rows` is a dependency because a filter keystroke that changes which
-    // window leads a row remounts that row's tiles. The held window can survive
-    // the filter and still lose DOM focus to `<body>` that way, splitting the
-    // two cursors again. Re-asserting is free: `focus()` on an already-focused
-    // element fires nothing, and `nearest` no-ops when the tile is on screen.
-  }, [activeHwnd, rows]);
+    tile.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [activeHwnd, ordered]);
 
   // Declared after the effect above so it wins the first commit: on a showing
   // the filter is where the keyboard should land, and the tile effect steps
@@ -308,29 +338,25 @@ export function MissionControl({ onBack }: MissionControlProps) {
   const activate = useCallback((target: ActiveApp) => void focus(target), [focus]);
 
   // Read by the keyboard listener, which is registered once and so must not
-  // close over a render-old list, selection, query or column count.
+  // close over a render-old list, selection or query.
   const selectedRef = useRef(selectedHwnd);
   selectedRef.current = selectedHwnd;
-  const shownRef = useRef(shown);
-  shownRef.current = shown;
+  const orderedRef = useRef(ordered);
+  orderedRef.current = ordered;
   const queryRef = useRef(query);
   queryRef.current = query;
-  const columnsRef = useRef(columns);
-  columnsRef.current = columns;
 
   /**
-   * The grid's keyboard, live only while the grid is on screen.
+   * The view's keyboard, live only while it is on screen.
    *
    * Mounted with the view and torn down with it, deliberately: a listener that
    * outlived this branch would eat every keystroke the launcher's search bar is
    * waiting for. Capture phase because Esc has to be decided before App's
    * bubble-phase dismissal sees it — same reason as Overlay's add-mode Esc.
    *
-   * Only three keys now. The filter used to be assembled here out of raw
-   * `keydown` — character by character, Backspace included — because there was
-   * no field to type into; there is one now, and a real `<input>` does all of
-   * that better than this ever could, IME and dead keys and AltGr and all.
-   * What is left is what belongs to the grid rather than to the text.
+   * The arrows walk the windows in reading order rather than by grid geometry —
+   * the layout is the desktop's now, not a lattice, so "the next window over"
+   * is the honest meaning all four keys can share.
    */
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -339,26 +365,23 @@ export function MissionControl({ onBack }: MissionControlProps) {
       // spelling, still what some Windows IMEs report.
       if (e.isComposing || e.keyCode === 229) return;
 
-      const list = shownRef.current;
+      const list = orderedRef.current;
       const at = () => resolveSelection(list.map((w) => w.hwnd), selectedRef.current);
 
       if (e.key.startsWith("Arrow") && list.length > 0) {
-        // Unconditional, and that is the point: the arrows move the grid from
+        // Unconditional, and that is the point: the arrows move the cursor from
         // wherever focus happens to be, including from inside the filter, which
         // is where it usually is. `preventDefault` is what stops the input
         // swallowing them into caret movement.
         e.preventDefault();
-        const next = moveSelection(
-          at(),
-          { count: list.length, columns: columnsRef.current },
-          e.key as ArrowKey,
-        );
+        const dir = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : -1;
+        const next = (at() + dir + list.length) % list.length;
         setSelectedHwnd(list[next].hwnd);
         return;
       }
       if (e.key === "Enter") {
         const el = e.target instanceof HTMLElement ? e.target : null;
-        // A tile is this grid's own cursor, not chrome, and so is the filter:
+        // A tile is this view's own cursor, not chrome, and so is the filter:
         // Enter in either means "switch to the selected window". Any other
         // focusable owns the key that presses it — without this, tabbing to
         // "Back to launcher" and pressing Enter would switch windows instead of
@@ -399,21 +422,16 @@ export function MissionControl({ onBack }: MissionControlProps) {
       <header data-flux-surface="" className="flex items-center gap-4">
         <h2 className="shrink-0 text-lg font-medium text-[var(--text-primary)]">Mission Control</h2>
 
-        {/* A real field, with a caret and a placeholder, because the grid is
-            typeable and nothing else on screen says so. It used to be a 10px
-            grey chip beside the count, built out of raw keystrokes: a stray
-            key dropped most of the desktop and left that chip to explain it.
-            A live region is no longer needed alongside it — the input is its
-            own accessible name and value — but the count below is one, so the
-            result of typing is spoken rather than only shown. */}
+        {/* A real field, with a caret and a placeholder, because the view is
+            typeable and nothing else on screen says so. */}
         <div className="relative w-64 min-w-0 shrink">
           <input
             ref={inputRef}
             type="text"
             // Not a combobox: there is no popup and no list of options, just a
-            // grid that shrinks. `aria-activedescendant` alone is what keeps the
-            // selected tile spoken while the field holds focus and the arrows
-            // move the ring somewhere else on screen.
+            // layout that shrinks. `aria-activedescendant` alone is what keeps
+            // the selected tile spoken while the field holds focus and the
+            // arrows move the ring somewhere else on screen.
             aria-label="Filter windows"
             aria-controls="flux-mission-grid"
             aria-activedescendant={activeHwnd === null ? undefined : `flux-tile-${activeHwnd}`}
@@ -444,13 +462,15 @@ export function MissionControl({ onBack }: MissionControlProps) {
 
         {/* A count of open windows is machine data, and this one changes on
             every keystroke of the filter, so it takes the data face and
-            `tabular-nums` rather than reflowing the row as it counts down. */}
+            `tabular-nums` rather than reflowing the row as it counts down.
+            It counts what this monitor is showing, strip included — a window
+            on the other screen is the other screen's business. */}
         <span
           role="status"
           aria-live="polite"
           className="shrink-0 font-mono text-xs tabular-nums text-[var(--text-tertiary)]"
         >
-          {shown.length} {shown.length === 1 ? "window" : "windows"}
+          {ordered.length} {ordered.length === 1 ? "window" : "windows"}
         </span>
 
         <button
@@ -458,102 +478,181 @@ export function MissionControl({ onBack }: MissionControlProps) {
           onClick={onBack}
           data-flux-surface=""
           aria-label="Back to launcher"
-          // `ml-auto` rather than letting the field grow into the gap: a filter
-          // box as wide as a 4K screen is a worse target than a short one, and
-          // the way out of the view belongs at the far edge where it has always
-          // been.
           className="ml-auto shrink-0 rounded-lg px-2 py-1 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
         >
           Back to launcher
         </button>
       </header>
 
-      {shown.length === 0 ? (
+      {ordered.length === 0 ? (
         // Nothing at all until the list is in: an enumeration in flight is not
         // an empty desktop, and saying so for a third of a second every time
         // reads as a bug.
         loaded && <EmptyState query={query} />
       ) : (
         <div
-          ref={gridRef}
+          ref={listRef}
           id="flux-mission-grid"
-          role="grid"
+          role="listbox"
           aria-label="Open windows"
-          className="flux-scroll grid flex-1 gap-4 overflow-y-auto pt-1"
-          // `max-content` rather than `auto` or a `minmax()` floor, and the
-          // difference is the whole reason this view is usable when full.
-          //
-          // The grid has a definite height, and a `minmax(min, max)` track only
-          // grows from its base toward the max by taking a share of the
-          // container's LEFTOVER free space. Once the rows fill the viewport
-          // there is no leftover, so every row stays pinned at its base and the
-          // tiles get cropped — a floor of 9rem produced 3.4:1 letterboxed
-          // slivers with the titles pushed out of the tile entirely. Plain
-          // `auto` is worse: its base is the content-based minimum, which
-          // `overflow-hidden` drops to nearly zero, so the thumbnails vanished
-          // and left a grid of bare labels.
-          //
-          // A single keyword sets base and growth limit alike, so the row is
-          // simply its natural height, no free-space step involved: the tiles
-          // stay 16:9 at any window count and the grid overflows and scrolls,
-          // which is what it should have been doing all along.
-          //
-          // The columns, by contrast, are no longer ours to fix. Four of them
-          // with no cap made each tile ~483 CSS px at 4K — upscaled from a
-          // 400px capture and visibly soft — while six windows filled two rows
-          // and left the bottom 45% of the screen bare. A track range lets the
-          // screen decide how many fit and refuses to grow any of them past the
-          // width their capture can actually fill.
-          //
-          // `auto-fit` rather than `auto-fill`, because centring is the other
-          // half of this: `auto-fill` keeps the tracks nothing is in, at full
-          // width, so three windows would sit in a ten-track grid with no free
-          // space left to centre and would strand themselves at the left edge
-          // anyway. `auto-fit` collapses the empty ones, and what is left
-          // centres.
-          //
-          // `safe center` on both axes rather than plain `center`: safe
-          // alignment falls back to start the moment the content overflows its
-          // box, which is the difference between a full grid scrolling normally
-          // and one whose first row is centred off the top edge where no amount
-          // of scrolling reaches it.
-          style={{
-            gridTemplateColumns: `repeat(auto-fit, minmax(${TILE_MIN}px, ${TILE_MAX}px))`,
-            gridAutoRows: "max-content",
-            justifyContent: "safe center",
-            alignContent: "safe center",
-          }}
+          className="flex min-h-0 flex-1 flex-col gap-3"
         >
-          {rows.map((row) => (
-            <div key={row[0].hwnd} role="row" style={{ display: "contents" }}>
-              {row.map((w) => (
-                <WindowTile
+          {/* The stage: this monitor's desktop, scaled down. */}
+          <div ref={stageRef} role="presentation" className="relative min-h-0 flex-1">
+            {place &&
+              spatial.map((w, i) => (
+                <SpatialTile
                   key={w.hwnd}
                   window={w}
                   shot={shots.get(w.hwnd) ?? null}
                   pending={pending.has(w.hwnd)}
                   selected={w.hwnd === activeHwnd}
+                  // Later in the list = further right on screen; the desktop's
+                  // own stacking is unknowable from here, so reading order
+                  // stands in. Hover and selection out-rank it either way.
+                  z={i + 1}
+                  {...place(w)}
                   onFocus={activate}
                   onHover={select}
                 />
               ))}
+          </div>
+
+          {/* Minimized windows have no place on the desktop, so they get the
+              macOS treatment: a row of small cards along the bottom, on every
+              monitor. */}
+          {minimized.length > 0 && (
+            <div
+              role="presentation"
+              className="flux-scroll flex shrink-0 justify-center gap-3 overflow-x-auto border-t border-white/10 pt-3"
+            >
+              {minimized.map((w) => (
+                <div key={w.hwnd} role="presentation" className="w-44 shrink-0">
+                  <WindowTile
+                    window={w}
+                    shot={shots.get(w.hwnd) ?? null}
+                    pending={pending.has(w.hwnd)}
+                    selected={w.hwnd === activeHwnd}
+                    onFocus={activate}
+                    onHover={select}
+                  />
+                </div>
+              ))}
             </div>
-          ))}
+          )}
         </div>
       )}
     </motion.div>
   );
 }
 
+interface SpatialTileProps {
+  window: ActiveApp;
+  /** A data URL, or null while it is still being captured or if it never will be. */
+  shot: string | null;
+  pending: boolean;
+  selected: boolean;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  z: number;
+  onFocus: (target: ActiveApp) => void;
+  onHover: (target: ActiveApp) => void;
+}
+
 /**
- * What the grid area says when it has nothing to draw.
+ * One window on the stage, at its window's own (scaled) size and place.
  *
- * It was one grey sentence in a flex column, which on a 4K screen is a line of
- * 14px text alone against the desktop showing straight through — indistinguishable
- * from the app having crashed, and a state a demo reaches by mistyping. A panel
- * makes it look like an answer rather than a failure, and the recovery is spelled
- * out in words because this view has no footer to document its Esc the way the
- * launcher does.
+ * The icon is not a loading state — a capture that never lands leaves the icon
+ * as the final answer, which is why the waiting state is a wash *over* it.
+ * The title is a chip that appears on hover and selection, macOS-style,
+ * because twenty always-on labels over a spatial layout is a map with every
+ * street name turned on. Memoized on primitive geometry so a thumbnail
+ * landing elsewhere re-renders only its own tile.
+ */
+const SpatialTile = memo(function SpatialTile({
+  window: w,
+  shot,
+  pending,
+  selected,
+  left,
+  top,
+  width,
+  height,
+  z,
+  onFocus,
+  onHover,
+}: SpatialTileProps) {
+  const { hoverTransition } = useMotion();
+
+  return (
+    <motion.button
+      type="button"
+      data-flux-surface=""
+      data-flux-tile={w.hwnd}
+      id={`flux-tile-${w.hwnd}`}
+      role="option"
+      aria-selected={selected}
+      tabIndex={selected ? 0 : -1}
+      whileHover={{ scale: 1.02 }}
+      transition={hoverTransition}
+      onClick={() => onFocus(w)}
+      onMouseEnter={() => onHover(w)}
+      title={w.title}
+      aria-label={`Switch to ${w.title}, ${exeName(w.exe)}`}
+      style={{ left, top, width, height, zIndex: selected ? 50 : z }}
+      className={`group absolute overflow-hidden rounded-lg border bg-black/40 shadow-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] hover:z-40 ${
+        selected
+          ? "border-[var(--accent)] ring-2 ring-[var(--accent)]"
+          : "border-white/15 hover:border-white/30"
+      }`}
+    >
+      {/* The icon is never swapped out, only covered — a capture that fails
+          after all has nothing to fall back *to*: it is already there. */}
+      <span className="absolute inset-0 flex items-center justify-center">
+        <AppIcon name={w.title} icon={w.icon} size={Math.min(48, Math.round(height / 3))} />
+      </span>
+
+      {!shot && pending && (
+        <motion.span
+          aria-hidden
+          className="absolute inset-0 bg-white/10"
+          initial={{ opacity: 0.25 }}
+          animate={{ opacity: [0.25, 0.6, 0.25] }}
+          transition={{ duration: 1.2, repeat: Infinity, ease: "easeInOut" }}
+        />
+      )}
+
+      {shot && (
+        // `object-cover`: the capture is this very window, so its aspect
+        // matches the tile's up to a rounding pixel and cover just swallows
+        // the seam a contain-fit would letterbox.
+        <motion.img
+          src={shot}
+          alt=""
+          draggable={false}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: 0.16, ease: "easeOut" }}
+          className="absolute inset-0 h-full w-full object-cover"
+        />
+      )}
+
+      {/* macOS's hover label: the name floats up only when asked for. */}
+      <span
+        className={`pointer-events-none absolute bottom-1.5 left-1/2 max-w-[92%] -translate-x-1/2 truncate rounded bg-black/70 px-2 py-0.5 text-[11px] text-[var(--text-secondary)] transition-opacity ${
+          selected ? "opacity-100" : "opacity-0 group-hover:opacity-100"
+        }`}
+      >
+        {w.title}
+      </span>
+    </motion.button>
+  );
+});
+
+/**
+ * What the stage says when it has nothing to draw.
  */
 function EmptyState({ query }: { query: string }) {
   const filtered = query.trim().length > 0;
@@ -576,27 +675,21 @@ function EmptyState({ query }: { query: string }) {
           {filtered && <path d="M9 13.5h6" />}
         </svg>
 
-        {/* Secondary heading, primary query: the emphasis used to be /80 against
-            plain white, which the opaque tiers have no equivalent of, so the
-            contrast between the two tiers carries it instead. */}
         <h3 className="text-sm font-medium text-[var(--text-secondary)]">
           {filtered ? (
             <>
               No window matches{" "}
-              {/* The word they typed, given back to them: the difference between
-                  "nothing matched" and "nothing matched *this*" is whether the
-                  user knows a filter is on at all. */}
               <span className="font-mono text-[var(--text-primary)]">{query.trim()}</span>
             </>
           ) : (
-            "Nothing is open yet"
+            "Nothing is open on this screen"
           )}
         </h3>
 
         <p className="mt-1.5 text-sm text-[var(--text-tertiary)]">
           {filtered
             ? "Press Esc to clear the filter and see every open window."
-            : "Mission Control shows every open window. Open something, or head back to the launcher."}
+            : "Mission Control shows each monitor its own windows. Open something here, or summon Flux on the other screen."}
         </p>
       </Card>
     </div>
