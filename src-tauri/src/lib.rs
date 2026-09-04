@@ -370,7 +370,6 @@ pub fn run() {
             toggles::toggles_diagnostics,
             windows_list::get_active_apps,
             windows_list::list_windows,
-            window_focus::focus_window,
             window_focus::switch_to_window,
             thumbs::capture_window,
             usage::get_usage,

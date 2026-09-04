@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from "react";
 
 import hide from "./hide";
 import { useNotify } from "./notify";
-import { launchApp, type ActiveApp, type AppEntry, type Workspace } from "./commands";
+import { launchApp, type AppEntry, type WindowInfo, type Workspace } from "./commands";
 
 /** "…\Code.lnk" → "code.lnk"; kept with its extension so exes compare exactly. */
 const filename = (path: string) => path.split(/[\\/]/).pop()?.toLowerCase() ?? "";
@@ -23,7 +23,7 @@ export const basename = (path: string) =>
  * loose for v1 — a stub exe or shared runtime will not match and gets
  * launched again, which Windows mostly answers by focusing the instance.
  */
-export function useWorkspaceLaunch(apps: AppEntry[], activeApps: ActiveApp[]) {
+export function useWorkspaceLaunch(apps: AppEntry[], activeApps: WindowInfo[]) {
   const notify = useNotify();
   const [launching, setLaunching] = useState(false);
   // The same flag as `launching`, read synchronously: state lands a render

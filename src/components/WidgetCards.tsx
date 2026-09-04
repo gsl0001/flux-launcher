@@ -3,7 +3,7 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 
 import AppIcon from "./AppIcon";
 import {
-  getActiveApps,
+  listWindows,
   getAudioState,
   getAppLogo,
   getMediaArt,
@@ -779,7 +779,7 @@ export function LaunchCard({
   useEffect(() => {
     let live = true;
     const read = () =>
-      getActiveApps().then(
+      listWindows().then(
         (list) => {
           if (!live) return;
           setRunning(list.map((app) => app.exe));
@@ -3486,7 +3486,7 @@ export function WorkspaceCard({
   useEffect(() => {
     let live = true;
     const read = () =>
-      getActiveApps().then(
+      listWindows().then(
         (list) => live && setRunning(list.map((app) => app.exe)),
         (e) => console.error("flux: widget running apps failed", e),
       );

@@ -161,6 +161,15 @@ function Reticle({ box, arm, transition }: { box: Box; arm: number; transition: 
   );
 }
 
+/**
+ * SI-28's fallback: re-run a window's own executable, with no arguments.
+ *
+ * `runProgram` takes an argv array because a user's `/command` carries one;
+ * "launch another copy of this" carries none, and spelling that out here keeps
+ * the empty array out of the source's own signature.
+ */
+const runNewInstance = (path: string) => runProgram(path, []);
+
 /** The real bridge, gathered once. `runCommand` takes its effects as
  *  parameters so a test can hand it fakes; this is what the app hands it. */
 const COMMAND_EFFECTS: Omit<CommandEffects, "openSettings"> = {
@@ -286,6 +295,7 @@ export function SearchBar({
         expandedGroups,
         launchApp,
         openPath,
+        runProgram: runNewInstance,
         keepCommsDevice,
       }),
       ...(extraSources ?? []),

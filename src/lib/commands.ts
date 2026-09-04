@@ -201,6 +201,11 @@ export interface WindowInfo {
    *  matches `currentMonitor()`'s `position`, which is how the overlay keeps
    *  each screen to its own windows. */
   monitor: [number, number, number, number];
+  /** The visible frame intersects no attached monitor (SI-32) — the
+   *  multi-monitor wake scramble. Computed in Rust against the real screen set,
+   *  because `monitor` above names the *nearest* screen and so can never say
+   *  "on none of them". Never true of a minimized window. */
+  off_screen: boolean;
   minimized: boolean;
   maximized: boolean;
   /** DWM says it is not on screen. On the current desktop that is a suspended
@@ -226,15 +231,6 @@ export interface WindowInfo {
   identity_key: string;
   icon: string | null;
 }
-
-/**
- * The pre-WS-1 name. Kept as an alias for the consumers that only ever wanted
- * a handle, a title and a rect — the active-apps strip and the widget layer —
- * so WS-1 is one type change rather than a sweep through every one of them.
- *
- * @deprecated Use `WindowInfo`.
- */
-export type ActiveApp = WindowInfo;
 
 /**
  * What a switch did (WS-8).
@@ -473,10 +469,14 @@ export const toggleMicMute = () => invoke<boolean>("toggle_mic_mute");
 
 // Windows ------------------------------------------------------------------
 
+/**
+ * The store's current view (WS-21, SI-6).
+ *
+ * Answered from the map the store maintains rather than by enumerating, so a
+ * keystroke never pays for an `EnumWindows` pass — see `window_store.rs`, whose
+ * measurement is why the store holds a map at all.
+ */
 export const listWindows = () => invoke<WindowInfo[]>("list_windows");
-
-/** @deprecated The pre-WS-1 name for `listWindows`, kept for one release. */
-export const getActiveApps = listWindows;
 
 /**
  * The event the window store emits when its list changed (WS-21, SI-6).
@@ -498,9 +498,6 @@ export const WINDOWS_CHANGED_EVENT = "flux:windows-changed";
 export const switchToWindow = (hwnd: number, identityKey?: string) =>
   invoke<WindowSwitchOutcome>("switch_to_window", { hwnd, identityKey: identityKey ?? null });
 
-/** The pre-WS-5 name, which discards the outcome. Rejects when the handle no
- *  longer belongs to a live window. */
-export const focusWindow = (hwnd: number) => invoke<void>("focus_window", { hwnd });
 
 /**
  * A window as a `data:image/jpeg;base64,…` URL, or null when there is no usable

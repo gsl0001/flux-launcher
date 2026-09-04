@@ -80,7 +80,12 @@ pub struct WindowInfo {
     pub class_name: String,
     /// Stable id of the monitor holding the window — the device path from
     /// QueryDisplayConfig, not an HMONITOR (which is not stable across
-    /// topology changes).
+    /// topology changes). **Interim (2026-09-04):** the shipped build carries
+    /// the display *device name* (`\.\DISPLAY2`) from `GetMonitorInfoExW`
+    /// instead. That is stable within a session and is enough for SI-32's
+    /// `Display 2` badge; it renames itself when monitors are added or
+    /// reordered, so it is **not** enough for WS-42's fingerprint, which is the
+    /// task that widens it. `TODO(WS-42)` sits at `monitor_facts`.
     pub monitor_id: String,
     /// Visible frame (DWMWA_EXTENDED_FRAME_BOUNDS), x/y/w/h, virtual-desktop
     /// physical pixels. Meaningless while `minimized`.
@@ -129,12 +134,25 @@ window on a desk with a UWP app, an Electron app, a maximized window and a
 minimized window open; no field is a placeholder default except `icon`,
 `aumid`, `desktop_id` and `on_current_desktop`.
 
-**WS-2.** `last_focused_at` and `z_order` are maintained by the window store
-(WS-21), not recomputed per call. Two consecutive `list_windows` calls with no
-desktop activity between them return identical `last_focused_at` values.
-*Acceptance:* an integration test focuses window A, waits 200 ms, focuses B,
-then asserts `B.last_focused_at > A.last_focused_at > 0` and that a third call
-with no activity changes neither.
+**WS-2.** `last_focused_at` is maintained by the window store (WS-21), not
+recomputed per call: it is the one field a fresh enumeration cannot produce, and
+deriving it per call is precisely how it comes to mean "when we last looked".
+
+`z_order` is **derived**, not maintained: the store keeps its map in z-order —
+seeded by each `EnumWindows` sweep, and reordered by `EVENT_SYSTEM_FOREGROUND`,
+which moves a window to the front — and stamps `z_order` from a window's
+position at snapshot time. Storing it on each entry would mean rewriting every
+entry on every foreground change to keep a number that is already implied by the
+order, and the two would then be free to disagree. *(Amended 2026-09-04: the
+original text said both fields were "maintained by the store"; only the ledger
+is.)*
+
+Two consecutive `list_windows` calls with no desktop activity between them
+return identical `last_focused_at` values.
+*Acceptance:* a test focuses window A, waits 200 ms, focuses B, then asserts
+`B.last_focused_at > A.last_focused_at > 0` and that a third call with no
+activity changes neither — `two_reads_with_no_activity_return_identical_timestamps`
+in `window_store.rs`, against the store's own clock rather than a real one.
 
 ---
 
@@ -235,6 +253,13 @@ pub enum SwitchOutcome {
     /// The chain ran out. The window still exists and is probably flashing in
     /// the taskbar; the user needs to be told that, not left guessing.
     Refused { reason: RefusedReason },
+    /// WS-6's 450 ms ceiling was reached with the chain still walking. Distinct
+    /// from `Refused` because nothing was ruled out — the switch may yet
+    /// happen — and the message says so rather than blaming the window.
+    /// *(Added 2026-09-04: WS-6 already required the chain to "abort and report
+    /// at that ceiling", and reporting it as a `Refused { Unknown }` said
+    /// something the chain had not established.)*
+    TimedOut { steps: u8 },
 }
 pub enum RefusedReason {
     /// An elevated or protected process, detected via `restricted`.
@@ -281,7 +306,7 @@ be worse than showing it and occasionally saying so.
 
 | Method | Used for |
 | --- | --- |
-| `IsWindowOnCurrentVirtualDesktop` | `on_current_desktop`, which drives a "Desktop 2" style badge on the result row and a ranking demotion in 02 |
+| `IsWindowOnCurrentVirtualDesktop` | `on_current_desktop`, which drives a badge on the result row and a ranking demotion in 02. The badge reads **"Another desktop"**, not "Desktop 2": `GetWindowDesktopId` is an opaque GUID that Flux never interprets or orders, so there is no honest way to *number* a desktop without the undocumented `IVirtualDesktopManagerInternal` this section permanently refuses. *(Wording fixed 2026-09-04.)* |
 | `GetWindowDesktopId` | `desktop_id`, used only to group windows that share a desktop |
 | `MoveWindowToDesktop` | **Not used.** It is documented to work only on windows owned by the calling process, so it cannot move a user's windows |
 
@@ -396,8 +421,27 @@ completes in < 25 ms at p99.
 **WS-21.** Flux maintains a **window store** in Rust: an ordered map from `hwnd`
 to `WindowInfo`, kept current by `SetWinEventHook` and re-checked by a slow
 sweep. The 1 Hz poll in `useVisiblePoll` is removed as the source of truth; the
-frontend subscribes to a `flux:windows-changed` event and calls `list_windows`
-when it fires.
+frontend subscribes to a `flux:windows-changed` event, whose payload is the new
+list, and `list_windows` is answered from the store rather than by enumerating —
+which is what makes SI-6's "no enumeration performed after the keystroke" true.
+
+> **The map is load-bearing, and it was measured** (2026-09-04). A cheaper
+> design — mark a dirty bit on any event, re-enumerate on the next 100 ms
+> boundary — was built first and rejected on evidence. A full `EnumWindows` pass
+> with its DWM round-trips costs a **mean of 10.5–11.9 ms** on the reference
+> desk, so the ten passes a second a window drag buys are **10.5–11.9 % of one
+> core**, against WS-22's 2 % budget. Applying one event to one window is a
+> single `window_for` call: **0.072 ms mean, 0.15 ms worst, 0.07 % of one core**
+> for the same drag. The numbers are reproduced by
+> `window_store::tests::measures_what_a_five_second_drag_costs`, which is
+> `#[ignore]` because they are a property of the machine.
+>
+> Order *is* z-order: the sweep seeds it from `EnumWindows` and
+> `EVENT_SYSTEM_FOREGROUND` moves a window to the front of it (see WS-2).
+> The hook callback posts `(event, hwnd)` to a bounded queue and returns —
+> reading a window inside it would put a DWM round-trip on a foreign
+> application's message pump, which PA-19 forbids. A full queue **drops**, never
+> waits, and the sweep below is the documented backstop for exactly that.
 
 Hooks registered (all `WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS`, one
 hook per contiguous event range, installed on a dedicated thread that runs its
@@ -418,14 +462,25 @@ Every handler filters on `idObject == OBJID_WINDOW && idChild == CHILDID_SELF`
 before doing anything; without that, a single scrolling list view floods the
 callback thousands of times a second.
 
-**WS-22.** Store mutations set a dirty flag; `flux:windows-changed` is emitted at
-most once per **100 ms**, and is not emitted at all while the overlay is hidden
-and no widget is subscribed. `EVENT_OBJECT_LOCATIONCHANGE` additionally
-coalesces per-hwnd on a 100 ms trailing timer, so dragging a window produces
-roughly ten store writes a second, not several hundred.
+**WS-22.** `flux:windows-changed` is emitted at most once per **100 ms**, and is
+not emitted at all while no Flux window is on screen — the overlay *or* a
+desktop widget, both of which subscribe to it and draw the same list.
+`EVENT_OBJECT_LOCATIONCHANGE` additionally coalesces per-hwnd on a 100 ms timer,
+so dragging a window produces roughly ten store writes a second, not several
+hundred. The timer is an interval per window rather than a quiet period after
+the drag ends: a window being dragged is one whose rect a subscriber does want
+to follow, and a trailing-edge timer would show nothing until the user let go.
+
+**Each event updates the one window it names.** A store mutation is a
+`window_for(hwnd)` read, not a re-enumeration — see WS-21's measurement.
+
 *Acceptance:* dragging a window continuously for 5 s with the overlay open
 produces ≤ 60 `flux:windows-changed` emissions and keeps Flux's CPU under 2 % of
-one core on the reference machine.
+one core on the reference machine. Both halves are met and measured:
+`five_seconds_of_dragging_stays_under_the_budget` pins the emission count at 50
+against a 60 ceiling, and `measures_what_a_five_second_drag_costs` reports
+**0.072 ms mean / 0.15 ms worst per update, 0.07 % of one core** over the same
+5 s.
 
 **WS-23.** A **reconciliation sweep** runs every 5 s while the overlay is
 visible and every 60 s while it is hidden: a full `EnumWindows` pass that adds
