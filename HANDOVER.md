@@ -53,7 +53,11 @@ fixer a441727 running.
 T15 spec review → rulings dd5c4c2 (SI-84 budgets STAND; root cause: toResult on
 every corpus item; 10 items incl. gate fails open); fixer a930157 running.
 T16 spec review → 4 code items + 8 amendments (A–H) MERGED (ebad40e via
-c5925df + 07a8ff0) → SPEC-COMPLIANT; quality review running (ab59186).
+c5925df + 07a8ff0) → SPEC-COMPLIANT; quality review → 12 items (Critical:
+`openTerminalAt` builds a cmd line so a folder named `x&calc` runs calc;
+openWith/reveal via console shims; focus trap enters display:none; widget
+timers shared; doc-writing tests) → fixer a6c0984 running (Rust shellverbs.rs
+with current_dir / ShellExecuteEx / SHOpenFolderAndSelectItems).
 T17 spec review → 9 code items + 4 owner rulings (01 PA-48/PA-62, 03 WS-57/
 WS-58) → fixer a437c16 running (also applies those rulings; its PR-4/PR-9 notes
 for 05 come to me).
