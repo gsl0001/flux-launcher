@@ -33,12 +33,12 @@ git worktree; the controller merges them. Waves are sequential.
 
 | Task | Requirements | Depends on |
 | --- | --- | --- |
-| T3 Window model, focus chain, switch-don't-launch | WS-1…WS-28, SI-20…SI-35 | T2 |
+| T3 Window model, focus chain, switch-don't-launch | WS-1…WS-23, WS-26 (result-list capture), SI-5…SI-10, SI-20…SI-35, SI-75 hook | T2 |
 | T6 Clipboard mode UI + paste | CL-15…CL-24 (incl. `//` prefix + hotkey), FR-1…FR-5 | T2, T3, T5 |
 | T7 Snippets | SN-1…SN-18 | T2, T3 |
 | T8 Quick Look | QL-1…QL-14, KB-9 | T2 |
 | T10 Instrumentation, logging, CSP, config schema | PA-28…PA-32, PA-40, PA-46, PA-53, clipboard flush-on-exit | T2 |
-| T11 Settings IA + onboarding | ST-*, OB-* (Horizon-1 rows only) | all above |
+| T11 Settings IA + onboarding | ST-*, OB-* (Horizon-1 rows only), the "Live window previews" toggle (PA-24 / 05 §4.3), hotkey registration for clipboard + audio cycle (KB-1) | all above |
 | T12 README, known issues, final review | QA-40, RL-1 | all above |
 
 ## Definition of done per task
