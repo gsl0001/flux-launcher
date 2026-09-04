@@ -37,6 +37,8 @@ jobs:
       - name: Typecheck
         run: npx tsc --noEmit
 
+      - name: Build the frontend (the bundle-size tests read dist/)
+        run: npm run build
       - name: Frontend tests
         run: npx vitest run
 
@@ -50,6 +52,52 @@ jobs:
       - name: Rust tests
         run: cargo test --locked
         working-directory: src-tauri
+
+      # SN-5's hook-procedure discipline, as a build step rather than a code
+      # review habit.
+      #
+      # The procedure runs on every keystroke on the desktop with a p99 budget
+      # of 0.05 ms, and Windows silently *removes* a hook that overruns
+      # `LowLevelHooksTimeout` — so a regression here does not look like lag,
+      # it looks like the feature quietly not working. None of the words below
+      # can appear between the two markers in `keyhook.rs`: they are the ones
+      # that mean an allocation, a lock, a COM call or a log.
+      - name: Hook procedure discipline (SN-5)
+        shell: bash
+        run: |
+          file=src-tauri/src/keyhook.rs
+          region=$(awk '/BEGIN HOOK PROC — CI-GREPPED REGION/,/END HOOK PROC — CI-GREPPED REGION/' "$file")
+          if [ -z "$region" ]; then
+            echo "::error file=$file::the hook-procedure markers are missing;"\
+          " SN-5's CI check cannot run and must not be silently skipped."
+            exit 1
+          fi
+          # `-w` so `Vec` does not match `Vector` and `lock` does not match
+          # `block`; the point is the identifier, not the substring.
+          if echo "$region" | grep -nwE 'Vec|String|Box|Mutex|lock|RwLock|format!|println!|eprintln!|dbg!|to_string|CoCreateInstance|ToUnicodeEx|invoke'; then
+            echo "::error file=$file::SN-5 — the WH_KEYBOARD_LL procedure must"\
+          " allocate nothing, take no lock, call no COM and log nothing."\
+          " Move the work to the worker thread."
+            exit 1
+          fi
+
+      # PA-19's acceptance, verbatim: the four API names that are
+      # indistinguishable from malware to a heuristic, each of which must be
+      # accompanied by an approved `// av-exempt:` justification. Today the only
+      # hit is section 04's snippet hook (SN-5), which PA-19 sanctions by name.
+      - name: Behavioural justification (PA-19)
+        shell: bash
+        run: |
+          status=0
+          for api in SetWindowsHookEx CreateRemoteThread WriteProcessMemory VirtualAllocEx; do
+            for hit in $(grep -rlE "\b$api" src-tauri/src || true); do
+              if ! grep -q 'av-exempt:' "$hit"; then
+                echo "::error file=$hit::$api needs an approved \`// av-exempt:\` justification (PA-19)."
+                status=1
+              fi
+            done
+          done
+          exit $status
 
       # SI-39's drift guard, and the only thing that can actually be it.
       #

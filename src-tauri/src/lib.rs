@@ -4,9 +4,14 @@ mod audio_devices;
 mod clipboard;
 mod clipboard_store;
 mod config;
+mod expand;
+mod inject;
+mod keyhook;
 mod packaged;
+mod preview;
 mod recent;
 mod settings_index;
+mod snippets;
 mod gpu;
 mod media;
 mod notes;
@@ -239,6 +244,21 @@ fn set_current_view(view: String) {
     remember_view(&view);
 }
 
+/// The foreground window right now, as a raw HWND — FR-1's one fact.
+///
+/// Zero when there is none or when this is not Windows, which
+/// `inject::record_prior` treats as "nothing recorded".
+#[cfg(windows)]
+fn prior_foreground_hwnd() -> isize {
+    // SAFETY: no arguments, and a null return is handled as "no window".
+    unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow().0 as isize }
+}
+
+#[cfg(not(windows))]
+fn prior_foreground_hwnd() -> isize {
+    0
+}
+
 pub(crate) fn request_view<R: tauri::Runtime>(app: &tauri::AppHandle<R>, view: &str) {
     remember_view(view);
     let Some(window) = app.get_webview_window("main") else {
@@ -250,6 +270,14 @@ pub(crate) fn request_view<R: tauri::Runtime>(app: &tauri::AppHandle<R>, view: &
         tracing::warn!("flux: open-view emit failed: {e}");
     }
     if !window.is_visible().unwrap_or(false) {
+        // FR-1: the foreground window is recorded *before* the overlay takes
+        // it, because after `show_overlay` the answer is Flux.
+        //
+        // Section 03's window store keeps a per-hwnd MRU ledger (WS-2), which
+        // answers "which window was recently in front" and not FR-1's "which
+        // window was in front when *this* showing began" — so this record is
+        // its own, and it is one word rather than a second store.
+        inject::record_prior(prior_foreground_hwnd());
         show_overlay(&window);
     }
 }
@@ -413,7 +441,6 @@ pub fn run() {
             toggles::toggles_diagnostics,
             windows_list::get_active_apps,
             windows_list::list_windows,
-            window_focus::focus_window,
             window_focus::switch_to_window,
             thumbs::capture_window,
             usage::get_usage,
@@ -444,6 +471,17 @@ pub fn run() {
             clipboard::clipboard_set_exclusions,
             clipboard::clipboard_set_retention,
             clipboard::clipboard_status,
+            preview::preview_file,
+            snippets::snippets_list,
+            snippets::snippets_get,
+            snippets::snippets_upsert,
+            snippets::snippets_delete,
+            snippets::snippets_import,
+            snippets::snippets_export,
+            expand::snippets_expand,
+            expand::snippets_copy,
+            expand::snippets_terminal_preset,
+            expand::snippets_take_notice,
             settings_index::get_settings_index,
             settings_index::open_setting,
             perf::perf_epoch,
@@ -547,6 +585,12 @@ pub fn run() {
             if let Err(e) = clipboard::start(app.handle()) {
                 tracing::warn!("flux: could not start the clipboard history: {e}");
             }
+
+            // SN-8: the snippet set is loaded either way — the overlay path is
+            // a complete feature on its own — and the hook is installed only if
+            // the user turned expansion on and there is a trigger to find.
+            keyhook::set_expand_enabled(cfg.snippets_expand_enabled);
+            keyhook::refresh(app.handle());
 
             let open = MenuItem::with_id(app, "open", "Open", true, None::<&str>)?;
             let settings = MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?;

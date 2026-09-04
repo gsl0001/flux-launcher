@@ -1871,6 +1871,84 @@ pub fn clipboard_write(id: String, plain_text: Option<bool>) -> Result<(), Strin
     Ok(())
 }
 
+// ---------------------------------------------------------------------------
+// What the snippet path borrows (section 04, SN-3 and SN-12)
+// ---------------------------------------------------------------------------
+
+/// The clipboard's current text, for SN-3's `{clipboard}`.
+///
+/// Reads `CF_UNICODETEXT` and nothing else, and never touches the store: this
+/// is a read of the live clipboard, not of the history, and it works with
+/// capture turned off (CL-9) because a `{clipboard}` placeholder is not a
+/// history feature.
+#[cfg(windows)]
+pub fn current_text() -> Option<String> {
+    let mut facade = win::facade_for(listener().hwnd());
+    facade.open().ok()?;
+    let bytes = facade.payload(CF_UNICODETEXT);
+    facade.close();
+    let text = decode_utf16z(&bytes.ok()?);
+    (!text.is_empty()).then_some(text)
+}
+
+/// SN-12's save half: everything storable that is on the clipboard now, so the
+/// long-body paste can put it back.
+///
+/// ponytail: `CF_UNICODETEXT` only, where §2's enumerate-then-fetch saves all
+/// five classes. Restoring a DIB and an HDROP through `GlobalAlloc` is code
+/// that already exists in `capture_with`, and pointing it at a restore is a
+/// refactor of the capture path that is not this task's; text is the class a
+/// snippet expansion realistically interrupts. What is **not** compromised is
+/// the safety property: a clipboard holding something this cannot save reports
+/// so through [`can_save_for_restore`], and SN-12 then downgrades to typing
+/// rather than destroying it.
+#[cfg(windows)]
+pub fn save_for_restore() -> Option<Vec<u8>> {
+    let mut facade = win::facade_for(listener().hwnd());
+    facade.open().ok()?;
+    let bytes = facade.payload(CF_UNICODETEXT).ok();
+    facade.close();
+    bytes
+}
+
+/// Whether the clipboard's contents can be put back afterwards (SN-12).
+///
+/// An empty clipboard counts as saveable — there is nothing to lose — and so
+/// does a text one. Anything else does not, and the caller types instead.
+#[cfg(windows)]
+pub fn can_save_for_restore() -> bool {
+    let mut facade = win::facade_for(listener().hwnd());
+    if facade.open().is_err() {
+        return false;
+    }
+    let formats = facade.formats();
+    facade.close();
+    formats.is_empty() || formats.contains(&CF_UNICODETEXT)
+}
+
+/// Puts text on the clipboard as **Flux's own write** (CL-6).
+///
+/// The same self-sequence claim `clipboard_write` makes, which is why an
+/// expansion never lands in the history: the listener sees the update, matches
+/// the number it was told to expect, and drops it.
+#[cfg(windows)]
+pub fn write_text_as_self(text: &str) -> Result<(), String> {
+    write_to_clipboard(&[(CF_UNICODETEXT, encode_utf16z(text))])
+}
+
+/// The restore half of SN-12, also claimed as Flux's own.
+#[cfg(windows)]
+pub fn restore_as_self(saved: Vec<u8>) -> Result<(), String> {
+    write_to_clipboard(&[(CF_UNICODETEXT, saved)])
+}
+
+/// `GetClipboardSequenceNumber`, for SN-12's "wait until the paste is
+/// observed".
+#[cfg(windows)]
+pub fn sequence() -> u32 {
+    win::sequence_number()
+}
+
 fn registered_ids() -> Result<FormatIds, String> {
     let cached = IDS.lock().unwrap_or_else(|e| e.into_inner());
     cached.ok_or_else(|| "the clipboard formats are not registered yet".to_string())

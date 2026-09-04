@@ -7,7 +7,8 @@ use windows::Win32::Graphics::Dwm::{
     DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS,
 };
 use windows::Win32::Graphics::Gdi::{
-    GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITORINFOEXW, MONITOR_DEFAULTTONEAREST,
+    EnumDisplayMonitors, GetMonitorInfoW, MonitorFromWindow, HDC, HMONITOR, MONITORINFO,
+    MONITORINFOEXW, MONITOR_DEFAULTTONEAREST,
 };
 use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
 use windows::Win32::System::Threading::{
@@ -51,8 +52,11 @@ pub struct WindowInfo {
     /// Win32 class name. Cheap, stable across a window's life, and the only
     /// thing that distinguishes a Terminal window from its find dialog.
     pub class_name: String,
-    /// Stable id of the monitor holding the window — the display device name
-    /// rather than an HMONITOR, which is not stable across topology changes.
+    /// Stable id of the monitor holding the window. WS-1 specifies the device
+    /// path from `QueryDisplayConfig`; this interim carries the display device
+    /// name (`\\.\DISPLAY2`), which is stable enough for SI-32's badge and is
+    /// *not* stable enough for WS-42's topology fingerprint — see the
+    /// `TODO(WS-42)` at `monitor_facts`, which is where the widening lands.
     pub monitor_id: String,
     /// Visible frame (DWMWA_EXTENDED_FRAME_BOUNDS), x/y/w/h, virtual-desktop
     /// physical pixels. Meaningless while `minimized`.
@@ -64,6 +68,11 @@ pub struct WindowInfo {
     /// The full rect of the monitor holding the window, same space and shape as
     /// `rect` — the active-apps strip lays tiles out against it.
     pub monitor: [i32; 4],
+    /// The visible frame intersects no attached monitor (SI-32): the
+    /// multi-monitor wake scramble, where a window is stranded outside the
+    /// virtual desktop. Never true of a minimized window, which Windows parks
+    /// off-screen by design.
+    pub off_screen: bool,
     pub minimized: bool,
     pub maximized: bool,
     /// DWM says it is not on screen: a suspended UWP app, or a window on
@@ -407,7 +416,15 @@ fn positioned_rect(hwnd: HWND) -> [i32; 4] {
 
 /// The full rect of the monitor nearest the window — nearest rather than
 /// intersecting, so a window straddling two screens still belongs somewhere —
-/// and that monitor's stable device name.
+/// and that monitor's device name.
+///
+// TODO(WS-42): `monitor_id` is specified as the device path from
+// `QueryDisplayConfig` / `DisplayConfigGetDeviceInfo(GET_TARGET_NAME)`, which
+// is what survives a dock/undock and what the topology fingerprint hashes.
+// `szDevice` here is `\\.\DISPLAY2` — an *index* into the current arrangement,
+// so it is stable within a session and renames itself when monitors are added
+// or reordered. Good enough for SI-32's badge, not good enough for a saved
+// layout, and the layouts task is where the widening belongs.
 fn monitor_facts(hwnd: HWND) -> ([i32; 4], String) {
     let mut info = MONITORINFOEXW {
         monitorInfo: MONITORINFO {
@@ -437,6 +454,86 @@ fn monitor_facts(hwnd: HWND) -> ([i32; 4], String) {
     )
 }
 
+/// Every attached monitor's full rect, in virtual-desktop physical pixels.
+///
+/// SI-32 needs the *set* rather than the nearest one: `MonitorFromWindow` with
+/// `MONITOR_DEFAULTTONEAREST` always names a live monitor, so it can never say
+/// "this window is on none of them", which is exactly what the wake scramble
+/// produces and exactly what the `Off-screen` badge is for.
+pub fn monitor_rects() -> Vec<[i32; 4]> {
+    let mut out: Vec<[i32; 4]> = Vec::new();
+    // SAFETY: the callback only writes to `out`, which outlives this call, and
+    // `EnumDisplayMonitors` is synchronous.
+    unsafe {
+        let _ = EnumDisplayMonitors(
+            None,
+            None,
+            Some(push_monitor),
+            LPARAM((&raw mut out) as isize),
+        );
+    }
+    out
+}
+
+unsafe extern "system" fn push_monitor(
+    monitor: HMONITOR,
+    _dc: HDC,
+    _clip: *mut RECT,
+    lparam: LPARAM,
+) -> BOOL {
+    // SAFETY: `lparam` is the pointer `monitor_rects` passed in.
+    let out = unsafe { &mut *(lparam.0 as *mut Vec<[i32; 4]>) };
+    let mut info = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: writes only to our struct; a monitor detached mid-enumeration
+    // reports false rather than faulting.
+    if unsafe { GetMonitorInfoW(monitor, &mut info) }.as_bool() {
+        let r = info.rcMonitor;
+        out.push([r.left, r.top, r.right - r.left, r.bottom - r.top]);
+    }
+    BOOL(1)
+}
+
+/// Whether `rect` (x, y, w, h) overlaps any of `screens` by at least one pixel.
+///
+/// Pure, so SI-32's badge is testable against a fixture arrangement rather than
+/// against whatever monitors the test machine has. A zero-area rect overlaps
+/// nothing, which is the right answer: it is not on a screen.
+pub fn intersects_any(rect: [i32; 4], screens: &[[i32; 4]]) -> bool {
+    let [x, y, w, h] = rect;
+    if w <= 0 || h <= 0 {
+        return false;
+    }
+    screens.iter().any(|&[mx, my, mw, mh]| {
+        x < mx + mw && mx < x + w && y < my + mh && my < y + h
+    })
+}
+
+/// WS-17's fallback chain for a UWP frame whose `CoreWindow` child is gone.
+///
+/// A suspended Store app leaves its frame window behind with no child to take a
+/// pid from, and the frame's own pid is ApplicationFrameHost.exe — which is how
+/// every UWP row ends up called "Application Frame Host". In order: what the
+/// store last saw this frame's content be, then a name derived from the AUMID.
+///
+/// The AUMID form is `PackageFamilyName!ApplicationId`, e.g.
+/// `Microsoft.WindowsCalculator_8wekyb3d8bbwe!App`; the readable part is the
+/// family name's last dotted segment with the publisher hash dropped. It is a
+/// name, not a path — there is no image path to be had for a suspended app
+/// without a package-manifest lookup — so it is returned as a bare base name
+/// that `exe_base_name` passes through unchanged.
+pub fn uwp_fallback_exe(remembered: Option<String>, aumid: Option<&str>) -> Option<String> {
+    if let Some(exe) = remembered.filter(|e| !e.is_empty()) {
+        return Some(exe);
+    }
+    let family = aumid?.split('!').next()?;
+    let name = family.split('_').next().unwrap_or(family);
+    let leaf = name.rsplit('.').next().unwrap_or(name);
+    (!leaf.is_empty()).then(|| leaf.to_string())
+}
+
 /// EnumWindows hands each top-level window to this; `lparam` is the `Vec` below.
 unsafe extern "system" fn push_hwnd(hwnd: HWND, lparam: LPARAM) -> BOOL {
     // SAFETY: `lparam` is the pointer `enumerate_hwnds` passed in, and EnumWindows
@@ -464,32 +561,77 @@ pub fn active_windows() -> Result<Vec<WindowInfo>, String> {
     // from "this window has no AUMID and is on this desktop": the enumeration
     // would still succeed and quietly lose two fields.
     let _com = crate::actions::ComGuard::new();
+    // SI-32: the real screen set, read once per pass rather than per window.
+    let screens = monitor_rects();
+    let mut out: Vec<WindowInfo> = enumerate_hwnds()?
+        .into_iter()
+        .filter_map(|hwnd| window_for(hwnd, &screens))
+        .collect();
+    // WS-2 / SI-5: `EnumWindows` order is z-order, so the index is the rank.
+    for (i, entry) in out.iter_mut().enumerate() {
+        entry.z_order = i as u32;
+    }
+    Ok(out)
+}
+
+/// One window, read the same way a full pass reads it (WS-21).
+///
+/// The store's per-event path calls this for the single hwnd an event named,
+/// which is the whole reason the store exists: a full `EnumWindows` pass costs
+/// ~10 ms on a working desktop, and paying that ten times a second for a window
+/// drag is five times WS-22's CPU budget. `z_order` and `last_focused_at` are
+/// left at zero — those are the store's, not a reading's.
+///
+/// `None` when the window does not survive the WS-14–WS-20 filter, which is
+/// also the answer for a window that has just been destroyed.
+pub fn window_for(hwnd: isize, screens: &[[i32; 4]]) -> Option<WindowInfo> {
     let self_pid = std::process::id();
-    let mut out = Vec::new();
-    for hwnd in enumerate_hwnds()? {
-        let handle = HWND(hwnd as *mut c_void);
+    let handle = HWND(hwnd as *mut c_void);
+    {
         let facts = window_facts(handle);
         if !keep_window(&facts, self_pid) {
-            continue;
+            return None;
         }
 
-        // WS-17: a UWP frame's content belongs to the app, not the host.
-        let content_pid = if facts.class_name == UWP_FRAME_CLASS {
-            uwp_content_pid(handle).unwrap_or(facts.pid)
-        } else {
-            facts.pid
-        };
-        let exe = exe_path(content_pid);
-        // SI-34: an unreadable image path is elevated or protected, and the
-        // window is kept rather than dropped.
-        let restricted = exe.is_none();
-        let exe = exe.unwrap_or_default();
         let aumid = window_aumid(handle);
+        let uwp = facts.class_name == UWP_FRAME_CLASS;
+        // WS-17: a UWP frame's content belongs to the app, not the host, and a
+        // *suspended* app has no CoreWindow child to ask.
+        let content_pid = if uwp {
+            uwp_content_pid(handle)
+        } else {
+            Some(facts.pid)
+        };
+        let live_exe = content_pid.and_then(exe_path);
+        // SI-34: an unreadable image path is elevated or protected, and the
+        // window is kept rather than dropped. A UWP frame whose child is simply
+        // gone is not restricted — it is suspended, and WS-17's fallback chain
+        // is what answers for it.
+        let restricted = live_exe.is_none() && content_pid.is_some();
+        let exe = live_exe.clone().or_else(|| {
+            if uwp {
+                uwp_fallback_exe(crate::window_store::recall_exe(hwnd), aumid.as_deref())
+            } else {
+                None
+            }
+        });
+        let exe = exe.unwrap_or_default();
+        // The memory the fallback above reads, written only from a live answer
+        // so a fallback can never become its own source of truth.
+        if uwp {
+            if let Some(live) = &live_exe {
+                crate::window_store::remember_exe(hwnd, live);
+            }
+        }
         let (monitor, monitor_id) = monitor_facts(handle);
+        let rect = frame_rect(handle);
 
-        out.push(WindowInfo {
+        Some(WindowInfo {
             hwnd,
-            pid: content_pid,
+            // The frame's own pid when the content's could not be had: it is
+            // the only live handle there is, and `restricted`/`exe` already say
+            // the content is somewhere else (WS-17).
+            pid: content_pid.unwrap_or(facts.pid),
             exe_name: exe_base_name(&exe),
             identity_key: identity_key(aumid.as_deref(), &exe, &facts.class_name),
             exe,
@@ -497,9 +639,16 @@ pub fn active_windows() -> Result<Vec<WindowInfo>, String> {
             title: facts.title,
             class_name: facts.class_name,
             monitor_id,
-            rect: frame_rect(handle),
+            rect,
             window_rect: positioned_rect(handle),
             monitor,
+            // SI-32: measured against the real screen set. `monitor` cannot
+            // answer this — `MONITOR_DEFAULTTONEAREST` always names a live
+            // monitor, so a window stranded off the virtual desktop by a wake
+            // scramble is reported as being on the nearest screen it is not on.
+            // SAFETY note none needed: pure arithmetic over rects read above.
+            off_screen: !unsafe { IsIconic(handle) }.as_bool()
+                && !intersects_any(rect, screens),
             // SAFETY: `handle` survived the filter above, so it was live a moment
             // ago; a window closed since reports false rather than faulting.
             minimized: unsafe { IsIconic(handle) }.as_bool(),
@@ -513,33 +662,41 @@ pub fn active_windows() -> Result<Vec<WindowInfo>, String> {
             last_focused_at: 0,
             z_order: 0,
             icon: None,
-        });
+        })
     }
-    // WS-2 / SI-5: `EnumWindows` order is z-order, so the index is the rank.
-    for (i, entry) in out.iter_mut().enumerate() {
-        entry.z_order = i as u32;
-    }
-    Ok(out)
 }
 
-/// The enumeration plus icons, which is what the frontend asks for.
+/// The icon a row draws, filled in once per window rather than per emission:
+/// `cache_icon` touches the disk, and the store emits ten times a second while
+/// a window is being dragged.
+pub fn fill_icon(entry: &mut WindowInfo, app: &AppHandle) {
+    if entry.exe.is_empty() || entry.icon.is_some() {
+        return;
+    }
+    let Ok(dir) = app.path().app_data_dir() else {
+        return;
+    };
+    // Shared with the app index, so the second window of a program hits the PNG
+    // the first one already extracted.
+    entry.icon = crate::apps::cache_icon(&entry.exe, &dir.join("icons"));
+}
+
+/// A full sweep with icons — the reconciliation pass (WS-23) and the answer for
+/// a `list_windows` that arrives before the store has been populated.
 pub fn list_windows_for(app: &AppHandle) -> Result<Vec<WindowInfo>, String> {
-    let cache = app.path().app_data_dir().map(|dir| dir.join("icons")).ok();
     let mut windows = active_windows()?;
     crate::window_store::stamp_from_store(&mut windows);
-    if let Some(cache) = cache {
-        for entry in &mut windows {
-            if entry.exe.is_empty() {
-                continue;
-            }
-            // Shared with the app index, so the second window of a program hits
-            // the PNG the first one already extracted.
-            entry.icon = crate::apps::cache_icon(&entry.exe, &cache);
-        }
+    for entry in &mut windows {
+        fill_icon(entry, app);
     }
     Ok(windows)
 }
 
+/// SI-6: answered from the store, so a keystroke never pays for an enumeration.
+///
+/// The store is populated by the sweep that runs at startup and every 5 s while
+/// anything is watching; an empty store means the first sweep has not landed
+/// yet, and that one call enumerates rather than answering "no windows".
 #[tauri::command(async)]
 pub fn list_windows(
     app: AppHandle,
@@ -547,10 +704,18 @@ pub fn list_windows(
     generation: Option<u64>,
 ) -> Result<Vec<WindowInfo>, String> {
     let search = crate::search_gen::Search::begin(generation);
-    // The enumeration walks every top-level window and extracts an icon per
-    // process, so the check goes in front of it.
-    search.bail_if_stale()?;
-    list_windows_for(&app)
+    match crate::window_store::snapshot() {
+        // The store already has the answer, so there is nothing to abandon:
+        // refusing a free result would cost the keystroke its windows for no
+        // saving at all.
+        Some(windows) => Ok(windows),
+        // The fallback enumerates every top-level window and extracts an icon
+        // per process. That is the call PA-33 is about, so the check is here.
+        None => {
+            search.bail_if_stale()?;
+            list_windows_for(&app)
+        }
+    }
 }
 
 /// The pre-WS-1 name, kept as a deprecated alias for one release so a stale
@@ -733,6 +898,65 @@ mod tests {
             identity_key(None, "C:\\X.exe", "Cascadia"),
             identity_key(None, "C:\\X.exe", "CascadiaFind")
         );
+    }
+
+    /// WS-17: a suspended UWP app has no CoreWindow child, and the answer must
+    /// not be ApplicationFrameHost.exe. The store's memory first, then a name
+    /// derived from the AUMID, then nothing at all.
+    #[test]
+    fn a_suspended_uwp_frame_falls_back_to_the_store_then_the_aumid() {
+        let aumid = Some("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App");
+
+        assert_eq!(
+            uwp_fallback_exe(Some("C:\\Windows\\Calculator.exe".into()), aumid).as_deref(),
+            Some("C:\\Windows\\Calculator.exe"),
+            "what the store last saw wins: it is a real path"
+        );
+        assert_eq!(
+            uwp_fallback_exe(None, aumid).as_deref(),
+            Some("WindowsCalculator"),
+            "the AUMID's readable half, publisher hash and app id dropped"
+        );
+        assert_eq!(
+            uwp_fallback_exe(Some(String::new()), aumid).as_deref(),
+            Some("WindowsCalculator"),
+            "an empty memory is no memory"
+        );
+        assert_eq!(uwp_fallback_exe(None, None), None);
+        assert_eq!(uwp_fallback_exe(None, Some("")), None);
+        // An AUMID with no publisher hash and no dots is its own name.
+        assert_eq!(
+            uwp_fallback_exe(None, Some("Terminal!App")).as_deref(),
+            Some("Terminal")
+        );
+    }
+
+    /// SI-32: measured against the screen set, which is the only thing that can
+    /// say "on none of them". Fixture monitors, so the answer does not depend
+    /// on what the test machine has plugged in.
+    #[test]
+    fn off_screen_is_an_intersection_with_the_real_monitor_set() {
+        let screens = [[0, 0, 1920, 1080], [1920, -200, 2560, 1440]];
+
+        assert!(intersects_any([100, 100, 800, 600], &screens), "on the primary");
+        assert!(intersects_any([2000, 0, 800, 600], &screens), "on the second");
+        assert!(
+            intersects_any([1800, 100, 400, 600], &screens),
+            "straddling the two is still on screen"
+        );
+        assert!(
+            !intersects_any([-4000, -4000, 800, 600], &screens),
+            "the wake scramble: stranded off the virtual desktop"
+        );
+        assert!(
+            !intersects_any([1920, 2000, 400, 300], &screens),
+            "below every screen"
+        );
+        // Edges touch but do not overlap: a window exactly at the right edge of
+        // the primary is on the *second* monitor, not on both.
+        assert!(!intersects_any([1920, 0, 0, 1080], &[[0, 0, 1920, 1080]]));
+        assert!(!intersects_any([0, 0, 0, 0], &screens), "a zero rect is nowhere");
+        assert!(!intersects_any([0, 0, 800, 600], &[]), "no monitors, nowhere");
     }
 
     #[test]

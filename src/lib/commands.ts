@@ -101,6 +101,22 @@ export interface FluxConfig {
   quick_toggles_experimental: boolean;
   /** Writes only `AppsUseLightTheme`, leaving the taskbar light (QT-1). */
   dark_mode_apps_only: boolean;
+  /** Quick Look's opt-out from KB-9 (QL-1). Off by default: Space types a
+   *  space unless it cannot be part of the query. On, Space always previews. */
+  quicklook_space_always: boolean;
+
+  // Snippets — section 04, SN-8 and SN-11.
+  /** Whether the trigger hook is installed at all (SN-8). Off by default and
+   *  deliberately so: the overlay path is a complete feature without it, and
+   *  PA-19 sanctions the one `WH_KEYBOARD_LL` in the product only on the
+   *  condition that the user turned it on knowing what it is. */
+  snippets_expand_enabled: boolean;
+  /** Exe base names expansion never fires in (SN-11). Terminals are *not* here
+   *  by default; Settings offers a one-click "Disable in terminals" preset. */
+  snippets_exclude: string[];
+  /** Flips the list above into an allow-list: expand only in the exes it names.
+   *  An empty allow-list therefore means nowhere. */
+  snippets_exclude_is_allowlist: boolean;
 }
 
 export type AppKind = "win32" | "packaged";
@@ -201,6 +217,11 @@ export interface WindowInfo {
    *  matches `currentMonitor()`'s `position`, which is how the overlay keeps
    *  each screen to its own windows. */
   monitor: [number, number, number, number];
+  /** The visible frame intersects no attached monitor (SI-32) — the
+   *  multi-monitor wake scramble. Computed in Rust against the real screen set,
+   *  because `monitor` above names the *nearest* screen and so can never say
+   *  "on none of them". Never true of a minimized window. */
+  off_screen: boolean;
   minimized: boolean;
   maximized: boolean;
   /** DWM says it is not on screen. On the current desktop that is a suspended
@@ -226,15 +247,6 @@ export interface WindowInfo {
   identity_key: string;
   icon: string | null;
 }
-
-/**
- * The pre-WS-1 name. Kept as an alias for the consumers that only ever wanted
- * a handle, a title and a rect — the active-apps strip and the widget layer —
- * so WS-1 is one type change rather than a sweep through every one of them.
- *
- * @deprecated Use `WindowInfo`.
- */
-export type ActiveApp = WindowInfo;
 
 /**
  * What a switch did (WS-8).
@@ -490,11 +502,19 @@ export const toggleMicMute = () => invoke<boolean>("toggle_mic_mute");
 
 // Windows ------------------------------------------------------------------
 
+/**
+ * The store's current view (WS-21, SI-6).
+ *
+ * Answered from the map the store maintains rather than by enumerating, so a
+ * keystroke never pays for an `EnumWindows` pass — see `window_store.rs`, whose
+ * measurement is why the store holds a map at all.
+ *
+ * `generation` is PA-33's epoch stamp, carried for the fallback path: an empty
+ * store enumerates, and that is the one call worth abandoning when the
+ * keystroke behind it has already been superseded.
+ */
 export const listWindows = (generation?: number) =>
   searchInvoke<WindowInfo[]>("list_windows", generation);
-
-/** @deprecated The pre-WS-1 name for `listWindows`, kept for one release. */
-export const getActiveApps = listWindows;
 
 /**
  * The event the window store emits when its list changed (WS-21, SI-6).
@@ -516,9 +536,6 @@ export const WINDOWS_CHANGED_EVENT = "flux:windows-changed";
 export const switchToWindow = (hwnd: number, identityKey?: string) =>
   invoke<WindowSwitchOutcome>("switch_to_window", { hwnd, identityKey: identityKey ?? null });
 
-/** The pre-WS-5 name, which discards the outcome. Rejects when the handle no
- *  longer belongs to a live window. */
-export const focusWindow = (hwnd: number) => invoke<void>("focus_window", { hwnd });
 
 /**
  * A window as a `data:image/jpeg;base64,…` URL, or null when there is no usable
@@ -927,3 +944,91 @@ export const crashNotice = () => invoke<CrashNotice>("crash_notice");
 /** Dismissal, so reopening Settings is quiet. */
 export const acknowledgeCrash = (atMs: number) =>
   invoke<void>("acknowledge_crash", { atMs });
+// ---------------------------------------------------------------------------
+// Snippets — section 04 §3, section 02 SI-16 and SI-17
+// ---------------------------------------------------------------------------
+
+/** One snippet, exactly as `snippets.rs` stores it. */
+export interface Snippet {
+  id: string;
+  /** What you type to fire it. Empty = overlay-only, no hook involvement. */
+  trigger: string;
+  /** Human name, shown in the overlay list; falls back to the trigger. */
+  name: string;
+  body: string;
+  case_sensitive: boolean;
+  /** Fire only after a delimiter, so `addr` inside `readdress` does not. */
+  word_boundary: boolean;
+  enabled: boolean;
+  created_ms: number;
+  last_used_ms: number;
+  use_count: number;
+}
+
+/** What the Espanso importer changed, per snippet (SN-4). */
+export interface SnippetImportNote {
+  trigger: string;
+  note: string;
+}
+
+export interface SnippetImportReport {
+  imported: number;
+  skipped: number;
+  notes: SnippetImportNote[];
+}
+
+/**
+ * The result of asking to expand (SN-9, SN-10).
+ *
+ * `needsFill` is not a failure: SN-3's named placeholders are prompted for, one
+ * at a time, in order of first appearance, and the overlay answers by calling
+ * again with `fills`. Modelling the question as a successful outcome is what
+ * keeps it out of the notify channel, which is for things that went wrong.
+ */
+export type ExpandOutcome =
+  | { outcome: "expanded"; chars: number }
+  | { outcome: "needsFill"; names: string[] }
+  | { outcome: "excluded"; reason: string }
+  | { outcome: "copied" };
+
+export const snippetsList = () => invoke<Snippet[]>("snippets_list");
+
+export const snippetsGet = (id: string) =>
+  invoke<Snippet | null>("snippets_get", { id });
+
+/** Create or update. Rejects on SN-1's trigger collision and SN-2's bounds,
+ *  with the message the editor shows inline. */
+export const snippetsUpsert = (snippet: Snippet) =>
+  invoke<Snippet>("snippets_upsert", { snippet });
+
+export const snippetsDelete = (id: string) =>
+  invoke<void>("snippets_delete", { id });
+
+/** SN-4: the stored shape, as a string for the user to save. */
+export const snippetsExport = () => invoke<string>("snippets_export");
+
+/** SN-4: accepts a Flux export or an Espanso `.yml`, and reports the mapping. */
+export const snippetsImport = (text: string) =>
+  invoke<SnippetImportReport>("snippets_import", { text });
+
+/**
+ * SN-9's primary verb: resolve, return focus to the window the user was in
+ * (FR-2), and type or paste the body there.
+ *
+ * The overlay must already have hidden and awaited `HIDE_SETTLED_EVENT` before
+ * calling this — FR-2 step 1 is the frontend's, because the awaited event is.
+ */
+export const snippetsExpand = (id: string, fills?: Record<string, string>) =>
+  invoke<ExpandOutcome>("snippets_expand", { id, fills });
+
+/** SN-9's `Ctrl+Enter`: the resolved body on the clipboard, nothing typed. */
+export const snippetsCopy = (id: string, fills?: Record<string, string>) =>
+  invoke<ExpandOutcome>("snippets_copy", { id, fills });
+
+/** SN-11's one-click "Disable in terminals"; returns the new exclusion list. */
+export const snippetsTerminalPreset = () =>
+  invoke<string[]>("snippets_terminal_preset");
+
+/** The one-line message §3.4 queues for the next showing, taken once. */
+export const snippetsTakeNotice = () =>
+  invoke<string | null>("snippets_take_notice");

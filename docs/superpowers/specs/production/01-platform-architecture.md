@@ -1208,8 +1208,12 @@ in non-test Rust code; a test asserts that after 5 MB of writes the file rolls
 and that no more than 5 files exist.
 
 **PA-47. Log redaction is structural, not best-effort.**
-- Full file paths are logged at `DEBUG` only. At `INFO` a path is logged as its
-  basename plus an extension.
+- Full file paths are logged at `DEBUG` only. At `INFO` a path is reduced to its
+  extension alone — `C:\Users\alice\Documents\tax.pdf` becomes `<path>.pdf`, and
+  a path with no extension becomes `<path>`. The basename does not survive: a
+  filename is content, and `tax.pdf` names the document as plainly as the
+  directory above it names the user. "Extension only" is what this requirement's
+  own acceptance below has always asserted, and it is the rule.
 - The user's profile directory is replaced with `%USERPROFILE%` in every emitted
   path, at the formatting layer, so a forgotten call site cannot leak a username.
 - Clipboard contents, snippet contents, and search *queries* are never logged at
@@ -1338,13 +1342,46 @@ existence is the thing the audience objects to.
 currently has `"csp": null`, which disables Tauri's CSP injection entirely. For a
 process with `uiAccess` and a clipboard store, that is not acceptable.
 Required policy: `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
-img-src 'self' asset: data: blob:; font-src 'self'; connect-src 'self' ipc: http://ipc.localhost;
-frame-src 'none'; object-src 'none'; base-uri 'none'`.
+img-src 'self' asset: http://asset.localhost data: blob:;
+media-src 'self' asset: http://asset.localhost blob:; font-src 'self';
+connect-src 'self' ipc: http://ipc.localhost;
+frame-src http://asset.localhost; object-src 'none'; base-uri 'none'`.
 `'unsafe-inline'` for styles is required by framer-motion and Tailwind's runtime
 style injection and is the one concession; `script-src` has no such concession.
+
+*Amended 2026-09-04, and the amendment is the record of why.* The policy as
+first written said `frame-src 'none'` and named no `media-src`, and it named the
+asset protocol only as the `asset:` scheme. All three are wrong against the
+product 04 specifies:
+
+* **`frame-src http://asset.localhost`, not `'none'`.** QL-5 renders PDFs in
+  WebView2's own viewer in an `<iframe>` on the asset protocol, and `'none'`
+  blocks it outright — the requirement and the CSP could not both be satisfied.
+  The choice was to amend this row or to fail QL-5's PDF path, and QL-5's own
+  rejection of pdf.js already turned on not relaxing CSP for a bundled renderer;
+  admitting one local origin for the renderer WebView2 already ships is a
+  smaller concession than the ~1.1 MB and `unsafe-eval` it declined. **The
+  compensating control, recorded here so it is not lost:** the iframe carries
+  `sandbox="allow-same-origin"` and nothing else (QL-15), so the document cannot
+  run script, navigate the top frame, submit a form, or open a window; the host
+  is a single fixed local origin, not a wildcard; and `script-src 'self'` still
+  governs the main frame. If the sandbox attribute is ever removed, this row
+  reverts to `'none'` and the PDF path goes with it.
+* **`media-src` had to exist.** QL-4 streams video and audio from `<video>` /
+  `<audio>` elements on the asset protocol. With no `media-src`, those fall back
+  to `default-src 'self'` and are blocked, which would have made QL-4's media
+  rows silently blank.
+* **`http://asset.localhost` alongside `asset:`.** On Windows the asset protocol
+  is served over `http://asset.localhost`, which is the string `convertFileSrc`
+  produces; `asset:` alone is the macOS/Linux spelling and matches nothing on
+  the only platform Flux ships to. Both are listed so the policy is not
+  platform-specific.
+
 *Acceptance:* the built app loads with no CSP violations in the WebView2 console
 across every view (overlay, settings, onboarding, each widget); a test page
-injected with `<script>` fails to execute.
+injected with `<script>` fails to execute; a test asserts the preview iframe's
+`sandbox` attribute is exactly `allow-same-origin` (QL-15), since `frame-src` is
+only defensible while it is.
 
 **PA-54.** The Tauri capability files stay minimal and are reviewed on every
 change. `src-tauri/capabilities/default.json` and `widgets.json` are already
@@ -1358,8 +1395,55 @@ snapshot and requires an explicit approval label on any PR that changes them.
 `["$APPDATA/icons/*", "$APPDATA/icons/**"]`; when the icon cache moves to
 `%LocalAppData%` (§6.2) the scope moves with it and is not widened. Thumbnails
 continue to cross as data URLs rather than being served from disk.
+
+**Ruling, 2026-09-04 — Quick Look does not widen the static scope; it grants per
+file at runtime.** QL-4, QL-5 and QL-11 need images, PDFs, video and audio to
+reach the webview by URL rather than by IPC payload, and the first implementation
+took the obvious route: `"$HOME/**"` in `tauri.conf.json`, mirrored by an
+`in_asset_scope` check in `preview.rs`. That is not acceptable, for one reason
+that is not about how likely a compromise is:
+
+*The asset protocol does not run through `preview_file`.* Every other guarantee
+Quick Look makes — that the frontend never composes a path, that `validate_path`
+refuses `..`, device namespaces and wildcards, that nothing is executed — is
+enforced in a Tauri command. An `http://asset.localhost/...` request is served by
+Tauri's own protocol handler and reaches none of that code. So the static scope
+*is* the boundary, and `$HOME/**` sets it to "any renderer-side script can `GET`
+any file in the user's profile": `.ssh` keys, browser profiles, `%APPDATA%`
+tokens, and Flux's own snippet and clipboard stores. PA-53's CSP (no
+`unsafe-eval`, no remote script) makes reaching that position harder; it does not
+make the position acceptable, and defence in depth is exactly what this row is.
+The backend's `in_asset_scope` mirror does not help either — it decides only
+whether Flux *offers* a URL, not what the protocol will serve.
+
+**What ships instead**, and it is implementable today (`tauri` 2.11,
+`Manager::asset_protocol_scope()` → `Scope::allow_file` / `forbid_file`):
+
+1. The configured scope stays exactly what it is — the icon cache and nothing
+   else. `$HOME/**` is removed from `tauri.conf.json`.
+2. `preview_file` takes the `AppHandle`, and after `validate_path` succeeds and
+   the file has been classified as one of the streaming variants (image, PDF,
+   video, audio) it calls `asset_protocol_scope().allow_file(&path)` for that one
+   path, then returns the URL. A path Flux was never asked to preview is never
+   servable.
+3. The session's grants are bounded and revoked: at most 64 live grants, LRU,
+   `forbid_file` on eviction, and all of them dropped when the overlay hides —
+   the same lifetime QL-11's 256 MiB preview budget already implies.
+4. Small images may instead cross as `data:` URLs from the command, which is what
+   this row already requires of thumbnails; that is an optimisation, not the
+   mechanism. PDFs, video and audio must stream, so they take the grant path.
+
+The static-scope objection that "Tauri's scope is fixed at build time" is simply
+false for the runtime scope object, which is why the wide-glob trade was
+avoidable. `in_asset_scope` and `scope_matches_the_home_check` are replaced by a
+test that asserts the *configured* scope contains no `$HOME` entry and that a
+grant is issued exactly once per previewed path.
+
 *Acceptance:* a request through the asset protocol for a path outside the scope
-is refused; a test asserts the scope string matches the cache location exactly.
+is refused; a test asserts the configured scope string matches the cache location
+exactly and contains no user-profile glob; a test asserts that a path never
+passed to `preview_file` is not servable, and that a previewed path is, and that
+the grant is revoked when the overlay hides.
 
 ### 8.2 The elevated helper's attack surface
 
