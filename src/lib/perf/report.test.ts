@@ -15,6 +15,7 @@ import {
   withinBudget,
   type PerfReportFile,
 } from "./report";
+import { LOCAL_REPORT, TRACKED_REPORT, serialiseReport } from "./benchOutput";
 import { SOURCE_BUDGET_MS, SYNC_BUDGET_MS } from "./sources";
 
 const read = (path: string) => readFileSync(new URL(`../../../${path}`, import.meta.url), "utf8");
@@ -224,55 +225,73 @@ describe("published claims (QA-3, QA-40)", () => {
   const FIGURE = /\b\d[\d,.]*\s*(?:ms|s|µs|MB|MiB|GB|GiB|KB|KiB|fps|%)\b/gu;
 
   /**
-   * An allowlisted figure, its `context` and the reason it is not a claim.
+   * An allowlisted figure, the phrases it is allowed to appear in, and the
+   * reason it is not a claim.
    *
-   * `context` is a phrase from the README line the figure sits on, and it is
+   * A `context` is a phrase from a README line the figure sits on, and it is
    * checked: an entry that only matched the figure was matching the string
    * "12 MB" wherever it appeared, so a genuine 12 MB *measurement* added to a
    * different sentence would inherit the installer ceiling's exemption and
-   * publish itself. Pinning each exemption to its own line is what makes the
-   * allowlist about the sentences it was written for.
+   * publish itself. Pinning each exemption to its own sentence is what makes
+   * the allowlist about the sentences it was written for — and three entries
+   * used to name the figure itself as their context, which pins nothing and is
+   * the same hole worded differently.
+   *
+   * A list rather than one phrase, because a figure may honestly be a setting
+   * in two places: 128 MiB is both the low end of CL-2's clipboard range and
+   * PV-4's image ceiling, and those are two sentences with nothing in common
+   * but the number. Every occurrence has to match one of these, and every one
+   * of these has to match an occurrence, so a sentence that moves is a failure
+   * either way round.
    */
-  const NOT_A_MEASUREMENT: ReadonlyArray<{ figure: string; context: string; why: string }> = [
+  const NOT_A_MEASUREMENT: ReadonlyArray<{
+    figure: string;
+    contexts: readonly string[];
+    why: string;
+  }> = [
     {
       figure: "450 ms",
-      context: "450 ms ceiling",
+      contexts: ["450 ms ceiling"],
       why: "WS-6's poll timeout, which `window_focus::switch` enforces. A statement of when Flux gives up waiting, not of how long a switch took.",
     },
     {
       figure: "1 GiB",
-      context: "byte budget",
+      contexts: ["a 1 GiB byte budget"],
       why: "CL-2's default clipboard byte budget, a configured ceiling.",
     },
     {
       figure: "128 MiB",
-      context: "128 MiB",
+      contexts: ["adjustable 128 MiB to 8 GiB", "128 MiB and 100 megapixels for images"],
       why: "the low end of that budget's adjustable range, and PV-4's image ceiling. Both are settings.",
     },
-    { figure: "8 GiB", context: "8 GiB", why: "the high end of the same adjustable range." },
+    {
+      figure: "8 GiB",
+      contexts: ["adjustable 128 MiB to 8 GiB"],
+      why: "the high end of the same adjustable range.",
+    },
     {
       figure: "2 MiB",
-      context: "of text read whole",
+      contexts: ["of text read whole"],
       why: "PV-4's whole-file text cap, a configured ceiling.",
     },
     {
       figure: "256 KiB",
-      context: "256 KiB",
+      contexts: ["last 256 KiB of anything larger"],
       why: "PV-4's tail size for a file over that cap.",
     },
     {
       figure: "5 MB",
-      context: "5 files x 5 MB",
+      contexts: ["5 files x 5 MB"],
       why: "PA-46's per-log-file rotation size, a configured ceiling.",
     },
     {
       figure: "12 MB",
-      context: "12 MB ceiling",
+      contexts: ["12 MB ceiling"],
       why: "PA-30's installer ceiling as CI asserts it — the budget, not a weighed artifact. The weighed number is `installer_bytes` in perf-report.json.",
     },
     {
       figure: "40 MB",
-      context: "installed footprint over 40 MB",
+      contexts: ["installed footprint over 40 MB"],
       why: "PA-30's installed-footprint ceiling, the same way round.",
     },
   ];
@@ -313,11 +332,45 @@ describe("published claims (QA-3, QA-40)", () => {
     for (const entry of NOT_A_MEASUREMENT) {
       const occurrences = lines.filter((line) => figuresIn(line).includes(entry.figure));
       expect(occurrences.length, `${entry.figure} is no longer in the README`).toBeGreaterThan(0);
-      const stray = occurrences.filter((line) => !line.includes(entry.context));
+      const stray = occurrences.filter(
+        (line) => !entry.contexts.some((context) => line.includes(context)),
+      );
       expect(
         stray,
-        `${entry.figure} appears on a line that does not carry its context "${entry.context}"`,
+        `${entry.figure} appears on a line that carries none of its contexts`,
       ).toEqual([]);
+    }
+  });
+
+  /**
+   * A context has to be a surrounding phrase, not the figure repeated.
+   *
+   * Three entries named their own figure as their context, which made the
+   * check above tautological: "128 MiB" is on every line "128 MiB" is on, so
+   * those three exemptions covered the string wherever it appeared and a
+   * measured 128 MiB in a new sentence would have published itself.
+   */
+  it("no allowlist context is just the figure again", () => {
+    for (const entry of NOT_A_MEASUREMENT) {
+      for (const context of entry.contexts) {
+        expect(context, `${entry.figure} pins nothing`).not.toBe(entry.figure);
+        expect(context.includes(entry.figure) ? context.length : Infinity).toBeGreaterThan(
+          entry.figure.length,
+        );
+      }
+    }
+  });
+
+  /** And a context that matches nothing is a sentence that has moved on
+   *  without the exemption written for it. */
+  it("every allowlist context is still a phrase in the README", () => {
+    for (const entry of NOT_A_MEASUREMENT) {
+      for (const context of entry.contexts) {
+        expect(
+          lines.some((line) => line.includes(context)),
+          `no README line carries "${context}"`,
+        ).toBe(true);
+      }
     }
   });
 
@@ -338,5 +391,83 @@ describe("published claims (QA-3, QA-40)", () => {
       .filter((line) => line.length > 0);
     const registered = new Set(PUBLISHED_CLAIMS.map((c) => c.text.trim()));
     expect(claimed.filter((line) => !registered.has(line))).toEqual([]);
+  });
+});
+
+/**
+ * Where a benchmark's numbers land, and in what byte form.
+ *
+ * The bug this pins: the benches wrote the tracked `perf-report.json`, so
+ * running one left two modified files behind — the report and the markdown
+ * generated from it — and nobody regenerated the markdown, which is how the
+ * committed pair came to disagree. The benches write an ignored file now, and
+ * `perf:promote` is the one step that makes a measured number a tracked one.
+ */
+describe("the bench writer's target and byte form (QA-2, QA-40)", () => {
+  it("writes the ignored local report and never the tracked one", () => {
+    expect(LOCAL_REPORT).toBe("perf-report.local.json");
+    expect(TRACKED_REPORT).toBe("perf-report.json");
+    const ignored = read(".gitignore")
+      .split("\n")
+      .map((line) => line.trim());
+    expect(ignored, "the benches' own file has to be ignored").toContain(LOCAL_REPORT);
+    expect(ignored).not.toContain(TRACKED_REPORT);
+  });
+
+  /**
+   * `serde_json`'s `Map` is a `BTreeMap`, so the Rust bench rewrites the whole
+   * file in key order whatever order it read it in. A writer here that kept
+   * insertion order made the file's byte form flip between the two harnesses,
+   * and `perf:promote` copies bytes: the tracked report would churn on every
+   * run with no number in it having moved.
+   */
+  it("sorts every object's keys, as serde_json does", () => {
+    const written = serialiseReport({
+      schema: 1,
+      fields: { window_enumeration_p99: { value: 1, at: "z", commit: "c" } },
+      commit: "c",
+      sources: [{ p99: 2, kind: "app", budgetMs: 4 }],
+    });
+    expect(written).toBe(
+      [
+        "{",
+        '  "commit": "c",',
+        '  "fields": {',
+        '    "window_enumeration_p99": {',
+        '      "at": "z",',
+        '      "commit": "c",',
+        '      "value": 1',
+        "    }",
+        "  },",
+        '  "schema": 1,',
+        '  "sources": [',
+        "    {",
+        '      "budgetMs": 4,',
+        '      "kind": "app",',
+        '      "p99": 2',
+        "    }",
+        "  ]",
+        "}",
+        "",
+      ].join("\n"),
+    );
+  });
+
+  /** Array order is data — the per-source rows are one row per kind — and
+   *  `serde_json` leaves a sequence alone. */
+  it("leaves array order alone", () => {
+    const written = serialiseReport({ sources: [{ kind: "window" }, { kind: "app" }] });
+    expect(written.indexOf('"window"')).toBeLessThan(written.indexOf('"app"'));
+  });
+
+  /**
+   * The committed pair, checked here as well as in the `build` job's drift
+   * step: a suite that fails on the machine that broke it beats one that defers
+   * the finding to CI.
+   */
+  it("renders the committed markdown from the committed report", () => {
+    expect(renderPerfMarkdown(JSON.parse(read(TRACKED_REPORT)) as PerfReportFile)).toBe(
+      read("docs/perf-report.md"),
+    );
   });
 });

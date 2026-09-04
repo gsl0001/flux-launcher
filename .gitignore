@@ -30,6 +30,13 @@ src-tauri/gen/schemas/
 # Parallel build worktrees
 .claude/worktrees/
 
+# What a benchmark on this machine measured. Ignored, and the benches' only
+# target: `perf-report.json` is tracked and `docs/perf-report.md` is generated
+# from it, so a bench that wrote the tracked file left two modified files behind
+# on every run and made `git status` after one meaningless. `npm run
+# perf:promote` is the one step that turns these numbers into tracked ones.
+perf-report.local.json
+
 # `perf-report.json` is tracked, deliberately: it is the source `docs/
 # perf-report.md` is generated from, and a tracked rendering of an untracked
 # input is a set of numbers nobody can review and a generator nobody can check

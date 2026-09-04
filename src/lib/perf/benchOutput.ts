@@ -5,14 +5,24 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import type { Measurement, PerfFieldName, PerfReportFile, SourceMeasurement } from "./report";
 
 /**
- * Where the benchmarks put their numbers: `perf-report.json` at the repository
- * root (QA-2, ST-18).
+ * Where the benchmarks put their numbers: `perf-report.local.json` at the
+ * repository root (QA-2, ST-18).
+ *
+ * *Local, not tracked.* `perf-report.json` is committed and `docs/perf-report.md`
+ * is generated from it, so a benchmark that wrote the tracked file left every
+ * developer who ran one with two modified files to explain and made
+ * `git status` after a bench run meaningless. The benches write beside it
+ * instead, into a file `.gitignore` covers, and the `perf` job's `perf:promote`
+ * step is the one place a measured number becomes a tracked one.
  *
  * Merged rather than rewritten, because the file has four authors — the vitest
  * benches here, the Rust bench, `scripts/verify-release.ps1`, and the CI job
  * that stamps the runner — and each knows only its own fields. A writer that
  * replaced the file would silently delete whichever half ran first, and the
- * release would ship a report that looked complete.
+ * release would ship a report that looked complete. The first writer of a run
+ * seeds the local file from the tracked one for the same reason: a promote is a
+ * copy, and a local file that held only this run's harness would drop every
+ * field the harnesses that did not run had already measured.
  *
  * Every write stamps the file's `generated_at` and each field it touched with
  * its own `at` and `commit`. Four authors that do not run together make one
@@ -25,7 +35,37 @@ import type { Measurement, PerfFieldName, PerfReportFile, SourceMeasurement } fr
  */
 
 const ROOT = new URL("../../../", import.meta.url);
-const REPORT_PATH = new URL("perf-report.json", ROOT);
+
+/** The tracked report, which the benches read and never write. */
+export const TRACKED_REPORT = "perf-report.json";
+/** The benches' own file, which `.gitignore` covers. */
+export const LOCAL_REPORT = "perf-report.local.json";
+
+const LOCAL_PATH = new URL(LOCAL_REPORT, ROOT);
+const TRACKED_PATH = new URL(TRACKED_REPORT, ROOT);
+
+/**
+ * The report as JSON, with every object's keys in sorted order.
+ *
+ * Sorted because `serde_json` sorts: the Rust bench's `Map` is a `BTreeMap`, so
+ * it rewrites the whole file in key order whatever order it read it in. An
+ * unsorted writer here meant the file's byte form flipped between the two
+ * harnesses, and `perf:promote` copies bytes — the tracked report would have
+ * churned on every run for no change in any number.
+ */
+export function serialiseReport(report: unknown): string {
+  return `${JSON.stringify(sortKeys(report), null, 2)}\n`;
+}
+
+function sortKeys(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sortKeys);
+  if (typeof value !== "object" || value === null) return value;
+  const out: Record<string, unknown> = {};
+  for (const key of Object.keys(value as Record<string, unknown>).sort()) {
+    out[key] = sortKeys((value as Record<string, unknown>)[key]);
+  }
+  return out;
+}
 
 /**
  * The version the numbers describe, from `package.json`.
@@ -67,14 +107,20 @@ const empty = (): PerfReportFile => ({
 });
 
 export function readBenchReport(): PerfReportFile {
-  if (!existsSync(REPORT_PATH)) return empty();
-  try {
-    return JSON.parse(readFileSync(REPORT_PATH, "utf8")) as PerfReportFile;
-  } catch {
-    // A truncated file from a killed run is not a reason to lose this run's
-    // numbers, and it is not a reason to keep half of somebody else's.
-    return empty();
+  // The local file first; the tracked one only to seed a run that has not
+  // written yet, so `perf:promote`'s copy keeps the fields this run's harnesses
+  // do not produce.
+  for (const path of [LOCAL_PATH, TRACKED_PATH]) {
+    if (!existsSync(path)) continue;
+    try {
+      return JSON.parse(readFileSync(path, "utf8")) as PerfReportFile;
+    } catch {
+      // A truncated file from a killed run is not a reason to lose this run's
+      // numbers, and it is not a reason to keep half of somebody else's.
+      return empty();
+    }
   }
+  return empty();
 }
 
 function write(report: PerfReportFile): void {
@@ -82,7 +128,7 @@ function write(report: PerfReportFile): void {
   report.version = version();
   const sha = commit();
   if (sha) report.commit = sha;
-  writeFileSync(REPORT_PATH, `${JSON.stringify(report, null, 2)}\n`);
+  writeFileSync(LOCAL_PATH, serialiseReport(report));
 }
 
 /** The provenance stamped on every field this process writes. */

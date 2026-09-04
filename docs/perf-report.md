@@ -6,7 +6,7 @@ published claim that is not a field below.
 
 - Build: 0.2.0 (5369c02716e1)
 - Measured on: local
-- Generated: 2026-09-04T17:00:17.313Z
+- Generated: 2026-09-04T17:01:42.257Z
 
 > Measured on a developer machine, not the fixed CI runner. Useful for a
 > before-and-after on one machine; not a release measurement, and not a
@@ -20,8 +20,8 @@ published claim that is not a field below.
 | PA-27 | Keystroke to paint, p99 | 0.60 ms | 32.00 ms | 168 | vitest-bench |
 | SI-85 | Synchronous sources, total p99 | 3.37 ms | 16.00 ms | 500 | vitest-bench |
 | QA-1 | Overlay entrance, slowest preset, end to end | 471.00 ms | 500.00 ms | 4 | vitest-bench |
-| WS-20 | Window enumeration, 400 windows, p99 | 0.16 ms | 25.00 ms | 500 | rust-bench |
-| PA-29 | Memory reading, p99 | 17.28 ms | no ceiling | 10 | rust-bench |
+| WS-20 | Window enumeration, 400 windows, p99 | 0.17 ms | 25.00 ms | 500 | rust-bench |
+| PA-29 | Memory reading, p99 | 16.46 ms | no ceiling | 10 | rust-bench |
 | PA-28 | Cold invoke, p50 | not measured | 60.00 ms | 0 | verify-release |
 | PA-28 | Cold invoke, p99 | not measured | 120.00 ms | 0 | verify-release |
 | PA-31 | Process start to tray icon and hotkey | not measured | 2000.00 ms | 0 | verify-release |

@@ -14,6 +14,7 @@ import type { ResultKind } from "../kinds";
 import { createActionSource } from "../sources/actions";
 import { appSource } from "../sources/apps";
 import { clipSource } from "../sources/clips";
+import { defaultSources } from "../sources/index";
 import { settingsSource } from "../sources/settings";
 import { snippetSource } from "../sources/snippets";
 import { toolSource, toolKey, type ToolEntry } from "../sources/tools";
@@ -208,13 +209,92 @@ describe.skipIf(!BENCH)("per-source budgets (SI-84, SI-85, SI-95)", () => {
  * every source names its kind on construction, and nothing here loads.
  */
 function sourceKinds(): ResultKind[] {
-  const empty: Corpus = {
-    apps: [],
-    windows: [],
-    clips: [],
-    snippets: [],
-    tools: [],
-    settings: settingsSource as AnySource,
-  };
-  return [...new Set(poolOver(empty).map((source) => source.kind))];
+  return [...new Set(poolOver(EMPTY_CORPUS).map((source) => source.kind))];
 }
+
+/** Enough for a construction: every source names its kind on construction, and
+ *  nothing here loads. */
+const EMPTY_CORPUS: Corpus = {
+  apps: [],
+  windows: [],
+  clips: [],
+  snippets: [],
+  tools: [],
+  settings: settingsSource as AnySource,
+};
+
+/**
+ * The bench pool against the pool the app actually registers.
+ *
+ * `sourceKinds` derives the budget assertions from `poolOver`, which keeps
+ * *this file* honest: a source added here is measured and asserted together.
+ * What it cannot see is a source added to `defaultSources` and not here — which
+ * is exactly how the action source came to sit in the shipped pool, budgeted at
+ * 2 ms and never measured against it. This is the other direction, so that gap
+ * cannot open again silently.
+ *
+ * Runs outside `describe.skipIf(BENCH)`: it constructs sources and compares
+ * kinds, which costs nothing and is worth knowing on every ordinary run rather
+ * than only on the days CI arms the benchmarks.
+ */
+describe("the bench pool covers the pool the app registers (SI-84)", () => {
+  /**
+   * The two differences, each with the reason it is one. A difference that is
+   * not on this list fails, and so does an entry here that has stopped being a
+   * difference — a stale exemption is how the first gap survived.
+   */
+  const DECLARED: ReadonlyArray<{ kind: ResultKind; only: "bench" | "app"; why: string }> = [
+    {
+      kind: "clip",
+      only: "bench",
+      why: "CL-16 keeps the clipboard out of the general pool, so `defaultSources` never registers it. SI-84 budgets it all the same, and it is measured here in the pool it actually runs in: clipboard mode.",
+    },
+    {
+      kind: "file",
+      only: "app",
+      why: "the recents ledger. PA-27's keystroke benchmark measures it, over `scaledFiles`' 250,000 rows, which is the corpus SI-84's file row is about; a second copy of it at this file's SI-85 corpus sizes would measure a smaller ledger and call it the same budget.",
+    },
+  ];
+
+  const appKinds = () =>
+    new Set(
+      defaultSources({
+        apps: [],
+        recents: [],
+        tools: [],
+        launchApp: () => {},
+        openPath: () => {},
+      }).map((source) => source.kind),
+    );
+
+  it("registers the same kinds, apart from the two that are declared", () => {
+    const bench = new Set(sourceKinds());
+    const app = appKinds();
+    const benchOnly = [...bench].filter((kind) => !app.has(kind));
+    const appOnly = [...app].filter((kind) => !bench.has(kind));
+    expect(benchOnly.sort()).toEqual(
+      DECLARED.filter((d) => d.only === "bench")
+        .map((d) => d.kind)
+        .sort(),
+    );
+    expect(appOnly.sort()).toEqual(
+      DECLARED.filter((d) => d.only === "app")
+        .map((d) => d.kind)
+        .sort(),
+    );
+  });
+
+  it("gives every declared difference a reason", () => {
+    for (const entry of DECLARED) {
+      expect(entry.why.trim().length, entry.kind).toBeGreaterThan(40);
+    }
+  });
+
+  /** And every kind on either side has a budget, which is what the assertions
+   *  above are ultimately protecting. */
+  it("budgets every kind either pool registers", () => {
+    for (const kind of new Set([...sourceKinds(), ...appKinds()])) {
+      expect(SOURCE_BUDGET_MS[kind], `${kind} has no SI-84 budget`).toBeGreaterThan(0);
+    }
+  });
+});

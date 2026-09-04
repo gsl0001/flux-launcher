@@ -284,7 +284,16 @@ fn commit() -> Option<String> {
     (!sha.is_empty()).then_some(sha)
 }
 
-/// Merges this run's fields into `perf-report.json` at the repository root.
+/// Merges this run's fields into `perf-report.local.json` at the repository
+/// root.
+///
+/// Local, not tracked: `perf-report.json` is committed and
+/// `docs/perf-report.md` is generated from it, so a benchmark that wrote the
+/// tracked file left two modified files behind on every run. The `perf` job's
+/// `perf:promote` step is the one place a measured number becomes a tracked
+/// one. The tracked file is read only to seed a run that has not written yet,
+/// because a promote is a copy and the local file has to carry the fields this
+/// run's harnesses do not produce.
 ///
 /// Merged, not written: the vitest benches and `verify-release.ps1` write their
 /// own fields into the same file, and a writer that replaced it would delete
@@ -296,9 +305,11 @@ fn commit() -> Option<String> {
 fn merge_report(fields: &[(&str, f64, usize)]) {
     use serde_json::{json, Map, Value};
 
-    let path = std::path::Path::new("..").join("perf-report.json");
+    let root = std::path::Path::new("..");
+    let path = root.join("perf-report.local.json");
     let mut report: Value = std::fs::read_to_string(&path)
         .ok()
+        .or_else(|| std::fs::read_to_string(root.join("perf-report.json")).ok())
         .and_then(|text| serde_json::from_str(&text).ok())
         .unwrap_or_else(|| {
             json!({

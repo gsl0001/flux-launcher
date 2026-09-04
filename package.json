@@ -10,6 +10,7 @@
     "test": "vitest run",
     "perf:bench": "vitest run --no-file-parallelism src/lib/perf/sources.bench.test.ts src/lib/perf/keystroke.bench.test.ts src/lib/motion.test.ts",
     "perf:report": "node --experimental-strip-types scripts/perf-report.mjs",
+    "perf:promote": "node --experimental-strip-types scripts/perf-promote.mjs",
     "perf:gate": "node --experimental-strip-types scripts/perf-gate.mjs",
     "perf:fixtures": "node scripts/gen-perf-fixtures.mjs",
     "a11y:docs": "node scripts/gen-a11y-docs.mjs",

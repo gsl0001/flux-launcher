@@ -17,9 +17,16 @@
 // one is an error. Fields no CI job can produce — PA-28's two, PA-29's memory
 // figure and the sizes that need an MSI — are simply not named by any job, and
 // stay reported as unmeasured.
+//
+// `--local` gates `perf-report.local.json` instead, which is what a developer
+// checking their own bench run wants: the tracked report is another commit's
+// numbers, and promoting to read them would dirty two files to answer a
+// question. CI gates the tracked file, after `perf:promote` has put this run's
+// numbers in it.
 import { existsSync, readFileSync } from "node:fs";
 
 import { PERF_FIELDS, breaches } from "../src/lib/perf/report.ts";
+import { LOCAL_REPORT, TRACKED_REPORT } from "../src/lib/perf/benchOutput.ts";
 
 const HARNESSES = [...new Set(PERF_FIELDS.map((field) => field.measuredBy))];
 
@@ -40,9 +47,10 @@ if (unknown.length > 0) {
   process.exit(1);
 }
 
-const path = new URL("../perf-report.json", import.meta.url);
+const name = process.argv.slice(2).includes("--local") ? LOCAL_REPORT : TRACKED_REPORT;
+const path = new URL(`../${name}`, import.meta.url);
 if (!existsSync(path)) {
-  console.error("::error::perf-report.json is missing; the benchmarks did not run.");
+  console.error(`::error::${name} is missing; the benchmarks did not run.`);
   process.exit(1);
 }
 
