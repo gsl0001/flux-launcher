@@ -148,6 +148,23 @@ pub struct FluxConfig {
     pub quick_toggles_experimental: bool,
     /// Writes only `AppsUseLightTheme`, leaving the taskbar light (QT-1).
     pub dark_mode_apps_only: bool,
+
+    // Snippets — section 04, SN-8 and SN-11 ---------------------------------
+    /// Whether the trigger hook is installed at all (SN-8). **`false`, and the
+    /// default is not negotiable**: the overlay path (SN-9) is a complete
+    /// feature without it, and PA-19 sanctions the one `WH_KEYBOARD_LL` in the
+    /// product only on the condition that the user turned it on knowing what it
+    /// is. Nothing installs a hook while this is false.
+    pub snippets_expand_enabled: bool,
+    /// Exe base names expansion never fires in (SN-11). Case-insensitive, no
+    /// paths, no globs — the same rule `clipboard_exclude` follows.
+    /// Terminals are **not** here by default; Settings offers the one-click
+    /// "Disable in terminals" preset instead.
+    pub snippets_exclude: Vec<String>,
+    /// Flips the list above into an allow-list: expand *only* in the exes it
+    /// names (SN-11 step 3). An empty allow-list therefore means nowhere, which
+    /// is the only reading that is not a trap.
+    pub snippets_exclude_is_allowlist: bool,
 }
 
 /// The password managers CL-8 ships excluded by default. Not a security
@@ -246,6 +263,9 @@ impl Default for FluxConfig {
             quick_toggles: vec!["wifi".into(), "bluetooth".into(), "dark_mode".into()],
             quick_toggles_experimental: false,
             dark_mode_apps_only: false,
+            snippets_expand_enabled: false,
+            snippets_exclude: crate::inject::default_exclude(),
+            snippets_exclude_is_allowlist: false,
         }
     }
 }
@@ -314,6 +334,17 @@ fn sanitize(mut cfg: FluxConfig) -> FluxConfig {
     // the same way: a favourite listed twice would make the cycle stutter.
     cfg.audio_favourites = dedup_non_empty(cfg.audio_favourites);
     cfg.quick_toggles = dedup_non_empty(cfg.quick_toggles);
+    // SN-11: exe base names, same rule and same reason as `clipboard_exclude`.
+    // A path or a glob here would match nothing and the user would believe an
+    // app was excluded when it was not — which on this list means a snippet
+    // typed into somewhere it should never have been typed.
+    cfg.snippets_exclude = dedup_non_empty(
+        cfg.snippets_exclude
+            .into_iter()
+            .map(|e| e.trim().to_lowercase())
+            .filter(|e| !e.contains(['\\', '/', '*', '?']))
+            .collect(),
+    );
     cfg
 }
 

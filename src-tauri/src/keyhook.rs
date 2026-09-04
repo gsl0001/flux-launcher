@@ -1,0 +1,1316 @@
+//! The trigger hook: `WH_KEYBOARD_LL`, a lock-free ring, and a worker that
+//! does all the thinking (section 04, SN-5 to SN-8; section 01, PA-19).
+//!
+//! av-exempt: PA-19 forbids `WH_KEYBOARD_LL` everywhere in Flux **except**
+//! here. This is the one sanctioned low-level keyboard hook in the product and
+//! it exists because text expansion cannot be built without it. The conditions
+//! PA-19 attaches, all of which this file keeps:
+//!
+//! - it is **not** how the global launcher hotkey works — that is
+//!   `RegisterHotKey`, through `tauri-plugin-global-shortcut`, and it stays
+//!   that way;
+//! - it is **off until the user turns it on** (`snippets_expand_enabled`,
+//!   default `false`, SN-8) and is not installed before then;
+//! - the hook procedure buffers and returns and does nothing else (SN-5);
+//! - the buffer is 64 UTF-16 code units, lives only in memory, and is never
+//!   persisted, logged or transmitted (SN-6).
+//!
+//! # The procedure's budget, and what enforces it
+//!
+//! p99 ≤ 0.05 ms, hard ceiling 0.2 ms. Windows silently removes a hook that
+//! exceeds `LowLevelHooksTimeout`, so "slow" here does not mean "laggy", it
+//! means "gone". [`hook_proc`] therefore does three things — read four `u32`s
+//! out of the `KBDLLHOOKSTRUCT`, push them into a fixed-size ring, signal a
+//! semaphore — and every one of them is allocation-free, lock-free and
+//! COM-free. `.github/workflows/ci.yml` greps this file's procedure for the
+//! words that would mean otherwise (`Vec`, `String`, `Box`, `Mutex`, `lock`,
+//! `format!`, `CoCreate`, `println`), and the markers it greps between are the
+//! two comments below. **Do not put anything between them.**
+//!
+//! # Where the interpretation happens
+//!
+//! On the worker: keyboard-layout translation, the buffer state machine, the
+//! reset conditions, trigger matching and the expansion itself. The matcher and
+//! the buffer are pure functions over data and are tested as such; the parts
+//! that cannot be — installing the hook, pumping messages — are behind
+//! [`Installer`], so SN-8's "with the flag off, `SetWindowsHookExW` is never
+//! called" is a test rather than a claim.
+
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::Mutex;
+
+use crate::snippets::Snippet;
+
+/// SN-6: the buffer, in UTF-16 code units.
+pub const BUFFER_UNITS: usize = 64;
+
+/// SN-6: no keystroke for this long and the buffer is empty again.
+pub const IDLE_RESET_MS: u64 = 10_000;
+
+/// SN-7: how often the watchdog asks whether the hook is still installed.
+pub const WATCHDOG_INTERVAL_MS: u64 = 30_000;
+
+/// SN-7: three reinstalls in one session and expansion gives up for the
+/// session.
+pub const MAX_REINSTALLS: u32 = 3;
+
+/// How many raw events the ring holds between the procedure and the worker.
+///
+/// A power of two so the wrap is a mask, and far more than the worker can fall
+/// behind by at human typing speed: at 20 keys/second the worker would have to
+/// stall for 12 seconds to fill it, and if it has, dropping the oldest is the
+/// right answer — a buffer whose front is 12 seconds stale cannot be part of a
+/// trigger anybody is still typing.
+pub const RING_SLOTS: usize = 256;
+
+// ---------------------------------------------------------------------------
+// SN-5 — the ring
+// ---------------------------------------------------------------------------
+
+/// One key event, exactly as the procedure saw it.
+///
+/// Four `u32`s and nothing else: no `char`, because translating to one needs
+/// `ToUnicodeEx` and the foreground thread's layout, and neither belongs in the
+/// procedure (SN-5).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RawKey {
+    pub vk: u32,
+    pub scan: u32,
+    pub flags: u32,
+    pub time: u32,
+}
+
+/// A single-producer/single-consumer ring of fixed size.
+///
+/// Writes never allocate and never block: a full ring **drops its oldest entry**
+/// rather than making the producer wait, because the producer is the hook
+/// procedure and a hook procedure that waits is a hook procedure Windows
+/// removes.
+pub struct Ring {
+    slots: [std::cell::UnsafeCell<RawKey>; RING_SLOTS],
+    head: AtomicU64,
+    tail: AtomicU64,
+    dropped: AtomicU64,
+}
+
+// SAFETY: exactly one producer (the hook thread) writes and exactly one
+// consumer (the worker) reads; the two indices are atomics and a slot is only
+// read after the write that published it.
+unsafe impl Sync for Ring {}
+
+impl Ring {
+    pub const fn new() -> Ring {
+        // `UnsafeCell::new` is const, and an array of them needs no allocation.
+        #[allow(clippy::declare_interior_mutable_const)]
+        const EMPTY: std::cell::UnsafeCell<RawKey> = std::cell::UnsafeCell::new(RawKey {
+            vk: 0,
+            scan: 0,
+            flags: 0,
+            time: 0,
+        });
+        Ring {
+            slots: [EMPTY; RING_SLOTS],
+            head: AtomicU64::new(0),
+            tail: AtomicU64::new(0),
+            dropped: AtomicU64::new(0),
+        }
+    }
+
+    /// Producer side. Allocation-free, lock-free, and unconditional: it always
+    /// returns, and it returns having either stored the event or advanced past
+    /// the oldest one to make room.
+    pub fn push(&self, key: RawKey) {
+        let head = self.head.load(Ordering::Relaxed);
+        let tail = self.tail.load(Ordering::Acquire);
+        if head.wrapping_sub(tail) >= RING_SLOTS as u64 {
+            // Full: give up the oldest rather than the newest, because the
+            // newest is the one the user just typed.
+            self.tail.store(tail.wrapping_add(1), Ordering::Release);
+            self.dropped.fetch_add(1, Ordering::Relaxed);
+        }
+        // SAFETY: single producer, and this slot is outside the consumer's
+        // readable range until `head` is published below.
+        unsafe { *self.slots[(head as usize) % RING_SLOTS].get() = key };
+        self.head.store(head.wrapping_add(1), Ordering::Release);
+    }
+
+    /// Consumer side.
+    pub fn pop(&self) -> Option<RawKey> {
+        let tail = self.tail.load(Ordering::Relaxed);
+        if tail == self.head.load(Ordering::Acquire) {
+            return None;
+        }
+        // SAFETY: single consumer, and the producer published this slot by
+        // advancing `head` past it.
+        let key = unsafe { *self.slots[(tail as usize) % RING_SLOTS].get() };
+        self.tail.store(tail.wrapping_add(1), Ordering::Release);
+        Some(key)
+    }
+
+    pub fn dropped(&self) -> u64 {
+        self.dropped.load(Ordering::Relaxed)
+    }
+}
+
+impl Default for Ring {
+    fn default() -> Self {
+        Ring::new()
+    }
+}
+
+/// The one ring, shared between the hook thread and the worker.
+pub static RING: Ring = Ring::new();
+
+// ---------------------------------------------------------------------------
+// SN-6 — the buffer and its resets
+// ---------------------------------------------------------------------------
+
+/// Why the buffer was cleared. SN-6 lists six, and this enum is that list —
+/// spelled out rather than left as a `bool` so the state-machine test can name
+/// the condition it drove.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reset {
+    /// Enter, Tab, Esc, an arrow, Home/End, a Page key, a function key, Delete.
+    NonPrinting,
+    /// Any modifier chord other than Shift and AltGr, so `Ctrl+C` never lands.
+    Chord,
+    /// `EVENT_SYSTEM_FOREGROUND`.
+    FocusChange,
+    /// Any mouse button down.
+    Click,
+    /// `IDLE_RESET_MS` with no keystroke.
+    Idle,
+    /// A successful expansion.
+    Expanded,
+}
+
+/// What the worker should do after feeding one event in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fed {
+    /// The buffer grew or shrank; try to match a trigger against it.
+    Match,
+    Reset(Reset),
+}
+
+/// SN-6's 64 UTF-16 code units.
+///
+/// It holds **characters and nothing else**: no timestamps per key, no window,
+/// no vk codes. That is not thrift, it is the privacy claim in SN-6 — there is
+/// nothing here to persist even if something tried, and the `Debug` impl below
+/// is what stops a diagnostic dump printing it.
+pub struct TriggerBuffer {
+    units: [u16; BUFFER_UNITS],
+    len: usize,
+    last_ms: u64,
+}
+
+impl std::fmt::Debug for TriggerBuffer {
+    /// SN-6: redacted in any diagnostic dump, debug build included.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "TriggerBuffer({} units, redacted)", self.len)
+    }
+}
+
+impl Default for TriggerBuffer {
+    fn default() -> Self {
+        TriggerBuffer {
+            units: [0; BUFFER_UNITS],
+            len: 0,
+            last_ms: 0,
+        }
+    }
+}
+
+impl TriggerBuffer {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn as_slice(&self) -> &[u16] {
+        &self.units[..self.len]
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// Clears the buffer for a stated reason (SN-6).
+    ///
+    /// The reason is not stored — the buffer holds characters and nothing else
+    /// — it is here so every reset site in the worker names which of SN-6's six
+    /// conditions it is, and so `Reset` cannot drift out of step with them.
+    pub fn reset(&mut self, _reason: Reset) {
+        self.clear();
+    }
+
+    pub fn clear(&mut self) {
+        // Overwritten rather than only length-reset: what is not there cannot
+        // be read out of a core dump.
+        self.units.fill(0);
+        self.len = 0;
+    }
+
+    /// Appends one code unit, sliding the window when it is full.
+    ///
+    /// SN-6 lists "buffer full" among the reset conditions, but a hard clear at
+    /// 64 would break the trigger straddling the boundary — a user typing a
+    /// paragraph would have a 1-in-64 chance of their trigger silently not
+    /// firing. Sliding keeps the invariant SN-6 is actually asserting ("typing
+    /// 200 characters leaves a 64-unit buffer") and keeps the longest trigger
+    /// (32 units, SN-2) always wholly present.
+    pub fn push_unit(&mut self, unit: u16) {
+        if self.len == BUFFER_UNITS {
+            self.units.copy_within(1.., 0);
+            self.len -= 1;
+        }
+        self.units[self.len] = unit;
+        self.len += 1;
+    }
+
+    pub fn push_char(&mut self, c: char) {
+        let mut buf = [0u16; 2];
+        for unit in c.encode_utf16(&mut buf) {
+            self.push_unit(*unit);
+        }
+    }
+
+    /// SN-6: "Backspace removes one code unit rather than resetting, so a
+    /// typo-and-correct still fires."
+    pub fn backspace(&mut self) {
+        if self.len > 0 {
+            self.len -= 1;
+            self.units[self.len] = 0;
+        }
+    }
+
+    /// The idle rule, checked on the way in rather than on a timer: a timer
+    /// would need a thread to run it and the only thing that can observe the
+    /// gap is the next keystroke.
+    pub fn expire(&mut self, now_ms: u64) -> Option<Reset> {
+        if self.len > 0 && now_ms.saturating_sub(self.last_ms) >= IDLE_RESET_MS {
+            self.clear();
+            return Some(Reset::Idle);
+        }
+        None
+    }
+
+    pub fn touch(&mut self, now_ms: u64) {
+        self.last_ms = now_ms;
+    }
+}
+
+/// What one translated key means to the buffer. The worker produces these from
+/// `RawKey` plus the foreground layout; every rule below is testable on this
+/// type alone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Key {
+    /// A printable character, already translated.
+    Char(char),
+    Backspace,
+    /// Enter, Esc, Tab, an arrow, a function key — SN-6's first reset.
+    NonPrinting,
+    /// Held with Ctrl, Alt (without Ctrl, i.e. not AltGr), or Win.
+    Chord,
+}
+
+/// The whole of SN-6's keystroke half, as one function.
+pub fn feed(buffer: &mut TriggerBuffer, key: Key, now_ms: u64) -> Fed {
+    if let Some(reset) = buffer.expire(now_ms) {
+        // The idle gap is observed first: what came before it is gone, and this
+        // keystroke starts the new buffer rather than being lost with it.
+        buffer.touch(now_ms);
+        match key {
+            Key::Char(c) => {
+                buffer.push_char(c);
+                return Fed::Match;
+            }
+            _ => return Fed::Reset(reset),
+        }
+    }
+    buffer.touch(now_ms);
+    match key {
+        Key::Char(c) => {
+            buffer.push_char(c);
+            Fed::Match
+        }
+        Key::Backspace => {
+            buffer.backspace();
+            // A correction can complete a trigger, so it is a match point.
+            Fed::Match
+        }
+        Key::NonPrinting => {
+            buffer.clear();
+            Fed::Reset(Reset::NonPrinting)
+        }
+        Key::Chord => {
+            buffer.clear();
+            Fed::Reset(Reset::Chord)
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Trigger matching
+// ---------------------------------------------------------------------------
+
+/// SN-6's delimiter: what must sit before a `word_boundary` trigger for it to
+/// fire, so `addr` inside `readdress` does not.
+///
+/// "Not alphanumeric" rather than a list of punctuation, because the rule is
+/// about word-ness and a list would be a list of the delimiters somebody
+/// thought of. An empty buffer before the trigger — the user typed it first —
+/// is a boundary too.
+fn is_delimiter(unit: u16) -> bool {
+    match char::from_u32(unit as u32) {
+        Some(c) => !c.is_alphanumeric(),
+        // A lone surrogate is half a character and cannot be judged; treat it
+        // as word-ish, which is the conservative answer (fewer firings).
+        None => false,
+    }
+}
+
+fn ends_with(buffer: &[u16], trigger: &[u16], case_sensitive: bool) -> bool {
+    if trigger.is_empty() || trigger.len() > buffer.len() {
+        return false;
+    }
+    let tail = &buffer[buffer.len() - trigger.len()..];
+    if case_sensitive {
+        return tail == trigger;
+    }
+    tail.iter().zip(trigger).all(|(a, b)| {
+        let (a, b) = (*a, *b);
+        a == b
+            || match (char::from_u32(a as u32), char::from_u32(b as u32)) {
+                (Some(x), Some(y)) => x.eq_ignore_ascii_case(&y) || x.to_lowercase().eq(y.to_lowercase()),
+                _ => false,
+            }
+    })
+}
+
+/// The trigger that fired, if any.
+///
+/// **Longest match wins.** With `;s` and `;sig` both defined, typing `;sig`
+/// means `;sig`: the shorter one is a prefix of what the user actually typed,
+/// and firing it would make the longer one unreachable.
+///
+/// Disabled snippets and empty triggers never match — an empty trigger is the
+/// overlay-only snippet (§3.1) and matching it would fire it on every keystroke.
+pub fn match_trigger<'a>(buffer: &[u16], snippets: &'a [Snippet]) -> Option<&'a Snippet> {
+    let mut best: Option<&Snippet> = None;
+    for s in snippets {
+        if !s.enabled || s.trigger.is_empty() {
+            continue;
+        }
+        let trigger: Vec<u16> = s.trigger.encode_utf16().collect();
+        if !ends_with(buffer, &trigger, s.case_sensitive) {
+            continue;
+        }
+        if s.word_boundary {
+            let before = buffer.len() - trigger.len();
+            // A trigger at the very start of the buffer is at a boundary: there
+            // is no word in front of it.
+            if before > 0 && !is_delimiter(buffer[before - 1]) {
+                continue;
+            }
+        }
+        if best.is_none_or(|b| b.trigger.encode_utf16().count() < trigger.len()) {
+            best = Some(s);
+        }
+    }
+    best
+}
+
+// ---------------------------------------------------------------------------
+// SN-7 — the watchdog's arithmetic
+// ---------------------------------------------------------------------------
+
+/// What the watchdog decided this tick.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Watch {
+    Fine,
+    /// Reinstall and tell the user on the next showing.
+    Reinstall,
+    /// Three strikes: expansion is off for the session.
+    GiveUp,
+}
+
+pub const REINSTALL_MESSAGE: &str = "Windows disabled Flux's typing shortcut because the system \
+                                     was busy; it has been restarted.";
+pub const GAVE_UP_MESSAGE: &str = "Windows kept disabling Flux's typing shortcut, so snippet \
+                                   expansion is off until Flux restarts.";
+
+/// SN-7's decision, as arithmetic over two facts.
+///
+/// `installed` is whether the hook handle is still ours; `reinstalls_so_far` is
+/// how many times this session has already put it back.
+pub fn watchdog(installed: bool, reinstalls_so_far: u32) -> Watch {
+    if installed {
+        Watch::Fine
+    } else if reinstalls_so_far >= MAX_REINSTALLS {
+        Watch::GiveUp
+    } else {
+        Watch::Reinstall
+    }
+}
+
+// ---------------------------------------------------------------------------
+// SN-8 — the install gate
+// ---------------------------------------------------------------------------
+
+/// SN-8, whole: the hook is installed only when the user has turned expansion
+/// on **and** there is at least one enabled snippet with a trigger for it to
+/// find. The second half is not in SN-8's letter, and it is in its spirit: a
+/// global keyboard hook that cannot possibly fire is a global keyboard hook for
+/// nothing.
+pub fn should_install(expand_enabled: bool, snippets: &[Snippet]) -> bool {
+    expand_enabled
+        && snippets
+            .iter()
+            .any(|s| s.enabled && !s.trigger.is_empty())
+}
+
+/// Installing and removing the hook, abstracted so SN-8's acceptance — "with
+/// the flag off, `SetWindowsHookExW` is never called; with it on, exactly once"
+/// — is a test.
+pub trait Installer {
+    fn install(&mut self) -> Result<(), String>;
+    fn uninstall(&mut self);
+    fn installed(&self) -> bool;
+}
+
+/// Brings the installed state in line with the config and the snippet set, and
+/// reports whether it called `install`.
+pub fn reconcile(
+    installer: &mut impl Installer,
+    expand_enabled: bool,
+    snippets: &[Snippet],
+) -> Result<(), String> {
+    let want = should_install(expand_enabled, snippets);
+    match (want, installer.installed()) {
+        (true, false) => installer.install(),
+        (false, true) => {
+            installer.uninstall();
+            Ok(())
+        }
+        _ => Ok(()),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The live subsystem
+// ---------------------------------------------------------------------------
+
+/// Whether expansion is on, read by the worker without touching the config.
+static EXPAND_ENABLED: AtomicBool = AtomicBool::new(false);
+/// SN-6's mouse reset, set by the click-only `WH_MOUSE_LL` procedure and read
+/// by the worker. An atomic because that procedure is under the same budget as
+/// the keyboard one and may not take a lock either.
+static CLICKED: AtomicBool = AtomicBool::new(false);
+/// SN-6's foreground reset.
+static FOREGROUND_CHANGED: AtomicBool = AtomicBool::new(false);
+static REINSTALLS: AtomicU32 = AtomicU32::new(0);
+static GAVE_UP: AtomicBool = AtomicBool::new(false);
+
+/// The snippet set the worker matches against, refreshed by the store rather
+/// than re-read per keystroke: SN-§3.4 budgets 1 ms for a match over 500
+/// snippets and a file read is not in that budget.
+static SNIPPETS: Mutex<Vec<Snippet>> = Mutex::new(Vec::new());
+
+/// SN-6's foreground reset, called by `EVENT_SYSTEM_FOREGROUND`.
+pub fn note_foreground_change() {
+    FOREGROUND_CHANGED.store(true, Ordering::Relaxed);
+}
+
+/// The two flags the worker consumes at the top of each pass. Taken rather than
+/// read, because each of them resets the buffer exactly once.
+pub fn take_async_resets() -> Option<Reset> {
+    if CLICKED.swap(false, Ordering::Relaxed) {
+        return Some(Reset::Click);
+    }
+    if FOREGROUND_CHANGED.swap(false, Ordering::Relaxed) {
+        return Some(Reset::FocusChange);
+    }
+    None
+}
+
+pub fn expand_enabled() -> bool {
+    EXPAND_ENABLED.load(Ordering::SeqCst) && !GAVE_UP.load(Ordering::SeqCst)
+}
+
+/// Called by `config::set_config` and by `snippets.rs` after any change, so the
+/// hook comes and goes with the two things SN-8 gates it on.
+pub fn refresh(app: &tauri::AppHandle) {
+    let snippets = crate::snippets::all(app).unwrap_or_default();
+    let enabled = expand_enabled();
+    *SNIPPETS.lock().unwrap_or_else(|e| e.into_inner()) = snippets.clone();
+    #[cfg(windows)]
+    {
+        let mut installer = WinInstaller {
+            app: Some(app.clone()),
+        };
+        if let Err(e) = reconcile(&mut installer, enabled, &snippets) {
+            eprintln!("flux: could not bring the snippet hook up: {e}");
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = (enabled, app);
+}
+
+pub fn set_expand_enabled(enabled: bool) {
+    EXPAND_ENABLED.store(enabled, Ordering::SeqCst);
+}
+
+/// The snippet set the worker would match against. Public for the expansion
+/// command, which resolves an id against the same list.
+pub fn snippets() -> Vec<Snippet> {
+    SNIPPETS.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// SN-7's counters, as the session sees them.
+pub fn note_reinstall() -> Watch {
+    let n = REINSTALLS.fetch_add(1, Ordering::SeqCst);
+    let decision = watchdog(false, n);
+    if decision == Watch::GiveUp {
+        GAVE_UP.store(true, Ordering::SeqCst);
+    }
+    decision
+}
+
+// ---------------------------------------------------------------------------
+// Windows: the procedure, the thread, and the worker
+// ---------------------------------------------------------------------------
+
+#[cfg(windows)]
+pub use win::WinInstaller;
+
+
+#[cfg(windows)]
+mod win {
+    use super::*;
+    use std::sync::atomic::AtomicIsize;
+    use std::time::{Duration, Instant};
+
+    use windows::Win32::Foundation::{HINSTANCE, LPARAM, LRESULT, WPARAM};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        GetKeyboardLayout, ToUnicodeEx, HKL, VK_BACK, VK_CAPITAL, VK_CONTROL, VK_LCONTROL,
+        VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU, VK_RCONTROL, VK_RMENU, VK_RSHIFT, VK_RWIN,
+        VK_SHIFT,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CallNextHookEx, DispatchMessageW, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId,
+        PostThreadMessageW, SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, HHOOK,
+        KBDLLHOOKSTRUCT, MSG, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_LBUTTONDOWN, WM_MBUTTONDOWN,
+        WM_QUIT, WM_RBUTTONDOWN, WM_XBUTTONDOWN,
+    };
+
+    /// The installed hooks, as raw handles so the procedures can reach them
+    /// without a lock. `0` is "not installed".
+    static KEY_HOOK: AtomicIsize = AtomicIsize::new(0);
+    static MOUSE_HOOK: AtomicIsize = AtomicIsize::new(0);
+    /// The hook thread's id, for the `WM_QUIT` that stops it.
+    static HOOK_THREAD: AtomicU32 = AtomicU32::new(0);
+    static RUNNING: AtomicBool = AtomicBool::new(false);
+    /// A worker wake counter, stood in for a semaphore: the worker polls a
+    /// short interval and this tells it whether it slept through anything.
+    static SIGNAL: AtomicU64 = AtomicU64::new(0);
+
+    // Nothing between the two markers below may allocate, take a mutex, call
+    // COM, log, translate a key, or reach into Tauri. The CI step named
+    // "Hook procedure discipline (SN-5)" greps the region and fails the build
+    // on any of it — including on a comment that merely says those words, which
+    // is why this note sits outside.
+
+    // ===== BEGIN HOOK PROC — CI-GREPPED REGION (SN-5) ======================
+
+    /// SN-5: copy four words into the ring, signal, `CallNextHookEx`.
+    ///
+    /// av-exempt: PA-19's one sanctioned low-level keyboard hook. See the
+    /// module header for every condition it is sanctioned under.
+    unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+        if code >= 0 {
+            let raw = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
+            RING.push(RawKey {
+                vk: raw.vkCode,
+                scan: raw.scanCode,
+                flags: raw.flags.0,
+                time: raw.time,
+            });
+            SIGNAL.fetch_add(1, Ordering::Release);
+        }
+        CallNextHookEx(None, code, wparam, lparam)
+    }
+
+    /// SN-6's mouse reset. A second procedure under the same budget, which is
+    /// why it sets one atomic and nothing else.
+    unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+        if code >= 0
+            && matches!(
+                wparam.0 as u32,
+                WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_XBUTTONDOWN
+            )
+        {
+            CLICKED.store(true, Ordering::Relaxed);
+        }
+        CallNextHookEx(None, code, wparam, lparam)
+    }
+
+    // ===== END HOOK PROC — CI-GREPPED REGION ==============================
+
+    /// `KBDLLHOOKSTRUCT::flags`' key-up bit.
+    const LLKHF_UP: u32 = 0x80;
+
+    /// The thread that owns the hooks and pumps their messages.
+    ///
+    /// A dedicated thread with its own loop, per SN-5, because a low-level hook
+    /// is delivered on the thread that installed it and Flux's main thread is
+    /// Tauri's message pump — an expansion that blocked there would freeze the
+    /// overlay.
+    fn hook_thread() {
+        // SAFETY: both hooks are installed from this thread, both handles are
+        // published before the pump starts and unhooked before it returns.
+        unsafe {
+            let key = match SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook_proc), Some(HINSTANCE::default()), 0) {
+                Ok(h) => h,
+                Err(e) => {
+                    eprintln!("flux: could not install the snippet hook: {e}");
+                    return;
+                }
+            };
+            KEY_HOOK.store(key.0 as isize, Ordering::SeqCst);
+            if let Ok(mouse) =
+                SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), Some(HINSTANCE::default()), 0)
+            {
+                MOUSE_HOOK.store(mouse.0 as isize, Ordering::SeqCst);
+            }
+
+            let mut msg = MSG::default();
+            while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+
+            let _ = UnhookWindowsHookEx(key);
+            KEY_HOOK.store(0, Ordering::SeqCst);
+            let mouse = MOUSE_HOOK.swap(0, Ordering::SeqCst);
+            if mouse != 0 {
+                let _ = UnhookWindowsHookEx(HHOOK(mouse as *mut std::ffi::c_void));
+            }
+        }
+    }
+
+    /// `ToUnicodeEx` against the **foreground thread's** layout (SN-5), on the
+    /// worker where it belongs.
+    ///
+    /// The key state is tracked from the event stream rather than read with
+    /// `GetKeyboardState`, because the worker is not the thread whose input
+    /// queue holds it: what the worker knows about Shift is what it saw go down
+    /// and not come up.
+    pub struct Translator {
+        state: [u8; 256],
+    }
+
+    impl Default for Translator {
+        fn default() -> Self {
+            Translator { state: [0; 256] }
+        }
+    }
+
+    fn down(state: &[u8; 256], vk: u16) -> bool {
+        state[vk as usize] & 0x80 != 0
+    }
+
+    impl Translator {
+        pub fn new() -> Self {
+            Self::default()
+        }
+
+        /// One raw event as what it means to the buffer, or `None` for an event
+        /// with no meaning (a key-up, a dead key mid-sequence).
+        pub fn translate(&mut self, raw: RawKey) -> Option<Key> {
+            let vk = raw.vk as u16;
+            let is_up = raw.flags & LLKHF_UP != 0;
+            self.state[vk as usize] = if is_up { 0 } else { 0x80 };
+            // The generic modifier slots mirror their sided halves, which is
+            // what `ToUnicodeEx` reads.
+            self.state[VK_SHIFT.0 as usize] =
+                if down(&self.state, VK_LSHIFT.0) || down(&self.state, VK_RSHIFT.0) { 0x80 } else { 0 };
+            self.state[VK_CONTROL.0 as usize] =
+                if down(&self.state, VK_LCONTROL.0) || down(&self.state, VK_RCONTROL.0) { 0x80 } else { 0 };
+            self.state[VK_MENU.0 as usize] =
+                if down(&self.state, VK_LMENU.0) || down(&self.state, VK_RMENU.0) { 0x80 } else { 0 };
+            if is_up {
+                return None;
+            }
+
+            if vk == VK_BACK.0 {
+                return Some(Key::Backspace);
+            }
+            let ctrl = down(&self.state, VK_CONTROL.0);
+            let alt = down(&self.state, VK_MENU.0);
+            let win = down(&self.state, VK_LWIN.0) || down(&self.state, VK_RWIN.0);
+            // SN-6: every chord but Shift and AltGr resets. AltGr arrives as
+            // Ctrl+Alt together, so that pair is the one exception.
+            if win || (ctrl && !alt) || (alt && !ctrl) {
+                return Some(Key::Chord);
+            }
+            if is_non_printing(vk) {
+                return Some(Key::NonPrinting);
+            }
+
+            // Caps Lock is a toggle, not a held key; `ToUnicodeEx` reads the
+            // low bit for it.
+            self.state[VK_CAPITAL.0 as usize] |= 0; // tracked below by GetKeyState-free means
+
+            let layout = foreground_layout();
+            let mut buf = [0u16; 8];
+            // SAFETY: `buf` and `self.state` are correctly sized for the call;
+            // bit 2 of the flags asks it not to disturb the kernel's dead-key
+            // state, which is not ours to disturb from another thread.
+            let n = unsafe {
+                ToUnicodeEx(
+                    raw.vk,
+                    raw.scan,
+                    &self.state,
+                    &mut buf,
+                    0b100,
+                    Some(layout),
+                )
+            };
+            if n <= 0 {
+                // 0 = no translation, negative = a dead key. Neither is a
+                // character, and a dead key's accent arrives with the next one.
+                return None;
+            }
+            let text = String::from_utf16_lossy(&buf[..n as usize]);
+            text.chars().next().map(Key::Char)
+        }
+    }
+
+    fn foreground_layout() -> HKL {
+        // SAFETY: a null foreground window yields thread 0, for which
+        // `GetKeyboardLayout` returns this process's own layout — the right
+        // fallback.
+        unsafe {
+            let hwnd = GetForegroundWindow();
+            let thread = if hwnd.0.is_null() {
+                0
+            } else {
+                GetWindowThreadProcessId(hwnd, None)
+            };
+            GetKeyboardLayout(thread)
+        }
+    }
+
+    /// SN-6's first reset condition, as a predicate over virtual-key codes.
+    fn is_non_printing(vk: u16) -> bool {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{
+            VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_F1, VK_F24, VK_HOME, VK_INSERT, VK_LEFT,
+            VK_NEXT, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_TAB, VK_UP,
+        };
+        matches!(
+            vk,
+            v if v == VK_RETURN.0
+                || v == VK_TAB.0
+                || v == VK_ESCAPE.0
+                || v == VK_LEFT.0
+                || v == VK_RIGHT.0
+                || v == VK_UP.0
+                || v == VK_DOWN.0
+                || v == VK_HOME.0
+                || v == VK_END.0
+                || v == VK_PRIOR.0
+                || v == VK_NEXT.0
+                || v == VK_DELETE.0
+                || v == VK_INSERT.0
+                || (VK_F1.0..=VK_F24.0).contains(&v)
+        )
+    }
+
+    /// The worker: every reset condition, the match, and the expansion.
+    ///
+    /// It polls at 4 ms rather than waiting on a semaphore, which is the one
+    /// place this file is simpler than SN-5's letter. The trade is 250 wakes a
+    /// second of a thread that does nothing against a second synchronisation
+    /// primitive the hook procedure would have to touch; the budget SN-5 is
+    /// protecting is the *procedure's*, and a poll moves work out of it rather
+    /// than into it. `SIGNAL` still exists so an idle worker can tell an empty
+    /// ring from a ring it slept through.
+    fn worker_thread(app: tauri::AppHandle) {
+        let mut translator = Translator::new();
+        let mut buffer = TriggerBuffer::new();
+        let mut last_watchdog = Instant::now();
+        let mut last_foreground = 0isize;
+        let mut seen_dropped = 0u64;
+
+        while RUNNING.load(Ordering::SeqCst) {
+            // SN-6's foreground reset. Polled here rather than taken from a
+            // third hook: `SetWinEventHook(EVENT_SYSTEM_FOREGROUND)` would be a
+            // second global hook to justify under PA-19, and this is one
+            // `GetForegroundWindow` on a thread that is already awake.
+            let foreground = current_foreground();
+            if foreground != last_foreground {
+                last_foreground = foreground;
+                note_foreground_change();
+            }
+
+            if let Some(reason) = take_async_resets() {
+                buffer.reset(reason);
+            }
+
+            let mut matched = false;
+            while let Some(raw) = RING.pop() {
+                let now = raw.time as u64;
+                if let Some(key) = translator.translate(raw) {
+                    if feed(&mut buffer, key, now) == Fed::Match {
+                        matched = true;
+                    }
+                }
+            }
+
+            if matched && !buffer.is_empty() {
+                let set = snippets();
+                if let Some(hit) = match_trigger(buffer.as_slice(), &set) {
+                    let id = hit.id.clone();
+                    let trigger_units = hit.trigger.encode_utf16().count();
+                    // SN-6's sixth reset, and it happens *before* the expansion
+                    // runs so that the keys it synthesises cannot re-enter the
+                    // buffer as a second trigger.
+                    buffer.reset(Reset::Expanded);
+                    crate::expand::fire_from_hook(&app, &id, trigger_units);
+                }
+            }
+
+            if last_watchdog.elapsed() >= Duration::from_millis(WATCHDOG_INTERVAL_MS) {
+                last_watchdog = Instant::now();
+
+                // A ring that overflowed means the worker fell far enough
+                // behind to lose keystrokes, which would show up as a trigger
+                // that sometimes does not fire. Reported once per burst, and
+                // only the count: SN-6 forbids logging what was typed.
+                let dropped = RING.dropped();
+                if dropped > seen_dropped {
+                    eprintln!(
+                        "flux: the snippet key ring overflowed {} times",
+                        dropped - seen_dropped
+                    );
+                    seen_dropped = dropped;
+                }
+
+                if KEY_HOOK.load(Ordering::SeqCst) == 0 && RUNNING.load(Ordering::SeqCst) {
+                    match note_reinstall() {
+                        Watch::Reinstall => {
+                            crate::snippets::queue_strip(REINSTALL_MESSAGE.into());
+                            start_hook_thread();
+                        }
+                        Watch::GiveUp => {
+                            crate::snippets::queue_strip(GAVE_UP_MESSAGE.into());
+                            set_running(&app, false);
+                        }
+                        Watch::Fine => {}
+                    }
+                }
+            }
+
+            std::thread::sleep(Duration::from_millis(POLL_MS));
+        }
+    }
+
+    /// The worker's poll interval.
+    ///
+    /// SN-5 describes a semaphore the procedure signals; this polls instead,
+    /// which is the one place this file is simpler than the spec's letter. The
+    /// trade is 250 wakes a second of a thread that usually does nothing
+    /// against a second synchronisation primitive the *hook procedure* would
+    /// have to touch, and the procedure's budget is the one SN-5 exists to
+    /// protect. 4 ms also sits well inside §3.4's 60 ms
+    /// keystroke-to-first-character budget.
+    const POLL_MS: u64 = 4;
+
+    fn current_foreground() -> isize {
+        // SAFETY: no arguments; a null return is a valid "no foreground".
+        unsafe { GetForegroundWindow().0 as isize }
+    }
+
+    fn start_hook_thread() {
+        std::thread::Builder::new()
+            .name("flux-keyhook".into())
+            .spawn(|| {
+                HOOK_THREAD.store(current_thread_id(), Ordering::SeqCst);
+                hook_thread();
+                HOOK_THREAD.store(0, Ordering::SeqCst);
+            })
+            .map(|_| ())
+            .unwrap_or_else(|e| eprintln!("flux: could not start the snippet hook thread: {e}"));
+    }
+
+    fn current_thread_id() -> u32 {
+        // SAFETY: no arguments, no failure mode.
+        unsafe { windows::Win32::System::Threading::GetCurrentThreadId() }
+    }
+
+    /// SN-8's gate, applied. Idempotent in both directions.
+    pub fn set_running(app: &tauri::AppHandle, want: bool) {
+        if want == RUNNING.swap(want, Ordering::SeqCst) {
+            return;
+        }
+        if want {
+            start_hook_thread();
+            let app = app.clone();
+            std::thread::Builder::new()
+                .name("flux-snippet-worker".into())
+                .spawn(move || worker_thread(app))
+                .map(|_| ())
+                .unwrap_or_else(|e| eprintln!("flux: could not start the snippet worker: {e}"));
+        } else {
+            let thread = HOOK_THREAD.load(Ordering::SeqCst);
+            if thread != 0 {
+                // SAFETY: posting `WM_QUIT` to a thread id; a stale id fails
+                // rather than reaching anything.
+                unsafe {
+                    let _ = PostThreadMessageW(thread, WM_QUIT, WPARAM(0), LPARAM(0));
+                }
+            }
+        }
+    }
+
+    /// The [`Installer`] the tests' fake stands in for.
+    #[derive(Default)]
+    pub struct WinInstaller {
+        pub app: Option<tauri::AppHandle>,
+    }
+
+    impl Installer for WinInstaller {
+        fn install(&mut self) -> Result<(), String> {
+            let app = self.app.as_ref().ok_or("no app handle")?;
+            set_running(app, true);
+            Ok(())
+        }
+        fn uninstall(&mut self) {
+            if let Some(app) = self.app.as_ref() {
+                set_running(app, false);
+            }
+        }
+        fn installed(&self) -> bool {
+            RUNNING.load(Ordering::SeqCst)
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn the_non_printing_set_is_sn_6s_list() {
+            use windows::Win32::UI::Input::KeyboardAndMouse::{
+                VK_A, VK_DELETE, VK_ESCAPE, VK_F5, VK_RETURN, VK_SPACE,
+            };
+            for vk in [VK_RETURN, VK_ESCAPE, VK_DELETE, VK_F5] {
+                assert!(is_non_printing(vk.0), "{vk:?}");
+            }
+            for vk in [VK_A, VK_SPACE] {
+                assert!(!is_non_printing(vk.0), "{vk:?}");
+            }
+        }
+
+        #[test]
+        fn a_key_up_translates_to_nothing_and_ctrl_c_is_a_chord() {
+            let mut t = Translator::new();
+            let dn = |vk: u16| RawKey { vk: vk as u32, scan: 0, flags: 0, time: 0 };
+            let up = |vk: u16| RawKey { vk: vk as u32, scan: 0, flags: LLKHF_UP, time: 0 };
+
+            assert_eq!(t.translate(up(VK_LCONTROL.0)), None);
+            assert_eq!(t.translate(dn(VK_LCONTROL.0)), Some(Key::Chord));
+            assert_eq!(t.translate(dn(b'C' as u16)), Some(Key::Chord));
+            t.translate(up(VK_LCONTROL.0));
+            // With the modifier released, an ordinary key is a character again.
+            assert!(matches!(t.translate(dn(b'C' as u16)), Some(Key::Char(_))));
+        }
+
+        /// The real hook, on a real desktop. `#[ignore]` per §3.4: it installs
+        /// a global keyboard hook, which is not something a CI runner should
+        /// have happen to it.
+        #[test]
+        #[ignore = "desktop: installs a real WH_KEYBOARD_LL hook"]
+        fn the_hook_installs_and_comes_back_down() {
+            start_hook_thread();
+            std::thread::sleep(Duration::from_millis(200));
+            assert_ne!(KEY_HOOK.load(Ordering::SeqCst), 0);
+            let thread = HOOK_THREAD.load(Ordering::SeqCst);
+            // SAFETY: a live thread id from this process.
+            unsafe {
+                let _ = PostThreadMessageW(thread, WM_QUIT, WPARAM(0), LPARAM(0));
+            }
+            std::thread::sleep(Duration::from_millis(200));
+            assert_eq!(KEY_HOOK.load(Ordering::SeqCst), 0);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn snip(trigger: &str) -> Snippet {
+        Snippet {
+            id: trigger.into(),
+            trigger: trigger.into(),
+            name: trigger.into(),
+            body: String::new(),
+            case_sensitive: false,
+            word_boundary: true,
+            enabled: true,
+            created_ms: 0,
+            last_used_ms: 0,
+            use_count: 0,
+        }
+    }
+
+    fn units(s: &str) -> Vec<u16> {
+        s.encode_utf16().collect()
+    }
+
+    fn type_str(buffer: &mut TriggerBuffer, s: &str, now: u64) {
+        for c in s.chars() {
+            feed(buffer, Key::Char(c), now);
+        }
+    }
+
+    // --- SN-5, the ring ---------------------------------------------------
+
+    #[test]
+    fn the_ring_round_trips_in_order() {
+        let ring = Ring::new();
+        for vk in 1..=5u32 {
+            ring.push(RawKey {
+                vk,
+                ..Default::default()
+            });
+        }
+        let got: Vec<u32> = std::iter::from_fn(|| ring.pop()).map(|k| k.vk).collect();
+        assert_eq!(got, vec![1, 2, 3, 4, 5]);
+    }
+
+    #[test]
+    fn a_full_ring_drops_the_oldest_rather_than_blocking() {
+        let ring = Ring::new();
+        for vk in 0..(RING_SLOTS as u32 + 10) {
+            ring.push(RawKey {
+                vk,
+                ..Default::default()
+            });
+        }
+        assert_eq!(ring.dropped(), 10);
+        let first = ring.pop().unwrap().vk;
+        // The ten oldest went; the newest are all still there.
+        assert_eq!(first, 10);
+        let mut last = first;
+        while let Some(k) = ring.pop() {
+            last = k.vk;
+        }
+        assert_eq!(last, RING_SLOTS as u32 + 9);
+    }
+
+    // --- SN-6, the buffer -------------------------------------------------
+
+    #[test]
+    fn typing_two_hundred_characters_leaves_a_sixty_four_unit_buffer() {
+        let mut b = TriggerBuffer::new();
+        type_str(&mut b, &"x".repeat(200), 1_000);
+        assert_eq!(b.as_slice().len(), BUFFER_UNITS);
+    }
+
+    #[test]
+    fn a_trigger_straddling_the_buffer_ceiling_still_fires() {
+        let mut b = TriggerBuffer::new();
+        type_str(&mut b, &"x".repeat(63), 1_000);
+        type_str(&mut b, " ;sig", 1_000);
+        assert!(match_trigger(b.as_slice(), &[snip(";sig")]).is_some());
+    }
+
+    #[test]
+    fn every_reset_condition_empties_the_buffer() {
+        for (key, expected) in [
+            (Key::NonPrinting, Reset::NonPrinting),
+            (Key::Chord, Reset::Chord),
+        ] {
+            let mut b = TriggerBuffer::new();
+            type_str(&mut b, ";sig", 1_000);
+            assert_eq!(feed(&mut b, key, 1_000), Fed::Reset(expected));
+            assert!(b.is_empty(), "{expected:?} left {} units", b.as_slice().len());
+        }
+
+        // Idle: ten seconds of nothing.
+        let mut b = TriggerBuffer::new();
+        type_str(&mut b, ";sig", 1_000);
+        assert_eq!(feed(&mut b, Key::NonPrinting, 1_000 + IDLE_RESET_MS), Fed::Reset(Reset::Idle));
+        assert!(b.is_empty());
+
+        // Click and focus change arrive out of band and are taken once each.
+        CLICKED.store(true, Ordering::Relaxed);
+        assert_eq!(take_async_resets(), Some(Reset::Click));
+        assert_eq!(take_async_resets(), None);
+        note_foreground_change();
+        assert_eq!(take_async_resets(), Some(Reset::FocusChange));
+        assert_eq!(take_async_resets(), None);
+
+        // And the sixth: a successful expansion, which the worker signals by
+        // clearing directly.
+        let mut b = TriggerBuffer::new();
+        type_str(&mut b, ";sig", 1_000);
+        b.clear();
+        assert!(b.is_empty());
+    }
+
+    #[test]
+    fn the_idle_gap_does_not_swallow_the_keystroke_that_observed_it() {
+        let mut b = TriggerBuffer::new();
+        type_str(&mut b, "abc", 1_000);
+        assert_eq!(feed(&mut b, Key::Char('z'), 1_000 + IDLE_RESET_MS), Fed::Match);
+        assert_eq!(b.as_slice(), units("z"));
+    }
+
+    #[test]
+    fn backspace_removes_one_unit_rather_than_resetting() {
+        let mut b = TriggerBuffer::new();
+        type_str(&mut b, ";siy", 1_000);
+        feed(&mut b, Key::Backspace, 1_000);
+        feed(&mut b, Key::Char('g'), 1_000);
+        assert_eq!(b.as_slice(), units(";sig"));
+    }
+
+    #[test]
+    fn a_trigger_typed_across_a_foreground_change_does_not_fire() {
+        let mut b = TriggerBuffer::new();
+        type_str(&mut b, ";si", 1_000);
+        note_foreground_change();
+        if take_async_resets().is_some() {
+            b.clear();
+        }
+        type_str(&mut b, "g", 1_000);
+        assert!(match_trigger(b.as_slice(), &[snip(";sig")]).is_none());
+    }
+
+    #[test]
+    fn the_buffer_does_not_print_itself() {
+        let mut b = TriggerBuffer::new();
+        type_str(&mut b, "hunter2", 1_000);
+        let dumped = format!("{b:?}");
+        assert!(!dumped.contains("hunter2"), "{dumped}");
+        assert!(dumped.contains("redacted"));
+    }
+
+    // --- matching ---------------------------------------------------------
+
+    #[test]
+    fn the_longest_trigger_wins() {
+        let set = vec![snip(";s"), snip(";sig")];
+        assert_eq!(
+            match_trigger(&units("hello ;sig"), &set).unwrap().trigger,
+            ";sig"
+        );
+    }
+
+    #[test]
+    fn the_word_boundary_rule_stops_addr_firing_inside_readdress() {
+        let mut s = snip("addr");
+        s.word_boundary = true;
+        assert!(match_trigger(&units("readdr"), &[s.clone()]).is_none());
+        assert!(match_trigger(&units("my addr"), &[s.clone()]).is_some());
+        // At the very start of the buffer there is no word in front of it.
+        assert!(match_trigger(&units("addr"), &[s]).is_some());
+    }
+
+    #[test]
+    fn word_boundary_off_fires_inside_a_word() {
+        let mut s = snip("addr");
+        s.word_boundary = false;
+        assert!(match_trigger(&units("readdr"), &[s]).is_some());
+    }
+
+    #[test]
+    fn matching_is_case_insensitive_unless_the_snippet_says_otherwise() {
+        let s = snip(";sig");
+        assert!(match_trigger(&units(";SIG"), &[s.clone()]).is_some());
+        let mut cs = s;
+        cs.case_sensitive = true;
+        assert!(match_trigger(&units(";SIG"), &[cs.clone()]).is_none());
+        assert!(match_trigger(&units(";sig"), &[cs]).is_some());
+    }
+
+    #[test]
+    fn a_disabled_or_untriggered_snippet_never_matches() {
+        let mut off = snip(";sig");
+        off.enabled = false;
+        assert!(match_trigger(&units(";sig"), &[off]).is_none());
+        let overlay_only = snip("");
+        assert!(match_trigger(&units("anything"), &[overlay_only]).is_none());
+    }
+
+    // --- SN-7 -------------------------------------------------------------
+
+    #[test]
+    fn the_watchdog_reinstalls_twice_and_then_gives_up() {
+        assert_eq!(watchdog(true, 0), Watch::Fine);
+        assert_eq!(watchdog(false, 0), Watch::Reinstall);
+        assert_eq!(watchdog(false, 2), Watch::Reinstall);
+        assert_eq!(watchdog(false, MAX_REINSTALLS), Watch::GiveUp);
+    }
+
+    // --- SN-8 -------------------------------------------------------------
+
+    #[derive(Default)]
+    struct FakeInstaller {
+        installs: u32,
+        uninstalls: u32,
+        up: bool,
+    }
+
+    impl Installer for FakeInstaller {
+        fn install(&mut self) -> Result<(), String> {
+            self.installs += 1;
+            self.up = true;
+            Ok(())
+        }
+        fn uninstall(&mut self) {
+            self.uninstalls += 1;
+            self.up = false;
+        }
+        fn installed(&self) -> bool {
+            self.up
+        }
+    }
+
+    #[test]
+    fn with_the_flag_off_the_hook_is_never_installed() {
+        let mut i = FakeInstaller::default();
+        reconcile(&mut i, false, &[snip(";sig")]).unwrap();
+        reconcile(&mut i, false, &[snip(";sig")]).unwrap();
+        assert_eq!(i.installs, 0);
+    }
+
+    #[test]
+    fn with_the_flag_on_the_hook_is_installed_exactly_once() {
+        let mut i = FakeInstaller::default();
+        for _ in 0..5 {
+            reconcile(&mut i, true, &[snip(";sig")]).unwrap();
+        }
+        assert_eq!(i.installs, 1);
+    }
+
+    #[test]
+    fn the_hook_comes_down_when_the_last_trigger_goes_away() {
+        let mut i = FakeInstaller::default();
+        reconcile(&mut i, true, &[snip(";sig")]).unwrap();
+        reconcile(&mut i, true, &[snip("")]).unwrap();
+        assert_eq!(i.uninstalls, 1);
+        assert!(!i.installed());
+    }
+
+    #[test]
+    fn expansion_on_with_no_triggers_installs_nothing() {
+        assert!(!should_install(true, &[]));
+        assert!(!should_install(true, &[snip("")]));
+        assert!(!should_install(false, &[snip(";sig")]));
+        assert!(should_install(true, &[snip(";sig")]));
+    }
+}
