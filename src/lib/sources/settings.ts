@@ -5,7 +5,7 @@ import {
   type SettingEntry,
 } from "../commands";
 import { copyRowText } from "./shell";
-import type { ResultSource } from "./types";
+import type { ResultSource, RowFields } from "./types";
 
 /**
  * What a keyword scores against a title (SI-38).
@@ -138,27 +138,50 @@ const loadCatalogue = (signal?: AbortSignal): Promise<SettingEntry[]> => {
  * (SI-41) — so `load` has no filtering of its own to do and `toResult` can
  * assume every row it is handed is openable.
  */
+/**
+ * SI-84's cheap match fields, cached per catalogue entry.
+ *
+ * A settings row carries its title, its aliases and its keywords, so this is up
+ * to a dozen fields and two spread arrays per row. The catalogue is fetched
+ * once per session and asked on every keystroke, so it is built once per entry
+ * instead.
+ */
+const settingFieldCache = new WeakMap<SettingEntry, RowFields>();
+
+function settingFields(entry: SettingEntry): RowFields {
+  let fields = settingFieldCache.get(entry);
+  if (fields === undefined) {
+    fields = {
+      searchText: [entry.title, ...entry.aliases, ...entry.keywords],
+      // SI-38: a query token must be a prefix of a whole word of the field. The
+      // catalogue is ~325 rows of short, generic English sharing a pool with a
+      // 230-app corpus, and under ordinary subsequence matching `chr` reached
+      // `change my resolution` and `code` reached `Connected devices`.
+      match: "word-anchored",
+      weights: [
+        1,
+        ...entry.aliases.map(() => 1),
+        ...entry.keywords.map(() => KEYWORD_WEIGHT),
+      ],
+    };
+    settingFieldCache.set(entry, fields);
+  }
+  return fields;
+}
+
 export const settingsSource: ResultSource<SettingEntry> = {
   kind: "setting",
 
   load: (signal) => loadCatalogue(signal),
+
+  fields: settingFields,
 
   toResult: (entry) => ({
     key: settingKey(entry.id),
     kind: "setting",
     title: entry.title,
     subtitle: settingSubtitle(entry),
-    searchText: [entry.title, ...entry.aliases, ...entry.keywords],
-    // SI-38: a query token must be a prefix of a whole word of the field. The
-    // catalogue is ~325 rows of short, generic English sharing a pool with a
-    // 230-app corpus, and under ordinary subsequence matching `chr` reached
-    // `change my resolution` and `code` reached `Connected devices`.
-    match: "word-anchored",
-    weights: [
-      1,
-      ...entry.aliases.map(() => 1),
-      ...entry.keywords.map(() => KEYWORD_WEIGHT),
-    ],
+    ...settingFields(entry),
     primary: () => open(entry),
     // SI-11: a category glyph, drawn by `AppIcon`, not an image path. It goes
     // in `meta.glyph` and not in `icon`, which is a PNG path or data URL that

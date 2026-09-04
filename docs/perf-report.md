@@ -6,7 +6,7 @@ published claim that is not a field below.
 
 - Build: 0.2.0
 - Measured on: local
-- Generated: 2026-09-04T13:55:38.039Z
+- Generated: 2026-09-04T15:50:34.410Z
 
 > Measured on a developer machine, not the fixed CI runner. Useful for a
 > before-and-after on one machine; not a release measurement, and not a
@@ -16,26 +16,32 @@ published claim that is not a field below.
 
 | Requirement | Measurement | Value | Budget | Samples | Measured by |
 | --- | --- | ---: | ---: | ---: | --- |
-| PA-27 | Keystroke to paint, p50 | 0.32 ms | 8.00 ms | 144 | vitest-bench |
-| PA-27 | Keystroke to paint, p99 | 1.04 ms | 32.00 ms | 144 | vitest-bench |
-| SI-85 | Synchronous sources, total p99 | 13.10 ms | 16.00 ms | 500 | vitest-bench |
-| WS-20 | Window enumeration, 400 windows, p99 | 0.93 ms | 25.00 ms | 500 | rust-bench |
-| WS-59 | Switch chain, pure parts, p99 | 0.00 ms | 450.00 ms | 500 | rust-bench |
-| PA-29 | Memory reading, p99 | 28.32 ms | 250.00 ms | 10 | rust-bench |
+| PA-27 | Keystroke to paint, p50 | 0.16 ms | 8.00 ms | 144 | vitest-bench |
+| PA-27 | Keystroke to paint, p99 | 0.82 ms | 32.00 ms | 144 | vitest-bench |
+| SI-85 | Synchronous sources, total p99 | 3.62 ms | 16.00 ms | 500 | vitest-bench |
+| QA-1 | Overlay entrance, slowest preset, end to end | 471.00 ms | 500.00 ms | 4 | vitest-bench |
+| WS-20 | Window enumeration, 400 windows, p99 | 0.15 ms | 25.00 ms | 500 | rust-bench |
+| WS-59 | Switch chain, modelled waiting, p99 | 120.00 ms | 450.00 ms | 500 | rust-bench |
+| PA-29 | Memory reading, p99 | 16.90 ms | no ceiling | 10 | rust-bench |
 | PA-28 | Cold invoke, p50 | not measured | 60.00 ms | 0 | verify-release |
 | PA-28 | Cold invoke, p99 | not measured | 120.00 ms | 0 | verify-release |
-| PA-29 | Idle working set, UI process tree | not measured | 150.0 MB | 0 | verify-release |
+| PA-31 | Process start to tray icon and hotkey | not measured | 2000.00 ms | 0 | verify-release |
+| PA-29 | Working set, UI process tree | not measured | 150.0 MB | 0 | verify-release |
+| SI-50 | Working set, indexing helper | not measured | 110.0 MB | 0 | verify-release |
+| SI-50 | File index on disk | not measured | no ceiling | 0 | verify-release |
+| PA-30 | Installer size | not measured | 12.0 MB | 0 | ci-build |
+| PA-30 | Installed footprint | not measured | 40.0 MB | 0 | ci-build |
 
 ## Per-source latency (SI-84, SI-88)
 
 | Source | p50 | p99 | Budget (p99) | Samples |
 | --- | ---: | ---: | ---: | ---: |
-| app | 2.97 ms | 6.82 ms | 4.00 ms | 500 |
-| clip | 2.16 ms | 5.78 ms | 6.00 ms | 350 |
-| setting | 1.41 ms | 4.59 ms | 4.00 ms | 500 |
-| snippet | 0.83 ms | 3.80 ms | 2.00 ms | 500 |
-| tool | 0.00 ms | 0.01 ms | 4.00 ms | 500 |
-| window | 0.46 ms | 0.88 ms | 4.00 ms | 500 |
+| app | 0.37 ms | 1.06 ms | 4.00 ms | 500 |
+| clip | 0.34 ms | 1.82 ms | 6.00 ms | 350 |
+| setting | 0.19 ms | 0.60 ms | 4.00 ms | 500 |
+| snippet | 0.23 ms | 0.49 ms | 2.00 ms | 500 |
+| tool | 0.00 ms | 0.02 ms | 4.00 ms | 500 |
+| window | 0.17 ms | 0.66 ms | 4.00 ms | 500 |
 
 The synchronous sources are held to 16 ms in total (SI-85).
 
@@ -43,7 +49,12 @@ The synchronous sources are held to 16 ms in total (SI-85).
 
 - **PA-28** Cold invoke, p50 — measured by `verify-release`.
 - **PA-28** Cold invoke, p99 — measured by `verify-release`.
-- **PA-29** Idle working set, UI process tree — measured by `verify-release`.
+- **PA-31** Process start to tray icon and hotkey — measured by `verify-release`.
+- **PA-29** Working set, UI process tree — measured by `verify-release`.
+- **SI-50** Working set, indexing helper — measured by `verify-release`.
+- **SI-50** File index on disk — measured by `verify-release`.
+- **PA-30** Installer size — measured by `ci-build`.
+- **PA-30** Installed footprint — measured by `ci-build`.
 
 A budget with no measurement above is not a budget that passed. No number
 absent from this table may appear in the README, in Settings or on the site.

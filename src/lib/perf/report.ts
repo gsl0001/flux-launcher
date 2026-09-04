@@ -23,8 +23,34 @@ import { SOURCE_BUDGET_MS, SYNC_BUDGET_MS } from "./sources.ts";
  * from the same function over the same ring.
  */
 
+/**
+ * Where a field's number comes from, which is also where it *cannot* come
+ * from: RL-1's ruling is that an unmeasured field is absent, never zero.
+ *
+ * It is also what a CI job names when it runs the gate, so "the set of fields
+ * this job produces" is read off this list rather than kept a second time in a
+ * workflow file (SI-95, RL-1).
+ */
+export type MeasuredBy = "vitest-bench" | "rust-bench" | "verify-release" | "ci-build";
+
+/** One budget or reading, as the report, the gate and the panel all see it. */
+export interface PerfField {
+  name: PerfFieldName;
+  label: string;
+  unit: "ms" | "bytes";
+  /** Absent where the requirement sets no ceiling: the field is then a
+   *  measurement that is reported and never gated (RL-1). */
+  budget?: number;
+  requirement: string;
+  measuredBy: MeasuredBy;
+  /** What the panel says in place of a number when this run has none. The
+   *  default is "not measured"; a field that is absent for a reason worth
+   *  naming — 0.2 ships no helper and no file index — says so instead. */
+  absent?: string;
+}
+
 /** Every field a report may carry. The names are the JSON keys. */
-export const PERF_FIELDS = [
+const FIELDS = [
   {
     name: "keystroke_p50",
     label: "Keystroke to paint, p50",
@@ -50,6 +76,15 @@ export const PERF_FIELDS = [
     measuredBy: "vitest-bench",
   },
   {
+    name: "overlay_entrance_ms",
+    label: "Overlay entrance, slowest preset, end to end",
+    unit: "ms",
+    budget: 500,
+    requirement: "QA-1",
+    measuredBy: "vitest-bench",
+    absent: "the motion budget test did not run",
+  },
+  {
     name: "window_enumeration_p99",
     label: "Window enumeration, 400 windows, p99",
     unit: "ms",
@@ -59,17 +94,30 @@ export const PERF_FIELDS = [
   },
   {
     name: "switch_chain_p99",
-    label: "Switch chain, pure parts, p99",
+    label: "Switch chain, modelled waiting, p99",
     unit: "ms",
     budget: 450,
     requirement: "WS-59",
     measuredBy: "rust-bench",
   },
   {
+    /**
+     * PA-29's *reading*, timed, and deliberately without a ceiling.
+     *
+     * It carried 250 ms, and that number was invented here rather than taken
+     * from anything: no clause in the spec budgets the cost of reading the
+     * memory figure, and 250 ms is neither PA-29's memory ceiling nor a
+     * measured frame. A budget nobody wrote down is worse than no budget, since
+     * it fails a release on a number the spec never agreed to and passes one it
+     * would not have. So this is a measurement with no gate: it is recorded on
+     * every run, it appears in the report and in the panel, and a change in it
+     * is visible to whoever reads them. If a ceiling is ever wanted, it belongs
+     * in the spec first and is quoted here with its clause, the way every other
+     * row on this list is.
+     */
     name: "process_stats_p99",
     label: "Memory reading, p99",
     unit: "ms",
-    budget: 250,
     requirement: "PA-29",
     measuredBy: "rust-bench",
   },
@@ -90,21 +138,62 @@ export const PERF_FIELDS = [
     measuredBy: "verify-release",
   },
   {
+    name: "process_start_ms",
+    label: "Process start to tray icon and hotkey",
+    unit: "ms",
+    budget: 2000,
+    requirement: "PA-31",
+    measuredBy: "verify-release",
+    absent: "needs a cold start; scripts/verify-release.ps1 measures it",
+  },
+  {
     name: "idle_memory_ui_tree_bytes",
-    label: "Idle working set, UI process tree",
+    label: "Working set, UI process tree",
     unit: "bytes",
     budget: 150 * 1024 * 1024,
     requirement: "PA-29",
     measuredBy: "verify-release",
   },
+  {
+    name: "helper_working_set_bytes",
+    label: "Working set, indexing helper",
+    unit: "bytes",
+    budget: 110 * 1024 * 1024,
+    requirement: "SI-50",
+    measuredBy: "verify-release",
+    absent: "no helper",
+  },
+  {
+    name: "index_size_bytes",
+    label: "File index on disk",
+    unit: "bytes",
+    requirement: "SI-50",
+    measuredBy: "verify-release",
+    absent: "no file index",
+  },
+  {
+    name: "installer_bytes",
+    label: "Installer size",
+    unit: "bytes",
+    budget: 12 * 1024 * 1024,
+    requirement: "PA-30",
+    measuredBy: "ci-build",
+    absent: "no MSI is built yet",
+  },
+  {
+    name: "installed_footprint_bytes",
+    label: "Installed footprint",
+    unit: "bytes",
+    budget: 40 * 1024 * 1024,
+    requirement: "PA-30",
+    measuredBy: "ci-build",
+    absent: "needs a release build",
+  },
 ] as const;
 
-export type PerfFieldName = (typeof PERF_FIELDS)[number]["name"];
-export type PerfField = (typeof PERF_FIELDS)[number];
+export type PerfFieldName = (typeof FIELDS)[number]["name"];
 
-/** Where a field's number comes from, which is also where it *cannot* come
- *  from: RL-1's ruling is that an unmeasured field is absent, never zero. */
-export type MeasuredBy = PerfField["measuredBy"];
+export const PERF_FIELDS: readonly PerfField[] = FIELDS;
 
 export function perfField(name: PerfFieldName): PerfField {
   const field = PERF_FIELDS.find((f) => f.name === name);
@@ -163,10 +252,12 @@ export function summarise(samples: readonly number[]): {
 }
 
 /** A field's number against its budget. `undefined` for a field with no
- *  measurement, which is not the same as a pass. */
+ *  measurement — which is not the same as a pass — and for one with no ceiling
+ *  to be inside of. */
 export function withinBudget(name: PerfFieldName, value: number | undefined): boolean | undefined {
-  if (value === undefined) return undefined;
-  return value <= perfField(name).budget;
+  const budget = perfField(name).budget;
+  if (value === undefined || budget === undefined) return undefined;
+  return value <= budget;
 }
 
 /** Every budget breach in a report, as the CI gate reports them (SI-95). */
@@ -176,7 +267,9 @@ export function breaches(report: PerfReportFile): string[] {
     [PerfFieldName, Measurement]
   >) {
     const field = perfField(name);
-    if (measurement.value > field.budget) {
+    // A field with no ceiling is a reading, not a gate: it is reported and
+    // never breached (see `process_stats_p99`).
+    if (field.budget !== undefined && measurement.value > field.budget) {
       out.push(
         `${field.requirement}: ${field.label} is ${format(measurement.value, field.unit)}, over the ${format(field.budget, field.unit)} budget`,
       );
@@ -195,6 +288,42 @@ export function breaches(report: PerfReportFile): string[] {
 export function format(value: number, unit: PerfField["unit"]): string {
   if (unit === "bytes") return `${(value / (1024 * 1024)).toFixed(1)} MB`;
   return `${value.toFixed(2)} ms`;
+}
+
+/** One row of ST-18's Performance card, ready to draw. */
+export interface PanelReading {
+  name: PerfFieldName;
+  /** The field's label, plus its ceiling where it has one. */
+  label: string;
+  /** The number, or what stands in its place — never a zero (RL-1). */
+  value: string;
+  /** True where the row is a reading rather than a measurement, so the panel
+   *  can draw it dimmed rather than as a number that passed. */
+  absent: boolean;
+}
+
+/**
+ * ST-18's acceptance: the readout's rows are this list, not a second one.
+ *
+ * The panel supplies the numbers this session actually has — the ring buffers
+ * it already reads, and what `process_stats` came back with — and every field
+ * it cannot supply is drawn with the reason it is absent rather than left out.
+ * That is what makes adding a field here show up in Diagnostics, and what stops
+ * the card and the report describing two different sets of budgets.
+ */
+export function panelReadings(measured: Partial<Record<PerfFieldName, number>>): PanelReading[] {
+  return PERF_FIELDS.map((field) => {
+    const value = measured[field.name];
+    return {
+      name: field.name,
+      label:
+        field.budget === undefined
+          ? field.label
+          : `${field.label} (budget ${format(field.budget, field.unit)})`,
+      value: value === undefined ? (field.absent ?? "not measured") : format(value, field.unit),
+      absent: value === undefined,
+    };
+  });
 }
 
 /**
@@ -264,7 +393,7 @@ export function renderPerfMarkdown(report: PerfReportFile): string {
     lines.push(
       `| ${field.requirement} | ${field.label} | ${
         measured ? format(measured.value, field.unit) : "not measured"
-      } | ${format(field.budget, field.unit)} | ${measured?.samples ?? 0} | ${field.measuredBy} |`,
+      } | ${field.budget === undefined ? "no ceiling" : format(field.budget, field.unit)} | ${measured?.samples ?? 0} | ${field.measuredBy} |`,
     );
   }
 

@@ -1,4 +1,4 @@
-import { score as matchScore, wordAnchoredMatcher } from "./fuzzy";
+import { scoreLower, wordAnchoredWords, words } from "./fuzzy";
 import { boost, type Usage } from "./frecency";
 import {
   KIND_TIEBREAK,
@@ -18,6 +18,7 @@ import type {
   ClipRowFacts,
   Frecency,
   ResultRowSpec,
+  RowFields,
   ScoredRow,
   WindowRowFacts,
 } from "./sources/types";
@@ -139,29 +140,82 @@ function rowBoost(row: Result, usage: Usage, now: number): number {
  * matched worse for failing to match on its name (SI-16, SI-23). One unweighted
  * field — the ordinary case — scores exactly what `fuzzyScored` scored.
  *
- * `spec.match` chooses which fields are eligible at all (SI-38); it never
- * changes what an eligible field scores, so a row that omits it behaves exactly
- * as it did before the mode existed.
+ * `match` chooses which fields are eligible at all (SI-38); it never changes
+ * what an eligible field scores, so a row that omits it behaves exactly as it
+ * did before the mode existed.
  */
-export function bestFieldScore(needle: string, spec: ResultRowSpec): number | null {
-  if (!needle) return 0;
-  // Tokenised once per row rather than once per field: a settings row carries a
-  // title, its aliases and its keywords, so that is up to a dozen fields.
-  const eligible =
-    spec.match === "word-anchored" ? wordAnchoredMatcher(needle) : ALL_FIELDS_ELIGIBLE;
-
-  let best: number | null = null;
-  spec.searchText.forEach((field, i) => {
-    if (!eligible(field)) return;
-    const raw = matchScore(needle, field);
-    if (raw === null) return;
-    const weighted = weigh(raw, spec.weights?.[i] ?? 1);
-    if (best === null || weighted > best) best = weighted;
-  });
-  return best;
+export function bestFieldScore(needle: string, fields: RowFields): FieldScore | null {
+  const prepared = prepareFields(fields);
+  const score = scorePrepared(needle, words(needle), prepared);
+  if (score === null) return null;
+  const lead = prepared.text.length > 0 ? (scoreLower(needle, prepared.text[0]) ?? 0) : 0;
+  return { score, lead };
 }
 
-const ALL_FIELDS_ELIGIBLE = () => true;
+/**
+ * One row's search fields, in the shape the scorer actually reads them.
+ *
+ * Lower-cased once, and tokenised once for the word-anchored fields (SI-38),
+ * because neither depends on the query: a source's corpus is the same five
+ * thousand strings on every keystroke, and re-deriving both per keystroke was
+ * most of what SI-84's app and settings rows were being spent on.
+ */
+interface PreparedFields {
+  text: readonly string[];
+  weights?: readonly number[];
+  /** Present only for `match: "word-anchored"` fields, in `text` order. */
+  words?: readonly (readonly string[])[];
+}
+
+function prepareFields(fields: RowFields): PreparedFields {
+  const text = fields.searchText.map((field) => field.toLowerCase());
+  return {
+    text,
+    weights: fields.weights,
+    words: fields.match === "word-anchored" ? text.map((field) => words(field)) : undefined,
+  };
+}
+
+/**
+ * What a row scored, and what its first field scored on its own.
+ *
+ * The lead field comes back from the same pass rather than from a second call
+ * to `score`: it is a field this pass has already scored, and scoring it twice
+ * was a second walk of every surviving row's title per keystroke.
+ */
+export interface FieldScore {
+  /** The best weighted field, which is the row's match score. */
+  score: number;
+  /** The first field alone, before its weight — SI-26's promotion measure. */
+  lead: number;
+}
+
+/**
+ * `bestFieldScore` over prepared fields, with the query tokenised once.
+ *
+ * `queryWords` is the query's own words, which the word-anchored fields are
+ * tested against. It is the same for every item in the pool, so the pool
+ * computes it once per epoch rather than once per row.
+ */
+function scorePrepared(
+  needle: string,
+  queryWords: readonly string[],
+  fields: PreparedFields,
+): number | null {
+  if (!needle) return 0;
+  const { text } = fields;
+  let best: number | null = null;
+  for (let i = 0; i < text.length; i += 1) {
+    if (fields.words && queryWords.length > 0 && !wordAnchoredWords(queryWords, fields.words[i])) {
+      continue;
+    }
+    const raw = scoreLower(needle, text[i]);
+    if (raw === null) continue;
+    const weighted = weigh(raw, fields.weights?.[i] ?? 1);
+    if (best === null || weighted > best) best = weighted;
+  }
+  return best;
+}
 
 /**
  * A field's score after its weight, monotonically.
@@ -492,6 +546,204 @@ export class QueryAborted extends Error {
 }
 
 /**
+ * What one item cost the pool to prepare, kept for as long as the item lives.
+ *
+ * Keyed by the item object and guarded by the `fields` function that derived
+ * it: `fields` is required to depend on nothing but its item, and a source
+ * whose fields depend on anything else — `windowSource` reads the app index —
+ * hands the pool a fresh closure whenever those dependencies change, which is
+ * what invalidates this.
+ */
+const preparedItems = new WeakMap<object, { by: unknown; fields: PreparedFields }>();
+
+/**
+ * The same, per corpus rather than per item: one lookup an epoch, not five
+ * thousand.
+ *
+ * A hash lookup per corpus item per keystroke is itself a millisecond at
+ * SI-85's corpus sizes, and a source's array is the same object from one
+ * keystroke to the next. When it is not — a source that answers from a store
+ * round trip hands back a new array each epoch — this misses and the per-item
+ * cache above is what keeps the preparation from being redone.
+ */
+const preparedCorpora = new WeakMap<object, { by: unknown; fields: PreparedFields[] }>();
+
+/**
+ * The previous epoch's survivors for one corpus, as positions in it, for a
+ * query that is still growing.
+ *
+ * Keyed by the array the source returned from `load`, so the entry dies with
+ * the corpus it describes and a source that answers with a fresh array — a
+ * store round trip — is simply never narrowed. The rule it rests on: neither a
+ * subsequence match nor SI-38's word anchoring can start succeeding when the
+ * query grows, so an item that failed for `chr` cannot match `chrom`, and the
+ * epoch that typed the `m` need only re-score what `chr` kept.
+ *
+ * Any query that is not an extension of the previous one — a backspace, a
+ * different word, a paste — drops the entry and the next epoch scans the whole
+ * corpus again.
+ */
+const narrowed = new WeakMap<
+  object,
+  { by: unknown; needle: string; survivors: readonly number[] }
+>();
+
+/**
+ * Every item of one corpus, prepared, in corpus order.
+ *
+ * Rebuilt when the array is new or when the source's `fields` closure is, and
+ * item by item out of `preparedItems` either way, so a new array over familiar
+ * items re-prepares none of them.
+ */
+function prepareCorpus(
+  items: readonly unknown[],
+  fields: (item: unknown) => RowFields,
+  by: unknown,
+): PreparedFields[] {
+  const cached = preparedCorpora.get(items);
+  if (cached !== undefined && cached.by === by && cached.fields.length === items.length) {
+    return cached.fields;
+  }
+  const out: PreparedFields[] = new Array(items.length);
+  for (let at = 0; at < items.length; at += 1) {
+    const item = items[at];
+    if (typeof item !== "object" || item === null) {
+      out[at] = prepareFields(fields(item));
+      continue;
+    }
+    const known = preparedItems.get(item);
+    if (known !== undefined && known.by === by) {
+      out[at] = known.fields;
+      continue;
+    }
+    out[at] = prepareFields(fields(item));
+    preparedItems.set(item, { by, fields: out[at] });
+  }
+  preparedCorpora.set(items, { by, fields: out });
+  return out;
+}
+
+/**
+ * One source's survivors, before any of them is a row.
+ *
+ * Parallel arrays rather than an object per survivor: at five thousand corpus
+ * items a keystroke, the object is the cost. `specs` is filled only for a
+ * source with no `fields` accessor, whose row had to be built to be matched at
+ * all and is therefore not built a second time.
+ */
+interface Matched {
+  /** Positions in the source's own `items`, which is what the narrowing hands
+   *  back and what `materialise` indexes. Numbers rather than references, so
+   *  pushing a survivor costs no write barrier. */
+  at: number[];
+  scores: number[];
+  /** Parallel to `at`, and only for a source with no `fields` accessor. */
+  specs?: ResultRowSpec[];
+  prepared?: PreparedFields[];
+}
+
+/**
+ * The source's items, scored, and the survivors turned into rows (SI-84).
+ *
+ * Score first and materialise second. `toResult` allocates a row, its two
+ * alternates and their closures, a `dirname` and a formatted tooltip, and the
+ * pool keeps at most `POOL_CANDIDATES` of them — so building one per corpus
+ * item was five thousand rows and fifteen thousand closures per keystroke to
+ * keep fifty. A source with a `fields` accessor pays for a row only where a row
+ * survives; one without is matched by building the row, as every source was
+ * before the accessor existed.
+ *
+ * The ordering is the one the pool has always applied: `refine` sees the source
+ * in item order, then best-first, then the cap.
+ */
+function scoreItems(
+  source: AnySource,
+  items: readonly unknown[],
+  needle: string,
+  queryWords: readonly string[],
+): Candidate[] {
+  const fieldsOf = source.fields?.bind(source);
+  const corpus = fieldsOf ? prepareCorpus(items, fieldsOf, source.fields) : undefined;
+  const previous = corpus ? narrowed.get(items) : undefined;
+  const base =
+    previous !== undefined &&
+    previous.by === source.fields &&
+    needle.startsWith(previous.needle)
+      ? previous.survivors
+      : items;
+
+  const matched: Matched = {
+    at: [],
+    scores: [],
+    specs: corpus ? undefined : [],
+    prepared: corpus ? undefined : [],
+  };
+  for (let n = 0; n < base.length; n += 1) {
+    const at = base === items ? n : (base[n] as number);
+    let prepared: PreparedFields;
+    let spec: ResultRowSpec | undefined;
+    if (corpus) {
+      prepared = corpus[at];
+    } else {
+      spec = source.toResult(items[at]);
+      prepared = prepareFields(spec);
+    }
+    const score = scorePrepared(needle, queryWords, prepared);
+    if (score === null) continue;
+    matched.at.push(at);
+    matched.scores.push(score);
+    if (spec !== undefined) {
+      matched.specs?.push(spec);
+      matched.prepared?.push(prepared);
+    }
+  }
+
+  if (corpus) narrowed.set(items, { by: source.fields, needle, survivors: matched.at });
+
+  const materialise = (n: number): Candidate => {
+    // SI-26's promotion measure: the first field alone, before its weight. It
+    // is taken here rather than in the scoring pass because it is wanted for
+    // the rows that survive and not for the corpus they were drawn from.
+    const text = (matched.prepared?.[n] ?? corpus![matched.at[n]]).text;
+    return {
+      row: {
+        ...rowFromSpec(matched.specs?.[n] ?? source.toResult(items[matched.at[n]])),
+        leadFieldScore: text.length > 0 ? (scoreLower(needle, text[0]) ?? 0) : 0,
+      },
+      score: matched.scores[n],
+    };
+  };
+
+  // The one hook a source has on its own scored set (SI-25): the window
+  // collapse compares siblings, which `toResult` cannot see. It compares rows,
+  // so a source that declares it gets a row per survivor rather than only per
+  // survivor the cap would have kept.
+  if (source.refine) {
+    const refined = source.refine(matched.at.map((_, n) => materialise(n)));
+    refined.sort((a, b) => b.score - a.score);
+    return refined;
+  }
+  // Best-first within the source, then capped: the ranker gets the material it
+  // can use and not a million rows it cannot. Only `POOL_CANDIDATES` of them
+  // can reach it, so the pool selects those rather than ordering every survivor
+  // — a one-character query leaves thousands of them and keeps fifty. Positions
+  // are taken in corpus order and inserted only on a strict improvement, which
+  // is the order a stable sort would have left them in.
+  const top: number[] = [];
+  for (let n = 0; n < matched.scores.length; n += 1) {
+    const score = matched.scores[n];
+    if (top.length === POOL_CANDIDATES && score <= matched.scores[top[POOL_CANDIDATES - 1]]) {
+      continue;
+    }
+    let i = top.length;
+    while (i > 0 && matched.scores[top[i - 1]] < score) i -= 1;
+    top.splice(i, 0, n);
+    if (top.length > POOL_CANDIDATES) top.pop();
+  }
+  return top.map(materialise);
+}
+
+/**
  * Turns the query and the registered sources into the ranked rows the dropdown
  * shows.
  *
@@ -517,6 +769,9 @@ export async function buildResults({
 }: BuildResultsInput): Promise<Result[]> {
   const needle = query.trim().toLowerCase();
   if (!needle) return [];
+  // Tokenised once per epoch rather than once per row: the word-anchored
+  // settings source tests every one of ~700 rows against these (SI-38).
+  const queryWords = words(needle);
 
   // Add-mode can only pin apps, so every other kind would be a dead row.
   const asked = sources.filter(
@@ -581,22 +836,7 @@ export async function buildResults({
         record();
         return;
       }
-      let candidates: Candidate[] = [];
-      for (const item of items) {
-        const spec = source.toResult(item);
-        const score = bestFieldScore(needle, spec);
-        if (score === null) continue;
-        candidates.push({
-          row: { ...rowFromSpec(spec), leadFieldScore: matchScore(needle, spec.searchText[0]) ?? 0 },
-          score,
-        });
-      }
-      // The one hook a source has on its own scored set (SI-25): the window
-      // collapse compares siblings, which `toResult` cannot see.
-      if (source.refine) candidates = source.refine(candidates);
-      // Best-first within the source, then capped: the ranker gets the material
-      // it can use and not a million rows it cannot.
-      candidates.sort((a, b) => b.score - a.score);
+      const candidates = scoreItems(source, items, needle, queryWords);
       gathered.set(source, candidates.slice(0, POOL_CANDIDATES));
       // SI-84 measures a source "from the keystroke that starts the epoch", so
       // the sample is the whole of what this source cost the epoch — its load,

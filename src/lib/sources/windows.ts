@@ -69,7 +69,21 @@ export interface AppLookup {
   byTarget: Map<string, AppEntry>;
 }
 
+/**
+ * Kept per index array, because the source is rebuilt on every render and the
+ * index is not.
+ *
+ * A five-thousand-entry `Map` built per keystroke is a hundred kilobytes of
+ * garbage per keystroke, and the collection that eventually takes it lands in
+ * whichever source happens to be scoring at the time — which is how a budget
+ * gets blamed on the wrong row (SI-84, SI-85). The index arrives from Rust as a
+ * new array whenever it changes, so array identity is what makes this sound.
+ */
+const lookups = new WeakMap<readonly AppEntry[], AppLookup>();
+
 export function appLookup(apps: AppEntry[]): AppLookup {
+  const cached = lookups.get(apps);
+  if (cached) return cached;
   const byTarget = new Map<string, AppEntry>();
   for (const app of apps) {
     // First writer wins: two shortcuts to one exe are one app, and the index is
@@ -77,7 +91,9 @@ export function appLookup(apps: AppEntry[]): AppLookup {
     const key = app.target.toLowerCase();
     if (key && !byTarget.has(key)) byTarget.set(key, app);
   }
-  return { byTarget };
+  const lookup = { byTarget };
+  lookups.set(apps, lookup);
+  return lookup;
 }
 
 /** The index entry a window belongs to, or `undefined`. */
@@ -299,6 +315,15 @@ export function windowSource(
     kind: "window",
 
     load: async () => windows,
+
+    // SI-84's cheap match fields. Unlike every other source's, this closure
+    // reads something outside its item — the app index, for SI-23's second
+    // field — so it is built per source rather than at module level, and the
+    // pool re-derives from it whenever the index changes underneath.
+    fields: (w) => ({
+      searchText: [w.title, appNameFor(w, lookup), w.exe_name],
+      weights: FIELD_WEIGHTS,
+    }),
 
     toResult: (w) => {
       const appName = appNameFor(w, lookup);

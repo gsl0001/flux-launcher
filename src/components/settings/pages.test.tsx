@@ -12,6 +12,11 @@ import Snippets, { previewBody, triggerCollision, triggerProblem } from "./Snipp
 import Windows from "./Windows";
 import { SECTIONS } from "../../views/Settings";
 import type { FluxConfig, Snippet } from "../../lib/commands";
+import { PERF_FIELDS } from "../../lib/perf/report";
+
+/** A field label is prose, so it is matched literally rather than as a pattern. */
+const escapeForRegExp = (text: string) =>
+  text.replace(/[.*+?^${}()|[\]\\]/gu, (match) => `\\${match}`);
 
 /**
  * One fake backend for all nine pages.
@@ -129,6 +134,7 @@ beforeEach(() => {
     log_bytes: 2_500_000,
     uptime_ms: 65_000,
     version: "0.1.0",
+    commit: "abc123def456",
   };
   answers.audio_diagnostics = {
     switching_available: true,
@@ -747,19 +753,38 @@ describe("Privacy", () => {
 });
 
 describe("Diagnostics", () => {
-  /** ST-16: all eight readings, from the mocked backends. */
+  /** ST-16 and ST-18: the readings, and the field list they are drawn from. */
   it("renders every ST-16 reading", async () => {
     render(<Diagnostics config={config()} update={vi.fn(async () => true)} />);
 
     expect(await screen.findByText("86 MB")).toBeTruthy(); // host working set
     expect(screen.getByText("114 MB")).toBeTruthy(); // webview
-    expect(screen.getByText("200 MB")).toBeTruthy(); // total
+    // The UI-tree row comes from `PERF_FIELDS` now, so it wears the fixture's
+    // own formatting rather than the panel's — one formatter, ST-18's point.
+    expect(screen.getByText("200.3 MB")).toBeTruthy();
     expect(screen.getByText("2.4 MB")).toBeTruthy(); // log size
-    // No keystrokes have been recorded in this process, so the four latency
-    // readings are dashes rather than zeroes: an empty ring buffer is not a
-    // fast one.
-    expect(screen.getAllByText("—").length).toBeGreaterThanOrEqual(3);
     expect(screen.getByText("0")).toBeTruthy(); // keystroke samples
+  });
+
+  /**
+   * ST-18's other half: "the readout's fields and the site's claims are
+   * generated from one fixture".
+   *
+   * Every `PERF_FIELDS` label appears, and a field this session cannot measure
+   * says why rather than showing a zero (RL-1). Asserted over the list rather
+   * than over a copy of it, so a field added to the fixture has to appear here
+   * or this fails.
+   */
+  it("draws the Performance card from PERF_FIELDS", async () => {
+    render(<Diagnostics config={config()} update={vi.fn(async () => true)} />);
+    await screen.findByText("86 MB");
+    for (const field of PERF_FIELDS) {
+      expect(screen.getAllByText(new RegExp(escapeForRegExp(field.label))).length, field.name)
+        .toBeGreaterThan(0);
+    }
+    // 0.2 ships neither, and the card says so instead of leaving them out.
+    expect(screen.getByText("no helper")).toBeTruthy();
+    expect(screen.getByText("no file index")).toBeTruthy();
   });
 
   /** ST-17: the build facts, including the config schema. */

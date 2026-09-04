@@ -50,6 +50,14 @@ const RUNS = 12;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** The field list is the one budget table; a field that lost its ceiling would
+ *  otherwise make this assertion silently vacuous. */
+const budgetOf = (name: Parameters<typeof perfField>[0]): number => {
+  const budget = perfField(name).budget;
+  if (budget === undefined) throw new Error(`perf: ${name} has no budget`);
+  return budget;
+};
+
 let corpus: RecentFile[];
 let apps = fixtureApps();
 let tools: ToolEntry[];
@@ -163,11 +171,11 @@ describe.skipIf(!BENCH)("keystroke to paint (PA-27, SI-95)", () => {
   });
 
   it("p50 is inside PA-27's 8 ms", () => {
-    expect(samples[0]).toBeLessThanOrEqual(perfField("keystroke_p50").budget);
+    expect(samples[0]).toBeLessThanOrEqual(budgetOf("keystroke_p50"));
   });
 
   it("p99 is inside PA-27's 32 ms", () => {
-    expect(samples[1]).toBeLessThanOrEqual(perfField("keystroke_p99").budget);
+    expect(samples[1]).toBeLessThanOrEqual(budgetOf("keystroke_p99"));
   });
 
   /**

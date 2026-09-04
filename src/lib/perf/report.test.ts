@@ -58,8 +58,12 @@ describe("the perf-report fixture (ST-18, PA-31)", () => {
   it("every field carries a requirement, a budget and a way of measuring it", () => {
     for (const field of PERF_FIELDS) {
       expect(field.requirement).toMatch(/^(PA|SI|WS|QA|ST)-\d+$/u);
-      expect(field.budget).toBeGreaterThan(0);
-      expect(["vitest-bench", "rust-bench", "verify-release"]).toContain(field.measuredBy);
+      // A field may carry no ceiling — it is then a reading, reported and never
+      // gated — but a ceiling that is present has to be a real one.
+      if (field.budget !== undefined) expect(field.budget).toBeGreaterThan(0);
+      expect(["vitest-bench", "rust-bench", "verify-release", "ci-build"]).toContain(
+        field.measuredBy,
+      );
       expect(perfField(field.name)).toBe(field);
     }
   });
@@ -129,6 +133,68 @@ describe("published claims (QA-3, QA-40)", () => {
     for (const claim of PUBLISHED_CLAIMS) {
       expect(() => perfField(claim.field)).not.toThrow();
       expect(claim.text.trim()).not.toBe("");
+    }
+  });
+
+  /**
+   * Every figure in the file, not only the ones inside a generated block.
+   *
+   * The scan used to run between two comment delimiters, so a number written
+   * into ordinary prose was invisible to it and the "no claim in the README"
+   * half of QA-3 could never fail. The README does carry figures — a poll
+   * timeout, a clipboard budget, two PA-30 ceilings — and none of them is a
+   * measurement: they are statements of what Flux does, not of how fast it was
+   * measured to be. The test cannot tell the two apart, so each is listed here
+   * with the reason it is not a claim, and a figure that is on neither list
+   * fails.
+   */
+  const FIGURE = /\b\d[\d,.]*\s*(?:ms|MB|MiB|GiB|KiB)\b/gu;
+
+  const NOT_A_MEASUREMENT: ReadonlyArray<{ figure: string; why: string }> = [
+    {
+      figure: "450 ms",
+      why: "WS-6's poll timeout, which `window_focus::switch` enforces. A statement of when Flux gives up waiting, not of how long a switch took.",
+    },
+    {
+      figure: "1 GiB",
+      why: "CL-2's default clipboard byte budget, a configured ceiling.",
+    },
+    {
+      figure: "128 MiB",
+      why: "the low end of that budget's adjustable range, and PV-4's image ceiling. Both are settings.",
+    },
+    { figure: "8 GiB", why: "the high end of the same adjustable range." },
+    { figure: "2 MiB", why: "PV-4's whole-file text cap, a configured ceiling." },
+    { figure: "256 KiB", why: "PV-4's tail size for a file over that cap." },
+    { figure: "5 MB", why: "PA-46's per-log-file rotation size, a configured ceiling." },
+    {
+      figure: "12 MB",
+      why: "PA-30's installer ceiling as CI asserts it — the budget, not a weighed artifact. The weighed number is `installer_bytes` in perf-report.json.",
+    },
+    {
+      figure: "40 MB",
+      why: "PA-30's installed-footprint ceiling, the same way round.",
+    },
+  ];
+
+  const figuresIn = (text: string) =>
+    (text.match(FIGURE) ?? []).map((figure) => figure.replace(/\s+/gu, " "));
+
+  it("every ms, MB, MiB, GiB or KiB figure in the README is a claim or an allowlisted fact", () => {
+    const allowed = new Set(NOT_A_MEASUREMENT.map((entry) => entry.figure));
+    for (const claim of PUBLISHED_CLAIMS) for (const f of figuresIn(claim.text)) allowed.add(f);
+    const unaccounted = [...new Set(figuresIn(readme))].filter((f) => !allowed.has(f));
+    expect(
+      unaccounted,
+      "register it in PUBLISHED_CLAIMS, or add it to NOT_A_MEASUREMENT with the reason it is not one",
+    ).toEqual([]);
+  });
+
+  it("every allowlisted figure is still in the README, and says why it is exempt", () => {
+    const present = new Set(figuresIn(readme));
+    for (const entry of NOT_A_MEASUREMENT) {
+      expect(present.has(entry.figure), `${entry.figure} is no longer in the README`).toBe(true);
+      expect(entry.why.trim().length, entry.figure).toBeGreaterThan(20);
     }
   });
 

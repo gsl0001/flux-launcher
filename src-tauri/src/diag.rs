@@ -1227,6 +1227,10 @@ mod tests {
     /// this panic rather than about whatever else is on the machine. "Leaves
     /// the app usable" is the plainest assertion in the file: the lines after
     /// the command run at all.
+    // The command under test is `#[cfg(debug_assertions)]`, so without this the
+    // whole test crate fails to compile in the release profile — which is the
+    // profile CI's `perf` job runs the Rust benchmark in.
+    #[cfg(debug_assertions)]
     #[test]
     fn a_worker_panic_is_captured_and_the_process_survives() {
         let dir = temp_dir("panic");

@@ -39,6 +39,48 @@ export interface Alternates {
 }
 
 /**
+ * The match-time face of a row: the fields the query is scored against, how
+ * they are matched, and what each is worth.
+ *
+ * Separated from the rest of `ResultRowSpec` because it is the only part of a
+ * row the pool needs in order to decide whether the item matched at all, and
+ * it is the cheap part: strings a source already holds, with no verbs, no
+ * formatted subtitle and no tooltip. SI-84 and SI-85 are budgets on a corpus
+ * of five thousand, of which at most `POOL_CANDIDATES` become rows, so the
+ * pool asks this of every item and `toResult` only of the survivors.
+ *
+ * `ResultRowSpec` extends it, so a source that supplies no cheap accessor is
+ * still matched by building its row, exactly as the pool did before.
+ */
+export interface RowFields {
+  /**
+   * The fields the query is matched against; the best weighted one wins, which
+   * is the `max`-of-fields shape SI-16 (snippet name vs trigger) and SI-23
+   * (window title vs app name) both call for. One unweighted field is the
+   * ordinary case and scores exactly what `fuzzyScored` scored.
+   */
+  searchText: readonly string[];
+  /** Scales `searchText` one for one. A weight may lower a field's standing,
+   *  never raise it — see `weigh`. */
+  weights?: readonly number[];
+  /**
+   * How the query is matched against them (SI-38).
+   *
+   * `"fuzzy"` — the default, and what every kind but `setting` uses — is
+   * ordinary subsequence matching. `"word-anchored"` requires every query token
+   * to be a prefix of a whole word of the field, which is what stops ~325 rows
+   * of short generic English out-scoring the app the user meant on a
+   * three-character query.
+   *
+   * It is a row property rather than a source one because neither `toResult`
+   * nor `fields` sees the query (SI-4), so a source cannot choose its
+   * `searchText` per query. It decides *whether* a field matches, never how
+   * well: a field that passes is scored by `score` at its ordinary weight.
+   */
+  match?: MatchMode;
+}
+
+/**
  * What a source says about one item, before ranking.
  *
  * `searchText` is the list of fields the query is matched against and `weights`
@@ -47,29 +89,12 @@ export interface Alternates {
  * name) both call for. One unweighted field is the ordinary case and scores
  * exactly what `fuzzyScored` scored before this interface existed.
  */
-export interface ResultRowSpec {
+export interface ResultRowSpec extends RowFields {
   key: string;
   kind: ResultKind;
   title: string;
   subtitle?: string;
   icon?: string;
-  searchText: string[];
-  weights?: number[];
-  /**
-   * How the query is matched against `searchText` (SI-38).
-   *
-   * `"fuzzy"` — the default, and what every kind but `setting` uses — is
-   * ordinary subsequence matching. `"word-anchored"` requires every query token
-   * to be a prefix of a whole word of the field, which is what stops ~325 rows
-   * of short generic English out-scoring the app the user meant on a
-   * three-character query.
-   *
-   * It is a row property rather than a source one because `toResult` never sees
-   * the query (SI-4), so a source cannot choose its `searchText` per query. It
-   * decides *whether* a field matches, never how well: a field that passes is
-   * scored by `score` at its ordinary weight.
-   */
-  match?: MatchMode;
   /**
    * Extra strings that count as *typing this row's name in full* (SI-70).
    *
@@ -219,6 +244,27 @@ export interface ResultSource<T> {
   /** One item as a row: its key, kind, title, search fields and per-field
    *  weights, its primary verb and its KB-8 alternates. */
   toResult(item: T): ResultRowSpec;
+  /**
+   * What this item matches on, without building its row (SI-84, SI-85).
+   *
+   * The pool asks this of every corpus item and `toResult` only of the ones
+   * that survived the match and the `POOL_CANDIDATES` cap: building a row per
+   * item — its verbs, its closures, its `dirname` and its formatted tooltip —
+   * to keep fifty of them is what put the app, settings, snippet and clip
+   * sources over their budgets. Optional, and a source that omits it is
+   * matched by building the row, which is what every source did before.
+   *
+   * Two properties the pool relies on, both of them checkable by reading the
+   * function rather than by trusting a comment:
+   *
+   *   - It must depend on nothing but `item`, because the pool caches what it
+   *     derived from it for as long as the item object lives. A source whose
+   *     fields depend on anything else — `windowSource`, whose app-name field
+   *     comes from the app index — hands over a closure built with those
+   *     dependencies, and the pool re-derives whenever that closure changes.
+   *   - It must be cheap. It runs once per corpus item per keystroke.
+   */
+  fields?(item: T): RowFields;
   /** Below this many characters the source is not asked at all (SI-15, SI-61). */
   minQueryLength?: number;
 
