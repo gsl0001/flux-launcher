@@ -943,18 +943,22 @@ mod tests {
         };
         use std::time::Instant;
 
-        /// What the row below fails on, rather than WS-6's 450 ms.
+        /// How many real switches the row below times.
         ///
-        /// The budget is a *performance* number and it is measured where
-        /// performance numbers are measured: `switch_chain_p99` in
-        /// `src-tauri/src/perf/bench.rs`, which the `perf` job reports into
-        /// `perf-report.json` against a fake clock for that reason. Asserting it
-        /// here would be asserting it on a shared, oversubscribed hosted runner
-        /// against wall-clock time that includes whatever else that machine is
-        /// doing, which is a flaky red build rather than a slow switch. What
-        /// this row is for is the chain working at all, so the ceiling is set
-        /// where "it hung" and "it took 450 ms" are still told apart.
-        const CI_CEILING_MS: u64 = 2_000;
+        /// WS-59's 450 ms is asserted here, against wall-clock time on a real
+        /// desktop, because this is the only place a real switch happens: the
+        /// `perf` job's `switch_chain_modelled_ms` is a model of the chain's
+        /// waiting against a fake clock, not a measurement of a switch, and a
+        /// budget with no measurement behind it is not a gated budget.
+        ///
+        /// The best of three is what absorbs a shared, oversubscribed hosted
+        /// runner. A switch that is slow because something else on the box is
+        /// compiling is not a slow switch, and one attempt would make this row
+        /// a coin toss; three attempts of which the fastest must be inside the
+        /// budget still fails on a chain that is genuinely over it, because a
+        /// chain that waits out its polls waits them out every time. All three
+        /// are printed, so a run that only just passed says so.
+        const ATTEMPTS: usize = 3;
 
         fn resolve(key: &str) -> Option<isize> {
             listed()
@@ -963,9 +967,9 @@ mod tests {
                 .map(|w| w.hwnd)
         }
 
-        /// "Focus verified within 450 ms; `last_focused_at` advanced." The
-        /// second half is asserted here; the 450 ms is printed and bounded
-        /// loosely, for the reason `CI_CEILING_MS` gives.
+        /// "Focus verified within 450 ms; `last_focused_at` advanced." Both
+        /// halves are asserted here, and WS-59's 450 ms is gated on the best of
+        /// `ATTEMPTS` real switches.
         #[test]
         fn switch_focuses_a_harness_window_inside_the_budget() {
             if !integration_gate() {
@@ -973,6 +977,10 @@ mod tests {
             }
             let mut harness = Harness::start();
             let hwnd = harness.create(&unique("switch"), "");
+            // A second window to switch away to between attempts. Switching to
+            // the window that is already foreground is not a switch, and timing
+            // it would report the chain's first verify poll as the whole cost.
+            let away = harness.create(&unique("switch-away"), "");
 
             // `now_ms` is monotonic from the first call in the process, which in
             // a test binary is this line — so the reading is taken before the
@@ -983,28 +991,34 @@ mod tests {
             let before = crate::window_store::now_ms();
             std::thread::sleep(std::time::Duration::from_millis(5));
 
-            // Through the command the overlay calls, not through `switch`
-            // beneath it. WS-2 and SI-10 put the MRU stamp on the switch Flux
-            // performed rather than on a hook round-trip later, and
-            // `switch_to_window` is where that stamping lives — replaying
-            // `record_foreground` here by hand would assert the store works and
-            // leave the row that actually ships untested.
-            let started = Instant::now();
-            let outcome = switch_to_window(hwnd, None).expect("the window is live");
-            let took = started.elapsed().as_millis() as u64;
+            let mut timings = Vec::with_capacity(ATTEMPTS);
+            for _ in 0..ATTEMPTS {
+                switch_to_window(away, None).expect("the away window is live");
 
-            assert!(
-                matches!(outcome, SwitchOutcome::Focused { .. }),
-                "an ordinary unelevated window switches: {outcome:?}"
-            );
+                // Through the command the overlay calls, not through `switch`
+                // beneath it. WS-2 and SI-10 put the MRU stamp on the switch
+                // Flux performed rather than on a hook round-trip later, and
+                // `switch_to_window` is where that stamping lives — replaying
+                // `record_foreground` here by hand would assert the store works
+                // and leave the row that actually ships untested.
+                let started = Instant::now();
+                let outcome = switch_to_window(hwnd, None).expect("the window is live");
+                timings.push(started.elapsed().as_millis() as u64);
+                assert!(
+                    matches!(outcome, SwitchOutcome::Focused { .. }),
+                    "an ordinary unelevated window switches: {outcome:?}"
+                );
+            }
+
+            let best = *timings.iter().min().expect("ATTEMPTS is not zero");
             println!(
-                "the switch took {took} ms (WS-6 budgets {SWITCH_BUDGET_MS} ms; \
-                 this row fails at {CI_CEILING_MS} ms)"
+                "WS-59 switch: {timings:?} ms over {ATTEMPTS} attempts; \
+                 best {best} ms against the {SWITCH_BUDGET_MS} ms budget"
             );
             assert!(
-                took <= CI_CEILING_MS,
-                "{took}ms is a switch that hung rather than a slow one; WS-6's \
-                 {SWITCH_BUDGET_MS}ms budget is measured by the perf job"
+                best <= SWITCH_BUDGET_MS,
+                "WS-59: the fastest of {ATTEMPTS} real switches took {best} ms, \
+                 over the {SWITCH_BUDGET_MS} ms budget (all of them: {timings:?})"
             );
 
             let mut windows = listed();

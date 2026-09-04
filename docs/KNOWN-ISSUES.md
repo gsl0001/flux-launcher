@@ -159,6 +159,8 @@ measures what a headless CI runner can, and no number that is not in
 | SI-85 synchronous total p99 | the same file | CI `perf` job |
 | WS-20 window enumeration on 400 windows | `src-tauri/src/perf/bench.rs` | CI `perf` job |
 | WS-59 switch chain, modelled waiting | the same file, as a model rather than a field | CI `perf` job |
+| WS-59 switch against 450 ms, on a real desktop | `switch_focuses_a_harness_window_inside_the_budget` in `src-tauri/src/window_focus.rs`, best of three | CI `integration` job |
+| WS-59 20-window layout restore under 2 s | not measured | `layouts.rs` is Horizon 2 |
 | PA-29 cost of taking a memory reading | the same file | CI `perf` job |
 | §8.2 overlay entrance, end to end | `src/lib/motion.test.ts` | CI `perf` job |
 | PA-28 cold invoke, p50 and p99 | `scripts/verify-release.ps1` | release only, on a desk |
@@ -222,7 +224,16 @@ What replaces it is `switch_chain_modelled_ms`, asserted where it lives:
 bench.rs` pins it to `VERIFY_POLLS` and `VERIFY_INTERVAL_MS`, so growing the
 chain a step or lengthening a poll fails a test rather than moving a number
 nobody reads. It is still not a switch: a real one is dominated by the target
-process deciding to paint, and that needs a desktop CI does not have.
+process deciding to paint.
+
+*T18: the real switch is now gated where a desktop exists.* The `integration`
+job runs on an interactive desktop, so WS-59's 450 ms is asserted there, by
+`switch_focuses_a_harness_window_inside_the_budget` in `window_focus.rs`,
+against real switches to a `flux-testwin` window. It takes the best of three
+attempts and prints all three: a shared runner can make one switch slow for
+reasons that are not the chain, and a chain that really waits out its polls
+waits them out every time. The modelled figure stays what it is, a model, and
+stays out of the budget table.
 
 **PA-29's reading has no ceiling, deliberately.** The cost of *taking* the
 memory reading is measured on every `perf` run and gated by nothing. It used to
