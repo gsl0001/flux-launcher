@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-05T02:00:00Z · branch: feat/production-h1 · last commit: 47fd9c0_
+_Updated: 2026-09-05T02:00:00Z · branch: feat/production-h1 · last commit: de27bda_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -30,6 +30,9 @@ card calls open-meteo). WAVE 3 dispatched, five worktrees on disjoint files (see
 the plan's Wave 3 table): T13 seams+privacy (abe5a27), T14 hotkey §5 (ae22655),
 T15 perf harness (ad5de86), T16 a11y+keyboard (a7a2e6b), T17 testwin harness +
 CI gates + PA leftovers (a120dd3). Stale worktree branches deleted.
+T14 MERGED (de27bda via 48d6b38: hotkeys.rs classification/Retry, reserved
+list, hold-hotkey.ps1, ST-3 note; 914 vitest / 510 cargo); spec review running
+(a09a1da).
 
 ## Next steps
 1. As each wave-3 task lands: merge (unions; T15/T17 both add ci.yml jobs, T13/
