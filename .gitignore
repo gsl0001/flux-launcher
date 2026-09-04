@@ -26,3 +26,6 @@ src-tauri/gen/schemas/
 *.njsproj
 *.sln
 *.sw?
+
+# Parallel build worktrees
+.claude/worktrees/
