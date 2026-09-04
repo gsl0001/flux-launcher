@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-04T19:30Z · branch: feat/production-h1 · last commit: c70f2e0_
+_Updated: 2026-09-04T20:20Z · branch: feat/production-h1 · last commit: f46b89d_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -29,7 +29,8 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
   implementer a2679f3 fixing (worktree).
 - T6 clipboard mode + paste + hotkey: implementer started in a worktree pinned
   to 4d0d376.
-- T8 Quick Look (aeba323) and T7 snippets (a62e52a) still implementing.
+- T7 snippets MERGED (345 cargo / 551 vitest on its base); spec review running
+  (aa72484). T8 Quick Look (aeba323) still implementing.
 
 ## Next steps
 1. As each wave-2 task lands: merge → spec review → fix loop → quality review →
@@ -52,6 +53,9 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
 - `usage.rs::KNOWN_PREFIXES` must gain every new key namespace (SI-3) or the
   migration rewrites keys.
 - `eprintln!` goes nowhere in release (`windows_subsystem = "windows"`); PA-46.
+- DISK: the drive hit 100% mid-run (worktree target/ dirs). Finished worktrees
+  are removed (`git worktree remove --force` + branch delete) as each task is
+  approved; do the same for T3/T10/T7/T8/T6 when they close.
 - Worktrees created by the Agent tool branch from `master`, not this branch;
   every wave-1 agent had to reset onto 55cc12d. Tell future agents the base SHA.
 - Merge conflicts so far were all "both added": `Cargo.toml` windows features
