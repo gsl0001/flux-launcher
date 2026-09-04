@@ -14,10 +14,12 @@ import { clipboardGet, openPath, type ClipContent } from "../lib/commands";
 import { useMotion } from "../lib/MotionProvider";
 import {
   clipPreviewBody,
+  externalHref,
   formatBytes,
   formatDate,
   previewFile,
   summarise,
+  HIGHLIGHT_CAP,
   type Preview,
   type PreviewTarget,
 } from "../lib/preview";
@@ -116,6 +118,8 @@ export function QuickLook({
             backdropFilter: "blur(var(--panel-blur))",
           }}
         >
+          {/* The key is what resets a pane: a new target is a new mount, so
+              nothing inside has to unwind the last file's state. */}
           {targets.map((target, i) =>
             target.clipId ? (
               <ClipPane
@@ -196,7 +200,8 @@ function Pane({
       });
 
     return () => clearTimeout(skeletonTimer);
-  }, [target.path, load]);
+    // Not keyed on the path: the pane is, so a new file is a new mount.
+  }, [load]);
 
   // The chunks, only for the two renderers that need them (QL-6, QL-7). A code
   // preview loads the highlighter alone; Markdown loads both, because its raw
@@ -365,7 +370,8 @@ function ClipPane({
     return () => {
       live = false;
     };
-  }, [clipId, load]);
+    // As in `Pane`: the pane is keyed by the target, so the id is fixed here.
+  }, [load]);
 
   const scroll = useCallback((cmd: PreviewScroll) => {
     const node = body.current;
@@ -493,13 +499,7 @@ function ClipBody({
         </div>
       );
     case "image":
-      return (
-        <img
-          src={body.url}
-          alt={name}
-          className="mx-auto max-h-full max-w-full object-contain"
-        />
-      );
+      return <PreviewImage src={body.url} alt={name} reason="Flux could not decode this image." />;
     case "files":
       return (
         <Folder
@@ -515,6 +515,45 @@ function ClipBody({
     case "unavailable":
       return <Refusal reason={body.reason} />;
   }
+}
+
+/**
+ * An `<img>` that gives way to the panel's ordinary refusal (PS-16).
+ *
+ * Bytes the backend classified as an image are still bytes a decoder can
+ * reject — a truncated download, an `.svg` the parser gives up on, a data URL
+ * the shell built from a stale cache entry — and a failed `<img>` renders as
+ * the browser's broken-image glyph, which is the blank pane by another name.
+ */
+function PreviewImage({
+  src,
+  alt,
+  reason,
+  meta,
+}: {
+  src: string;
+  alt: string;
+  reason: string;
+  /** Present for a file preview, absent for a clipboard payload's image. */
+  meta?: Preview["meta"];
+}) {
+  const [broken, setBroken] = useState(false);
+  if (broken) {
+    return (
+      <>
+        <Refusal reason={reason} />
+        {meta && <MetaCard meta={meta} />}
+      </>
+    );
+  }
+  return (
+    <img
+      src={src}
+      alt={alt}
+      onError={() => setBroken(true)}
+      className="mx-auto max-h-full max-w-full object-contain"
+    />
+  );
 }
 
 /** QL-10's terminal case, and PS-16's named refusal. Never a blank panel. */
@@ -547,18 +586,20 @@ function Body({
       // An `<img>`, never an inlined SVG: an `<img>` cannot execute script,
       // which is what makes previewing an arbitrary `.svg` safe (QL-4, QL-15).
       return (
-        <img
+        <PreviewImage
           src={body.url}
           alt={meta.name}
-          className="mx-auto max-h-full max-w-full object-contain"
+          reason="Flux could not decode this image."
+          meta={meta}
         />
       );
     case "thumbnail":
       return (
-        <img
+        <PreviewImage
           src={body.png_data_url}
           alt={meta.name}
-          className="mx-auto max-h-full max-w-full object-contain"
+          reason="Flux could not draw the shell's thumbnail."
+          meta={meta}
         />
       );
     case "pdf":
@@ -712,11 +753,11 @@ function Code({
   renderers: Renderers | null;
 }) {
   const head = useMemo(
-    () => (renderers ? renderers.highlight(body.body, body.language_hint) : null),
+    () => highlighted(renderers, body.body, body.language_hint),
     [renderers, body.body, body.language_hint],
   );
   const tail = useMemo(
-    () => (renderers && body.tail ? renderers.highlight(body.tail, body.language_hint) : null),
+    () => highlighted(renderers, body.tail, body.language_hint),
     [renderers, body.tail, body.language_hint],
   );
 
@@ -725,19 +766,43 @@ function Code({
       <Slice text={body.body} html={head} />
       {body.truncated_tail && (
         <>
-          {/* QL-11's divider. `--text-secondary` on `--popover` rather than the
-              tertiary tier, because it has to clear 4.5:1 against every accent
-              (QL-14) and it is content, not chrome. */}
-          <p
-            data-flux-quicklook-divider=""
-            className="my-3 border-y border-[var(--rule)] py-1 text-center text-[var(--text-secondary)]"
-          >
-            … {formatBytes(body.omitted_bytes)} not shown …
-          </p>
+          <OmittedBytes bytes={body.omitted_bytes} />
           <Slice text={body.tail ?? ""} html={tail} />
         </>
       )}
     </div>
+  );
+}
+
+/**
+ * One slice highlighted, or `null` for the slices that must not be.
+ *
+ * `null` before the chunk has landed, for an absent tail, and — QL-11's head is
+ * a whole MiB — for a slice over `HIGHLIGHT_CAP`. All three render through
+ * `Slice`'s plain-text branch, which is the same thing the panel shows in the
+ * moment before the highlighter arrives.
+ */
+function highlighted(
+  renderers: Renderers | null,
+  text: string | null,
+  language: string | null,
+): string | null {
+  if (!renderers || !text || text.length > HIGHLIGHT_CAP) return null;
+  return renderers.highlight(text, language);
+}
+
+/** QL-11's divider, shared by the two renderers that can be cut in half.
+ *  `--text-secondary` on `--popover` rather than the tertiary tier, because it
+ *  has to clear 4.5:1 against every accent (QL-14) and it is content, not
+ *  chrome. */
+function OmittedBytes({ bytes }: { bytes: number }) {
+  return (
+    <p
+      data-flux-quicklook-divider=""
+      className="my-3 border-y border-[var(--rule)] py-1 text-center text-[var(--text-secondary)]"
+    >
+      … {formatBytes(bytes)} not shown …
+    </p>
   );
 }
 
@@ -781,50 +846,54 @@ function Markdown({
   raw: boolean;
   onRaw: (next: boolean) => void;
 }) {
+  // The three reasons the source is what is shown: the user asked for it with
+  // `R`, the renderer that would have replaced it has not landed yet, or the
+  // document is past the cap a synchronous render is allowed to cost.
+  const chunkPending = renderers === null;
+  const overCap = body.body.length > HIGHLIGHT_CAP;
+  const showingSource = raw || chunkPending || overCap;
+
   const html = useMemo(
-    () => (renderers && !raw ? renderers.renderMarkdown(body.body) : null),
-    [renderers, raw, body.body],
+    () => rendered(renderers, showingSource ? null : body.body),
+    [renderers, showingSource, body.body],
   );
   const htmlTail = useMemo(
-    () => (renderers && !raw && body.tail ? renderers.renderMarkdown(body.tail) : null),
-    [renderers, raw, body.tail],
+    () => rendered(renderers, showingSource ? null : body.tail),
+    [renderers, showingSource, body.tail],
   );
   // `markdown` is not one of QL-6's 25 grammars — adding it would push the
   // highlighter chunk past its raw budget for one file type — so the hint falls
   // through to auto-detection inside the registered set. The path is what QL-7
   // specifies; the grammar list stays what QL-6 specifies.
   const rawHead = useMemo(
-    () => (renderers && raw ? renderers.highlight(body.body, "markdown") : null),
+    () => (raw ? highlighted(renderers, body.body, "markdown") : null),
     [renderers, raw, body.body],
   );
   const rawTail = useMemo(
-    () => (renderers && raw && body.tail ? renderers.highlight(body.tail, "markdown") : null),
+    () => (raw ? highlighted(renderers, body.tail, "markdown") : null),
     [renderers, raw, body.tail],
   );
 
   // QL-7: links are rendered but inert — a click opens the default browser
-  // through the existing opener and never navigates the webview (QL-15).
+  // through the existing opener and never navigates the webview (QL-15). The
+  // href is a string out of the previewed file, so only the schemes a document
+  // legitimately links out with reach the opener, which hands its argument to
+  // the shell.
   const onClick = (e: MouseEvent<HTMLDivElement>) => {
     const anchor = (e.target as HTMLElement).closest("a");
     if (!anchor) return;
     e.preventDefault();
-    const href = anchor.getAttribute("href");
+    const href = externalHref(anchor.getAttribute("href") ?? "");
     if (href) void openPath(href);
+    else console.warn("flux: this link is not one Flux will open", anchor.getAttribute("href"));
   };
 
   // A double-click is the mouse's way to the toggle the `R` key owns; it takes
   // no focus, which is the constraint everything here is under.
   const toggle = () => onRaw(!raw);
-  const divider = body.truncated_tail && (
-    <p
-      data-flux-quicklook-divider=""
-      className="my-3 border-y border-[var(--rule)] py-1 text-center text-[var(--text-secondary)]"
-    >
-      … {formatBytes(body.omitted_bytes)} not shown …
-    </p>
-  );
+  const divider = body.truncated_tail && <OmittedBytes bytes={body.omitted_bytes} />;
 
-  if (html === null) {
+  if (showingSource) {
     return (
       <div
         className="p-3 font-mono"
@@ -843,19 +912,36 @@ function Markdown({
         className="flux-markdown text-[var(--text-primary)]"
         onClick={onClick}
         onDoubleClick={toggle}
-        dangerouslySetInnerHTML={{ __html: html }}
+        dangerouslySetInnerHTML={{ __html: html ?? "" }}
       />
       {divider}
-      {htmlTail !== null && (
-        <div
-          className="flux-markdown text-[var(--text-primary)]"
-          onClick={onClick}
-          onDoubleClick={toggle}
-          dangerouslySetInnerHTML={{ __html: htmlTail }}
-        />
-      )}
+      {body.truncated_tail &&
+        (htmlTail === null ? (
+          // A tail past the cap while the head was under it: the source, rather
+          // than nothing at all.
+          <Slice text={body.tail ?? ""} html={null} />
+        ) : (
+          <div
+            className="flux-markdown text-[var(--text-primary)]"
+            onClick={onClick}
+            onDoubleClick={toggle}
+            dangerouslySetInnerHTML={{ __html: htmlTail }}
+          />
+        ))}
     </div>
   );
+}
+
+/**
+ * Markdown rendered to HTML, or `null` for the source that must not be.
+ *
+ * The same `HIGHLIGHT_CAP` the highlighter is held to, for the same reason: the
+ * parse is one synchronous pass on the thread the arrow keys are being pressed
+ * on, and QL-11's head is a MiB.
+ */
+function rendered(renderers: Renderers | null, text: string | null): string | null {
+  if (!renderers || !text || text.length > HIGHLIGHT_CAP) return null;
+  return renderers.renderMarkdown(text);
 }
 
 /**

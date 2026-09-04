@@ -222,19 +222,35 @@ export const previewFile = (path: string, generation: number): Promise<Preview |
   invoke<Preview | null>("preview_file", { path, generation });
 
 /**
- * Empty the backend's grant-dedup ledger (PA-55).
+ * The most a preview slice is highlighted before it is shown as plain text
+ * (QL-6, QL-11).
  *
- * Called from `hide.ts`. This revokes nothing: Tauri's forbidden list is
- * permanent, so a path granted for a preview stays servable until Flux exits,
- * and pretending otherwise is what used to make a second look at the same file
- * degrade to its thumbnail. All this does is let the ledger stop growing across
- * a long session. Failures are logged rather than thrown — the caller is a
- * dismissal, with nowhere to report to.
+ * QL-11's head is a whole MiB, and highlighting a MiB is a single synchronous
+ * pass that the panel has no way to interrupt — it lands on the same thread the
+ * arrow keys are being pressed on. Past this the slice renders unhighlighted,
+ * which is what the panel already shows for the moment before the chunk lands.
  */
-export const clearPreviewGrants = (): Promise<void> =>
-  invoke<void>("clear_preview_grants").catch((e: unknown) => {
-    console.error("flux: the preview grant ledger was not cleared", e);
-  });
+export const HIGHLIGHT_CAP = 64 * 1024;
+
+/**
+ * A Markdown link's `href`, as an absolute URL the system opener may be given,
+ * or `null` for one it may not (QL-7, QL-15).
+ *
+ * The opener hands its argument to the shell, so a preview-derived string must
+ * never reach it unfiltered: `[docs](C:/Windows/System32/calc.exe)` and
+ * `[docs](//10.0.0.5/share/payload.exe)` are both a click away from running a
+ * program the user never chose. Only the three schemes a document legitimately
+ * links out with are admitted, and a relative reference resolves against an
+ * opaque base so it fails to parse rather than resolving against the overlay.
+ */
+export function externalHref(href: string): string | null {
+  try {
+    const url = new URL(href, "about:blank");
+    return ["http:", "https:", "mailto:"].includes(url.protocol) ? url.href : null;
+  } catch {
+    return null;
+  }
+}
 
 /** Bytes, in both the human form and the exact count QL-10 asks for. */
 export function formatBytes(bytes: number): string {
