@@ -53,7 +53,7 @@ fixer a441727 running.
 T15 spec review → rulings dd5c4c2 (SI-84 budgets STAND; root cause: toResult on
 every corpus item; 10 items incl. gate fails open); fixer a930157 running.
 T16 spec review → 4 code items + 8 amendments (A–H) MERGED (ebad40e via
-c5925df + 07a8ff0); re-check running (a91be94); quality review next.
+c5925df + 07a8ff0) → SPEC-COMPLIANT; quality review running (ab59186).
 T17 spec review → 9 code items + 4 owner rulings (01 PA-48/PA-62, 03 WS-57/
 WS-58) → fixer a437c16 running (also applies those rulings; its PR-4/PR-9 notes
 for 05 come to me).
