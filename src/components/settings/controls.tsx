@@ -371,12 +371,22 @@ export function SliderRow({
  * name, collapsing a nested path — and returning a string rejects the entry
  * with that reason inline rather than writing it (ST-2's "an invalid path is
  * refused inline").
+ *
+ * `options`, where a caller passes them, replaces the free-text field with a
+ * `select` of exactly those choices. Audio favourites are the case that needs
+ * it: a favourite is an `IMMDevice` id, which nobody types, and a list that
+ * accepted anything would let a user save a device that is not on the machine.
+ * A `select` is keyboard-operable as it stands (AX-8), which is why it is one
+ * rather than a menu built out of buttons. `describe` renders a stored value
+ * for the eye when the value itself is an id.
  */
 export function EditableList({
   label,
   placeholder,
   items,
   emptyNote,
+  options,
+  describe,
   normalise,
   onChange,
 }: {
@@ -384,6 +394,8 @@ export function EditableList({
   placeholder: string;
   items: string[];
   emptyNote?: string;
+  options?: ReadonlyArray<Choice<string>>;
+  describe?: (item: string) => string;
   normalise: (raw: string, existing: string[]) => { value: string } | { error: string };
   onChange: (next: string[]) => void;
 }) {
@@ -406,22 +418,42 @@ export function EditableList({
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center gap-2">
-        <input
-          type="text"
-          value={draft}
-          aria-label={`Add to ${label}`}
-          placeholder={placeholder}
-          onChange={(e) => {
-            setDraft(e.target.value);
-            setError(null);
-          }}
-          onKeyDown={(e) => {
-            if (e.key !== "Enter") return;
-            e.preventDefault();
-            add();
-          }}
-          className={`${FIELD_CLASS} min-w-0 flex-1`}
-        />
+        {options ? (
+          <select
+            value={draft}
+            aria-label={`Add to ${label}`}
+            disabled={options.length === 0}
+            onChange={(e) => {
+              setDraft(e.target.value);
+              setError(null);
+            }}
+            className={`${FIELD_CLASS} min-w-0 flex-1`}
+          >
+            <option value="">{options.length === 0 ? emptyNote ?? placeholder : placeholder}</option>
+            {options.map((choice) => (
+              <option key={choice.value} value={choice.value}>
+                {choice.label}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <input
+            type="text"
+            value={draft}
+            aria-label={`Add to ${label}`}
+            placeholder={placeholder}
+            onChange={(e) => {
+              setDraft(e.target.value);
+              setError(null);
+            }}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter") return;
+              e.preventDefault();
+              add();
+            }}
+            className={`${FIELD_CLASS} min-w-0 flex-1`}
+          />
+        )}
         <button type="button" onClick={add} disabled={!draft.trim()} className={BUTTON_CLASS}>
           Add
         </button>
@@ -441,11 +473,11 @@ export function EditableList({
               className="flex items-center justify-between gap-3 rounded-lg border border-white/10 bg-black/20 px-3 py-1.5"
             >
               <span className="min-w-0 truncate font-mono text-xs text-[var(--text-secondary)]">
-                {item}
+                {describe ? describe(item) : item}
               </span>
               <button
                 type="button"
-                aria-label={`Remove ${item} from ${label}`}
+                aria-label={`Remove ${describe ? describe(item) : item} from ${label}`}
                 onClick={() => onChange(items.filter((entry) => entry !== item))}
                 className="h-6 shrink-0 rounded-md px-2 text-xs text-[var(--text-tertiary)] transition hover:bg-white/10 hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
               >

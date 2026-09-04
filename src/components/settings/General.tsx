@@ -5,7 +5,7 @@ import Card from "../Card";
 import HotkeyCapture from "../HotkeyCapture";
 import Pins from "./Pins";
 import Workspaces from "./Workspaces";
-import { BUTTON_CLASS, Row, Segmented, SwitchRow } from "./controls";
+import { BUTTON_CLASS, EditableList, Row, Segmented, SwitchRow } from "./controls";
 import { resolveLayout } from "../../lib/appearance";
 import { formatHotkey } from "../../lib/hotkey";
 import { useNotify } from "../../lib/notify";
@@ -15,14 +15,18 @@ import {
   namedHotkeyStatus,
   setHotkey,
   setNamedHotkey,
+  listAudioDevices,
+  listToggles,
   setWidgets,
   syncWidgets,
   HOTKEY_REASON,
   HOTKEY_SLOT,
   type AppEntry,
+  type AudioEndpoint,
   type FluxConfig,
   type HotkeySlot,
   type HotkeyStatus,
+  type ToggleInfo,
 } from "../../lib/commands";
 import type { UseConfig } from "../../lib/useConfig";
 
@@ -360,6 +364,160 @@ export function reservedGuard(chord: string): string | null {
   return isReservedChord(chord) ? HOTKEY_REASON.reserved : null;
 }
 
+/**
+ * AU-5's `audio_favourites`: which output devices the cycle shortcut steps
+ * through, in the order it steps through them.
+ *
+ * The devices come from `list_audio_devices` and are chosen from a `select`
+ * rather than typed, because a favourite is stored as an `IMMDevice` id: a
+ * free-text field would let a user save a string that is not a device on this
+ * machine, and the shortcut would then step over a favourite that can never
+ * resolve. Output devices only — a microphone is not something sound moves to.
+ *
+ * An empty list is not an empty feature: AU-5 cycles every output device when
+ * nothing is chosen, which is what the note says.
+ */
+function AudioFavourites({ config, update }: SectionProps) {
+  const [endpoints, setEndpoints] = useState<AudioEndpoint[] | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    listAudioDevices().then(
+      (devices) => {
+        if (live) setEndpoints(devices.endpoints.filter((e) => e.direction === "render"));
+      },
+      (e) => {
+        console.error("flux: could not read the audio devices", e);
+        if (live) setEndpoints([]);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const chosen = config.audio_favourites;
+  const name = (id: string) => endpoints?.find((e) => e.id === id)?.name ?? id;
+
+  return (
+    <EditableList
+      label="Audio favourites"
+      placeholder={endpoints === null ? "Reading the devices…" : "Choose a device"}
+      emptyNote="No favourites, so the shortcut cycles every output device."
+      items={chosen}
+      options={(endpoints ?? [])
+        .filter((e) => !chosen.includes(e.id))
+        .map((e) => ({ value: e.id, label: e.adapter ? `${e.name} (${e.adapter})` : e.name }))}
+      describe={name}
+      normalise={(raw, existing) => {
+        if (!endpoints?.some((e) => e.id === raw)) {
+          return { error: "That is not an output device on this machine." };
+        }
+        if (existing.includes(raw)) return { error: `${name(raw)} is already a favourite.` };
+        return { value: raw };
+      }}
+      onChange={(audio_favourites) => void update({ audio_favourites })}
+    />
+  );
+}
+
+/**
+ * QT-1's `quick_toggles`: the order the Quick Actions card draws in.
+ *
+ * Order and nothing else, deliberately. `quick_toggles` cannot express "off":
+ * `in_draw_order` in `toggles.rs` sorts and drops nothing, so a toggle the list
+ * does not name still draws, after the ones it does. That rule is what stops a
+ * config written by an older build from hiding a toggle a newer one added, and
+ * a picker that offered an on/off switch here would have to break it.
+ *
+ * Move up and move down are buttons rather than a drag, because AX-8 asks that
+ * every control be operable from the keyboard and a drag handle is the one
+ * interaction that is not.
+ */
+function QuickToggleOrder({ config, update }: SectionProps) {
+  const [rows, setRows] = useState<ToggleInfo[] | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    listToggles().then(
+      (next) => {
+        if (live) setRows(next);
+      },
+      (e) => {
+        console.error("flux: could not read the quick toggles", e);
+        if (live) setRows([]);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  // The saved order first, then whatever this build produces that it does not
+  // name: the same rule the card itself draws by, so what is listed here is
+  // what the user will see.
+  const order = rows
+    ? [
+        ...config.quick_toggles.filter((id) => rows.some((row) => row.id === id)),
+        ...rows.map((row) => row.id).filter((id) => !config.quick_toggles.includes(id)),
+      ]
+    : config.quick_toggles;
+  const label = (id: string) => rows?.find((row) => row.id === id)?.label ?? id;
+
+  const move = (from: number, to: number) => {
+    if (to < 0 || to >= order.length) return;
+    const next = [...order];
+    const [row] = next.splice(from, 1);
+    next.splice(to, 0, row);
+    void update({ quick_toggles: next });
+  };
+
+  if (order.length === 0) {
+    return <p className="text-xs text-[var(--text-tertiary)]">This machine offers no toggles.</p>;
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="text-xs text-[var(--text-secondary)]">
+        The order the Quick Actions card draws these in. Every toggle this build offers is here;
+        the list sets where each one sits, not whether it appears.
+      </p>
+      <ul aria-label="Quick toggles" className="flex flex-col gap-1">
+        {order.map((id, index) => (
+          <li
+            key={id}
+            className="flex items-center justify-between gap-3 rounded-lg border border-white/10 bg-black/20 px-3 py-1.5"
+          >
+            <span className="min-w-0 truncate text-xs text-[var(--text-secondary)]">
+              {label(id)}
+            </span>
+            <span className="flex shrink-0 gap-1">
+              <button
+                type="button"
+                aria-label={`Move ${label(id)} up`}
+                disabled={index === 0}
+                onClick={() => move(index, index - 1)}
+                className={BUTTON_CLASS}
+              >
+                Up
+              </button>
+              <button
+                type="button"
+                aria-label={`Move ${label(id)} down`}
+                disabled={index === order.length - 1}
+                onClick={() => move(index, index + 1)}
+                className={BUTTON_CLASS}
+              >
+                Down
+              </button>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export function General({ config, update, apps }: GeneralProps) {
   // `null` until the first read answers — and after a failed one, and while
   // Rust has not attempted the registration yet (PA-32 waits for the app
@@ -432,6 +590,25 @@ export function General({ config, update, apps }: GeneralProps) {
               onSettled={refreshStatus}
             />
           ))}
+
+          {/* AU-3 and AU-5, beside the shortcut they are about: both settings
+              are what the audio-cycle chord does when it is pressed, and
+              neither had a control anywhere before. */}
+          <SwitchRow
+            title="Keep the communications device"
+            description="A switch normally moves everything to the new device. Turn this on to leave calls where they are and move only playback."
+            checked={config.audio_keep_comms_device}
+            onToggle={() =>
+              void update({ audio_keep_comms_device: !config.audio_keep_comms_device })
+            }
+          />
+          <Row
+            title="Audio favourites"
+            description="The output devices the audio-cycle shortcut steps through, in this order."
+            control={() => null}
+          >
+            <AudioFavourites config={config} update={update} />
+          </Row>
         </div>
       </Card>
 
@@ -492,6 +669,12 @@ export function General({ config, update, apps }: GeneralProps) {
               void update({ quick_toggles_experimental: !config.quick_toggles_experimental })
             }
           />
+          {/* QT-1's `quick_toggles`, on the card it names rather than on the
+              Overlay card: its two siblings are here, and this is where a user
+              looking for the toggles' order goes. */}
+          <Row title="Order" description={undefined} control={() => null}>
+            <QuickToggleOrder config={config} update={update} />
+          </Row>
         </div>
       </Card>
 
