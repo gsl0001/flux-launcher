@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-04T11:00:00Z · branch: feat/production-h1 · last commit: 6cbbc01_
+_Updated: 2026-09-04T11:00:00Z · branch: feat/production-h1 · last commit: f2c9e04_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -35,11 +35,10 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
   timeout, tautological test, record_prior race, announce ids, surrogate cut,
   notices put-back); implementer a563801 fixing. Pane/ClipPane scroll dedup
   PARKED until T8's QuickLook rewrite lands. Worktree removed.
-- T8 Quick Look: spec-compliant. Quality review → 13 items (CRITICAL: markdown
-  link href reaches `cmd /C start`; TOCTOU text cap; folder cap after full sort;
-  `//./` device path; 1 MiB sync highlight; no cancel before shell thumbnail;
-  ledger clear re-allows → drop clear; UTF-16 tail; onError; tests); implementer
-  ad17b5b fixing in a worktree.
+- T8 Quick Look: spec-compliant; quality fixes MERGED (f2c9e04 via 61a06eb; 875
+  vitest / 476 cargo): href allow-list, take-capped read, heap-capped folder,
+  `//./` guard, highlight caps, cancel checks, ledger never cleared, UTF-16,
+  onError, tests. Quality re-review running (a42fc6a). Worktree removed.
 - T3: DONE — spec-compliant and quality APPROVED (a63b792).
 - T11 product surface: spec fixes MERGED (9c4019f; 868 vitest / 469 cargo) —
   bundle picker, high contrast, Advanced rows, ST-2 named conflicts, wipe-all,
