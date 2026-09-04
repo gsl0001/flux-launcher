@@ -359,8 +359,12 @@ export function SearchBar({
       // there is also what a click that never registered looks like — so the
       // failure is named. The result's own name, because "a file" and "an app"
       // fail for different reasons and the user knows which one they picked.
+      // A source that composed its own sentence (SI-43: "…will not be offered
+      // again this session") gets to keep it; the generic line is the fallback.
       console.error("flux: could not run search result", result.key, e);
-      notify(`${result.name} could not be opened.`);
+      notify(
+        e instanceof Error && e.message ? e.message : `${result.name} could not be opened.`,
+      );
       return;
     }
     // Deliberately not awaited: a ranking hint is never worth delaying — or
