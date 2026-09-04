@@ -184,7 +184,9 @@ pub enum PreviewBody {
     },
     /// Streamed by an `<img>` over the asset protocol — never inlined, so an
     /// SVG cannot execute (QL-4, QL-15).
-    Image { url: String },
+    Image {
+        url: String,
+    },
     /// WebView2's own viewer in an iframe (QL-5).
     ///
     /// `thumbnail_data_url` is page 1 out of the shell's cache, carried so the
@@ -195,7 +197,10 @@ pub enum PreviewBody {
         url: String,
         thumbnail_data_url: Option<String>,
     },
-    Media { url: String, kind: MediaKind },
+    Media {
+        url: String,
+        kind: MediaKind,
+    },
     Folder {
         entries: Vec<FolderEntry>,
         /// The true child count, which the footer states ("200 of 4,312").
@@ -203,10 +208,14 @@ pub enum PreviewBody {
     },
     /// The Windows thumbnail cache's answer for an Office document or an image
     /// the webview cannot decode (QL-8).
-    Thumbnail { png_data_url: String },
+    Thumbnail {
+        png_data_url: String,
+    },
     /// The terminal case: the metadata card, with the reason it is all there
     /// is (QL-10, PS-16). Never an empty panel and never a spinner.
-    Unavailable { reason: String },
+    Unavailable {
+        reason: String,
+    },
 }
 
 /// What `preview_file` answers with. Metadata is on the envelope rather than in
@@ -231,8 +240,8 @@ fn class_for_extension(ext: &str) -> Option<Class> {
         "mp4" | "m4v" | "webm" | "mov" => Class::Video,
         "mp3" | "m4a" | "wav" | "flac" | "ogg" | "opus" => Class::Audio,
         // Containers WebView2 will not play, and documents Flux never renders.
-        "mkv" | "avi" | "wmv" | "flv" | "ts" | "docx" | "xlsx" | "pptx" | "doc" | "xls"
-        | "ppt" | "odt" | "one" | "msg" => Class::Opaque,
+        "mkv" | "avi" | "wmv" | "flv" | "ts" | "docx" | "xlsx" | "pptx" | "doc" | "xls" | "ppt"
+        | "odt" | "one" | "msg" => Class::Opaque,
         // QL-4: archives are metadata only in v1.
         "zip" | "7z" | "rar" | "tar" | "gz" => Class::Archive,
         // Everything the highlighter has a language for is text, and so is the
@@ -244,9 +253,37 @@ fn class_for_extension(ext: &str) -> Option<Class> {
 
 /// Text extensions with no highlighter of their own.
 const TEXT_EXTRA: &[&str] = &[
-    "txt", "log", "csv", "tsv", "text", "cfg", "conf", "env", "lock", "gitignore", "editorconfig",
-    "properties", "srt", "vtt", "tex", "r", "lua", "pl", "m", "asm", "bat", "cmd", "vb", "vbs",
-    "gradle", "make", "mk", "dockerfile", "gitattributes", "npmrc", "nvmrc",
+    "txt",
+    "log",
+    "csv",
+    "tsv",
+    "text",
+    "cfg",
+    "conf",
+    "env",
+    "lock",
+    "gitignore",
+    "editorconfig",
+    "properties",
+    "srt",
+    "vtt",
+    "tex",
+    "r",
+    "lua",
+    "pl",
+    "m",
+    "asm",
+    "bat",
+    "cmd",
+    "vb",
+    "vbs",
+    "gradle",
+    "make",
+    "mk",
+    "dockerfile",
+    "gitattributes",
+    "npmrc",
+    "nvmrc",
 ];
 
 /// The curated highlight.js language set (QL-6) — 25 languages, keyed by the
@@ -398,7 +435,12 @@ pub fn decode(bytes: &[u8]) -> String {
 }
 
 fn decode_utf16(bytes: &[u8], unit: fn([u8; 2]) -> u16) -> String {
-    let units: Vec<u16> = bytes.as_chunks::<2>().0.iter().map(|pair| unit(*pair)).collect();
+    let units: Vec<u16> = bytes
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| unit(*pair))
+        .collect();
     String::from_utf16_lossy(&units)
 }
 
@@ -833,7 +875,9 @@ fn shell_image(path: &Path, px: i32, flags: windows::Win32::UI::Shell::SIIGBF) -
     use windows::core::{Interface, HSTRING};
     use windows::Win32::Foundation::SIZE;
     use windows::Win32::Graphics::Gdi::{DeleteObject, HGDIOBJ};
-    use windows::Win32::UI::Shell::{IShellItem, IShellItemImageFactory, SHCreateItemFromParsingName};
+    use windows::Win32::UI::Shell::{
+        IShellItem, IShellItemImageFactory, SHCreateItemFromParsingName,
+    };
 
     let _com = crate::packaged::ComGuard::new();
     let size = SIZE { cx: px, cy: px };
@@ -917,8 +961,9 @@ fn version_resource(path: &Path) -> (Option<String>, Option<String>) {
         let language = *table.cast::<u16>();
         let codepage = *table.cast::<u16>().add(1);
         let read = |name: &str| -> Option<String> {
-            let query =
-                HSTRING::from(format!("\\StringFileInfo\\{language:04x}{codepage:04x}\\{name}"));
+            let query = HSTRING::from(format!(
+                "\\StringFileInfo\\{language:04x}{codepage:04x}\\{name}"
+            ));
             let mut value = std::ptr::null_mut();
             let mut chars = 0u32;
             if !VerQueryValueW(block.as_ptr().cast(), &query, &mut value, &mut chars).as_bool()
@@ -1043,8 +1088,7 @@ fn render(
     // QL-11: over 100 MP the webview is not asked to decode, whatever the file
     // size says. An unrecognised header is not a refusal — it is a `None`, and
     // the image renders.
-    let within_pixels =
-        || image_pixels(header).is_none_or(|pixels| pixels <= PIXEL_CAP);
+    let within_pixels = || image_pixels(header).is_none_or(|pixels| pixels <= PIXEL_CAP);
 
     Some(match class {
         Class::Folder => match folder_entries(path) {
@@ -1070,38 +1114,36 @@ fn render(
             url: asset_url(&meta.path),
             kind: MediaKind::Audio,
         },
-        Class::Text | Class::Markdown => {
-            match read_capped(path, meta.size_bytes, ctx.cancelled) {
-                Ok(None) => return None,
-                Ok(Some((head, tail, omitted))) => {
-                    let body = decode(&head);
-                    let tail = tail.as_deref().map(decode);
-                    if class == Class::Markdown {
-                        PreviewBody::Markdown {
-                            body,
-                            truncated_tail: tail.is_some(),
-                            tail,
-                            truncated_head: omitted > 0,
-                            omitted_bytes: omitted,
-                            total_bytes: meta.size_bytes,
-                        }
-                    } else {
-                        PreviewBody::Text {
-                            body,
-                            truncated_tail: tail.is_some(),
-                            tail,
-                            truncated_head: omitted > 0,
-                            omitted_bytes: omitted,
-                            total_bytes: meta.size_bytes,
-                            language_hint: language_hint(&meta.extension).map(str::to_owned),
-                        }
+        Class::Text | Class::Markdown => match read_capped(path, meta.size_bytes, ctx.cancelled) {
+            Ok(None) => return None,
+            Ok(Some((head, tail, omitted))) => {
+                let body = decode(&head);
+                let tail = tail.as_deref().map(decode);
+                if class == Class::Markdown {
+                    PreviewBody::Markdown {
+                        body,
+                        truncated_tail: tail.is_some(),
+                        tail,
+                        truncated_head: omitted > 0,
+                        omitted_bytes: omitted,
+                        total_bytes: meta.size_bytes,
+                    }
+                } else {
+                    PreviewBody::Text {
+                        body,
+                        truncated_tail: tail.is_some(),
+                        tail,
+                        truncated_head: omitted > 0,
+                        omitted_bytes: omitted,
+                        total_bytes: meta.size_bytes,
+                        language_hint: language_hint(&meta.extension).map(str::to_owned),
                     }
                 }
-                Err(_) => PreviewBody::Unavailable {
-                    reason: "Flux could not read this file.".into(),
-                },
             }
-        }
+            Err(_) => PreviewBody::Unavailable {
+                reason: "Flux could not read this file.".into(),
+            },
+        },
         // QL-4: an archive is metadata only in v1 — straight to QL-10's card,
         // never to the shell, whose answer is a generic zip glyph.
         Class::Archive => no_preview(&format!(
@@ -1296,10 +1338,7 @@ mod tests {
         assert_eq!(classify("png", b"", false), Class::Image);
         assert_eq!(classify("md", b"# hi", false), Class::Markdown);
         // A .txt that is really a PNG.
-        assert_eq!(
-            classify("txt", b"\x89PNG\r\n\x1a\n", false),
-            Class::Image
-        );
+        assert_eq!(classify("txt", b"\x89PNG\r\n\x1a\n", false), Class::Image);
         // Extensionless UTF-16LE.
         assert_eq!(classify("", &[0xFF, 0xFE, b'h', 0], false), Class::Text);
         // Unknown binary.
@@ -1411,10 +1450,14 @@ mod tests {
     #[test]
     fn a_slow_thumbnail_factory_times_out_into_the_card() {
         let started = std::time::Instant::now();
-        let answer = thumbnail_through(Duration::from_millis(80), || None, || {
-            std::thread::sleep(Duration::from_secs(3));
-            Some("data:image/png;base64,LATE".to_owned())
-        });
+        let answer = thumbnail_through(
+            Duration::from_millis(80),
+            || None,
+            || {
+                std::thread::sleep(Duration::from_secs(3));
+                Some("data:image/png;base64,LATE".to_owned())
+            },
+        );
         assert_eq!(answer, None);
         assert!(
             started.elapsed() < Duration::from_secs(1),
@@ -1473,7 +1516,10 @@ mod tests {
 
         let scope = MemoryScope::default();
         let grants = PreviewGrants::default();
-        assert!(!scope.is_allowed(&untouched), "never asked for, never served");
+        assert!(
+            !scope.is_allowed(&untouched),
+            "never asked for, never served"
+        );
 
         assert!(grants.grant(&scope, &previewed));
         assert!(scope.is_allowed(&previewed));
@@ -1484,7 +1530,10 @@ mod tests {
 
         grants.revoke_all(&scope);
         assert_eq!(grants.live(), 0);
-        assert!(!scope.is_allowed(&previewed), "the hide took the grant back");
+        assert!(
+            !scope.is_allowed(&previewed),
+            "the hide took the grant back"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

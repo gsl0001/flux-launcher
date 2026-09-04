@@ -3,8 +3,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   CAPACITY,
   Ring,
+  STALE_KEYSTROKE_MS,
   changesValue,
   handshake,
+  hidden,
   invoked,
   keystroke,
   painted,
@@ -238,6 +240,115 @@ describe("the keystroke timer", () => {
 
     expect(report().keystroke_samples).toBe(1);
     expect(report().keystroke_p50).toBe(5);
+  });
+
+  /**
+   * The gap between scheduling the frame and the frame running is a whole
+   * frame long, and a keystroke can land in it. Reading `pendingKeystroke`
+   * inside the callback let that keystroke steal this frame: it was closed
+   * against a paint that predates it — a spuriously short sample — and its own
+   * paint then found nothing pending and was never measured.
+   */
+  it("measures the keystroke it was scheduled for, not one that arrived in the gap", () => {
+    const now = vi.spyOn(performance, "now");
+    const raf = frames();
+
+    now.mockReturnValue(1000);
+    keystroke();
+    painted(raf.schedule);
+
+    // The user types again before the browser gets to the frame.
+    now.mockReturnValue(1010);
+    keystroke();
+    now.mockReturnValue(1015);
+    raf.flush();
+
+    // 15 ms for the first keystroke, not 5 ms for the one that had not painted.
+    expect(report().keystroke_samples).toBe(1);
+    expect(report().keystroke_p50).toBe(15);
+
+    // And the second keystroke is still armed, so its own paint is measured.
+    painted(raf.schedule);
+    now.mockReturnValue(1030);
+    raf.flush();
+    expect(report().keystroke_samples).toBe(2);
+    expect(report().keystroke_p99).toBe(20);
+  });
+
+  it("drops a sample that took longer than a keystroke can plausibly take", () => {
+    const now = vi.spyOn(performance, "now");
+    const raf = frames();
+
+    now.mockReturnValue(0);
+    keystroke();
+    painted(raf.schedule);
+    now.mockReturnValue(STALE_KEYSTROKE_MS + 1);
+    raf.flush();
+
+    expect(report().keystroke_samples).toBe(0);
+  });
+
+  it("keeps a sample exactly at the staleness floor", () => {
+    const now = vi.spyOn(performance, "now");
+    const raf = frames();
+
+    now.mockReturnValue(0);
+    keystroke();
+    painted(raf.schedule);
+    now.mockReturnValue(STALE_KEYSTROKE_MS);
+    raf.flush();
+
+    expect(report().keystroke_samples).toBe(1);
+  });
+
+  /**
+   * A keystroke typed just before the overlay is dismissed never paints. Left
+   * armed, the next showing's first paint would close it and report however
+   * long the user was away as a keystroke latency.
+   */
+  it("forgets an un-painted keystroke when the overlay hides", () => {
+    const now = vi.spyOn(performance, "now");
+    const raf = frames();
+
+    now.mockReturnValue(1000);
+    keystroke();
+    hidden();
+
+    now.mockReturnValue(90_000);
+    painted(raf.schedule);
+    raf.flush();
+
+    expect(report().keystroke_samples).toBe(0);
+  });
+
+  /**
+   * `requestAnimationFrame` does not fire in a hidden window. Without a
+   * release, the one-frame-at-a-time flag would stay set for the rest of the
+   * session and nothing would ever be measured again.
+   */
+  it("releases the frame flag when the frame never comes", () => {
+    vi.useFakeTimers();
+    const now = vi.spyOn(performance, "now");
+    const dropped = frames();
+    const raf = frames();
+
+    now.mockReturnValue(0);
+    keystroke();
+    painted(dropped.schedule);
+    expect(dropped.pending).toBe(1);
+
+    // The window went away; the frame is never delivered.
+    vi.advanceTimersByTime(STALE_KEYSTROKE_MS);
+
+    now.mockReturnValue(10_000);
+    keystroke();
+    painted(raf.schedule);
+    expect(raf.pending).toBe(1);
+    now.mockReturnValue(10_007);
+    raf.flush();
+
+    expect(report().keystroke_samples).toBe(1);
+    expect(report().keystroke_p50).toBe(7);
   });
 
   it("is armed again after a paint", () => {

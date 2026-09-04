@@ -418,7 +418,8 @@ impl LocationCoalescer {
             }
         }
         if self.last.len() >= LOCATION_CAP {
-            self.last.retain(|_, at| now.saturating_sub(*at) < interval * 10);
+            self.last
+                .retain(|_, at| now.saturating_sub(*at) < interval * 10);
         }
         self.last.insert(hwnd, now);
         true
@@ -564,9 +565,9 @@ fn fill_new_icons(app: &AppHandle) -> bool {
         return false;
     }
     let mut held = held_store();
-    extracted
-        .into_iter()
-        .fold(false, |changed, (hwnd, icon)| changed | held.set_icon(hwnd, icon))
+    extracted.into_iter().fold(false, |changed, (hwnd, icon)| {
+        changed | held.set_icon(hwnd, icon)
+    })
 }
 
 /// One event, applied to a store the caller has already locked.
@@ -617,12 +618,7 @@ fn apply_event(
 
 /// Reads one window and files the answer. Dropping it is a change too: that is
 /// how a window that cloaks itself onto this desktop leaves the list.
-fn reread(
-    read: &ReadWindow<'_>,
-    held: &mut Store,
-    hwnd: isize,
-    screens: &[[i32; 4]],
-) -> bool {
+fn reread(read: &ReadWindow<'_>, held: &mut Store, hwnd: isize, screens: &[[i32; 4]]) -> bool {
     match read(hwnd, screens) {
         None => held.remove(hwnd),
         Some(mut window) => {
@@ -867,7 +863,10 @@ mod tests {
             c.mark();
         }
         assert!(c.take(100), "the first interval emits");
-        assert!(!c.take(150), "nothing marked since, and the interval is not up");
+        assert!(
+            !c.take(150),
+            "nothing marked since, and the interval is not up"
+        );
 
         for _ in 0..500 {
             c.mark();
@@ -914,9 +913,15 @@ mod tests {
         let mut locations = LocationCoalescer::new();
         assert!(locations.accept(0x1, 0, COALESCE_MS));
         assert!(locations.accept(0x2, 0, COALESCE_MS), "a different window");
-        assert!(!locations.accept(0x1, 99, COALESCE_MS), "inside the interval");
+        assert!(
+            !locations.accept(0x1, 99, COALESCE_MS),
+            "inside the interval"
+        );
         assert!(locations.accept(0x1, 100, COALESCE_MS), "and once it is up");
-        assert!(!locations.accept(0, 500, COALESCE_MS), "there is no window zero");
+        assert!(
+            !locations.accept(0, 500, COALESCE_MS),
+            "there is no window zero"
+        );
     }
 
     /// WS-2's acceptance: focus A, wait, focus B, and a third read with no
@@ -973,7 +978,11 @@ mod tests {
         store.replace_all(vec![window(0xa), window(0xb), window(0xc)]);
         assert_eq!(store.snapshot().len(), 3);
         assert_eq!(
-            store.snapshot().iter().map(|w| w.z_order).collect::<Vec<_>>(),
+            store
+                .snapshot()
+                .iter()
+                .map(|w| w.z_order)
+                .collect::<Vec<_>>(),
             vec![0, 1, 2],
             "z_order is the position, stamped at snapshot rather than stored"
         );
@@ -1225,8 +1234,14 @@ mod tests {
             0,
             &[],
         );
-        assert!(!changed, "the store does not hold it, so there is nothing to update");
-        assert!(held.is_empty(), "and a rect change is not how a window joins the list");
+        assert!(
+            !changed,
+            "the store does not hold it, so there is nothing to update"
+        );
+        assert!(
+            held.is_empty(),
+            "and a rect change is not how a window joins the list"
+        );
     }
 
     /// The same event for a window the store *does* hold, three times: the
@@ -1241,14 +1256,38 @@ mod tests {
         let mut locations = LocationCoalescer::new();
         let read = reader(&map);
 
-        assert!(apply_event(&read, &mut held, EVENT_OBJECT_LOCATIONCHANGE, 0xa, &mut locations, 0, &[]));
+        assert!(apply_event(
+            &read,
+            &mut held,
+            EVENT_OBJECT_LOCATIONCHANGE,
+            0xa,
+            &mut locations,
+            0,
+            &[]
+        ));
         assert_eq!(held.get(0xa).unwrap().rect, [10, 10, 800, 600]);
         assert!(
-            !apply_event(&read, &mut held, EVENT_OBJECT_LOCATIONCHANGE, 0xa, &mut locations, 50, &[]),
+            !apply_event(
+                &read,
+                &mut held,
+                EVENT_OBJECT_LOCATIONCHANGE,
+                0xa,
+                &mut locations,
+                50,
+                &[]
+            ),
             "inside the same 100 ms window"
         );
         assert!(
-            !apply_event(&read, &mut held, EVENT_OBJECT_LOCATIONCHANGE, 0xa, &mut locations, 100, &[]),
+            !apply_event(
+                &read,
+                &mut held,
+                EVENT_OBJECT_LOCATIONCHANGE,
+                0xa,
+                &mut locations,
+                100,
+                &[]
+            ),
             "accepted, but the window has not moved since, so nothing is announced"
         );
     }
@@ -1293,7 +1332,10 @@ mod tests {
             &[],
         ));
         let snapshot = held.snapshot();
-        assert_eq!(snapshot[0].hwnd, 0xb, "promoted, not dropped by an empty read");
+        assert_eq!(
+            snapshot[0].hwnd, 0xb,
+            "promoted, not dropped by an empty read"
+        );
         assert_eq!(snapshot[0].last_focused_at, 4_200);
     }
 
@@ -1307,11 +1349,27 @@ mod tests {
         let mut locations = LocationCoalescer::new();
         let read = reader(&map);
 
-        assert!(apply_event(&read, &mut held, EVENT_OBJECT_CLOAKED, 0xa, &mut locations, 0, &[]));
+        assert!(apply_event(
+            &read,
+            &mut held,
+            EVENT_OBJECT_CLOAKED,
+            0xa,
+            &mut locations,
+            0,
+            &[]
+        ));
         assert!(!held.contains(0xa));
         assert!(held.contains(0xb));
         assert!(
-            !apply_event(&read, &mut held, EVENT_OBJECT_CLOAKED, 0xa, &mut locations, 0, &[]),
+            !apply_event(
+                &read,
+                &mut held,
+                EVENT_OBJECT_CLOAKED,
+                0xa,
+                &mut locations,
+                0,
+                &[]
+            ),
             "dropping a window that has already gone is not a change"
         );
     }
@@ -1326,10 +1384,26 @@ mod tests {
         let renamed = desk(&[(0xa, Some(titled(0xa, "after")))]);
         let read = reader(&renamed);
 
-        assert!(apply_event(&read, &mut held, EVENT_OBJECT_NAMECHANGE, 0xa, &mut locations, 0, &[]));
+        assert!(apply_event(
+            &read,
+            &mut held,
+            EVENT_OBJECT_NAMECHANGE,
+            0xa,
+            &mut locations,
+            0,
+            &[]
+        ));
         assert_eq!(held.get(0xa).unwrap().title, "after");
         assert!(
-            !apply_event(&read, &mut held, EVENT_OBJECT_NAMECHANGE, 0xa, &mut locations, 0, &[]),
+            !apply_event(
+                &read,
+                &mut held,
+                EVENT_OBJECT_NAMECHANGE,
+                0xa,
+                &mut locations,
+                0,
+                &[]
+            ),
             "the same reading twice is not a change"
         );
     }
@@ -1344,7 +1418,10 @@ mod tests {
         with_icon.row.icon = Some("data:image/png;base64,x".into());
 
         assert!(same_row(&plain, &plain.clone()));
-        assert!(!same_row(&plain, &with_icon), "an icon is one of the things a row draws");
+        assert!(
+            !same_row(&plain, &with_icon),
+            "an icon is one of the things a row draws"
+        );
 
         // And the two fields outside `Row` are still excluded: the store owns
         // them and a re-read never carries them.
@@ -1383,7 +1460,10 @@ mod tests {
             !store.set_icon(0xa, "data:image/png;base64,other".into()),
             "a window that already has one is not a change"
         );
-        assert!(!store.set_icon(0xdead, "x".into()), "and neither is one that has gone");
+        assert!(
+            !store.set_icon(0xdead, "x".into()),
+            "and neither is one that has gone"
+        );
         assert!(store.iconless().is_empty());
     }
 

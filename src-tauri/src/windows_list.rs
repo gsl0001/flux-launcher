@@ -10,11 +10,11 @@ use windows::Win32::Graphics::Gdi::{
     EnumDisplayMonitors, GetMonitorInfoW, MonitorFromWindow, HDC, HMONITOR, MONITORINFO,
     MONITORINFOEXW, MONITOR_DEFAULTTONEAREST,
 };
+use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
 use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
 use windows::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
 };
-use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
 use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow};
 use windows::Win32::UI::Shell::{IVirtualDesktopManager, VirtualDesktopManager};
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -155,15 +155,15 @@ pub struct WindowFacts {
 /// Classes that are never a switchable window (WS-16). One `const`, each entry
 /// named, because a denylist without provenance is a list nobody dares change.
 pub const CLASS_DENYLIST: &[&str] = &[
-    "Progman",                  // the desktop's Program Manager window
-    "WorkerW",                  // the wallpaper host the desktop spawns beside it
-    "Shell_TrayWnd",            // the taskbar
-    "Shell_SecondaryTrayWnd",   // the taskbar on every other monitor
+    "Progman",                                           // the desktop's Program Manager window
+    "WorkerW",                    // the wallpaper host the desktop spawns beside it
+    "Shell_TrayWnd",              // the taskbar
+    "Shell_SecondaryTrayWnd",     // the taskbar on every other monitor
     "Windows.UI.Core.CoreWindow", // a UWP core window promoted to top level
     "ApplicationManager_DesktopShellWindow", // the shell's app manager surface
     "Windows.UI.Composition.DesktopWindowContentBridge", // XAML islands in shell surfaces
-    "EdgeUiInputTopWndClass",   // the legacy edge-gesture input sink
-    "MultitaskingViewFrame",    // Task View
+    "EdgeUiInputTopWndClass",     // the legacy edge-gesture input sink
+    "MultitaskingViewFrame",      // Task View
 ];
 
 /// The class UWP apps are hosted in, whose owning process is
@@ -226,7 +226,9 @@ pub fn exe_base_name(exe: &str) -> String {
     let base = exe.rsplit(['\\', '/']).next().unwrap_or(exe);
     // A name with no dot keeps every character: WS-17's UWP fallback returns a
     // bare display name, not a filename, and must pass through unchanged.
-    base.rsplit_once('.').map_or(base, |(stem, _)| stem).to_string()
+    base.rsplit_once('.')
+        .map_or(base, |(stem, _)| stem)
+        .to_string()
 }
 
 /// Reads the two cheap local flags first and gives up on anything they already
@@ -543,9 +545,9 @@ pub fn intersects_any(rect: [i32; 4], screens: &[[i32; 4]]) -> bool {
     if w <= 0 || h <= 0 {
         return false;
     }
-    screens.iter().any(|&[mx, my, mw, mh]| {
-        x < mx + mw && mx < x + w && y < my + mh && my < y + h
-    })
+    screens
+        .iter()
+        .any(|&[mx, my, mw, mh]| x < mx + mw && mx < x + w && y < my + mh && my < y + h)
 }
 
 /// WS-17's fallback chain for a UWP frame whose `CoreWindow` child is gone.
@@ -899,7 +901,10 @@ mod tests {
                 class_name: (*class).to_string(),
                 ..facts("Program Manager")
             };
-            assert!(!keep_window(&shell, 999), "{class} is not a switchable window");
+            assert!(
+                !keep_window(&shell, 999),
+                "{class} is not a switchable window"
+            );
         }
     }
 
@@ -911,7 +916,10 @@ mod tests {
             on_current_desktop: Some(true),
             ..facts("Mail")
         };
-        assert!(!keep_window(&ghost, 999), "a suspended UWP app is not switchable");
+        assert!(
+            !keep_window(&ghost, 999),
+            "a suspended UWP app is not switchable"
+        );
 
         let elsewhere = WindowFacts {
             cloaked: true,
@@ -945,7 +953,11 @@ mod tests {
     #[test]
     fn identity_prefers_the_aumid_and_falls_back_to_the_lowercased_exe() {
         assert_eq!(
-            identity_key(Some("Microsoft.WindowsTerminal_8wekyb"), "C:\\X.exe", "CASCADIA"),
+            identity_key(
+                Some("Microsoft.WindowsTerminal_8wekyb"),
+                "C:\\X.exe",
+                "CASCADIA"
+            ),
             "Microsoft.WindowsTerminal_8wekyb|CASCADIA"
         );
         assert_eq!(
@@ -997,8 +1009,14 @@ mod tests {
     fn off_screen_is_an_intersection_with_the_real_monitor_set() {
         let screens = [[0, 0, 1920, 1080], [1920, -200, 2560, 1440]];
 
-        assert!(intersects_any([100, 100, 800, 600], &screens), "on the primary");
-        assert!(intersects_any([2000, 0, 800, 600], &screens), "on the second");
+        assert!(
+            intersects_any([100, 100, 800, 600], &screens),
+            "on the primary"
+        );
+        assert!(
+            intersects_any([2000, 0, 800, 600], &screens),
+            "on the second"
+        );
         assert!(
             intersects_any([1800, 100, 400, 600], &screens),
             "straddling the two is still on screen"
@@ -1014,8 +1032,14 @@ mod tests {
         // Edges touch but do not overlap: a window exactly at the right edge of
         // the primary is on the *second* monitor, not on both.
         assert!(!intersects_any([1920, 0, 0, 1080], &[[0, 0, 1920, 1080]]));
-        assert!(!intersects_any([0, 0, 0, 0], &screens), "a zero rect is nowhere");
-        assert!(!intersects_any([0, 0, 800, 600], &[]), "no monitors, nowhere");
+        assert!(
+            !intersects_any([0, 0, 0, 0], &screens),
+            "a zero rect is nowhere"
+        );
+        assert!(
+            !intersects_any([0, 0, 800, 600], &[]),
+            "no monitors, nowhere"
+        );
     }
 
     #[test]
@@ -1036,7 +1060,10 @@ mod tests {
             println!("  {:#x}  z{}  {}  [{}]", w.hwnd, w.z_order, w.title, w.exe);
         }
 
-        assert!(!windows.is_empty(), "some window should be open while testing");
+        assert!(
+            !windows.is_empty(),
+            "some window should be open while testing"
+        );
         for w in &windows {
             assert!(!w.title.trim().is_empty(), "every entry needs a title");
             assert!(w.hwnd != 0, "every entry needs a real hwnd");
