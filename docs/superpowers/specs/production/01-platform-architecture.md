@@ -843,6 +843,38 @@ show/hide cycle and one search.
 *Acceptance:* a CI job on a fixed runner spec runs the sequence three times and
 asserts the median of each tree total against the table.
 
+*Implementation note, 2026-09-04, T15 — where each budget is measured, and
+which are not (RL-1).* The harness landed with this task; the ruling it forces
+is that a budget with no measurement is recorded as unmeasured, never as a pass
+and never as a published number.
+
+- **PA-27** is measured in CI on every pull request, by a scripted vitest run
+  that types twelve characters at 40 ms against the 250,000-file corpus and
+  reads `perf.ts`'s own keystroke ring. The corpus is a committed 5,000-record
+  seed repeated fifty times under distinct shard directories, because a quarter
+  of a million committed records is a 35 MB blob no reviewer can read; the
+  multiplier is `FILE_SCALE` and is stated wherever the number is.
+- **PA-28** is **not** measured in CI and cannot be: the timer starts inside the
+  global-shortcut closure of a running, installed app, and a GitHub runner has
+  no desktop session to press a hotkey in. It is measured by
+  `scripts/verify-release.ps1`, which drives 50 scripted invocations on a desk
+  and writes `cold_invoke_p50` and `cold_invoke_p99` into `perf-report.json`.
+  What that script times is the outside view — hotkey sent to overlay visible
+  and in the foreground — which bounds the in-app number from above, and the
+  report says so beside the field. The `perf` job leaves both fields absent
+  rather than writing a zero.
+- **PA-29's memory figure** is likewise the release script's, for the same
+  reason plus one more: the number is a sum over a live WebView2 process tree
+  after ten minutes idle, and neither the tree nor the idle exists in CI. What
+  CI does measure is the *cost of taking the reading*, because a Diagnostics
+  panel whose Refresh stalls is a defect this harness can catch. The acceptance
+  clause "a CI job on a fixed runner spec" is honoured for everything the
+  runner can produce: the `perf` job pins `windows-latest` and records the
+  runner in the report, so two pull requests' numbers are comparable.
+- **Process start to tray icon**, the 24-hour soak and idle CPU with hooks
+  installed have no harness yet. They are listed as unmeasured in
+  `docs/KNOWN-ISSUES.md` and no claim may be made from them.
+
 **PA-30. Bundle size.** The MSI's byte size, asserted exactly in CI. Installed
 footprint is the sum of file sizes under `%ProgramFiles%\Flux\` after install.
 *Acceptance:* CI fails on either ceiling. The frontend bundle is additionally

@@ -7,6 +7,12 @@
 //! timestamps have to be on the same clock in the same process and that process
 //! is the webview.
 
+/// WS-20, WS-59 and the cost of PA-29's reading, gated on `FLUX_BENCH=1`.
+/// See the module's own header for why the harness is a test rather than a
+/// `[[bench]]` target or a second binary.
+#[cfg(test)]
+mod bench;
+
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::OnceLock;
 use std::time::Instant;

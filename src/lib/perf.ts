@@ -32,8 +32,15 @@ export class Ring {
   private readonly buf: Float64Array;
   private at = 0;
   private filled = 0;
+  readonly capacity: number;
 
-  constructor(readonly capacity: number = CAPACITY) {
+  // A written-out field rather than a constructor parameter property: this
+  // module is imported by `scripts/perf-report.mjs` through Node's type
+  // stripping, which erases annotations and refuses anything that needs a
+  // transform. That is what keeps the generator and the app on one copy of
+  // `percentile` (PA-31) instead of a build step in between.
+  constructor(capacity: number = CAPACITY) {
+    this.capacity = capacity;
     this.buf = new Float64Array(capacity);
   }
 

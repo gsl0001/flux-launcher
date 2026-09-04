@@ -1,0 +1,189 @@
+/// <reference types="node" />
+import { beforeAll, describe, expect, it } from "vitest";
+
+import { buildResults } from "../buildResults";
+import { FILE_SCALE, fixtureApps, fixtureUsage, fixtureWindows, scaledFiles } from "../__fixtures__";
+import type { RecentFile } from "../commands";
+import { score as matchScore } from "../fuzzy";
+import { keystroke, painted, report, reset } from "../perf";
+import { appSource } from "../sources/apps";
+import { toolSource, toolKey, type ToolEntry } from "../sources/tools";
+import { windowSource } from "../sources/windows";
+import type { AnySource } from "../sources/types";
+import { writeBenchFields } from "./benchOutput";
+import { perfField } from "./report";
+import { resetSourceLatency, sourceReport } from "./sources";
+
+/**
+ * PA-27's acceptance, scripted: "a scripted run types a 12-character query at
+ * 40 ms intervals against an index of 250,000 files and asserts p99 ≤ 32 ms".
+ *
+ * Skipped unless `FLUX_BENCH=1`, for `sources.bench.test.ts`'s reason.
+ *
+ * *What the timer covers, and why the file corpus is not inside it.* PA-27
+ * stops the clock at the paint that rendered the result list for the keystroke.
+ * The file index is not on that path: SI-84 puts it behind helper IPC with a
+ * 25 ms budget and a 120 ms deadline, and SI-73–75 append its rows to a list
+ * that is already on screen. So the harness drives `painted()` from the first
+ * partial the pool emits — the synchronous sources' list, which is the one the
+ * user sees — and the 250,000-record corpus is searched by a source whose cost
+ * lands in SI-84's `file` ring instead. A harness that scored a quarter of a
+ * million rows inside the keystroke sample would be measuring an architecture
+ * Flux does not have and would report a number no user experiences.
+ */
+const BENCH = process.env.FLUX_BENCH === "1";
+
+/**
+ * PA-27's script: twelve characters, 40 ms apart.
+ *
+ * Every prefix of it matches something in the corpus, which is not decoration.
+ * A prefix that matches nothing produces no paint, so the pool never closes
+ * that keystroke's timer and the run silently records eleven samples where the
+ * script typed twelve — a harness measuring fewer keystrokes than it claims.
+ */
+const QUERY = "microsoft ed";
+const KEYSTROKE_MS = 40;
+/** Twelve runs, so the ring holds 144 samples rather than one run's twelve —
+ *  a p99 over twelve samples is the worst of twelve, which is a maximum with a
+ *  percentile's name on it. */
+const RUNS = 12;
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+let corpus: RecentFile[];
+let apps = fixtureApps();
+let tools: ToolEntry[];
+
+beforeAll(() => {
+  corpus = scaledFiles();
+  apps = fixtureApps();
+  tools = [
+    { key: toolKey("flux-settings"), name: "Flux Settings", detail: "Flux", run: () => {}, keepOpen: true },
+  ];
+}, 300_000);
+
+/**
+ * The file index as the pool sees it: an asynchronous source that searches the
+ * corpus and answers with at most `limit` rows.
+ *
+ * The scan is the helper's work, not the webview's, and it is here rather than
+ * in a fake because SI-84's 25 ms budget is about a real search over a real
+ * corpus. What it costs is recorded against the `file` kind; what it must not
+ * do is land inside PA-27's sample, and the ordering above is what keeps it out.
+ */
+const fileSource = (query: string): AnySource => ({
+  kind: "file",
+  load: async (_signal, limit = 50) => {
+    // The helper is another process, so its search is not on the webview's
+    // thread. Yielding first is what makes that true here: an `async` body with
+    // no `await` in it runs to completion synchronously at dispatch, which
+    // would put the whole scan inside the keystroke sample and report the
+    // frontend as costing what the index costs.
+    await new Promise((r) => setTimeout(r, 0));
+    const needle = query.trim().toLowerCase();
+    const best: Array<{ file: RecentFile; score: number }> = [];
+    for (const file of corpus) {
+      const s = matchScore(needle, file.name);
+      if (s === null) continue;
+      best.push({ file, score: s });
+    }
+    best.sort((a, b) => b.score - a.score);
+    return best.slice(0, limit).map((b) => b.file);
+  },
+  toResult: (item) => {
+    const file = item as RecentFile;
+    return {
+      key: `file:${file.path}`,
+      kind: "file",
+      title: file.name,
+      subtitle: file.path,
+      searchText: [file.name],
+      primary: async () => {},
+    };
+  },
+});
+
+describe.skipIf(!BENCH)("keystroke to paint (PA-27, SI-95)", () => {
+  let samples: number[] = [];
+
+  beforeAll(async () => {
+    const usage = fixtureUsage();
+    const windows = fixtureWindows();
+    reset();
+    resetSourceLatency();
+
+    for (let run = 0; run < RUNS; run += 1) {
+      let query = "";
+      for (const char of QUERY) {
+        query += char;
+        // PA-27's timer start: the first statement of the keydown handler.
+        keystroke({ key: char });
+        let stopped = false;
+        await buildResults({
+          query,
+          sources: [
+            appSource(apps, () => {}),
+            windowSource(windows, { apps, switchTo: async () => ({ outcome: "focused", steps: 4 }) }),
+            toolSource(tools),
+            fileSource(query),
+          ],
+          usage,
+          now: 0,
+          openPath: () => {},
+          onPartial: () => {
+            if (stopped) return;
+            stopped = true;
+            // The fake rAF: PA-27 takes the delta in the frame callback that
+            // follows the commit, and a bench has no compositor to wait for.
+            // Running the callback inline is the earliest a frame could fire,
+            // which makes this the optimistic end of the measurement and says
+            // so rather than pretending otherwise.
+            painted((cb) => cb());
+          },
+        });
+        await sleep(KEYSTROKE_MS);
+      }
+    }
+
+    const measured = report();
+    samples = [measured.keystroke_p50 ?? 0, measured.keystroke_p99 ?? 0];
+    writeBenchFields({
+      keystroke_p50: { value: measured.keystroke_p50 ?? 0, samples: measured.keystroke_samples },
+      keystroke_p99: { value: measured.keystroke_p99 ?? 0, samples: measured.keystroke_samples },
+    });
+  }, 600_000);
+
+  it("the corpus is PA-27's 250,000 files", () => {
+    expect(corpus).toHaveLength(250_000);
+    expect(FILE_SCALE).toBe(50);
+  });
+
+  it("every keystroke of every run was measured", () => {
+    expect(report().keystroke_samples).toBe(RUNS * QUERY.length);
+  });
+
+  it("p50 is inside PA-27's 8 ms", () => {
+    expect(samples[0]).toBeLessThanOrEqual(perfField("keystroke_p50").budget);
+  });
+
+  it("p99 is inside PA-27's 32 ms", () => {
+    expect(samples[1]).toBeLessThanOrEqual(perfField("keystroke_p99").budget);
+  });
+
+  /**
+   * The index answered every keystroke: a keystroke path with nothing behind it
+   * is not what PA-27 measures.
+   *
+   * Its *latency* is deliberately not asserted here. SI-84 budgets the file
+   * source at 25 ms over a helper IPC that SI-45–SI-59 has not built yet, and
+   * what this harness has instead is a linear scan of the corpus standing in
+   * for an index. Holding a stand-in to the real source's budget would either
+   * fail for a reason nobody can fix or pass and be quoted as if the index had
+   * been measured. It is recorded as unmeasured instead (RL-1).
+   */
+  it("the index answered every keystroke", () => {
+    const file = sourceReport().find((s) => s.kind === "file");
+    expect(file?.samples).toBe(RUNS * QUERY.length);
+  });
+
+});

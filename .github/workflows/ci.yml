@@ -311,6 +311,87 @@ jobs:
       - name: npm audit
         run: npm audit --omit=dev --audit-level=high
 
+  # SI-95's performance gate: "the benchmarks behind SI-50, SI-84, SI-85 and
+  # SI-87 run on every pull request against the synthetic corpus, and a ceiling
+  # breach fails the build."
+  #
+  # *Why this is its own job on a named runner, and why that matters.* Every
+  # number here is a latency or a memory figure, and both are properties of the
+  # machine as much as of the code. `windows-latest` is a fixed GitHub-hosted
+  # spec — the same vCPU count, the same memory, the same disk on every run —
+  # which is what makes a comparison between two pull requests mean anything and
+  # what PA-29's acceptance asks for by name ("a CI job on a fixed runner spec").
+  # Sharing the `build` job would put these measurements behind a cargo build and
+  # beside a bundle weigh-in, and a benchmark that runs while something else on
+  # the box is compiling measures the compiler.
+  #
+  # What this job cannot measure is written down rather than quietly skipped:
+  # PA-28's cold invoke and PA-29's memory figure need a built, installed app and
+  # a desktop session, so they are `scripts/verify-release.ps1`'s and are listed
+  # in `docs/KNOWN-ISSUES.md`. `perf-report.json` says which fields a run
+  # actually measured, and no number that is not in it may be published (QA-3).
+  perf:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@d1031067263f94b142dd6c0ce24c5eb9d02d52a0
+        with:
+          toolchain: "1.98.0"
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install dependencies
+        run: npm ci
+
+      # SI-84, SI-85, PA-27. `--no-file-parallelism` because two benchmark files
+      # running at once on four vCPUs measure each other.
+      - name: Frontend benchmarks (PA-27, SI-84, SI-85)
+        run: npm run perf:bench
+        env:
+          FLUX_BENCH: "1"
+          FLUX_PERF_RUNNER: windows-latest (GitHub-hosted)
+
+      # WS-20, WS-59 and the cost of PA-29's reading. Release profile: a debug
+      # build's enumeration is several times the shipped one's, and a budget
+      # asserted against it is a budget asserted against a build nobody runs.
+      - name: Rust benchmark (WS-20, WS-59, PA-29)
+        run: cargo test --locked --release flux_bench -- --nocapture
+        working-directory: src-tauri
+        env:
+          FLUX_BENCH: "1"
+          FLUX_PERF_RUNNER: windows-latest (GitHub-hosted)
+
+      - name: Generate the report (QA-40)
+        run: npm run perf:report
+
+      # The gate itself. It re-reads the written file rather than trusting the
+      # benchmarks' own assertions, so a budget that is breached in a field the
+      # harness wrote but no test asserted still fails the build.
+      - name: Fail on a budget breach (SI-95)
+        run: npm run perf:gate
+
+      - name: Publish the report to the job summary
+        if: always()
+        shell: bash
+        run: cat docs/perf-report.md >> "$GITHUB_STEP_SUMMARY" || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: perf-report
+          path: |
+            perf-report.json
+            docs/perf-report.md
+
   # PA-30's frontend-bundle tracking: reported per-PR as a delta, "without a hard
   # gate, so growth is visible before it is a problem". Deliberately not a gate —
   # a number somebody reads on every PR catches the slow drift that a threshold

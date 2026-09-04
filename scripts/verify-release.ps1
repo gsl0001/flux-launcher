@@ -111,3 +111,157 @@ Start-Sleep -Milliseconds 800
 Start-Sleep -Milliseconds 800
 Report 'after leaving settings' $hwnd
 "screenshots in $shots"
+
+# ---------------------------------------------------------------------------
+# Measured steps: PA-28's cold invoke and PA-29's idle working set.
+#
+# PA-28's acceptance is "50 hotkey invocations, scripted", and it says this file
+# grows that as a measured step. What is measured here is the outside view:
+# from the moment the hotkey is sent to the moment the overlay is visible and in
+# the foreground. That is an *upper bound* on PA-28's own number, which starts
+# inside the global-shortcut closure and stops at the first rAF after the
+# entrance-eligible paint — SendKeys' own delivery and this script's polling
+# interval are both inside the reading and outside the app. The in-app number is
+# the authority and Settings shows it; this one is what a release can be gated
+# on without a debugger attached, and the report says which is which.
+#
+# The results go into perf-report.json beside the benchmarks' fields (QA-2),
+# merged rather than overwritten because the vitest and Rust halves write the
+# same file.
+# ---------------------------------------------------------------------------
+
+$invokes = if ($env:FLUX_PERF_INVOKES) { [int]$env:FLUX_PERF_INVOKES } else { 50 }
+# PA-29 measures "after 10 minutes idle". Overridable, because a smoke run of
+# this script should not take eleven minutes, and the override is recorded in
+# the report so a short sample cannot be quoted as the real one.
+$idleSeconds = if ($env:FLUX_PERF_IDLE_SECONDS) { [int]$env:FLUX_PERF_IDLE_SECONDS } else { 600 }
+
+function Invoke-ColdOnce {
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    [System.Windows.Forms.SendKeys]::SendWait('^ ')
+    # Polled rather than slept: a fixed sleep measures the sleep. 1 ms is below
+    # the scheduler's resolution, so the loop costs what a spin costs and the
+    # reading is the app's, not the poll's.
+    while ($sw.ElapsedMilliseconds -lt 3000) {
+        $h = [W]::FindByTitle('Flux', [uint32]$proc.Id)
+        if ($h -ne [IntPtr]::Zero -and [W]::IsWindowVisible($h) -and [W]::GetForegroundWindow() -eq $h) {
+            $sw.Stop()
+            return $sw.Elapsed.TotalMilliseconds
+        }
+        Start-Sleep -Milliseconds 1
+    }
+    $sw.Stop()
+    return $null
+}
+
+function Get-Percentile([double[]]$values, [double]$p) {
+    if ($values.Count -eq 0) { return $null }
+    # Nearest-rank, the same rule as `percentile` in src/lib/perf.ts: an
+    # interpolated p99 reports a time no invocation actually took.
+    $sorted = $values | Sort-Object
+    $rank = [Math]::Ceiling(($p / 100.0) * $sorted.Count)
+    if ($rank -lt 1) { $rank = 1 }
+    if ($rank -gt $sorted.Count) { $rank = $sorted.Count }
+    return [double]$sorted[$rank - 1]
+}
+
+"measuring $invokes cold invocations (PA-28)"
+$samples = New-Object System.Collections.Generic.List[double]
+for ($i = 0; $i -lt $invokes; $i++) {
+    $ms = Invoke-ColdOnce
+    if ($null -ne $ms) { $samples.Add($ms) }
+    [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+    # Long enough for the overlay to be hidden again, so the next invocation is
+    # a showing rather than a no-op on an already-visible window.
+    Start-Sleep -Milliseconds 400
+}
+$coldP50 = Get-Percentile $samples.ToArray() 50
+$coldP99 = Get-Percentile $samples.ToArray() 99
+"PA-28 cold invoke: p50 $coldP50 ms, p99 $coldP99 ms over $($samples.Count) of $invokes invocations"
+
+# PA-29: private working set summed over the process tree rooted at flux.exe,
+# including the msedgewebview2.exe children. `PrivateMemorySize64` is the
+# private bytes the requirement names; the tree walk is the same rule
+# `perf.rs::sum_tree` applies, and the two are expected to agree.
+function Get-TreeBytes([int]$rootPid) {
+    $all = Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId
+    $seen = @{}
+    $queue = New-Object System.Collections.Generic.Queue[int]
+    $queue.Enqueue($rootPid)
+    $total = [long]0
+    $count = 0
+    while ($queue.Count -gt 0) {
+        $pid2 = $queue.Dequeue()
+        if ($seen.ContainsKey($pid2)) { continue }
+        $seen[$pid2] = $true
+        try {
+            $p = Get-Process -Id $pid2 -ErrorAction Stop
+            $total += [long]$p.PrivateMemorySize64
+            $count++
+        } catch {
+            # A child that exited between the enumeration and the read is not an
+            # error; it is also not memory.
+            continue
+        }
+        foreach ($child in $all | Where-Object { $_.ParentProcessId -eq $pid2 }) {
+            $queue.Enqueue([int]$child.ProcessId)
+        }
+    }
+    return @{ bytes = $total; processes = $count }
+}
+
+"idling $idleSeconds s before the PA-29 sample"
+Start-Sleep -Seconds $idleSeconds
+$tree = Get-TreeBytes $proc.Id
+"PA-29 idle working set, UI tree: $($tree.bytes) bytes over $($tree.processes) processes"
+
+# Merged into perf-report.json, never written over it: the vitest benches and
+# the Rust bench put their own fields in the same file, and a writer that
+# replaced it would produce a report that looked complete.
+$reportPath = Join-Path (Split-Path $PSScriptRoot -Parent) 'perf-report.json'
+if (Test-Path $reportPath) {
+    $report = Get-Content $reportPath -Raw | ConvertFrom-Json
+} else {
+    $report = [pscustomobject]@{
+        schema = 1
+        runner = if ($env:FLUX_PERF_RUNNER) { $env:FLUX_PERF_RUNNER } else { $env:COMPUTERNAME }
+        version = '0.2.0'
+        fields = [pscustomobject]@{}
+    }
+}
+if (-not $report.PSObject.Properties['fields']) {
+    $report | Add-Member -NotePropertyName fields -NotePropertyValue ([pscustomobject]@{})
+}
+
+function Set-Field($name, $value, $samples) {
+    if ($null -eq $value) { return }
+    $entry = [pscustomobject]@{ value = [double]$value; samples = [int]$samples }
+    if ($report.fields.PSObject.Properties[$name]) {
+        $report.fields.$name = $entry
+    } else {
+        $report.fields | Add-Member -NotePropertyName $name -NotePropertyValue $entry
+    }
+}
+
+Set-Field 'cold_invoke_p50' $coldP50 $samples.Count
+Set-Field 'cold_invoke_p99' $coldP99 $samples.Count
+Set-Field 'idle_memory_ui_tree_bytes' $tree.bytes $tree.processes
+
+$notes = @(
+  "PA-28's numbers here are the scripted outside view (hotkey sent to overlay visible and foreground), which bounds the in-app instrumentation from above.",
+  "PA-29 sampled after $idleSeconds s idle; the requirement asks for 600 s."
+)
+if ($report.PSObject.Properties['not_measured']) {
+    $report.not_measured = $notes
+} else {
+    $report | Add-Member -NotePropertyName not_measured -NotePropertyValue $notes
+}
+$stamp = (Get-Date).ToUniversalTime().ToString('o')
+if ($report.PSObject.Properties['generated_at']) {
+    $report.generated_at = $stamp
+} else {
+    $report | Add-Member -NotePropertyName generated_at -NotePropertyValue $stamp
+}
+
+$report | ConvertTo-Json -Depth 8 | Set-Content -Encoding utf8 $reportPath
+"wrote $reportPath"

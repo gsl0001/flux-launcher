@@ -9,6 +9,7 @@ import {
   type RowGlyph,
 } from "./kinds";
 import { allCommands, matchCommands, parseSlash, type CustomCommand } from "./customCommands";
+import { SYNCHRONOUS_KINDS, recordSourceLatency, recordSyncTotal } from "./perf/sources";
 import { commandSource } from "./sources/customCommands";
 import type {
   Alternates,
@@ -457,6 +458,9 @@ export async function buildResults({
   );
 
   const gathered = new Map<AnySource, Candidate[]>();
+  // SI-88: this epoch's per-source `load()` cost, so SI-85's sum is one frame's
+  // total rather than three different queries' worst cases added together.
+  const elapsed = new Map<AnySource, number>();
 
   const compose = () => {
     // Source order, not arrival order, so a slow source cannot change the
@@ -472,8 +476,41 @@ export async function buildResults({
   // down, so a settings backend that failed to start meant no apps either.
   const settled = await Promise.allSettled(
     asked.map(async (source) => {
-      const items = await source.load(signal, POOL_CANDIDATES);
-      if (signal?.aborted) return;
+      // SI-88's sample is the time this source itself occupied the thread, not
+      // the wall clock from its dispatch to its result. The pool dispatches
+      // every source into one epoch at once and they all run on the webview's
+      // single thread, so wall clock per source is the *epoch's* wall clock
+      // reported once per source: a tool source with one row would be recorded
+      // at the same 5 ms as the 5,000-app source it was queued behind, and
+      // SI-84's per-source table would say nothing about any source. So the
+      // clock runs across this source's own synchronous stretches — the
+      // prologue of `load` and the scoring below — and stops while it is
+      // suspended.
+      const dispatched = performance.now();
+      const pending = source.load(signal, POOL_CANDIDATES);
+      const prologue = performance.now() - dispatched;
+      const items = await pending;
+      // The round trip, for the sources that make one. An in-memory source's
+      // wall clock is everybody else's work and says nothing about it; an
+      // out-of-process one's is the thing SI-84 budgets at 25 ms, and its own
+      // CPU cost is nearly nil. So the sample is the larger of the two, chosen
+      // by kind rather than by which happened to be bigger this epoch.
+      const wall = performance.now() - dispatched;
+      const mark = performance.now();
+      // Recorded even when this epoch is already superseded: a source that
+      // answered and was then abandoned still paid for the answer, and dropping
+      // the sample would hide exactly the slow source that caused the
+      // supersession. `record` runs on both exits below for that reason.
+      const record = () => {
+        const cpu = prologue + (performance.now() - mark);
+        const took = SYNCHRONOUS_KINDS.includes(source.kind) ? cpu : Math.max(cpu, wall);
+        elapsed.set(source, took);
+        recordSourceLatency(source.kind, took);
+      };
+      if (signal?.aborted) {
+        record();
+        return;
+      }
       let candidates: Candidate[] = [];
       for (const item of items) {
         const spec = source.toResult(item);
@@ -491,6 +528,13 @@ export async function buildResults({
       // it can use and not a million rows it cannot.
       candidates.sort((a, b) => b.score - a.score);
       gathered.set(source, candidates.slice(0, POOL_CANDIDATES));
+      // SI-84 measures a source "from the keystroke that starts the epoch", so
+      // the sample is the whole of what this source cost the epoch — its load,
+      // its rows, their scoring and its `refine` — not just the call that
+      // fetched the items. For an in-memory source the fetch is a return
+      // statement, and a ring full of those would report every synchronous
+      // source at zero and SI-85's frame budget as permanently met.
+      record();
 
       // A partial pool with nothing in it is not an answer — the web fallback
       // and the indexing row belong to the finished list, not to a source that
@@ -500,6 +544,16 @@ export async function buildResults({
       if (partial.length > 0) onPartial(finish(partial, query, { expanded, fileFilter }));
     }),
   );
+
+  // SI-85: the synchronous sources' total for this epoch, which is the number
+  // the 16 ms budget is about. The asynchronous ones are excluded by kind, not
+  // by how long they took — a fast helper round trip is still not on the
+  // keystroke path.
+  let syncTotal = 0;
+  for (const source of asked) {
+    if (SYNCHRONOUS_KINDS.includes(source.kind)) syncTotal += elapsed.get(source) ?? 0;
+  }
+  recordSyncTotal(syncTotal);
 
   // A superseded epoch is not a failure and has nothing to report: the sources
   // that rejected did so because they were told to stop, and logging them

@@ -770,6 +770,23 @@ Section 01 owns the global budgets — keystroke-to-paint p99, cold-invoke time,
 **SI-85.** *The synchronous budget is a hard sum.* Every source marked "in-process, pure" must together complete within `SYNC_BUDGET_MS = 16` — one frame — because they run on the keystroke path before the first paint. A source that cannot meet it becomes async and appends; there is no third option.
 *Acceptance:* a benchmark runs the synchronous sources against the largest realistic corpus (5k apps, 700 settings, 200 windows, 2000 clips, 500 snippets) and asserts the total p99 is under 16 ms.
 
+*Implementation note, 2026-09-04, T15 — what a per-source sample is.* The pool
+dispatches every source into one epoch at once and they all run on the
+webview's single thread, so wall clock per source is the *epoch's* wall clock
+reported once per source: measured that way, a tool source with one row is
+recorded at the same 5 ms as the 5,000-app source it was queued behind, and this
+table says nothing about any source. The sample the ring holds is therefore the
+time the source itself occupied the thread — the synchronous prologue of its
+`load`, plus its rows, their scoring and its `refine` — for the sources marked
+"in-process, pure", and the round trip for the ones that make one. SI-85's
+number is the sum of the synchronous ones for one epoch, which is what a frame
+budget is a claim about.
+
+First readings, on the SI-85 corpus and a contended developer machine: the
+synchronous total is inside 16 ms, and the app, settings and snippet sources are
+each over their own row. Recorded in `docs/KNOWN-ISSUES.md`; the fixed CI runner
+is the arbiter.
+
 **SI-86.** *Cancellation.* SI-76, restated as a performance requirement: no source may hold CPU or an IPC slot for a superseded epoch. Every async source is cancellable and cancellation is observable in tests.
 *Acceptance:* covered by the test in SI-76.
 

@@ -105,6 +105,17 @@ interface Golden {
   topKind?: ResultKind;
   rowCount?: number;
   maxOfKind?: { kind: ResultKind; cap: number };
+  /**
+   * The machinery this row needs has not landed, and why.
+   *
+   * The row stays in the table rather than being deleted or left as a loose
+   * `it.todo` beside it, because SI-90 says the table *is* the specification of
+   * the ranking: a spec row that lives in a comment is a row that gets
+   * implemented and never re-checked. A pending row is reported as todo and is
+   * excluded from the coverage derivation below, so it can never stand in for a
+   * kind that nothing actually asserts.
+   */
+  pending?: string;
 }
 
 const REPORTS: RecentFile[] = Array.from({ length: 20 }, (_, i) => ({
@@ -160,6 +171,28 @@ const CHROME_WINDOWS: WindowInfo[] = [
  * query that is a trigger has to reach the snippet whose trigger it is, and a
  * query that is a name has to reach the snippet by name at the same weight.
  */
+/**
+ * Notepad, open (SI-20).
+ *
+ * The corpus's Notepad entry is `C:\Windows\system32\notepad.exe`, and the
+ * window has to carry that as its `exe` to join it — the join itself is tested
+ * in `sources/windows.test.ts`; what this is for is the pair of golden rows
+ * either side of it, `notepad` running and `notepad` not.
+ */
+const NOTEPAD_WINDOW: WindowInfo = windowFixture({
+  hwnd: 0x200,
+  z_order: 0,
+  // Its own name and nothing else: SI-90's expected top row is `window ·
+  // Notepad`, and a window titled "Untitled - Notepad" is displayed by its
+  // document (SI-24 strips the app suffix), so the row would be named
+  // "Untitled" and the golden row would be pinning the wrong thing.
+  title: "Notepad",
+  exe: (appsFixture as Array<{ name: string; path: string }>).find((a) => a.name === "Notepad")
+    ?.path,
+  exe_name: "notepad",
+  class_name: "Notepad",
+});
+
 const SNIPPETS: Snippet[] = [
   {
     id: "sn-signature",
@@ -273,7 +306,40 @@ const GOLDEN: Golden[] = [
     topKind: "app",
     maxOfKind: { kind: "window", cap: 0 },
   },
+  {
+    query: "notepad",
+    why: "SI-20 — the same query with Notepad open switches instead of launching",
+    windows: [...CHROME_WINDOWS, NOTEPAD_WINDOW],
+    topName: "Notepad",
+    topKind: "window",
+  },
+  {
+    query: "change account type",
+    why: "SI-36 coverage — a Control Panel task reached by the words the user knows",
+    topName: "User Accounts",
+    topKind: "setting",
+  },
+  {
+    query: "ext:pdf invoice",
+    why: "SI-55, SI-68 — a filter token lifts the file quota and names the extension",
+    topKind: "file",
+    pending: "the query grammar of SI-55 (src/lib/query.ts) is not written yet",
+  },
+  {
+    query: "a",
+    why: "SI-15 — clipboard mode below the floor is a keep-typing hint, not rows",
+    rowCount: 0,
+    pending: "clipboard mode has its own driver (buildClipResults), not this pool",
+  },
 ];
+
+/**
+ * Every row of the table, and the runnable subset.
+ *
+ * Split rather than filtered at each use, so the count assertion below can say
+ * that the table still has as many rows as SI-90's table has.
+ */
+const RUNNABLE = GOLDEN.filter((row) => row.pending === undefined);
 
 /**
  * The catalogue that ships, imported from `resources/` rather than trimmed.
@@ -361,7 +427,7 @@ const goldenPool = ({
   });
 
 describe("golden queries (SI-90)", () => {
-  it.each(GOLDEN)("$query — $why", async (row) => {
+  it.each(RUNNABLE)("$query — $why", async (row) => {
     const ranked = await goldenPool(row);
 
     if (row.topName !== undefined) expect(ranked[0]?.name).toBe(row.topName);
@@ -397,7 +463,10 @@ describe("golden queries (SI-90)", () => {
     const mustCover = new Set<ResultKind>([...registered, "clip"]);
 
     const covered = new Set(
-      GOLDEN.flatMap((row) => [row.topKind, row.maxOfKind?.kind]).filter(
+      // The runnable rows only: a pending row asserts nothing, and letting one
+      // satisfy the coverage rule would be exactly the "kind added without a
+      // golden row" this test exists to catch, wearing a row's clothes.
+      RUNNABLE.flatMap((row) => [row.topKind, row.maxOfKind?.kind]).filter(
         (kind): kind is ResultKind => kind !== undefined,
       ),
     );
@@ -405,8 +474,17 @@ describe("golden queries (SI-90)", () => {
     expect([...mustCover].filter((kind) => !covered.has(kind))).toEqual([]);
   });
 
-  it.todo("SI-90: ext:pdf invoice — a file row with the quota lifted, SI-55 — T6 query grammar");
-  it.todo("SI-90: a (clipboard mode) — zero rows and the keep-typing hint, SI-15 — T5 clip source");
+  // The rows SI-90 specifies whose machinery is not written. They are in the
+  // table above, not in a comment, so the day the machinery lands the row is
+  // already there waiting for its `pending` to be deleted.
+  for (const row of GOLDEN.filter((r) => r.pending !== undefined)) {
+    it.todo(`${row.query} — ${row.why} (${row.pending})`);
+  }
+
+  /** SI-90's table has fifteen rows; this one has to hold all of them. */
+  it("encodes every row of SI-90's table", () => {
+    expect(GOLDEN.length).toBeGreaterThanOrEqual(15);
+  });
 });
 
 /**

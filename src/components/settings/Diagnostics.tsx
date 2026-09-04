@@ -9,6 +9,12 @@ import { useNotify } from "../../lib/notify";
 import { report as perfReport } from "../../lib/perf";
 import type { PerfReport } from "../../lib/perf";
 import {
+  SYNC_BUDGET_MS,
+  sourceReport,
+  syncTotalReport,
+  type SourceLatency,
+} from "../../lib/perf/sources";
+import {
   acknowledgeCrash,
   audioDiagnostics,
   captureDiagnostics,
@@ -65,6 +71,8 @@ interface DiagnosticsProps {
 export function Diagnostics({ config, update, onRerunOnboarding }: DiagnosticsProps) {
   const notify = useNotify();
   const [perf, setPerf] = useState<PerfReport>(() => perfReport());
+  const [sources, setSources] = useState<SourceLatency[]>(() => sourceReport());
+  const [syncTotal, setSyncTotal] = useState(() => syncTotalReport());
   const [stats, setStats] = useState<ProcessStats | null>(null);
   const [audio, setAudio] = useState<AudioDiagnostics | null>(null);
   const [toggles, setToggles] = useState<ToggleDiagnostic[] | null>(null);
@@ -84,6 +92,8 @@ export function Diagnostics({ config, update, onRerunOnboarding }: DiagnosticsPr
     // The perf report is frontend state — the ring buffers live in `perf.ts` —
     // so it is read synchronously and does not need a round trip.
     setPerf(perfReport());
+    setSources(sourceReport());
+    setSyncTotal(syncTotalReport());
     processStats().then(setStats, (e) =>
       console.error("flux: could not read the process statistics", e),
     );
@@ -210,6 +220,30 @@ export function Diagnostics({ config, update, onRerunOnboarding }: DiagnosticsPr
           <Readout label="Working set, total" value={stats ? formatBytes(stats.total_bytes) : "—"} />
           <Readout label="Log size" value={stats ? formatBytes(stats.log_bytes) : "—"} />
         </div>
+        {/* SI-88: p50 and p99 per source, read from the ring buffer the pool
+            writes around each `load()`. A source with no samples this session is
+            absent rather than shown at zero — a source that has not run is not
+            a fast one. */}
+        {sources.length > 0 && (
+          <div className="mt-4">
+            <div className="mb-1 text-xs font-medium text-[var(--text-secondary)]">
+              Per source, this session
+            </div>
+            <div className="flex flex-col">
+              {sources.map((source) => (
+                <Readout
+                  key={source.kind}
+                  label={`${source.kind} — p50 / p99 (budget ${source.budgetMs} ms)`}
+                  value={`${formatMs(source.p50)} / ${formatMs(source.p99)} · ${source.samples.toLocaleString()}`}
+                />
+              ))}
+              <Readout
+                label={`Synchronous total, p99 (budget ${SYNC_BUDGET_MS} ms)`}
+                value={formatMs(syncTotal.p99)}
+              />
+            </div>
+          </div>
+        )}
         <p className="mt-3 text-xs text-[var(--text-tertiary)]">
           Measured on this machine, in this session. These are the same numbers any published claim
           about Flux's speed has to come from.
