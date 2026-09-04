@@ -16,12 +16,14 @@ import {
   buildCommandResults,
   buildResults,
   QueryAborted,
+  usageKeyOf,
   type Result,
 } from "../lib/buildResults";
 import { defaultSources, toolKey, type AnySource, type ToolEntry } from "../lib/sources";
 import {
   emptyList,
   freeze,
+  markStale,
   moveSelection,
   receive,
   selectEdge,
@@ -32,6 +34,8 @@ import {
   SETTLE_MS,
   type ListModel,
 } from "../lib/resultList";
+import { useWindowsChanged } from "../lib/useWindowList";
+import { useRowCapture, type CaptureTarget } from "../lib/useRowCapture";
 import hide from "../lib/hide";
 import { useMotion } from "../lib/MotionProvider";
 import { useNotify } from "../lib/notify";
@@ -49,6 +53,7 @@ import {
   type AppEntry,
   type RecentFile,
   type Usage,
+  type WindowInfo,
 } from "../lib/commands";
 
 /** Where the reticle sits, in the search card's own coordinates. */
@@ -172,6 +177,11 @@ interface SearchBarProps {
   /** The user's own `/commands`, from the config. */
   commands: CustomCommand[];
   recents: RecentFile[];
+  /** The open windows, kept warm by the store (SI-6). The whole point of the
+   *  pool: a window that matches usually beats launching a second copy. */
+  windows?: WindowInfo[];
+  /** How many monitors are attached — the SI-32 `Display 2` badge. */
+  monitors?: number;
   /** Launch history from `get_usage`; `{}` ranks by match score alone. */
   usage: Usage;
   /** True while the app index is still being read, so an empty result pool is
@@ -198,6 +208,8 @@ export function SearchBar({
   apps,
   commands,
   recents,
+  windows,
+  monitors,
   usage,
   indexing,
   query,
@@ -258,19 +270,27 @@ export function SearchBar({
   // The registry (SI-4). Windows, settings, snippets and actions join it in
   // `defaultSources`, not here — this component knows how many sources there
   // are only in the sense that it hands them their effects.
+  /** SI-25: window groups `→` has expanded, cleared when the query changes —
+   *  an expansion is an answer to one question, not a standing preference. */
+  const [expandedGroups, setExpandedGroups] = useState<ReadonlySet<string>>(new Set());
+  useEffect(() => setExpandedGroups(new Set()), [query]);
+
   const sources = useMemo<AnySource[]>(
     () => [
       ...defaultSources({
         apps,
         recents,
         tools,
+        windows,
+        monitors,
+        expandedGroups,
         launchApp,
         openPath,
         keepCommsDevice,
       }),
       ...(extraSources ?? []),
     ],
-    [apps, recents, tools, keepCommsDevice, extraSources],
+    [apps, recents, tools, windows, monitors, expandedGroups, keepCommsDevice, extraSources],
   );
 
   // A `/` query is a different question, so it gets a different answer: only
@@ -356,21 +376,41 @@ export function SearchBar({
     // touching the keyboard (SI-74).
     const settle = setTimeout(() => setList(freeze), SETTLE_MS);
 
-    // TODO(T3): SI-75 — call markStale when the window source's refresh drops a
-    // hwnd that is in the frozen list. `markStale(model, keys)` is written and
-    // tested in `lib/resultList.ts`; what is missing is the subscription to
-    // `SetWinEventHook`'s EVENT_OBJECT_DESTROY (SI-6), which T3 owns. The row
-    // is dimmed and kept, never removed, and `pick` already reports it instead
-    // of launching something else.
-
     return () => {
       controller.abort();
       clearTimeout(settle);
     };
   }, [query, sources, usage, addMode, indexing, expanded, commandRows]);
 
+  // SI-75: a window that closed under a frozen list is dimmed where it is, not
+  // removed. Removing it would shift every row below it under a cursor that is
+  // already on one of them — the exact defect the freeze exists to fix — so the
+  // store's change event marks rather than rebuilds. The rows keep their
+  // identity, their order and their index, and `pick` reports the row instead
+  // of launching something else.
+  useWindowsChanged((live) => {
+    const alive = new Set(live.map((w) => w.hwnd));
+    setList((model) => {
+      const gone = model.rows
+        .filter((row) => row.window !== undefined && !alive.has(row.window.hwnd))
+        .map((row) => row.key);
+      return gone.length === 0 ? model : markStale(model, gone);
+    });
+  });
+
   const results = list.rows;
   const active = Math.max(0, selectedIndex(list));
+
+  // WS-26: only the *selected* row's window is captured, after 120 ms of stable
+  // selection and at most once per 400 ms. Arrowing through twenty window
+  // results photographs nothing.
+  const selected = selectedRow(list);
+  const captureTarget = useMemo<CaptureTarget | null>(() => {
+    const facts = selected?.window;
+    if (!facts || selected?.stale) return null;
+    return { hwnd: facts.hwnd, identity_key: facts.identityKey, minimized: facts.minimized };
+  }, [selected?.window, selected?.stale]);
+  const selectedShot = useRowCapture(captureTarget);
 
   const pick = async (result: Result) => {
     // "Indexing apps…" is a status line that happens to be shaped like a row.
@@ -390,6 +430,12 @@ export function SearchBar({
     }
     onQueryChange("");
     try {
+      // WS-7, and it is an invariant rather than an accident of order: the
+      // overlay is hidden *after* this resolves, never before. Flux's ownership
+      // of the foreground is what makes step 4 of the switch chain work, so
+      // hiding first would drop the foreground and leave the chain limping
+      // through its slower steps. Section 04's focus *return* is the one
+      // documented exception, and it is not this call site.
       await result.run();
     } catch (e) {
       // Staying open is the honest response: the overlay is the only place
@@ -413,9 +459,19 @@ export function SearchBar({
     // `Shift+Enter` on Chrome is still the user choosing Chrome, and frecency
     // ranks rows, not verbs. Splitting them would halve the count on the row
     // and rank nothing better.
-    void recordLaunch(result.key).catch((e) =>
-      console.error("flux: could not record launch", result.key, e),
-    );
+    //
+    // SI-7: and "the row's own key" is not always `result.key`. A window has no
+    // launch history of its own and never accrues one — handles recycle within
+    // minutes — so switching to a window is recorded under the *owning app's*
+    // key, which is what makes a habit of switching to Chrome rank Chrome
+    // higher whether the answer is a window or the app itself. `null` means
+    // there is nothing to record at all.
+    const usageKey = usageKeyOf(result);
+    if (usageKey) {
+      void recordLaunch(usageKey).catch((e) =>
+        console.error("flux: could not record launch", usageKey, e),
+      );
+    }
     if (!result.keepOpen) hide();
   };
 
@@ -476,14 +532,35 @@ export function SearchBar({
       // exists, Tab still commits and then moves focus as it always did.
       return;
     }
-    if (e.key === "ArrowRight") {
+    if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
       if (results.length === 0) return;
       const collapsed = results[0]?.collapsedOf !== undefined;
-      // On any other row `→` is text navigation, and stealing the caret would
-      // be worse than not freezing. The caret at the end of the query is the
-      // only place `→` can mean "expand".
-      if (!collapsed && e.currentTarget.selectionEnd !== query.length) return;
+      // SI-25: `→` also opens a collapsed multi-window group in place, and `←`
+      // closes it. One key, one meaning — the same key SI-70 uses for the
+      // whole-list collapse, which is why they are handled together.
+      const group = results[active]?.window?.group;
+      const groupable = group !== undefined && results[active]?.window?.groupSize !== undefined;
+      // On any other row the arrows are text navigation, and stealing the caret
+      // would be worse than not freezing. The caret at the end of the query is
+      // the only place `→` can mean "expand".
+      const atEnd = e.currentTarget.selectionEnd === query.length;
+      if (!collapsed && !groupable && !atEnd) return;
       setList(freeze);
+      if (e.key === "ArrowLeft") {
+        if (!group) return;
+        e.preventDefault();
+        setExpandedGroups((open) => {
+          const next = new Set(open);
+          next.delete(group);
+          return next;
+        });
+        return;
+      }
+      if (groupable && group) {
+        e.preventDefault();
+        setExpandedGroups((open) => new Set(open).add(group));
+        return;
+      }
       if (!collapsed) return;
       e.preventDefault();
       setExpandedFor(query);
@@ -677,9 +754,14 @@ export function SearchBar({
                   // Dimmed rather than dropped when the target is gone (SI-75):
                   // removing it would shift every row below it under a cursor
                   // that is already sitting on one of them.
-                  className={`flex w-full items-center gap-3 px-3 py-2 text-left transition-colors ${
-                    i === active ? "bg-white/6" : "hover:bg-white/5"
-                  } ${result.stale ? "opacity-50" : ""}`}
+                  className={`flex w-full items-center gap-3 py-2 pr-3 text-left transition-colors ${
+                    // SI-25: an expanded group's windows are indented under the
+                    // row they came out of, so the hierarchy is visible without
+                    // a second kind of row.
+                    result.window?.indented ? "pl-8" : "pl-3"
+                  } ${i === active ? "bg-white/6" : "hover:bg-white/5"} ${
+                    result.stale ? "opacity-50" : ""
+                  }`}
                 >
                   <AppIcon name={result.name} icon={result.icon} size={28} glyph={result.glyph} />
                   <span className="min-w-0 flex-1">
@@ -706,6 +788,27 @@ export function SearchBar({
                       {result.detail}
                     </span>
                   </span>
+                  {/* WS-26's preview slot. Only the selected row's window is
+                      ever captured, so only the selected row can show one; T8's
+                      Quick Look owns the full-size preview and this is the
+                      glance that tells two windows of one app apart. */}
+                  {i === active && selectedShot && (
+                    <img
+                      src={selectedShot}
+                      alt=""
+                      draggable={false}
+                      className="h-9 w-16 shrink-0 rounded border border-white/10 bg-black/40 object-contain"
+                    />
+                  )}
+                  {result.window?.groupSize !== undefined && (
+                    <span
+                      aria-hidden
+                      style={{ fontSize: "var(--text-label)" }}
+                      className="shrink-0 text-[var(--text-tertiary)]"
+                    >
+                      →
+                    </span>
+                  )}
                   {addMode && (
                     <span
                       style={{ fontSize: "var(--text-label)" }}

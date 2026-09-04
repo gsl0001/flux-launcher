@@ -91,6 +91,24 @@ describe("the re-capture floor", () => {
     expect(asked().has(stale)).toBe(false);
     expect(asked().has(fresh)).toBe(true);
   });
+
+  /**
+   * WS-28: the key is `hwnd + identity_key` now that `WindowInfo` carries one.
+   *
+   * The distinction the executable alone could not make: two Terminal windows
+   * at the same recycled handle, one of them the find dialog, are the same exe
+   * and different windows — and the identity key, which is exe-or-AUMID plus
+   * the window class, is what tells them apart.
+   */
+  it("prefers the identity key over the executable when a window carries one", () => {
+    const terminal = { hwnd: 0x1234, identity_key: "c:\\wt.exe|CASCADIA_HOSTING_WINDOW_CLASS" };
+    const findDialog = { hwnd: 0x1234, identity_key: "c:\\wt.exe|CascadiaFind" };
+
+    remember(shotKey(terminal), "data:image/jpeg;base64,terminal");
+
+    expect(recall(shotKey(findDialog))).toBeNull();
+    expect(recall(shotKey(terminal))).toBe("data:image/jpeg;base64,terminal");
+  });
 });
 
 describe("the shot cache", () => {

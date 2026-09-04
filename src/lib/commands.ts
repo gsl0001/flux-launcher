@@ -158,22 +158,103 @@ export interface AudioState {
   mic_muted: boolean;
 }
 
-export interface ActiveApp {
+/**
+ * One top-level window as Flux knows it (WS-1).
+ *
+ * Field-for-field the Rust `windows_list::WindowInfo`: `isize`/`u32` as
+ * `number`, `Option<T>` as `T | null`. Produced by the window store, never
+ * constructed ad hoc — everything here is either read in one enumeration pass
+ * or maintained across passes, and mixing the two is how `last_focused_at` ends
+ * up meaning "when we last looked".
+ */
+export interface WindowInfo {
+  /** Identity for the lifetime of the window, and only that. Windows recycles
+   *  handles, so nothing that outlives a session may key on it — see
+   *  `identity_key` for the durable form. */
   hwnd: number;
-  title: string;
+  pid: number;
+  /** Full path of the process that owns the *content*: for a UWP window the app
+   *  rather than ApplicationFrameHost.exe (WS-17). Empty for a restricted
+   *  process whose image path could not be read (SI-34). */
   exe: string;
-  icon: string | null;
-  /** Minimized windows are listed but never captured — there is nothing on
-   * screen to copy — so the grid labels them instead of showing a thumbnail. */
-  minimized: boolean;
+  /** Base name without the extension — what SI-23 matches on, and never the
+   *  path (SI-24). */
+  exe_name: string;
+  /** AppUserModelID where the window has one: the most stable identity Windows
+   *  offers, and what joins a window to a packaged app. */
+  aumid: string | null;
+  title: string;
+  /** Stable for a window's whole life, and the only thing that tells a Terminal
+   *  window from its find dialog. Part of `identity_key` for that reason. */
+  class_name: string;
+  /** The display device name of the monitor holding the window — stable across
+   *  a topology change, which an HMONITOR is not. */
+  monitor_id: string;
   /** The visible frame: x, y, width, height in virtual-desktop physical px.
    *  Meaningless while `minimized` — Windows parks those off-screen. */
   rect: [number, number, number, number];
-  /** The monitor holding the window, same space and shape. Its origin matches
-   *  `currentMonitor()`'s `position`, which is how the overlay keeps each
-   *  screen to its own windows. */
+  /** The rect Win32 actually positions, same space. Kept beside `rect` because
+   *  the delta between them is the invisible resize border and is per-window
+   *  rather than a constant (WS-35). */
+  window_rect: [number, number, number, number];
+  /** The monitor holding the window, same space and shape as `rect`. Its origin
+   *  matches `currentMonitor()`'s `position`, which is how the overlay keeps
+   *  each screen to its own windows. */
   monitor: [number, number, number, number];
+  minimized: boolean;
+  maximized: boolean;
+  /** DWM says it is not on screen. On the current desktop that is a suspended
+   *  UWP ghost, which never reaches here; on another it is a real window
+   *  (WS-12). */
+  cloaked: boolean;
+  /** `null` when `IVirtualDesktopManager` was unavailable — treated as `true`. */
+  on_current_desktop: boolean | null;
+  /** Opaque desktop GUID, for grouping only. Never interpreted or named. */
+  desktop_id: string | null;
+  /** The owning process refused to be opened — elevated or protected. Listed
+   *  and ranked anyway, badged `Elevated`, and refused with a reason rather
+   *  than silently failed (SI-34, WS-9). */
+  restricted: boolean;
+  /** Monotonic ms since Flux started, of the last foreground event naming this
+   *  window; 0 for one never seen focused this session (WS-2). */
+  last_focused_at: number;
+  /** 0 = topmost among kept windows, ascending. `EnumWindows` order, which is
+   *  z-order and therefore approximate MRU (SI-10). */
+  z_order: number;
+  /** Durable identity for cross-session matching and for re-resolving a handle
+   *  that went stale under the user (WS-13, WS-41). */
+  identity_key: string;
+  icon: string | null;
 }
+
+/**
+ * The pre-WS-1 name. Kept as an alias for the consumers that only ever wanted
+ * a handle, a title and a rect — the active-apps strip and the widget layer —
+ * so WS-1 is one type change rather than a sweep through every one of them.
+ *
+ * @deprecated Use `WindowInfo`.
+ */
+export type ActiveApp = WindowInfo;
+
+/**
+ * What a switch did (WS-8).
+ *
+ * A typed outcome rather than `void`, because "a `Result::Ok` that did not
+ * actually change the desktop is a bug, not a degraded success": an elevated
+ * window that refused and a window that came forward must not look the same to
+ * the caller.
+ */
+/* Named for its subject rather than `SwitchOutcome`: audio already owns that
+ * name in this module (AU-3), and two unrelated things called the same thing
+ * is worse than one of them saying what it is about. */
+export type WindowSwitchOutcome =
+  | { outcome: "focused"; steps: number }
+  /** The window still exists and is probably flashing in the taskbar. */
+  | { outcome: "refused"; reason: RefusedReason }
+  /** The 450 ms ceiling was reached with nothing ruled out (WS-6). */
+  | { outcome: "timedOut"; steps: number };
+
+export type RefusedReason = "elevated" | "notResponding" | "unknown";
 
 export type ActionId =
   | "lock"
@@ -392,9 +473,33 @@ export const toggleMicMute = () => invoke<boolean>("toggle_mic_mute");
 
 // Windows ------------------------------------------------------------------
 
-export const getActiveApps = () => invoke<ActiveApp[]>("get_active_apps");
+export const listWindows = () => invoke<WindowInfo[]>("list_windows");
 
-/** Rejects when the handle no longer belongs to a live window. */
+/** @deprecated The pre-WS-1 name for `listWindows`, kept for one release. */
+export const getActiveApps = listWindows;
+
+/**
+ * The event the window store emits when its list changed (WS-21, SI-6).
+ *
+ * Half of a contract with `window_store.rs`, whose own test pins the same
+ * literal; a rename on one side alone stops the list refreshing. The payload is
+ * the new list, so a subscriber that only wants the windows need not call
+ * `listWindows` again.
+ */
+export const WINDOWS_CHANGED_EVENT = "flux:windows-changed";
+
+/**
+ * Switch to a window through the verified chain (WS-5), re-resolving a handle
+ * that went stale under the user by `identity_key` (WS-13).
+ *
+ * Rejects only with `WindowGone`, which is the one error meaning "your list is
+ * stale"; everything else comes back as a `SwitchOutcome` the caller reports.
+ */
+export const switchToWindow = (hwnd: number, identityKey?: string) =>
+  invoke<WindowSwitchOutcome>("switch_to_window", { hwnd, identityKey: identityKey ?? null });
+
+/** The pre-WS-5 name, which discards the outcome. Rejects when the handle no
+ *  longer belongs to a live window. */
 export const focusWindow = (hwnd: number) => invoke<void>("focus_window", { hwnd });
 
 /**

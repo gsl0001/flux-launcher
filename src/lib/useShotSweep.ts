@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 
-import { captureWindow, getActiveApps } from "./commands";
+import { captureWindow, listWindows } from "./commands";
 import { markAsked, recall, remember, shotKey } from "./shotCache";
 import { useVisibility } from "./RefreshProvider";
 
@@ -50,7 +50,7 @@ export default function useShotSweep(): void {
       if (busy) return;
       busy = true;
       try {
-        const list = await getActiveApps();
+        const list = await listWindows();
         for (const w of list) {
           if (!live) return;
           if (w.minimized) continue;

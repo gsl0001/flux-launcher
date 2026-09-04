@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import LiveWindows, { dueForCapture, RECAPTURE_FLOOR_MS } from "./LiveWindows";
 import { forgetAll, remember, shotKey } from "../lib/shotCache";
-import type { ActiveApp } from "../lib/commands";
+import type { WindowInfo } from "../lib/commands";
+import { windowFixture } from "../lib/__fixtures__/window";
 
 const captured = vi.hoisted(() => ({ hwnds: [] as number[] }));
 /** Handles `capture_window` should reject for — PA-26's "that window is gone". */
@@ -62,16 +63,13 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const win = (hwnd: number, over: Partial<ActiveApp> = {}): ActiveApp => ({
-  hwnd,
-  title: `Window ${hwnd}`,
-  exe: `C:\\app${hwnd}.exe`,
-  icon: null,
-  minimized: false,
-  rect: [0, 0, 800, 600],
-  monitor: [0, 0, 1920, 1080],
-  ...over,
-});
+const win = (hwnd: number, over: Partial<WindowInfo> = {}): WindowInfo =>
+  windowFixture({
+    hwnd,
+    title: `Window ${hwnd}`,
+    exe: `C:\\app${hwnd}.exe`,
+    ...over,
+  });
 
 describe("which windows a pass photographs", () => {
   /** The shape `dueForCapture` takes: a handle, whether it is minimized, and
