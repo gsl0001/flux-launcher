@@ -13,6 +13,7 @@ import SearchBar from "./SearchBar";
 import { MotionProvider } from "../lib/MotionProvider";
 import type { AppEntry, CustomCommand, RecentFile } from "../lib/commands";
 import type { AnySource } from "../lib/sources";
+import { windowFixture } from "../lib/__fixtures__/window";
 
 const calls = vi.hoisted(() => ({ list: [] as Array<{ cmd: string; args: Record<string, unknown> }> }));
 
@@ -20,6 +21,18 @@ vi.mock("@tauri-apps/api/core", () => ({
   invoke: async (cmd: string, args: Record<string, unknown> = {}) => {
     calls.list.push({ cmd, args });
     return null;
+  },
+}));
+
+/** The store's change event, held so a test can fire it (SI-6, SI-75). */
+const events = vi.hoisted(() => ({
+  handlers: new Map<string, (event: { payload: unknown }) => void>(),
+}));
+
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: async (name: string, handler: (event: { payload: unknown }) => void) => {
+    events.handlers.set(name, handler);
+    return () => events.handlers.delete(name);
   },
 }));
 
@@ -289,14 +302,102 @@ describe("Tab and → are commitments (SI-74, PA-34)", () => {
   });
 });
 
+/**
+ * SI-75, end to end: the store says a window is gone, and the frozen list says
+ * so *where the row already is*.
+ *
+ * `markStale` and its ordering guarantees are unit-tested in
+ * `lib/resultList.test.ts`; what this adds is the wiring — that the component
+ * really does subscribe to `flux:windows-changed` (SI-6) and really does mark
+ * rather than rebuild. Removing the row would shift every row below it under a
+ * cursor already sitting on one of them, which is the exact defect the freeze
+ * exists to fix.
+ */
 describe("stale rows in the rendered list (SI-75)", () => {
-  // `markStale` and its ordering guarantees are unit-tested in
-  // `lib/resultList.test.ts`; what is missing is the signal that a window has
-  // gone, which is T3's `SetWinEventHook` subscription (SI-6). The hook point
-  // is marked `TODO(T3)` in `SearchBar.tsx`.
-  it.todo(
-    "SI-75: an integration test freezes a list, closes the window backing row 2, and asserts rows 3-8 keep their indices and the selection does not move — T3",
+  // Eight windows of eight different programs, so the SI-25 collapse leaves
+  // each one its own row and the list is the eight rows LIMITS.total allows.
+  const desk = Array.from({ length: 8 }, (_, i) =>
+    windowFixture({
+      hwnd: 0x100 + i,
+      z_order: i,
+      title: `tea ${i}`,
+      exe: `C:\\prog${i}\\tea${i}.exe`,
+      exe_name: `tea${i}`,
+      class_name: `Class${i}`,
+    }),
   );
+
+  const showDesk = () =>
+    render(
+      <MotionProvider name="instant">
+        <SearchBar
+          apps={[]}
+          commands={[]}
+          recents={[]}
+          windows={desk}
+          usage={{}}
+          indexing={false}
+          query="tea"
+          onQueryChange={() => {}}
+          addMode={false}
+          onPin={() => {}}
+          onOpenSettings={() => {}}
+          inputRef={createRef<HTMLInputElement>()}
+        />
+      </MotionProvider>,
+    );
+
+  const selectedName = () =>
+    screen.queryAllByRole("option").find((row) => row.getAttribute("aria-selected") === "true")
+      ?.textContent ?? null;
+
+  it("dims the row whose window closed and moves nothing else", async () => {
+    showDesk();
+    await waitFor(() => expect(rowNames().length).toBe(8));
+
+    // Commitment: the selection moves to row 2, which freezes the list.
+    const input = screen.getByRole("combobox");
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    const before = rowNames();
+    const selectedBefore = selectedName();
+    // Which window actually backs row 2 is the ranker's business, so it is read
+    // off the rendered row rather than assumed.
+    const gone = desk.find((w) => before[1].includes(w.title))!;
+    await act(async () => {
+      events.handlers.get("flux:windows-changed")?.({
+        payload: desk.filter((w) => w.hwnd !== gone.hwnd),
+      });
+    });
+
+    // Rows 3-8 keep their indices, the selection has not moved, and the row is
+    // still there — dimmed, not removed.
+    expect(rowNames()).toEqual(before);
+    expect(selectedName()).toBe(selectedBefore);
+    const row = screen.queryAllByRole("option")[1].querySelector("button")!;
+    expect(row.className).toContain("opacity-50");
+  });
+
+  it("reports a stale row rather than launching something else", async () => {
+    showDesk();
+    await waitFor(() => expect(rowNames().length).toBe(8));
+    fireEvent.keyDown(screen.getByRole("combobox"), { key: "ArrowDown" });
+
+    await act(async () => {
+      const gone = desk.find((w) => rowNames()[1].includes(w.title))!;
+      events.handlers.get("flux:windows-changed")?.({
+        payload: desk.filter((w) => w.hwnd !== gone.hwnd),
+      });
+    });
+
+    const stale = desk.find((w) => rowNames()[1].includes(w.title))!;
+    expect(stale).toBeDefined();
+    const before = calls.list.length;
+    fireEvent.click(screen.queryAllByRole("option")[1].querySelector("button")!);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(calls.list.length).toBe(before);
+  });
 });
 
 /**

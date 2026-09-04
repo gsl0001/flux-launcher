@@ -1,9 +1,10 @@
-import type { AppEntry, RecentFile } from "../commands";
+import type { AppEntry, RecentFile, WindowInfo } from "../commands";
 import { appSource } from "./apps";
 import { recentSource } from "./recents";
 import actionSource from "./actions";
 import { settingsSource } from "./settings";
 import { toolSource, type ToolEntry } from "./tools";
+import { windowSource } from "./windows";
 import type { AnySource } from "./types";
 
 export { appSource } from "./apps";
@@ -12,13 +13,24 @@ export { toolKey, toolSource, type ToolEntry } from "./tools";
 export { commandSource } from "./customCommands";
 export { settingsSource } from "./settings";
 export { default as actionSource } from "./actions";
+export {
+  collapseWindowGroups,
+  windowKey,
+  windowSource,
+  MAX_PROMOTED_WINDOWS,
+  TITLE_PROMOTE_MARGIN,
+  WINDOW_INHERIT,
+} from "./windows";
 export type {
   Alternates,
   AnySource,
+  Frecency,
   ResultRowSpec,
   ResultSource,
   RowMeta,
+  ScoredRow,
   SecondaryAction,
+  WindowRowFacts,
 } from "./types";
 
 export interface SourceDeps {
@@ -26,6 +38,13 @@ export interface SourceDeps {
   recents: RecentFile[];
   /** Built by the component, because a tool's `run` is a closure it owns. */
   tools: ToolEntry[];
+  /** The open windows, kept warm by the store's change event (SI-6) so a
+   *  keystroke never pays for an enumeration. */
+  windows?: WindowInfo[];
+  /** How many monitors are attached — the SI-32 subtitle badge. */
+  monitors?: number;
+  /** SI-25: window groups the user has expanded. */
+  expandedGroups?: ReadonlySet<string>;
   launchApp: (path: string) => void | Promise<void>;
   openPath: (path: string) => void | Promise<void>;
 }
@@ -45,6 +64,14 @@ export interface SourceDeps {
 export function defaultSources(deps: SourceDeps): AnySource[] {
   return [
     appSource(deps.apps, deps.launchApp),
+    // Registered ahead of the rest for no ordering reason — ranking is by score
+    // — but because switch-don't-launch is what this pool is for.
+    windowSource(deps.windows ?? [], {
+      apps: deps.apps,
+      monitors: deps.monitors,
+      expandedGroups: deps.expandedGroups,
+      launchApp: deps.launchApp,
+    }),
     toolSource(deps.tools),
     recentSource(deps.recents, deps.openPath),
     settingsSource,
@@ -53,11 +80,6 @@ export function defaultSources(deps: SourceDeps): AnySource[] {
     // The rest of Horizon 1 plugs in here. Each is one `push`, and nothing
     // below this comment changes when they land:
     //
-    //   T3  windowSource(windows, focusWindow)      — SI-5…SI-10, SI-20…SI-28
-    //       TODO(T3): SI-75 — the window source also owns the disappearance
-    //       signal: when a refresh drops a hwnd that is in the frozen list,
-    //       `SearchBar` must call `markStale` with that `win:` key rather than
-    //       rebuilding the list. The hook point is marked in `SearchBar.tsx`.
     //   T5  fileIndexSource(queryFiles)             — SI-12, SI-45…SI-59
     //   T7  snippetSource(snippets, expand)         — SI-16, SI-17
     //

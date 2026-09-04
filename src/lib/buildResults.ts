@@ -9,7 +9,14 @@ import {
 } from "./kinds";
 import { allCommands, matchCommands, parseSlash, type CustomCommand } from "./customCommands";
 import { commandSource } from "./sources/customCommands";
-import type { Alternates, AnySource, ResultRowSpec } from "./sources/types";
+import type {
+  Alternates,
+  AnySource,
+  Frecency,
+  ResultRowSpec,
+  ScoredRow,
+  WindowRowFacts,
+} from "./sources/types";
 
 export { dirname } from "./paths";
 
@@ -47,6 +54,17 @@ export interface Result {
   /** SI-70: an exact-name match that collapsed the list; how many candidates
    *  the query actually had, for the `1 of 14 — press → for all` footer. */
   collapsedOf?: number;
+  /** SI-10: where this row's usage boost comes from, when it is not its own
+   *  key, and the key a launch from it is recorded under. */
+  frecency?: Frecency;
+  /** SI-25: window rows only — z, group, handle and the collapse's own state. */
+  window?: WindowRowFacts;
+  /** The score of the row's *first* search field alone, before its weight.
+   *
+   *  The pool computes it because only the pool has the query; SI-26 is the one
+   *  rule that needs it, because a promotion has to be earned by the window's
+   *  own title rather than by the app name every sibling shares. */
+  leadFieldScore?: number;
 }
 
 /** How many rows survive into the dropdown (SI-69, PS-6). */
@@ -75,7 +93,27 @@ export function rowFromSpec(spec: ResultRowSpec): Result {
     alternates: spec.alternates,
     keepOpen: spec.meta?.keepOpen,
     hint: spec.meta?.hint,
+    frecency: spec.meta?.frecency,
+    window: spec.meta?.window,
   };
+}
+
+/**
+ * The usage key a row's boost is read from and its launch recorded under.
+ *
+ * Its own key for everything but a window: SI-7 is explicit that no `win:` key
+ * ever reaches `record_launch`, because handles recycle within minutes and the
+ * store would be write-only garbage. `null` means there is nothing to inherit
+ * and nothing to write.
+ */
+export const usageKeyOf = (row: Result): string | null =>
+  row.frecency ? row.frecency.key : row.key;
+
+/** SI-10: the inherited boost, damped and topped up, or the ordinary one. */
+function rowBoost(row: Result, usage: Usage, now: number): number {
+  const key = usageKeyOf(row);
+  const base = key ? boost(usage[key], now) : 0;
+  return base * (row.frecency?.scale ?? 1) + (row.frecency?.bonus ?? 0);
 }
 
 /**
@@ -185,27 +223,62 @@ export function buildCommandResults({
   return rank(rows, usage, now).slice(0, LIMITS.total);
 }
 
-interface Candidate {
-  row: Result;
-  score: number;
-}
+type Candidate = ScoredRow;
 
 /**
  * Final ordering: match quality, plus a capped usage boost, plus the kind prior
  * (SI-65). Kind breaks a genuine tie and nothing more (SI-67).
+ *
+ * The suppression pass runs *inside* the ranking rather than after it, because
+ * SI-20's margin is stated in the same units — a window row that is within six
+ * points of its own app row takes that row's place.
  */
 function rank(candidates: Candidate[], usage: Usage, now: number): Result[] {
-  return candidates
-    .map((candidate) => ({
-      row: candidate.row,
-      total:
-        candidate.score + boost(usage[candidate.row.key], now) + kindPrior(candidate.row.kind),
-    }))
+  const totals = candidates.map((candidate) => ({
+    row: candidate.row,
+    score: candidate.score,
+    total: candidate.score + rowBoost(candidate.row, usage, now) + kindPrior(candidate.row.kind),
+  }));
+  return suppressLaunchable(totals)
     .sort(
       (a, b) =>
         b.total - a.total || KIND_TIEBREAK[a.row.kind] - KIND_TIEBREAK[b.row.kind],
     )
     .map((entry) => entry.row);
+}
+
+/** SI-20: how far behind its app row a window may be and still take its place. */
+export const SWITCH_MARGIN = 6;
+
+/**
+ * Switch, don't launch (SI-20, SI-21).
+ *
+ * When a query matches both an installed app and one or more of its open
+ * windows, the window wins and the app row is *suppressed* — one Chrome row,
+ * of kind `window`, whose Enter focuses the window you already have rather
+ * than starting a second copy. `Shift+Enter` on that row is how you launch
+ * anyway (SI-28).
+ *
+ * The margin exists for the case where the app name matches well and the
+ * window title does not; at six — a little less than one word-boundary bonus —
+ * an app row survives only when it is matching something its windows genuinely
+ * are not. Suppression is per-app, never global: an app with no open window
+ * keeps its ordinary row at its ordinary rank (SI-21).
+ */
+function suppressLaunchable<T extends { row: Result; score: number }>(entries: T[]): T[] {
+  const bestWindow = new Map<string, number>();
+  for (const entry of entries) {
+    if (entry.row.kind !== "window") continue;
+    const key = entry.row.frecency?.key;
+    if (!key) continue;
+    bestWindow.set(key, Math.max(bestWindow.get(key) ?? -Infinity, entry.score));
+  }
+  if (bestWindow.size === 0) return entries;
+  return entries.filter((entry) => {
+    if (entry.row.kind !== "app") return true;
+    const window = bestWindow.get(entry.row.key);
+    return window === undefined || window < entry.score - SWITCH_MARGIN;
+  });
 }
 
 /**
@@ -328,13 +401,19 @@ export async function buildResults({
     asked.map(async (source) => {
       const items = await source.load(signal, POOL_CANDIDATES);
       if (signal?.aborted) return;
-      const candidates: Candidate[] = [];
+      let candidates: Candidate[] = [];
       for (const item of items) {
         const spec = source.toResult(item);
         const score = scoreSpec(needle, spec);
         if (score === null) continue;
-        candidates.push({ row: rowFromSpec(spec), score });
+        candidates.push({
+          row: { ...rowFromSpec(spec), leadFieldScore: matchScore(needle, spec.searchText[0]) ?? 0 },
+          score,
+        });
       }
+      // The one hook a source has on its own scored set (SI-25): the window
+      // collapse compares siblings, which `toResult` cannot see.
+      if (source.refine) candidates = source.refine(candidates);
       // Best-first within the source, then capped: the ranker gets the material
       // it can use and not a million rows it cannot.
       candidates.sort((a, b) => b.score - a.score);

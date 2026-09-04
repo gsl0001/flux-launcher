@@ -6,7 +6,8 @@ import hide from "../lib/hide";
 import { useNotify } from "../lib/notify";
 import useVisiblePoll from "../lib/useVisiblePoll";
 import { useRefresh, useVisibility } from "../lib/RefreshProvider";
-import { captureWindow, focusWindow, type ActiveApp } from "../lib/commands";
+import { captureWindow, switchToWindow, type WindowInfo } from "../lib/commands";
+import { switchMessage } from "../lib/sources/windows";
 import {
   asked,
   markAsked,
@@ -60,7 +61,7 @@ export { RECAPTURE_FLOOR_MS };
  * floor may still hold it back.
  */
 export function dueForCapture(args: {
-  windows: readonly (Pick<ActiveApp, "hwnd" | "minimized"> & { key: string })[];
+  windows: readonly (Pick<WindowInfo, "hwnd" | "minimized"> & { key: string })[];
   /** Handles whose tile is currently scrolled into view. */
   onScreen: ReadonlySet<number>;
   /** When each window was last asked for a picture, keyed by shot key and
@@ -86,7 +87,7 @@ export function dueForCapture(args: {
 }
 
 interface LiveWindowsProps {
-  windows: ActiveApp[];
+  windows: WindowInfo[];
   /** Re-reads the list; used when a handle turns out to be stale. */
   onRefresh: () => void;
   /** The "Live window previews" setting. Off by default (PA-24). */
@@ -240,15 +241,24 @@ export function LiveWindows({ windows, onRefresh, live = false }: LiveWindowsPro
     return () => observer.disconnect();
   }, [tiles]);
 
-  const focus = async (target: ActiveApp) => {
+  const focus = async (target: WindowInfo) => {
     try {
-      await focusWindow(target.hwnd);
+      // WS-5's verified chain, with WS-13's re-resolution by identity.
+      const outcome = await switchToWindow(target.hwnd, target.identity_key);
+      // WS-8: a tile that was clicked and did nothing must say why.
+      const message = switchMessage(target.title, outcome);
+      if (message) {
+        notify(message);
+        return;
+      }
     } catch (e) {
       console.error("flux: could not focus window", target.title, e);
       notify(`${target.title} could not be brought to the front — that window has closed.`);
       onRefresh();
       return;
     }
+    // WS-7: hidden after the switch verified, never before — the overlay's hold
+    // on the foreground is what makes the chain's fourth step work.
     hide();
   };
 
