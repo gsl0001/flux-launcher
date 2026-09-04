@@ -302,22 +302,50 @@ set; toggling off with the checkbox leaves a zero-row table and no blob files.
 ### 2.3 Storage
 
 **CL-10. The store is Section 01's encrypted store, namespace `clipboard`.**
-Index rows in `clip.db` (SQLite, WAL); payloads over **64 KiB** as individual
-files under `clipboard/blobs/<id>`. Both the DB file and the blobs are wrapped
-with DPAPI at user scope through Section 01's `seal`/`unseal`; Section 04 does
-not call `CryptProtectData` itself. Blob file names are the item ULID — never
-derived from content — so the directory listing leaks nothing. Section 01's
+The index is `clip.db`, one sealed blob holding every row (see the resolution
+below — it was specified as SQLite/WAL and is not); payloads over **64 KiB** as
+individual files under `clipboard/blobs/`. Both the index and the blobs are
+wrapped with DPAPI at user scope through Section 01's `seal`/`unseal`; Section
+04 does not call `CryptProtectData` itself. Blob file names are the item ULID
+and a per-item ordinal — never the payload class, never derived from content —
+so the directory listing leaks nothing. Section 01's
 PA-43 owns the encryption rule (DPAPI **user** scope, fixed application entropy,
 no plaintext searchable index on disk, a corrupt store moved aside rather than
 fatal) and its §6.2 owns the location, `%LocalAppData%\Flux\store\`; the caps in
 CL-11 and CL-12 are this section's and are the ones PA-43's table cites.
 
-> **Flagged for engineering, not yet resolved.** PA-43 describes the store as
-> *one* sealed blob rewritten atomically; a live SQLite WAL database cannot be
-> that. Either the index is sealed and opened through an unseal-into-memory
-> path, or the DB lives in a DPAPI-protected directory with per-record sealing
-> and PA-43's "one blob" rule is narrowed to the snippet store. The two sections
-> must pick one, and PA-43 is where the choice is recorded.
+> **Resolved, and built.** PA-43 described the store as *one* sealed blob
+> rewritten atomically, which a live SQLite WAL database cannot be. The choice
+> taken is **the sealed index**: `clip.db` is one DPAPI-sealed blob, unsealed
+> into memory on open and rewritten atomically on PA-43's 5-second debounce,
+> with no SQLite and no journal. The reasons, in order: it is the only shape
+> that keeps "no plaintext searchable index on disk" without further work,
+> since a WAL database leaves page headers, row counts, sizes and timestamps in
+> the clear beside a file whose whole point is that it is secret; it adds no
+> dependency, where SQLite would pull a bundled C library in against PA-30's
+> 12 MB installer ceiling; the 64 KiB spill rule bounds the rewrite, so adding
+> one item does not rewrite the screenshots; and every query the view issues is
+> a scan of a vector that is already resident, well inside the 30 ms budget.
+> The file keeps the name `clip.db` so CL-14's `clip.db.bak` path still
+> describes what is on disk. **PA-43 is where this is recorded and needs the
+> same edit.**
+
+**The stored `text` is the first 64 KiB, and that is the search body.** CL-10's
+64 KiB spill rule and CL-11's 8 MiB text cap are in tension for one class:
+10,000 rows of 8 MiB inline text is an 80 GB index that is unsealed into memory
+on every start. So text over 64 KiB is split — the first 64 KiB (cut on a UTF-8
+boundary) stays in the index as the display and search body, and the whole text
+goes to a blob and comes back on `clipboard_get`. **Search therefore covers the
+first 64 KiB of an item's text, not all 8 MiB**, which is the honest statement
+of the cap: a normalised search field would be capped at the same spill point,
+so it would buy nothing. A 64 KiB copy is around 20,000 words; the case this
+loses is a phrase that appears only past that point in a very large paste.
+
+Blob file names are `<ULID>-<n>.bin`, where `n` counts the payloads *that item*
+actually spilled, in write order. The ordinal is not the class and is not
+derived from content: an item that spilled one payload is `-0` whether that
+payload was text, rich or an image, so the listing shows how many blobs an item
+has and nothing else. The class lives in the sealed index.
 
 ```rust
 /// One thing that was on the clipboard. The payload classes are independent:
@@ -331,18 +359,20 @@ struct ClipItem {
     source_exe: Option<String>,  // base name only, for the "from" line and filtering
     source_title: Option<String>,// window title at capture, truncated to 120 chars
     content_hash: [u8; 32],      // SHA-256 over the canonical payload; the dedupe key
-    text: Option<String>,        // also the search body for every kind
+    text: Option<String>,        // the search body: the first 64 KiB of it
+    text_blob: Option<BlobRef>,  // the whole text, when it ran past that
     rich: Option<RichPayload>,
     files: Option<Vec<PathBuf>>,
     image: Option<ImagePayload>,
-    truncated: bool,             // the CL-4 deadline or CL-11 cap fired
+    truncated_by_cap: bool,      // CL-11 threw part away: badge, refuse paste
+    truncated_by_deadline: bool, // CL-4 skipped a class: badge, paste is fine
 }
 
 struct RichPayload { kind: RichKind /* Html | Rtf */, blob: BlobRef }
 struct ImagePayload {
-    blob: BlobRef,               // PNG, full size
-    thumb: Vec<u8>,              // WebP, longest edge 256px, always inline in the row
-    width: u32, height: u32,
+    blob: Option<BlobRef>,       // PNG, full size; None past CL-11's 64 MiB cap
+    thumb: Vec<u8>,              // JPEG q=75, longest edge 256px, always inline in the row
+    width: u32, height: u32,     // the source's size, not the thumbnail's
     bytes: u64,
 }
 ```
@@ -353,10 +383,25 @@ struct ImagePayload {
 | --- | --- | --- |
 | Text / HTML / RTF payload | 8 MiB each | Stored truncated at a UTF-8 boundary, `truncated = true`; the row shows a "truncated" badge and paste is refused with "this clipboard entry was too large to keep in full" |
 | Image, source bytes | 64 MiB | Not stored at full size; thumbnail only, `truncated = true`, paste refused |
-| Image thumbnail | 256 px longest edge, WebP q=75 | — |
+| Image thumbnail | 256 px longest edge, **JPEG q=75** | — |
 | File list | 1024 paths | Truncated, `truncated = true` |
 | Total store | **1 GiB** default, configurable 128 MiB – 8 GiB | Eviction, CL-12 |
 | Item count | 10,000 hard ceiling regardless of bytes | Eviction, CL-12 |
+
+The thumbnail was specified as WebP q=75 and is **JPEG q=75** as built. The
+`image` crate already in the tree dropped its WebP *encoder* at 0.25 — it
+decodes WebP and does not write it — and every alternative binds libwebp, a C
+dependency, against PA-30's 12 MB installer ceiling, for a 256 px thumbnail
+whose size difference is a few kilobytes. `thumbs.rs` already encodes window
+captures at JPEG q=75, so this is the codec the product already ships.
+
+**Two badges, not one.** `truncated` in the rows above is the *cap* case: part
+of the payload was thrown away, the row badges "truncated", and paste is
+refused. The CL-4 deadline case is separate — it skipped a whole class rather
+than damaging one, every class that is stored is complete, so it badges
+"partial" and **pastes normally** (§2.5's failure table says exactly this).
+They are two fields, `truncated_by_cap` and `truncated_by_deadline`; only the
+first refuses.
 
 *Acceptance:* a test writes a 9 MiB string and asserts the stored text is
 8 MiB, ends on a valid UTF-8 boundary, and `truncated` is set; a 65 MiB PNG
