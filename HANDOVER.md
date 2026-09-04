@@ -32,12 +32,11 @@ pre-0.2 NSIS install left in %LocalAppData%\Flux (an exe is never a store);
 docs review → 10 text corrections (seven onboarding steps, spec/KNOWN-ISSUES
 passages still saying the exe skip was deleted, SN-9 entry, widget layer in
 README, 0.1.0 changelog section) MERGED (551b857 via 57f7bed); re-check → 9/10
-PASS + widget size wording fixed (47fd9c0); confirmation running (aaf63f9). Final whole-implementation review running (ad7e1e3).
+PASS + widget size wording fixed (47fd9c0) — docs APPROVED. Final whole-implementation review running (ad7e1e3).
 
 ## Next steps
-1. Docs re-check → fix loop if needed.
-2. Final review verdict → fix loop → re-review.
-3. Delete HANDOVER.md in the final commit.
+1. Final review verdict (ad7e1e3) → fix loop → re-review.
+2. Delete HANDOVER.md in the final commit.
 
 ## Verify
 `npm ci && npm run build && npx tsc --noEmit && npx vitest run --no-file-parallelism`
