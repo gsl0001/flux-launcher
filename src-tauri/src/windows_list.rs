@@ -457,6 +457,13 @@ fn enumerate_hwnds() -> Result<Vec<isize>, String> {
 /// The list without icons. Kept separate so it can be exercised in a test that
 /// has no `AppHandle` (and therefore no icon cache directory).
 pub fn active_windows() -> Result<Vec<WindowInfo>, String> {
+    // `IVirtualDesktopManager` (WS-11) and `SHGetPropertyStoreForWindow` (WS-17)
+    // are both COM, and this runs on a Tauri command thread and on the store's
+    // pump thread — neither of which has an apartment of its own. Without this
+    // both calls come back `CO_E_NOTINITIALIZED`, which is indistinguishable
+    // from "this window has no AUMID and is on this desktop": the enumeration
+    // would still succeed and quietly lose two fields.
+    let _com = crate::actions::ComGuard::new();
     let self_pid = std::process::id();
     let mut out = Vec::new();
     for hwnd in enumerate_hwnds()? {
