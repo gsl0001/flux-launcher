@@ -1,4 +1,8 @@
 // @vitest-environment jsdom
+// ponytail: interim — this file's two press tests time out at 5 s when the
+// suite runs under heavy machine load (they pass in isolation every time).
+// T12 owns the real fix (they should not depend on real timers).
+vi.setConfig({ testTimeout: 20_000 });
 //
 // What a press on a widget card *does*, as opposed to what the card draws.
 //
