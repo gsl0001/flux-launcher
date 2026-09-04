@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-04T11:00:00Z · branch: feat/production-h1 · last commit: 60c1013_
+_Updated: 2026-09-04T11:00:00Z · branch: feat/production-h1 · last commit: 47bcb6e_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -35,8 +35,8 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
   id, FR-4 tooltip note, CL-11 Truncated badge, CL-19 disabled ⌃↵ cell, CL-17
   ordering amendment, SI-14 source-app icon); implementer adaebd5 fixing.
 - T8 Quick Look: final fixes MERGED (3665b90: PA-55 allow-only ledger, QL-1 eye
-  selects its row; 810 vitest / 453 cargo). Spec re-check running (ad52afb);
-  quality review next. Worktree removed.
+  selects its row; 810 vitest / 453 cargo). Spec re-check SPEC-COMPLIANT;
+  quality review running (a42fc6a). Worktree removed.
 - T3: DONE — spec-compliant and quality APPROVED (a63b792).
 - T11 product surface MERGED (0adc7ec); spec review → 18 items (dead Save-bundle
   button: missing `path` arg; Advanced rows dropped; no high contrast;
