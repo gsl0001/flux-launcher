@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-04T20:45:00Z · branch: feat/production-h1 · last commit: 22a9f93_
+_Updated: 2026-09-04T21:30:00Z · branch: feat/production-h1 · last commit: db58c91_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -21,18 +21,19 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
   (4f99d96 twelve fixes + 22a9f93). ALL TWELVE TASKS T1–T11 CLOSED.
 
 ## In progress
-Tree green at 22a9f93: 903 vitest / 493 cargo, clippy + fmt clean. T12 prep
+Tree green at db58c91: 903 vitest / 497 cargo, clippy + fmt clean. T12 prep
 MERGED (6290b69: ring reserves a slot, HOOK_THREAD stored after install,
 POLL_MS 100 ms, prober strikes → notice, anyone_watching per tick, flatten
 wire-shape test, WidgetWindow flake root-caused 22 s → 2 s, RECONCILIATION
 PA-55 rows). T12-prep quality review → 5 items (Medium: HOOK_THREAD published
 after install opens a stop-before-publish hang → PeekMessageW + publish before
 install; ring lap check; FALLBACK_POLL_MS 4; dead prober strikes; tooltip clear
-+ wording); implementer ae78166 fixing. T12 docs/PA-12/version implementer a0497ea
++ wording) fixes MERGED (db58c91 via 5aed644 + 5553b15 STOP_REQUESTED flag;
+903 vitest / 497 cargo); re-review running (a666025). T12 docs/PA-12/version implementer a0497ea
 running (README, KNOWN-ISSUES, CHANGELOG 0.2.0, MSI-only, 0.2.0 bump).
 
 ## Next steps
-1. Merge T12-prep fixes → re-review (reviewer a666025).
+1. T12-prep re-review → fix loop if needed.
 2. Merge T12 docs/PA-12/version → review → final whole-implementation review.
 3. Delete HANDOVER.md in the final commit.
 
