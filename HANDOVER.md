@@ -69,9 +69,9 @@ every corpus item; 10 items incl. gate fails open); fixes MERGED (b709881:
 `fields()` accessor, score-before-materialise, incremental narrowing, gate fails
 closed, PERF_FIELDS card; SI-85 total 45.4→3.03 ms p99, all SI-84 budgets met;
 1071 vitest / 65 bench / 562 cargo) → SPEC-COMPLIANT (amendments eb9d053);
-quality review running (a7cbad7) with three residuals folded in (narrowing
-needs an equivalence test; fuzzy.ts has a literal NUL byte; README allowlist
-matches figures without context).
+quality review → 15 items (Important: SI-85 omits recents + actions sources;
+rejecting source records no latency; NUL byte in fuzzy.ts; narrowing untested;
+allowlist without context; report provenance) → fixer a42ae5e running.
 T16 spec review → 4 code items + 8 amendments (A–H) MERGED (ebad40e via
 c5925df + 07a8ff0) → SPEC-COMPLIANT; quality review → 12 items (Critical:
 `openTerminalAt` builds a cmd line so a folder named `x&calc` runs calc;
