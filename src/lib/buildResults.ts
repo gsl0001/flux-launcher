@@ -28,7 +28,7 @@ export interface Result {
   icon: string | null;
   /** Rows that are not apps and have no image draw this instead of a letter
    *  avatar: `folder` for a recent folder, `command` for a `/command` row. */
-  glyph?: "folder" | "command";
+  glyph?: "folder" | "command" | "snippet";
   /** Set on apps only — the value stored in `config.pins`. */
   pinPath?: string;
   run: () => void | Promise<void>;

@@ -15,7 +15,7 @@ interface AppIconProps {
   /** Some rows are not apps and must not wear an app's letter-avatar costume:
    *  a folder whose stock icon failed to extract, or a `/command`, which has no
    *  image at all. Selects the drawn fallback for those. */
-  glyph?: "folder" | "command";
+  glyph?: "folder" | "command" | "snippet";
 }
 
 /**
@@ -65,6 +65,30 @@ export function AppIcon({ name, icon, size = 32, glyph }: AppIconProps) {
         fill="currentColor"
       >
         <path d="M3 6a2 2 0 0 1 2-2h4.2a2 2 0 0 1 1.4.6L12 6h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6Z" />
+      </svg>
+    );
+  }
+
+  if (glyph === "snippet") {
+    // SI-17's "snippet glyph": a page with two lines of text on it, drawn in
+    // the same stroke style as the command chevron so a mixed pool reads as one
+    // set of icons rather than two.
+    return (
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 24 24"
+        width={size}
+        height={size}
+        className="shrink-0 rounded-md border border-white/10 bg-white/5 p-1 text-[var(--text-secondary)]"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d="M6 4h8l4 4v12H6z" />
+        <path d="M9 12h6" />
+        <path d="M9 16h4" />
       </svg>
     );
   }

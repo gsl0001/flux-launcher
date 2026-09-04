@@ -3,11 +3,12 @@ import { describe, expect, it } from "vitest";
 import { buildResults } from "./buildResults";
 import { appSource, defaultSources, recentSource, settingsSource, toolKey, toolSource } from "./sources";
 import { createActionSource } from "./sources/actions";
+import { snippetSource } from "./sources/snippets";
 import type { ToggleGroup } from "./commands";
 import type { ToolEntry } from "./sources";
 import type { ResultKind } from "./kinds";
 import type { SettingEntry } from "./commands";
-import type { AppEntry, RecentFile } from "./commands";
+import type { AppEntry, RecentFile, Snippet } from "./commands";
 import type { Usage } from "./frecency";
 import appsFixture from "./__fixtures__/apps.json";
 import usageFixture from "./__fixtures__/usage.json";
@@ -121,6 +122,41 @@ const TOOLS: ToolEntry[] = [
   { key: toolKey("flux-settings"), name: "Flux Settings", detail: "Flux", run: () => {}, keepOpen: true },
 ];
 
+/**
+ * Two snippets, so the `snippet` kind has golden rows of its own (SI-16).
+ *
+ * `Signature` carries the trigger `sig` and `Address` does not, which is what
+ * makes the pair test SI-16's claim rather than just the presence of a row: a
+ * query that is a trigger has to reach the snippet whose trigger it is, and a
+ * query that is a name has to reach the snippet by name at the same weight.
+ */
+const SNIPPETS: Snippet[] = [
+  {
+    id: "sn-signature",
+    trigger: "sig",
+    name: "Signature",
+    body: "Kind regards,\nAda",
+    case_sensitive: false,
+    word_boundary: true,
+    enabled: true,
+    created_ms: NOW,
+    last_used_ms: 0,
+    use_count: 0,
+  },
+  {
+    id: "sn-address",
+    trigger: "",
+    name: "Address",
+    body: "12 Acacia Avenue",
+    case_sensitive: false,
+    word_boundary: true,
+    enabled: true,
+    created_ms: NOW,
+    last_used_ms: 0,
+    use_count: 0,
+  },
+];
+
 const GOLDEN: Golden[] = [
   {
     query: "code",
@@ -165,6 +201,18 @@ const GOLDEN: Golden[] = [
     apps: TEAMS,
     rowCount: 1,
     topName: "Teams",
+  },
+  {
+    query: "sig",
+    why: "SI-16 — a trigger typed in full reaches its snippet, at full weight",
+    topName: "Signature",
+    topKind: "snippet",
+  },
+  {
+    query: "signature",
+    why: "SI-16 — and so does the name, which is the other half of the max-of-fields rule",
+    topName: "Signature",
+    topKind: "snippet",
   },
   {
     query: "a",
@@ -244,6 +292,9 @@ const goldenPool = ({
       recentSource(recents, () => {}),
       settings,
       actions,
+      // No `promptFill`: nothing in this file presses Enter, and a pool that
+      // could prompt would be a pool that could block.
+      snippetSource(SNIPPETS),
     ],
     usage,
     now: NOW,
@@ -280,6 +331,7 @@ describe("golden queries (SI-90)", () => {
       tools: [],
       launchApp: () => {},
       openPath: () => {},
+      snippets: [],
     }).map((source) => source.kind);
     // CL-16: never registered, and never in the pool — which is itself a claim
     // the table has to keep making.

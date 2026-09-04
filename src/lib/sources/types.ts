@@ -80,7 +80,7 @@ export interface RowMeta {
   /** Tooltip: the full path the subtitle abbreviates. */
   tooltip?: string;
   /** Drawn instead of a letter avatar when there is no icon. */
-  glyph?: "folder" | "command";
+  glyph?: "folder" | "command" | "snippet";
   /** Apps only — the value stored in `config.pins`. */
   pinPath?: string;
   /** The row swaps the view instead of launching, so the overlay stays. */
