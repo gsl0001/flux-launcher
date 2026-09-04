@@ -73,6 +73,27 @@ export interface FluxConfig {
   clipboard_exclude: string[];
   /** The global shortcut that opens the clipboard view directly. */
   clipboard_hotkey: string;
+
+  // Audio devices and quick toggles — section 04, AU-3, AU-5, QT-1, QT-2.
+  /** Keeps the communications role on whatever device already has it, so a
+   *  headset stays the meeting device while everything else moves (AU-3).
+   *  False sets all three roles, which is what makes a switch look like one. */
+  audio_keep_comms_device: boolean;
+  /** Endpoint ids the cycle hotkey walks, in order (AU-5). Empty means every
+   *  active output in enumeration order. An id that is not connected right now
+   *  is skipped rather than dropped — it may be a dock. */
+  audio_favourites: string[];
+  /** The combo that moves the default output to the next device. */
+  audio_cycle_hotkey: string;
+  /** Which toggles the card draws, in the order it draws them. An unknown id
+   *  finds no tile rather than being rejected; a toggle this list does not name
+   *  still draws, after the ones it does. */
+  quick_toggles: string[];
+  /** Night light and Focus assist (QT-2). Off by default: both depend on
+   *  undocumented Windows internals and may stop working after an update. */
+  quick_toggles_experimental: boolean;
+  /** Writes only `AppsUseLightTheme`, leaving the taskbar light (QT-1). */
+  dark_mode_apps_only: boolean;
 }
 
 export type AppKind = "win32" | "packaged";

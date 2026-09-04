@@ -27,12 +27,6 @@ use tauri::{
 use tauri_plugin_autostart::MacosLauncher;
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
-/// The combo Flux falls back to when the config holds something unparseable.
-///
-/// Built rather than parsed, so the fallback itself cannot fail and startup has
-/// no path that ends without a usable combo. It has to agree with
-/// `config::FluxConfig::default`, which `fallback_matches_the_config_default`
-/// pins.
 /// The tray icon's id.
 ///
 /// Named rather than left to the generated default so that code outside `setup`
@@ -40,6 +34,12 @@ use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut,
 /// tooltip after a cycle (AU-5), and `tray_by_id` is the only way there.
 pub const TRAY_ID: &str = "flux";
 
+/// The combo Flux falls back to when the config holds something unparseable.
+///
+/// Built rather than parsed, so the fallback itself cannot fail and startup has
+/// no path that ends without a usable combo. It has to agree with
+/// `config::FluxConfig::default`, which `fallback_matches_the_config_default`
+/// pins.
 fn fallback() -> Shortcut {
     Shortcut::new(Some(Modifiers::CONTROL), Code::Space)
 }

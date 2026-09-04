@@ -1,4 +1,34 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+/**
+ * The registry test below builds the *real* source, which reaches the bridge.
+ * The rest of this file injects its deps and never gets here; this mock exists
+ * so `defaultSources` can be exercised as the app calls it.
+ */
+const invoked: string[] = [];
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: async (command: string) => {
+    invoked.push(command);
+    if (command === "list_audio_devices") {
+      return {
+        switching_available: true,
+        endpoints: [
+          {
+            id: "{arctis}",
+            name: "Headphones (Arctis Nova)",
+            adapter: "USB Audio",
+            direction: "render",
+            default_console: false,
+            default_multimedia: false,
+            default_communications: false,
+          },
+        ],
+      };
+    }
+    if (command === "list_toggles") return [];
+    return null;
+  },
+}));
 
 import {
   createActionSource,
@@ -10,6 +40,7 @@ import {
   type ActionDeps,
   type ActionItem,
 } from "./actions";
+import { defaultSources } from "./index";
 import { score } from "../fuzzy";
 import { KEY_PREFIX } from "../kinds";
 import type { AudioEndpoint, ToggleInfo } from "../commands";
@@ -291,5 +322,48 @@ describe("the action source", () => {
     );
     const [row] = (await source.load()).map((item) => source.toResult(item));
     expect(row.alternates).toBeUndefined();
+  });
+});
+
+/**
+ * The wiring, not the source: AU-3's setting has to survive the trip from
+ * `FluxConfig` through `defaultSources` to the row the user presses. It got
+ * this far once and stopped at the registry, which registered a fixed source
+ * that could never see the flag.
+ */
+describe("the registered action source (AU-3)", () => {
+  const registry = (keepCommsDevice?: boolean) =>
+    defaultSources({
+      apps: [],
+      recents: [],
+      tools: [],
+      launchApp: () => {},
+      openPath: () => {},
+      keepCommsDevice,
+    }).find((source) => source.kind === "action")!;
+
+  const headphonesRow = async (keepCommsDevice?: boolean) => {
+    const source = registry(keepCommsDevice);
+    const items = await source.load();
+    const rows = items.map((item) => source.toResult(item));
+    return rows.find((row) => row.title.includes("Headphones"))!;
+  };
+
+  it("carries the communications alternate when the user keeps one", async () => {
+    const row = await headphonesRow(true);
+    expect(row.title).toBe("Switch audio output to Headphones (Arctis Nova)");
+    expect(row.alternates?.ctrl?.label).toBe(
+      "Set Headphones (Arctis Nova) as the communications device",
+    );
+  });
+
+  it("does not, when they do not", async () => {
+    expect((await headphonesRow(false)).alternates).toBeUndefined();
+    // Unset is the shipped default, and the shipped default is off.
+    expect((await headphonesRow()).alternates).toBeUndefined();
+  });
+
+  it("reaches the bridge for its rows", () => {
+    expect(invoked).toContain("list_audio_devices");
   });
 });

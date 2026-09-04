@@ -178,6 +178,10 @@ interface SearchBarProps {
   onOpenSettings: () => void;
   /** Owned by Overlay so the "+ Add" pin tile can focus the bar. */
   inputRef: RefObject<HTMLInputElement | null>;
+  /** `FluxConfig.audio_keep_comms_device` (AU-3), on its way to the action
+   *  source: with it on, an audio output row offers "Set X as the
+   *  communications device" on `Ctrl+Enter`. */
+  keepCommsDevice?: boolean;
   /** Extra sources appended to `defaultSources` — the seam a test uses to hand
    *  the pool a deliberately slow source, and nothing in the app passes it. */
   extraSources?: AnySource[];
@@ -195,6 +199,7 @@ export function SearchBar({
   onPin,
   onOpenSettings,
   inputRef,
+  keepCommsDevice = false,
   extraSources,
 }: SearchBarProps) {
   const { dropdown, reticle } = useMotion();
@@ -241,10 +246,17 @@ export function SearchBar({
   // are only in the sense that it hands them their effects.
   const sources = useMemo<AnySource[]>(
     () => [
-      ...defaultSources({ apps, recents, tools, launchApp, openPath }),
+      ...defaultSources({
+        apps,
+        recents,
+        tools,
+        launchApp,
+        openPath,
+        keepCommsDevice,
+      }),
       ...(extraSources ?? []),
     ],
-    [apps, recents, tools, extraSources],
+    [apps, recents, tools, keepCommsDevice, extraSources],
   );
 
   // A `/` query is a different question, so it gets a different answer: only
