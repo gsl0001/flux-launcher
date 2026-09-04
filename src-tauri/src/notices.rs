@@ -144,13 +144,22 @@ pub fn clear_tooltip<R: Runtime>(app: &tauri::AppHandle<R>, message: &str) {
 /// tray exists finds no tray, writes nothing, and must not record itself as the
 /// owner either: `set_idle_if_unowned` would then decline for the rest of the
 /// session and the tray would sit on "Flux — starting…" with no notice on it.
+///
+/// The tray write and the record are one critical section. A `clear_tooltip`
+/// landing between them would put "Flux" on the tray and then find this claim
+/// on it: ownership of a tooltip that shows no notice, which
+/// `set_idle_if_unowned` reads as a notice to step around for the rest of the
+/// session. Nothing reached from under the guard takes it again — the only
+/// other holders are `clear_tooltip`, `set_idle_if_unowned` and this, all in
+/// this module, and `raise` locks `queue()` after `set_tooltip` has returned.
 pub fn set_tooltip<R: Runtime>(app: &tauri::AppHandle<R>, message: &str) {
+    let mut owner = tooltip_owner();
     let Some(tray) = app.tray_by_id(crate::TRAY_ID) else {
-        record_owner(message, false);
+        record_owner(&mut owner, message, false);
         return;
     };
     let _ = tray.set_tooltip(Some(format!("Flux — {message}")));
-    record_owner(message, true);
+    record_owner(&mut owner, message, true);
 }
 
 /// The ownership rule [`set_tooltip`] applies, as a function that needs no
@@ -159,12 +168,13 @@ pub fn set_tooltip<R: Runtime>(app: &tauri::AppHandle<R>, message: &str) {
 /// A tray this build has no handle for cannot be tested against a real
 /// `AppHandle` — the mock runtime does not load in this test harness, which is
 /// the same reason `clipboard`'s recovery test asserts through `enqueue` — so
-/// the rule is the seam.
-fn record_owner(message: &str, wrote: bool) {
+/// the rule is the seam. Taking the ownership slot rather than the lock is what
+/// keeps the record inside the caller's critical section.
+fn record_owner(owner: &mut Option<String>, message: &str, wrote: bool) {
     if !wrote {
         return;
     }
-    *tooltip_owner() = Some(message.to_string());
+    *owner = Some(message.to_string());
 }
 
 /// Stamp the idle tooltip, unless a notice owns it.
@@ -371,7 +381,7 @@ mod tests {
         let _turn = alone();
         *tooltip_owner() = None;
 
-        record_owner(recovery(), false);
+        record_owner(&mut tooltip_owner(), recovery(), false);
         assert!(
             tooltip_owner().is_none(),
             "no tray, no write, so nothing to own"
@@ -383,9 +393,45 @@ mod tests {
 
         // And a write that did land owns the tooltip, which is what stops the
         // idle stamp erasing a notice the user has not seen.
-        record_owner(recovery(), true);
+        record_owner(&mut tooltip_owner(), recovery(), true);
         assert_eq!(tooltip_owner().as_deref(), Some(recovery()));
         assert!(!idle_stamp_allowed(tooltip_owner().as_deref()));
+        *tooltip_owner() = None;
+    }
+
+    /// A clear that interleaves between `set_tooltip`'s tray write and its
+    /// ownership record would leave the claim standing on a tooltip reading
+    /// "Flux". `record_owner` takes the slot rather than the lock, so the pair
+    /// runs under one guard and a clear can only precede or follow it whole.
+    #[test]
+    fn a_clear_cannot_interleave_with_the_ownership_record() {
+        let _turn = alone();
+        *tooltip_owner() = Some("an earlier notice".into());
+
+        let mut owner = tooltip_owner();
+        // Stands in for `clear_tooltip`, which needs an `AppHandle`: what it
+        // does to the ownership slot, under the same lock.
+        let clearer = std::thread::spawn(|| {
+            *tooltip_owner() = None;
+        });
+
+        // The tray write goes here, between these two lines, with the guard
+        // still held. The clearer is blocked on it.
+        record_owner(&mut owner, recovery(), true);
+        assert_eq!(
+            owner.as_deref(),
+            Some(recovery()),
+            "the record lands on the state the write saw"
+        );
+        drop(owner);
+
+        clearer
+            .join()
+            .expect("the clear was only waiting on the lock");
+        assert!(
+            tooltip_owner().is_none(),
+            "the clear took the whole pair down, not the tooltip without the claim"
+        );
         *tooltip_owner() = None;
     }
 

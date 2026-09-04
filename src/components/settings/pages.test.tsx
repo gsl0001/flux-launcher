@@ -369,6 +369,85 @@ describe("General", () => {
       vi.useRealTimers();
     }
   });
+
+  /**
+   * The wait is not a licence to lose the edit. `Settings` unmounts the page on
+   * a section change, so typing the last character and clicking another
+   * section inside the half-second used to drop what was typed.
+   */
+  it("saves a pending weather place when the page goes away", async () => {
+    vi.useFakeTimers();
+    try {
+      const update = vi.fn(async () => true);
+      const { unmount } = render(
+        <General config={config({ widget_cards: ["weather"] })} update={update} apps={[]} />,
+      );
+
+      fireEvent.change(screen.getByPlaceholderText("Vancouver"), {
+        target: { value: "Vancouver" },
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(100);
+      });
+      expect(update).not.toHaveBeenCalled();
+
+      unmount();
+      expect(update.mock.calls).toEqual([[{ weather_place: "Vancouver" }]]);
+
+      // The timer went down with the page; the flush is the only write.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+      expect(update.mock.calls).toEqual([[{ weather_place: "Vancouver" }]]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  /** Leaving the field is the user saying they are done typing in it. */
+  it("saves the weather place on blur rather than waiting out the timer", async () => {
+    vi.useFakeTimers();
+    try {
+      const update = vi.fn(async () => true);
+      render(<General config={config({ widget_cards: ["weather"] })} update={update} apps={[]} />);
+
+      const field = screen.getByPlaceholderText("Vancouver");
+      fireEvent.change(field, { target: { value: "Vancouver" } });
+      fireEvent.blur(field);
+      expect(update.mock.calls).toEqual([[{ weather_place: "Vancouver" }]]);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+      expect(update.mock.calls).toEqual([[{ weather_place: "Vancouver" }]]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  /** A write the timer already made is not made again by the unmount. */
+  it("does not write the weather place twice when the timer already fired", async () => {
+    vi.useFakeTimers();
+    try {
+      const update = vi.fn(async () => true);
+      const { unmount } = render(
+        <General config={config({ widget_cards: ["weather"] })} update={update} apps={[]} />,
+      );
+
+      fireEvent.change(screen.getByPlaceholderText("Vancouver"), {
+        target: { value: "Vancouver" },
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(600);
+      });
+      expect(update.mock.calls).toEqual([[{ weather_place: "Vancouver" }]]);
+
+      unmount();
+      expect(update.mock.calls).toEqual([[{ weather_place: "Vancouver" }]]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("Windows", () => {
