@@ -452,10 +452,23 @@ impl Rotating {
     }
 }
 
+/// The last buffered lines of a clean shutdown. `SINK` is a static, so its
+/// `Drop` never runs; `RunEvent::Exit` calls this instead. The unclean exit
+/// is covered by `write_line`'s flush at `WARN` and above, and by the panic
+/// hook's crash file.
+pub fn flush() {
+    if let Some(sink) = SINK.get() {
+        if let Ok(mut sink) = sink.lock() {
+            if let Some(file) = sink.file.as_mut() {
+                let _ = file.flush();
+            }
+        }
+    }
+}
+
 impl Drop for Rotating {
-    /// A clean shutdown must not cost the user the last few lines. The unclean
-    /// one is covered by `write_line`'s flush at `WARN` and above, and by the
-    /// panic hook's crash file.
+    /// Only the test-local instances are ever dropped; the shipping sink is
+    /// flushed by `flush` from `RunEvent::Exit`.
     fn drop(&mut self) {
         if let Some(file) = self.file.as_mut() {
             let _ = file.flush();

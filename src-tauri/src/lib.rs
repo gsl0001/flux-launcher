@@ -953,6 +953,7 @@ pub fn run() {
                 keyhook::set_running(app, false);
                 clipboard::shutdown();
                 window_store::shutdown();
+                diag::flush();
             }
 
             _ => {}

@@ -284,6 +284,7 @@ mod tests {
         let csp = conf["app"]["security"]["csp"]
             .as_str()
             .expect("PA-53: csp must not be null");
+        let dev_csp = conf["app"]["security"]["devCsp"].as_str().unwrap_or("");
 
         assert_sources(csp, "default-src", &["'self'"]);
         assert_sources(csp, "font-src", &["'self'"]);
@@ -321,14 +322,11 @@ mod tests {
         // that say so — on the directive's own token set, so a reordered
         // `script-src 'unsafe-inline' 'self'` cannot slip past a substring
         // match the way it used to.
+        assert_sources(csp, "script-src", &["'self'"]);
         let script = directives(csp);
         let script = script
             .get("script-src")
             .expect("PA-53: script-src is missing");
-        assert!(
-            script.contains(&"'self'"),
-            "PA-53: script-src must name 'self'"
-        );
         for banned in ["'unsafe-inline'", "'unsafe-eval'", "'wasm-unsafe-eval'"] {
             assert!(
                 !script.contains(&banned),
@@ -336,7 +334,7 @@ mod tests {
             );
         }
         assert!(
-            !csp.contains("'unsafe-eval'"),
+            !csp.contains("'unsafe-eval'") && !dev_csp.contains("'unsafe-eval'"),
             "PA-53: no eval, in any directive, ever"
         );
 
