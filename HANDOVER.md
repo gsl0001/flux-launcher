@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-05T02:00:00Z · branch: feat/production-h1 · last commit: 9a1bf2f_
+_Updated: 2026-09-05T02:00:00Z · branch: feat/production-h1 · last commit: 487b4df_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -53,7 +53,8 @@ fixer MERGED (b710ddc via 0fa5a81: warm on show via defaultSources, PA-38
 toggle `show_over_fullscreen`, weather hint at the setting; 1020 vitest / 548
 cargo) → SPEC-COMPLIANT; quality review → 11 items (Important: recovery notice
 claims a tooltip with no tray yet → tray stuck on "starting"; weather geocoded
-per keystroke vs the disclosure); fixer acc8d88 running.
+per keystroke vs the disclosure); fixes MERGED (487b4df via 115aa75; 1068
+vitest / 561 cargo); re-review running (ae1f5e2).
 T16 quality fixes MERGED (9a1bf2f, nine commits: shellverbs.rs with
 current_dir / ShellExecuteEx openas / SHOpenFolderAndSelectItems, focus
 visibility, widget timers + coalesced nudges, anchored CSS block parser,
