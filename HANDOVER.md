@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-05T00:15:00Z · branch: feat/production-h1 · last commit: 551b857_
+_Updated: 2026-09-05T00:15:00Z · branch: feat/production-h1 · last commit: 47fd9c0_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -31,8 +31,8 @@ MSI-only + 0.2.0 bump); the real-root walk tolerates the two executables a
 pre-0.2 NSIS install left in %LocalAppData%\Flux (an exe is never a store);
 docs review → 10 text corrections (seven onboarding steps, spec/KNOWN-ISSUES
 passages still saying the exe skip was deleted, SN-9 entry, widget layer in
-README, 0.1.0 changelog section) MERGED (551b857 via 57f7bed); docs re-check
-running (aaf63f9). Final whole-implementation review running (ad7e1e3).
+README, 0.1.0 changelog section) MERGED (551b857 via 57f7bed); re-check → 9/10
+PASS + widget size wording fixed (47fd9c0); confirmation running (aaf63f9). Final whole-implementation review running (ad7e1e3).
 
 ## Next steps
 1. Docs re-check → fix loop if needed.
