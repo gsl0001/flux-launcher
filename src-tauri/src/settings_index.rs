@@ -471,7 +471,14 @@ fn lock(set: &Mutex<HashSet<String>>) -> std::sync::MutexGuard<'_, HashSet<Strin
 /// after it clones a prebuilt vector minus whatever this session has retired,
 /// which is what keeps the source inside SI-84's 4 ms.
 #[tauri::command(async)]
-pub fn get_settings_index(app: tauri::AppHandle) -> Vec<SettingRow> {
+pub fn get_settings_index(app: tauri::AppHandle, generation: Option<u64>) -> Vec<SettingRow> {
+    // PA-33. This command answers a `Vec` rather than a `Result`, so a
+    // superseded epoch returns nothing rather than an error — which the pool
+    // discards exactly as it discards a stale answer.
+    let search = crate::search_gen::Search::begin(generation);
+    if search.stale() {
+        return Vec::new();
+    }
     let state = loaded(&app);
     let dead = lock(unavailable());
     if dead.is_empty() {

@@ -38,7 +38,7 @@ fn usage_path(app: &AppHandle) -> Result<PathBuf, String> {
 /// this list against `src/lib/keyPrefixes.json`, which is the same file the
 /// frontend's key builders are checked against. Adding a kind without adding a
 /// namespace fails the build rather than losing a user's launch history.
-const KNOWN_PREFIXES: [&str; 10] = [
+pub const KNOWN_PREFIXES: [&str; 10] = [
     "app:", "win:", "set:", "file:", "clip:", "snip:", "act:", "tool:", "cmd:", "sem:",
 ];
 
@@ -171,6 +171,17 @@ fn record_at(path: &Path, key: &str, now_ms: u64) -> Result<(), String> {
 #[tauri::command(async)]
 pub fn record_launch(app: AppHandle, key: String) -> Result<(), String> {
     record_at(&usage_path(&app)?, &key, now_ms())
+}
+
+/// The same write, for callers inside Rust.
+///
+/// SN-10's trigger path fires with no overlay and no frontend, so it cannot
+/// reach `record_launch`, which is a command. Without this a snippet expanded
+/// by typing its trigger would accrue no launch history at all and would sink
+/// below one expanded from the overlay — the opposite of what SI-17 says
+/// snippets do.
+pub fn record_for(app: &AppHandle, key: &str) -> Result<(), String> {
+    record_at(&usage_path(app)?, key, now_ms())
 }
 
 #[cfg(test)]

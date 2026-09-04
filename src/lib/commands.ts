@@ -315,9 +315,61 @@ export const setHotkey = (hotkey: string) => invoke<void>("set_hotkey", { hotkey
  */
 export const getHotkeyStatus = () => invoke<boolean>("get_hotkey_status");
 
+/**
+ * The slot names of the shortcuts that are not the launcher's (KB-1).
+ *
+ * `launcher` is here so ST-2's conflict message can name it; it is not a slot
+ * `setNamedHotkey` accepts, because `set_hotkey` owns that registration and its
+ * restore-on-failure path is the one thing standing between a lost race and an
+ * app with no way in. `SLOT_LAUNCHER` and `SLOT_AUDIO_CYCLE` in `lib.rs` are
+ * the other half of these literals, pinned by `slot_names_match_the_frontend`.
+ */
+export const HOTKEY_SLOT = {
+  launcher: "launcher",
+  clipboard: "clipboard",
+  audioCycle: "audio_cycle",
+} as const;
+
+export type HotkeySlot = (typeof HOTKEY_SLOT)[keyof typeof HOTKEY_SLOT];
+
+/**
+ * Rebinds one of KB-1's non-launcher shortcuts, live.
+ *
+ * Rejects, without writing anything, when the combo is malformed, already owned
+ * by another Flux shortcut (ST-2, and the message names which), or refused by
+ * Windows. An empty string unbinds the slot — KB-1's "unbound" state — rather
+ * than registering something the user will never press.
+ */
+export const setNamedHotkey = (slot: HotkeySlot, hotkey: string) =>
+  invoke<void>("set_named_hotkey", { slot, hotkey });
+
+/**
+ * Which named slots own a live registration right now (KB-3, ST-3).
+ *
+ * A slot absent from the list is unbound, which Settings shows inline with the
+ * KB-1 fallback beside it; a shortcut is never left looking bound when it is
+ * not.
+ */
+export const namedHotkeyStatus = () => invoke<string[]>("named_hotkey_status");
+
 // Apps and files -----------------------------------------------------------
 
-export const indexApps = () => invoke<AppEntry[]>("index_apps");
+/**
+ * PA-33: stamps a search command with the epoch it belongs to.
+ *
+ * Omits the argument object entirely when there is no generation, rather than
+ * sending `{ generation: undefined }`. Both deserialise to `None` in Rust, but
+ * only the first leaves the call identical to what it was before PA-33 — which
+ * is what makes adding the stamp additive for every existing caller and every
+ * existing test.
+ */
+const searchInvoke = <T>(cmd: string, generation?: number, args?: Record<string, unknown>) =>
+  generation === undefined && args === undefined
+    ? invoke<T>(cmd)
+    : invoke<T>(cmd, { ...args, generation });
+
+export const indexApps = (generation?: number) =>
+  searchInvoke<AppEntry[]>("index_apps", generation);
 
 export const launchApp = (path: string) => invoke<void>("launch_app", { path });
 
@@ -331,7 +383,8 @@ export const runProgram = (path: string, args: string[]) =>
 
 export const openPath = (path: string) => invoke<void>("open_path", { path });
 
-export const getRecentFiles = () => invoke<RecentFile[]>("get_recent_files");
+export const getRecentFiles = (generation?: number) =>
+  searchInvoke<RecentFile[]>("get_recent_files", generation);
 
 // Settings & Control Panel -------------------------------------------------
 
@@ -399,7 +452,8 @@ export const isSettingLaunchError = (e: unknown): e is SettingLaunchError =>
 /** The catalogue, gated to this machine and minus anything this session has
  *  retired (SI-43). The first call probes the OS build, the hardware and
  *  System32, so it is not free. */
-export const getSettingsIndex = () => invoke<SettingEntry[]>("get_settings_index");
+export const getSettingsIndex = (generation?: number) =>
+  searchInvoke<SettingEntry[]>("get_settings_index", generation);
 
 /** Opens one catalogue entry by id (SI-44). Rejects with a
  *  `SettingLaunchError`; the command waits up to ~1.5 s for an exit code, so it
@@ -491,8 +545,13 @@ export const toggleMicMute = () => invoke<boolean>("toggle_mic_mute");
  * Answered from the map the store maintains rather than by enumerating, so a
  * keystroke never pays for an `EnumWindows` pass — see `window_store.rs`, whose
  * measurement is why the store holds a map at all.
+ *
+ * `generation` is PA-33's epoch stamp, carried for the fallback path: an empty
+ * store enumerates, and that is the one call worth abandoning when the
+ * keystroke behind it has already been superseded.
  */
-export const listWindows = () => invoke<WindowInfo[]>("list_windows");
+export const listWindows = (generation?: number) =>
+  searchInvoke<WindowInfo[]>("list_windows", generation);
 
 /**
  * The event the window store emits when its list changed (WS-21, SI-6).
@@ -697,8 +756,8 @@ export interface ClipStatus {
 }
 
 /** Pinned first, then most recently used. An empty query lists everything. */
-export const clipboardList = (query?: string, limit?: number) =>
-  invoke<ClipRow[]>("clipboard_list", { query, limit });
+export const clipboardList = (query?: string, limit?: number, generation?: number) =>
+  searchInvoke<ClipRow[]>("clipboard_list", generation, { query, limit });
 
 export const clipboardGet = (id: string) =>
   invoke<ClipContent>("clipboard_get", { id });
@@ -905,6 +964,28 @@ export const copyDiagnostics = (perf: PerfReport) =>
 /** PA-51's "Open log folder". */
 export const openLogFolder = () => invoke<void>("open_log_folder");
 
+/**
+ * PA-51's bundle: the diagnostics written to a file rather than the clipboard.
+ * Resolves with the full path it wrote. **It is written, never sent** (PR-7).
+ *
+ * Called through the same `invoke` as everything else, so a build whose backend
+ * does not carry the command rejects with Tauri's own "not allowed"/"not found"
+ * string — which the Diagnostics page shows verbatim beside the button rather
+ * than pretending the bundle was saved.
+ */
+export const saveDiagnosticsBundle = (perf: PerfReport) =>
+  invoke<string>("save_diagnostics_bundle", { perf });
+
+/**
+ * The one channel Rust announces a completed background action on (AU-5, FR-4).
+ *
+ * `clipboard://notice` is the clipboard half of the same idea. Both carry a
+ * plain string and neither summons the overlay: the point of the audio-cycle
+ * key is that it is instant, so it says what it did and leaves the user where
+ * they were.
+ */
+export const NOTICE_EVENTS = ["flux://notice", "clipboard://notice"] as const;
+
 /** PA-46's live log-level change: "info", "debug", "trace", or any
  *  `EnvFilter` directive. Takes effect without a restart. */
 export const setLogLevel = (level: string) =>
@@ -1010,3 +1091,11 @@ export const snippetsTerminalPreset = () =>
 /** The one-line message §3.4 queues for the next showing, taken once. */
 export const snippetsTakeNotice = () =>
   invoke<string | null>("snippets_take_notice");
+
+/**
+ * FR-1: forget the window the overlay was summoned in front of.
+ *
+ * Called from `hide.ts` on every dismissal, because the record belongs to one
+ * showing and this is where a showing ends.
+ */
+export const clearPriorWindow = () => invoke<void>("clear_prior_window");

@@ -1,5 +1,6 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
+import { clearPriorWindow } from "./commands";
 import { revokePreviews } from "./preview";
 
 /**
@@ -62,6 +63,19 @@ export const hide = () => {
   // nothing waits on it, and a grant living a moment longer than the panel is
   // the thing this call exists to prevent.
   void revokePreviews();
+  // FR-1: the recorded paste target belongs to one showing, and this is where
+  // every showing ends. Leaving it behind would let a later path that reads it
+  // without a showing of its own type into whatever window the user was in the
+  // *last* time the overlay came up.
+  //
+  // Safe against SN-9's expansion, and the ordering is why: `SearchBar`'s
+  // `pick` awaits `run()` — which is `snippets_expand`, which takes the record
+  // and clears it itself — before it calls this.
+  //
+  // Not awaited and never thrown from: a hide is a UI event handler, and a
+  // failed clear is a stale word in an atomic, not a reason to leave the
+  // overlay up.
+  void clearPriorWindow().catch((e) => console.error("flux: could not clear the paste target", e));
   const settled = () => window.dispatchEvent(new Event(HIDE_SETTLED_EVENT));
   getCurrentWindow()
     .hide()

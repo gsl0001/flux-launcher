@@ -110,6 +110,13 @@ pub struct WindowInfo {
     /// which in practice means elevated or protected. Drives the pre-emptive
     /// messaging in WS-8 and WS-38, and the `Elevated` badge 02 renders (SI-34).
     pub restricted: bool,
+    /// Monitor rect (x/y/w/h, physical pixels) the window is nearest to, for
+    /// the strip's per-monitor layout. Added 2026-09-04 for field parity.
+    pub monitor: [i32; 4],
+    /// True when the window rect intersects no attached monitor — the
+    /// wake-scramble case SI-32 badges "Off-screen". Computed backend-side
+    /// from EnumDisplayMonitors (amended 2026-09-04).
+    pub off_screen: bool,
     /// Monotonic ms since Flux started, of the last EVENT_SYSTEM_FOREGROUND
     /// naming this window. 0 for a window never seen focused this session.
     pub last_focused_at: u64,

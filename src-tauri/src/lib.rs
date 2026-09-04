@@ -30,6 +30,7 @@ mod diag;
 mod diagnostics;
 mod netpolicy;
 mod perf;
+mod search_gen;
 
 use std::sync::Mutex;
 
@@ -209,6 +210,40 @@ pub const VIEW_SETTINGS: &str = "settings";
 /// deterministically, not as a race — and anything slow freezes the Windows
 /// message pump, which is the UI and the tray along with it. Emitting an event
 /// and showing a window are both cheap and neither touches that lock.
+/// The view Flux last put on screen, for PA-49 to restore after a rebuild.
+///
+/// Rust deliberately keeps no *authoritative* copy of the current view — the
+/// frontend owns it, and two copies of that state would be one too many (see
+/// `request_view`). This is not that copy: it is a record of the last view Rust
+/// asked for, which is the best Rust can know on its own, kept only so a window
+/// that crashes does not come back on the wrong page.
+///
+/// `set_current_view` lets the frontend correct it, which makes it exact
+/// whenever the frontend bothers; without that call it is still right for every
+/// view change that came from a hotkey or the tray, which is most of them.
+static LAST_VIEW: Mutex<Option<String>> = Mutex::new(None);
+
+fn last_view() -> String {
+    LAST_VIEW
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+        .unwrap_or_else(|| VIEW_OVERLAY.to_string())
+}
+
+fn remember_view(view: &str) {
+    *LAST_VIEW.lock().unwrap_or_else(|e| e.into_inner()) = Some(view.to_string());
+}
+
+/// Lets the frontend keep `LAST_VIEW` exact when it navigates on its own —
+/// clicking through to Settings from inside the overlay, say, which Rust never
+/// sees. Cheap enough to call on every view change, and PA-49's restore is only
+/// as good as the last call to it.
+#[tauri::command]
+fn set_current_view(view: String) {
+    remember_view(&view);
+}
+
 /// The foreground window right now, as a raw HWND — FR-1's one fact.
 ///
 /// Zero when there is none or when this is not Windows, which
@@ -224,13 +259,52 @@ fn prior_foreground_hwnd() -> isize {
     0
 }
 
+/// What `flux:open-view` carries.
+///
+/// A struct rather than the bare view string it used to be, because SN-10 step
+/// 2 needs the showing to say *what it is for*: a trigger whose body has a
+/// `{name}` in it opens the overlay so the user can answer, and an overlay that
+/// opened with no idea which snippet asked would make them find it again by
+/// typing its name — which is the thing they just avoided by typing the
+/// trigger.
+///
+/// `src/lib/openView.ts` reads both this and the bare string, so the two sides
+/// may be updated in either order.
+#[derive(serde::Serialize, Clone)]
+pub struct ViewRequest {
+    pub view: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stage: Option<Stage>,
+}
+
+/// What the showing is for, when it is for something. One field so far.
+#[derive(serde::Serialize, Clone)]
+pub struct Stage {
+    pub snippet: String,
+}
+
 pub(crate) fn request_view<R: tauri::Runtime>(app: &tauri::AppHandle<R>, view: &str) {
+    request_view_staged(app, view, None)
+}
+
+/// `request_view`, with SN-10 step 2's "and it is about this snippet".
+pub(crate) fn request_view_staged<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    view: &str,
+    stage: Option<Stage>,
+) {
+    // PA-49: every request Rust makes is what a rebuilt window is restored to.
+    remember_view(view);
     let Some(window) = app.get_webview_window("main") else {
         return;
     };
+    let payload = ViewRequest {
+        view: view.to_string(),
+        stage,
+    };
     // Emitted even when the window is already up: that showing is exactly the
     // case only the frontend can resolve.
-    if let Err(e) = window.emit_to("main", OPEN_VIEW_EVENT, view) {
+    if let Err(e) = window.emit_to("main", OPEN_VIEW_EVENT, payload) {
         tracing::warn!("flux: open-view emit failed: {e}");
     }
     if !window.is_visible().unwrap_or(false) {
@@ -328,6 +402,151 @@ fn get_hotkey_status(current: State<'_, HotkeyState>) -> bool {
     lock_hotkeys(&current.0).is_some()
 }
 
+// ---------------------------------------------------------------------------
+// The rest of KB-1's registry: every global shortcut that is not the launcher.
+// ---------------------------------------------------------------------------
+
+/// The audio-cycle slot (04, AU-5; 05, KB-1's `Ctrl+Alt+O` row).
+pub const SLOT_AUDIO_CYCLE: &str = "audio_cycle";
+
+/// The clipboard-history slot (04, CL-15; 05, KB-1's `Ctrl+Alt+V` row).
+pub const SLOT_CLIPBOARD: &str = "clipboard";
+
+/// The launcher's own name in Settings' three-row list. It is not held here —
+/// `HotkeyState` owns it — but the name has to exist on both sides so that
+/// ST-2's "two Flux shortcuts may not be identical" can name the other setting.
+pub const SLOT_LAUNCHER: &str = "launcher";
+
+/// The named global shortcuts, beside the launcher's.
+///
+/// A second state rather than a widened `HotkeyState` on purpose. The launcher
+/// is the one shortcut whose loss costs the user the way into the app, so its
+/// registration path stays exactly as it was — parsed before the old one is
+/// released, restored on failure, reported by `get_hotkey_status`. Everything
+/// else is a feature shortcut: losing one costs that feature, and the map keeps
+/// the slot out of the map rather than holding a dead entry.
+///
+/// Keyed by slot rather than by combo, because Settings asks "what is the audio
+/// shortcut" and the handler asks "which slot owns this combo"; a map from slot
+/// answers the first directly and the second by a scan of at most a handful of
+/// entries, inside a lock held for the length of a comparison.
+struct NamedHotkeys(Mutex<std::collections::BTreeMap<String, Shortcut>>);
+
+fn lock_named(
+    state: &Mutex<std::collections::BTreeMap<String, Shortcut>>,
+) -> std::sync::MutexGuard<'_, std::collections::BTreeMap<String, Shortcut>> {
+    // Poison is stepped over for the same reason `lock_hotkeys` steps over it:
+    // refusing the data would leave every feature shortcut dead for the session
+    // with no way to rebind out of it.
+    state.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Which slot, if any, this combo belongs to.
+///
+/// Copied out of the map and the guard dropped before anything is dispatched —
+/// the plugin holds its registry lock across the whole handler call, so see the
+/// rules on `request_view`.
+fn slot_for(state: &NamedHotkeys, shortcut: &Shortcut) -> Option<String> {
+    lock_named(&state.0)
+        .iter()
+        .find(|(_, held)| *held == shortcut)
+        .map(|(slot, _)| slot.clone())
+}
+
+/// Registers `hotkey` for `slot`, live, releasing whatever that slot held.
+///
+/// The same shape as `set_hotkey` and for the same reasons — parse first, so a
+/// malformed string costs nothing; put the old combo back when the new one is
+/// refused, so a rebind that loses the race does not leave the feature with no
+/// key at all — over a map instead of a single value.
+///
+/// An empty `hotkey` unbinds the slot, which is how `ocr_hotkey`'s "unbound"
+/// default in KB-1 is expressed and how a user turns a feature shortcut off
+/// without picking a combo they will never press.
+///
+/// Deliberately not `async`, exactly as `set_hotkey` is not: `RegisterHotKey`
+/// binds the combo to the calling thread's message queue.
+#[tauri::command]
+fn set_named_hotkey(
+    app: AppHandle,
+    named: State<'_, NamedHotkeys>,
+    launcher: State<'_, HotkeyState>,
+    slot: String,
+    hotkey: String,
+) -> Result<(), String> {
+    if slot != SLOT_AUDIO_CYCLE && slot != SLOT_CLIPBOARD {
+        return Err(format!("{slot} is not a shortcut Flux registers"));
+    }
+
+    let shortcuts = app.global_shortcut();
+    let mut held = lock_named(&named.0);
+
+    if hotkey.trim().is_empty() {
+        if let Some(previous) = held.remove(&slot) {
+            if let Err(e) = shortcuts.unregister(previous) {
+                tracing::warn!("flux: failed to release {previous} while unbinding {slot}: {e}");
+            }
+        }
+        return Ok(());
+    }
+
+    let shortcut: Shortcut = hotkey
+        .parse()
+        .map_err(|e| format!("{hotkey} is not a valid shortcut: {e}"))?;
+
+    // ST-2: two Flux shortcuts may not be identical, and the refusal names the
+    // setting that already holds it. Checked against the launcher and against
+    // every other slot before anything is released, so a refused rebind leaves
+    // both shortcuts exactly as they were.
+    if *lock_hotkeys(&launcher.0) == Some(shortcut) {
+        return Err("The launcher shortcut already uses this combination.".into());
+    }
+    if held.iter().any(|(name, combo)| *name != slot && *combo == shortcut) {
+        return Err("Another Flux shortcut already uses this combination.".into());
+    }
+
+    if held.get(&slot) == Some(&shortcut) && shortcuts.is_registered(shortcut) {
+        return Ok(());
+    }
+
+    let previous = held.remove(&slot);
+    if let Some(previous) = previous {
+        if let Err(e) = shortcuts.unregister(previous) {
+            tracing::warn!("flux: failed to release {previous} while rebinding {slot}: {e}");
+        }
+    }
+
+    match shortcuts.register(shortcut) {
+        Ok(()) => {
+            held.insert(slot, shortcut);
+            Ok(())
+        }
+        Err(e) => {
+            if let Some(previous) = previous {
+                match shortcuts.register(previous) {
+                    Ok(()) => {
+                        held.insert(slot, previous);
+                    }
+                    Err(back) => tracing::warn!(
+                        "flux: failed to restore {previous} after a failed rebind of {slot}; it is dead until it is rebound: {back}"
+                    ),
+                }
+            }
+            Err(format!("could not register {hotkey}: {e}"))
+        }
+    }
+}
+
+/// Which named slots currently own a registration (KB-3, ST-3).
+///
+/// A slot missing from this list is unbound — either because the user cleared
+/// it or because another process holds the combination — and Settings says so
+/// inline rather than showing a shortcut that does nothing.
+#[tauri::command]
+fn named_hotkey_status(named: State<'_, NamedHotkeys>) -> Vec<String> {
+    lock_named(&named.0).keys().cloned().collect()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // First, and in this order. `perf::init` stamps the epoch every later
@@ -348,14 +567,21 @@ pub fn run() {
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, shortcut, event| {
-                    // PA-28's timer start, at the first statement of the closure
-                    // as the requirement words it. An atomic store, so the two
-                    // rules on `request_view` — emit and return, never block —
-                    // still hold.
-                    perf::mark_invoke();
                     if event.state() != ShortcutState::Pressed {
                         return;
                     }
+                    // PA-28's timer start: the first statement of the closure's
+                    // *work*, which is here rather than above the guard.
+                    //
+                    // Above the guard it also ran on the key *release*, and a
+                    // release leaves a stamp no showing consumes — so the next
+                    // showing, a tray click minutes later, measured itself
+                    // against a keystroke from another era. `take_invoke` has
+                    // its own staleness floor as belt to this brace.
+                    //
+                    // An atomic store, so the two rules on `request_view` —
+                    // emit and return, never block — still hold.
+                    perf::mark_invoke();
                     let Some(state) = app.try_state::<HotkeyState>() else {
                         return;
                     };
@@ -370,6 +596,36 @@ pub fn run() {
                     // A chord Flux does not hold is ignored rather than assumed
                     // to be the launcher's.
                     if held != Some(*shortcut) {
+                        // KB-1's other rows. Same two rules: the slot is read
+                        // out from under the lock and the work is handed to the
+                        // async runtime, so nothing here holds the plugin's
+                        // registry lock or the message pump.
+                        let Some(named) = app.try_state::<NamedHotkeys>() else {
+                            return;
+                        };
+                        match slot_for(&named, shortcut).as_deref() {
+                            Some(SLOT_AUDIO_CYCLE) => {
+                                // AU-5: the overlay is deliberately *not*
+                                // summoned. The tray tooltip and the
+                                // `flux://notice` event carry the new device
+                                // name, which is the whole point of the key.
+                                let app = app.clone();
+                                tauri::async_runtime::spawn(async move {
+                                    if let Err(e) = audio_devices::cycle_output_device(app).await {
+                                        tracing::warn!("flux: audio cycle hotkey failed: {e}");
+                                    }
+                                });
+                            }
+                            Some(SLOT_CLIPBOARD) => {
+                                // CL-15's key. It shows the overlay, which is
+                                // where clipboard mode lives; entering the mode
+                                // itself belongs to the clipboard-mode work and
+                                // replaces this call rather than adding a
+                                // second registration for the same combo.
+                                request_view(app, VIEW_OVERLAY);
+                            }
+                            _ => {}
+                        }
                         return;
                     }
                     request_view(app, VIEW_OVERLAY);
@@ -440,19 +696,34 @@ pub fn run() {
             expand::snippets_copy,
             expand::snippets_terminal_preset,
             expand::snippets_take_notice,
+            inject::clear_prior_window,
+            #[cfg(debug_assertions)]
+            inject::debug_prior_window,
             settings_index::get_settings_index,
             settings_index::open_setting,
             perf::perf_epoch,
             perf::process_stats,
             diagnostics::copy_diagnostics,
+            diagnostics::save_diagnostics_bundle,
             diagnostics::open_log_folder,
             diagnostics::set_log_level,
             diagnostics::crash_notice,
             diagnostics::acknowledge_crash,
+            search_gen::set_search_generation,
+            search_gen::search_in_flight,
+            set_current_view,
             set_hotkey,
-            get_hotkey_status
+            get_hotkey_status,
+            set_named_hotkey,
+            named_hotkey_status
         ])
         .setup(|app| {
+            // PA-32, and first because that is the requirement: "the app index
+            // starts loading in `setup()` before the window is created, on a
+            // worker". Everything below is cheap; this is the second that
+            // matters, and it runs concurrently with all of it.
+            apps::warm(app.handle().clone());
+
             // The CPU reading is a delta between two refreshes of the same probe,
             // so it has to live for the life of the app rather than per command.
             app.manage(stats::init_state());
@@ -489,9 +760,54 @@ pub fn run() {
                 );
                 combo
             });
-            match app.global_shortcut().register(combo) {
-                Ok(()) => *lock_hotkeys(&app.state::<HotkeyState>().0) = Some(combo),
-                Err(e) => tracing::warn!("flux: failed to register the shortcut {combo}: {e}"),
+            // PA-32: the shortcut is registered **after** the app index is in
+            // memory, or after 1.5 s, whichever comes first.
+            //
+            // Registering earlier is what produced the defect the requirement
+            // names: the hotkey fires, the overlay opens, and the first
+            // keystroke lands in a field that is not yet mounted. Until then the
+            // tray tooltip says `Flux — starting…`, so the wait is visible
+            // rather than mysterious.
+            //
+            // On a worker, not here. Blocking `setup` for up to 1.5 s would push
+            // process start past PA-26's 900 ms target and delay the tray icon
+            // appearing at all — the wait would become the thing it is trying to
+            // avoid. `RegisterHotKey` binds the combo to the calling thread's
+            // message queue, so the registration itself hops back to the main
+            // thread.
+            register_when_warm(app.handle().clone(), combo);
+
+            // KB-1's other registered rows. Managed empty first, for the same
+            // reason `HotkeyState` is: the handler gives up when `try_state`
+            // answers None, and the OS can deliver a combo the instant it is
+            // registered.
+            app.manage(NamedHotkeys(Mutex::new(std::collections::BTreeMap::new())));
+
+            // AU-5's cycle key. An empty setting means the user unbound it, and
+            // a combo another process already holds is left unregistered and
+            // reported by `named_hotkey_status` — never registered silently
+            // dead (KB-2's acceptance).
+            for (slot, wanted) in [
+                (SLOT_CLIPBOARD, cfg.clipboard_hotkey.trim()),
+                (SLOT_AUDIO_CYCLE, cfg.audio_cycle_hotkey.trim()),
+            ] {
+                if wanted.is_empty() {
+                    continue;
+                }
+                match wanted.parse::<Shortcut>() {
+                    Ok(combo) => match app.global_shortcut().register(combo) {
+                        Ok(()) => {
+                            lock_named(&app.state::<NamedHotkeys>().0)
+                                .insert(slot.to_string(), combo);
+                        }
+                        Err(e) => tracing::warn!(
+                            "flux: failed to register the {slot} shortcut {combo}: {e}"
+                        ),
+                    },
+                    Err(e) => tracing::warn!(
+                        "flux: the saved {slot} shortcut {wanted} is not a valid combo ({e}); it is unbound"
+                    ),
+                }
             }
 
             // The desktop layer comes up with the app when it is switched on, and
@@ -543,7 +859,9 @@ pub fn run() {
 
             TrayIconBuilder::with_id(TRAY_ID)
                 .icon(icon)
-                .tooltip("Flux")
+                // PA-32: the wait for the app index is visible rather than
+                // mysterious. `register_when_warm` puts it back to "Flux".
+                .tooltip(TRAY_STARTING)
                 .menu(&menu)
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "open" => request_view(app, VIEW_OVERLAY),
@@ -557,26 +875,35 @@ pub fn run() {
         })
         .build(tauri::generate_context!())
         .expect("error while running flux")
-        // One handler, two jobs: PA-49's webview-crash recovery and the
+        // One handler, three jobs: PA-49's webview-crash recovery, the
+        // shutdown flag that keeps it from firing during a quit, and the
         // clipboard's shutdown flush.
         .run(|app, event| match event {
+            // Quitting destroys every window, and a destroyed window is how
+            // PA-49 recognises a crash — so without this the tray's Quit item
+            // would race the recovery, rebuilding the overlay Flux is in the
+            // middle of closing. `ExitRequested` fires before any window goes.
+            tauri::RunEvent::ExitRequested { .. } => {
+                SHUTTING_DOWN.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+
             // PA-49. WebView2's render process can die independently of the
-            // host, and the main window goes with it. Tauri surfaces that as
-            // the window being destroyed while nothing asked for it — the
-            // overlay is only ever *hidden*, never closed, so a `Destroyed` for
-            // `main` is always a crash rather than a user action.
+            // host, and the window goes with it. Tauri surfaces that as the
+            // window being destroyed while nothing asked for it — Flux's
+            // windows are only ever *hidden*, never closed, so a `Destroyed`
+            // outside a shutdown is always a crash rather than a user action.
             //
             // The renderer's own `ProcessFailed` event would say so more
             // precisely, but reaching it means a COM cast through
-            // `with_webview` into `ICoreWebView2`. That is worth doing and is
-            // not worth blocking this on: the budget and the recovery are the
-            // parts a user feels. The budget is `CrashBudget`, tested
-            // separately; this is only the wiring.
+            // `with_webview` into `ICoreWebView2`. That is recorded as a
+            // follow-up on T12; the budget and the recovery are the parts a
+            // user feels, and they are here. The budget is `CrashBudgets`,
+            // tested separately; this is only the wiring.
             tauri::RunEvent::WindowEvent {
                 ref label,
                 event: tauri::WindowEvent::Destroyed,
                 ..
-            } if label == "main" => recreate_main_window(app),
+            } => recreate_window(app, label),
 
             // The clipboard index is written on a debounce (PA-43), so quitting
             // inside that window used to lose it — including a delete or a pin
@@ -589,30 +916,122 @@ pub fn run() {
         });
 }
 
-/// Rebuilds the overlay after a webview crash, or gives up and stays in the tray
-/// (PA-49).
+/// PA-32's deadline: how long startup will wait for the app index before
+/// registering the hotkey anyway.
 ///
-/// Giving up keeps the hotkey registered on purpose: the next attempt is one
-/// keypress away, and a tray-only Flux that still answers Ctrl+Space is a far
-/// better failure than one that has quietly stopped existing.
-fn recreate_main_window(app: &AppHandle) {
-    static BUDGET: Mutex<Option<diagnostics::CrashBudget>> = Mutex::new(None);
+/// A ceiling rather than a target. The scan is measured at roughly 0.9 s on a
+/// normal machine, so it usually finishes first and the hotkey arrives early;
+/// this is what stops a machine with a pathological Start Menu leaving the user
+/// with no hotkey at all.
+const INDEX_WARM_DEADLINE: std::time::Duration = std::time::Duration::from_millis(1500);
+
+/// The tooltip while the index is still building (PA-32).
+const TRAY_STARTING: &str = "Flux — starting…";
+
+/// Waits for the warm index, then registers the global shortcut on the main
+/// thread (PA-32).
+fn register_when_warm(app: AppHandle, combo: Shortcut) {
+    // Cloned before the worker takes it, so the spawn-failure branch below
+    // still has a handle to register with.
+    let inline = app.clone();
+    let spawned = std::thread::Builder::new()
+        .name("flux-hotkey-arm".into())
+        .spawn(move || {
+            wait_then_arm(app, combo);
+        })
+        .is_ok();
+
+    if !spawned {
+        // No worker means nothing would ever register the combo, which would
+        // leave the tray as the only way in. Take the blocking path instead:
+        // a slower start beats a launcher with no hotkey.
+        tracing::warn!("flux: could not start the hotkey worker; registering inline");
+        wait_then_arm(inline, combo);
+    }
+}
+
+/// The body of the hotkey worker, also run inline when no worker could start.
+fn wait_then_arm(app: AppHandle, combo: Shortcut) {
+    let warm = apps::wait_for_warm(INDEX_WARM_DEADLINE);
+    if !warm {
+        tracing::warn!(
+            "flux: the app index is still building after {} ms; registering the shortcut anyway",
+            INDEX_WARM_DEADLINE.as_millis()
+        );
+    }
+    // `RegisterHotKey` binds to the calling thread's message queue, so it has
+    // to happen on the thread that pumps messages.
+    let _ = app.clone().run_on_main_thread(move || {
+        match app.global_shortcut().register(combo) {
+            Ok(()) => {
+                if let Some(state) = app.try_state::<HotkeyState>() {
+                    *lock_hotkeys(&state.0) = Some(combo);
+                }
+                tracing::info!("flux: the shortcut is live");
+            }
+            Err(e) => tracing::warn!("flux: failed to register the shortcut {combo}: {e}"),
+        }
+        // Either way the starting state is over: a hotkey Flux could not take
+        // is a thing Settings fixes, not a thing to keep waiting on.
+        if let Some(tray) = app.tray_by_id(TRAY_ID) {
+            let _ = tray.set_tooltip(Some("Flux"));
+        }
+    });
+}
+
+/// True from `ExitRequested` onwards, so PA-49's recovery does not fight a quit.
+static SHUTTING_DOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Rebuilds a window after a webview crash, or gives up (PA-49).
+///
+/// Giving up on the overlay keeps the hotkey registered on purpose: the next
+/// attempt is one keypress away, and a tray-only Flux that still answers
+/// Ctrl+Space is a far better failure than one that has quietly stopped
+/// existing.
+fn recreate_window(app: &AppHandle, label: &str) {
+    if SHUTTING_DOWN.load(std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
+    // Widget labels are `widget-<card>` (see `widgets::LABEL_PREFIX`). Anything
+    // that is neither the overlay nor a widget is not ours to rebuild.
+    let is_widget = label.starts_with(widgets::LABEL_PREFIX);
+    if label != "main" && !is_widget {
+        return;
+    }
+
+    static BUDGETS: Mutex<Option<diagnostics::CrashBudgets>> = Mutex::new(None);
 
     let now_ms = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0);
+    // Keyed by label, so a widget that keeps dying spends its own budget and
+    // not the launcher's (PA-49).
     let verdict = {
-        let mut budget = BUDGET.lock().unwrap_or_else(|e| e.into_inner());
-        budget.get_or_insert_with(Default::default).record(now_ms)
+        let mut budgets = BUDGETS.lock().unwrap_or_else(|e| e.into_inner());
+        budgets
+            .get_or_insert_with(Default::default)
+            .record(label, now_ms)
     };
 
     if verdict == diagnostics::Recreate::GiveUp {
+        if is_widget {
+            // A widget that will not stay up is a card the user loses, not a
+            // launcher. It is left closed and said once.
+            tracing::error!("flux: the {label} widget keeps crashing; leaving it closed");
+            return;
+        }
         tracing::error!("flux: the overlay window keeps crashing; staying in the tray");
-        if let Some(tray) = app.tray_by_id(TRAY_ID) {
-            let _ = tray.set_tooltip(Some(
-                "Flux — the window keeps crashing; see Settings → Diagnostics",
-            ));
+        announce_crash_giving_up(app);
+        return;
+    }
+
+    if is_widget {
+        tracing::warn!("flux: the {label} widget went away; rebuilding it");
+        // `sync` rebuilds the layer from the config, which reopens exactly the
+        // cards that should be up. Idempotent for the ones that never went.
+        if let Err(e) = widgets::sync(app) {
+            tracing::error!("flux: could not rebuild the {label} widget: {e}");
         }
         return;
     }
@@ -623,12 +1042,42 @@ fn recreate_main_window(app: &AppHandle) {
         tracing::error!("flux: no window config to rebuild from");
         return;
     };
-    if let Err(e) = tauri::WebviewWindowBuilder::from_config(app, &config)
+    match tauri::WebviewWindowBuilder::from_config(app, &config)
         .expect("the window config that built this app should build again")
         .build()
     {
-        tracing::error!("flux: could not rebuild the overlay window: {e}");
+        // PA-49: "recreates the main window, preserving the current view".
+        //
+        // The rebuilt window mounts fresh and would otherwise land on the
+        // overlay whatever the user had open. `request_view` is not used here
+        // because it would also *show* the window: a crash while the overlay was
+        // hidden must stay hidden, or the user gets a full-screen launcher they
+        // did not ask for. So the view is announced and the window left as it
+        // is.
+        Ok(window) => {
+            let view = last_view();
+            if let Err(e) = window.emit_to("main", OPEN_VIEW_EVENT, view.as_str()) {
+                tracing::warn!("flux: could not restore the view after a rebuild: {e}");
+            }
+        }
+        Err(e) => tracing::error!("flux: could not rebuild the overlay window: {e}"),
     }
+}
+
+/// PA-49's "shows a tray balloon", as far as this build can go.
+///
+/// Neither Tauri 2.11's `TrayIcon` nor the `tray-icon` crate under it exposes a
+/// balloon, and `Shell_NotifyIconW` needs the `NOTIFYICONDATA` those keep
+/// private — the deviation AU-5 already recorded, re-checked for this
+/// requirement and written up under PA-49 in the spec. So the message goes to
+/// the two surfaces that do exist: the tray tooltip, which is durable, and
+/// `flux://notice`, which is the transient half AU-5 established.
+fn announce_crash_giving_up(app: &AppHandle) {
+    const MESSAGE: &str = "Flux's window keeps crashing — see Settings → Diagnostics";
+    if let Some(tray) = app.tray_by_id(TRAY_ID) {
+        let _ = tray.set_tooltip(Some(MESSAGE));
+    }
+    let _ = app.emit("flux://notice", MESSAGE);
 }
 
 #[cfg(test)]
@@ -656,5 +1105,68 @@ mod tests {
         assert_eq!(OPEN_VIEW_EVENT, "flux:open-view");
         assert_eq!(VIEW_OVERLAY, "overlay");
         assert_eq!(VIEW_SETTINGS, "settings");
+    }
+
+    /// KB-1's audio row: the default in the config is the combination the
+    /// registry table names, and it parses. A default that did not parse would
+    /// leave the shortcut silently unbound on every fresh install.
+    #[test]
+    fn the_audio_cycle_default_is_the_registry_row() {
+        let cfg = config::FluxConfig::default();
+        assert_eq!(cfg.audio_cycle_hotkey, "Ctrl+Alt+O");
+        assert_eq!(chord(&cfg.audio_cycle_hotkey), chord("Ctrl+Alt+O"));
+    }
+
+    /// KB-1 forbids `Win` in any row, default or fallback, and forbids two rows
+    /// sharing a combination (WS-31, PA-37). The three shortcuts this build
+    /// actually registers are checked here rather than in a document.
+    #[test]
+    fn no_registered_default_shares_a_combo_or_uses_win() {
+        let cfg = config::FluxConfig::default();
+        let combos = [
+            cfg.hotkey.clone(),
+            cfg.clipboard_hotkey.clone(),
+            cfg.audio_cycle_hotkey.clone(),
+        ];
+        for combo in &combos {
+            assert!(
+                !combo.to_ascii_lowercase().contains("super")
+                    && !combo.to_ascii_lowercase().contains("win"),
+                "{combo} binds the Windows key, which WS-31 and PA-37 both forbid"
+            );
+        }
+        let parsed: Vec<Shortcut> = combos.iter().map(|c| chord(c)).collect();
+        for (i, a) in parsed.iter().enumerate() {
+            for b in parsed.iter().skip(i + 1) {
+                assert_ne!(a, b, "two registered shortcuts share a combination");
+            }
+        }
+        assert!(!fallback().to_string().to_ascii_lowercase().contains("super"));
+    }
+
+    /// The slot name crosses the bridge into `commands.ts`; a rename on one
+    /// side alone would make every rebind fail with "is not a shortcut Flux
+    /// registers", which reads as a broken control rather than as a typo.
+    #[test]
+    fn slot_names_match_the_frontend() {
+        assert_eq!(SLOT_AUDIO_CYCLE, "audio_cycle");
+        assert_eq!(SLOT_CLIPBOARD, "clipboard");
+        assert_eq!(SLOT_LAUNCHER, "launcher");
+    }
+
+    /// `slot_for` is what the plugin handler routes on, and it runs under the
+    /// plugin's own registry lock — so it is a lookup, and this pins that it
+    /// answers by combination rather than by insertion order.
+    #[test]
+    fn slot_for_finds_the_slot_that_owns_a_combo() {
+        let mut map = std::collections::BTreeMap::new();
+        map.insert(SLOT_AUDIO_CYCLE.to_string(), chord("Ctrl+Alt+O"));
+        let state = NamedHotkeys(Mutex::new(map));
+
+        assert_eq!(
+            slot_for(&state, &chord("Ctrl+Alt+O")).as_deref(),
+            Some(SLOT_AUDIO_CYCLE)
+        );
+        assert_eq!(slot_for(&state, &chord("Ctrl+Space")), None);
     }
 }

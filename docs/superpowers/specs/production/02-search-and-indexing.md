@@ -208,6 +208,14 @@ Rationale for inheriting rather than zero: a user's launch history *is* their wi
 **SI-16.** A snippet is matched against **both** its name and its trigger (section 04's `trigger` field), at full weight on each, taking the better of the two — the same `max`-of-fields shape as SI-23, and for the same reason. A trigger typed in full is an exact match for the purposes of the single-result collapse in SI-70, so typing `;sig` yields exactly one row.
 *Acceptance:* a snippet named `Work signature` with trigger `;sig` is returned as the sole result for `;sig` and ranked normally for `signature`.
 
+*Implementation note (2026-09-04, accepted deviation):* a full trigger match reaches
+SI-70's collapse through a row-declared `exact?: string[]` on `ResultRowSpec`,
+which the snippet source fills with the trigger. Only the collapse reads it: it
+is not a search field — `searchText` already carries the trigger at full weight
+— so declaring a string there cannot make a row score better, only let an exact
+hit on it stand alone. Two rows claiming the same string is still an ambiguity
+and still does not collapse.
+
 **SI-17.** *Source.* The snippet store owned by section 04 (`snippets.json`, §3.1 of that section) — not `flux.config.json`. Snippets **do** join the general pool, where clipboard entries do not: there are tens of them, they are named artefacts the user created, and they carry launch history (SN-9).
 *Identity.* `snip:<id>`, stable across renames (same rule as `CustomCommand.id` in `src/lib/customCommands.ts`).
 *Row.* Title = the snippet's name. Subtitle = the first line of its expansion, capped at 90 chars, plus its trigger in monospace when it has one (`;sig`). Icon = a snippet glyph.
@@ -218,6 +226,12 @@ Rationale for inheriting rather than zero: a user's launch history *is* their wi
 ---
 
 #### ACTION
+
+*Implementation note (2026-09-04, accepted deviation):* `Shift+Enter` — "edit in Flux
+Settings" — is absent rather than stubbed, because the Settings snippet editor
+is T11's and an alternate verb that does nothing is worse than none. The trigger
+is shown in the row's subtitle after the body preview rather than in a monospace
+badge; that is presentation T11 owns, and the data is in the row either way.
 
 **SI-18.** *Source.* A generated list, not a static one: system actions that carry a *parameter* enumerated at query time from live state. v1 populates it from three providers, all of which already exist or are owned by section 04 (audio endpoints, AU-1 and AU-4; quick toggles, QT-1):
 *Acceptance:* with two audio output devices present, query `audio` returns one action row per device keyed on the device GUID, and renaming a device preserves its usage history.
@@ -318,7 +332,7 @@ The collapse is a **source-level** step, not a pool-level one: it compares a win
 
 **SI-33.** Windows on another **virtual desktop** are included and switched to with no special handling: `SetForegroundWindow` switches desktops on its own, and the report's traps table is unambiguous that the *undocumented* interfaces break two to three times a year.
 
-*Superseded in part by WS-11* (owner: section 03), amended 2026-09-04. This requirement originally said "no `IVirtualDesktop*` call" at all, which conflicts with WS-11's read-only use of the three **documented** `IVirtualDesktopManager` methods — `IsWindowOnCurrentVirtualDesktop` and `GetWindowDesktopId` are what produce the badge WS-12 requires and the demotion this section asks for, and neither is in the undocumented family the report warns about. `MoveWindowToDesktop` remains unused. See RECONCILIATION.md §1, row 40.
+*Superseded in part by WS-11* (owner: section 03), amended 2026-09-04. This requirement originally said "no `IVirtualDesktop*` call" at all, which conflicts with WS-11's read-only use of the three **documented** `IVirtualDesktopManager` methods — `IsWindowOnCurrentVirtualDesktop` and `GetWindowDesktopId` are what produce the badge WS-12 requires and the demotion this section asks for, and neither is in the undocumented family the report warns about. `MoveWindowToDesktop` remains unused. See RECONCILIATION.md §1, row 42.
 *Acceptance:* a dependency-graph test asserts no `IVirtualDesktop`-family symbol outside `IVirtualDesktopManager`'s three documented methods is referenced anywhere in the tree — in particular nothing from `IVirtualDesktopManagerInternal`.
 
 **SI-34.** Windows belonging to **elevated** processes appear when they survive the existing filter (their title is readable even when `OpenProcess` fails) but are dropped today because `exe_path` returns `None` and `active_windows` `continue`s. That is changed: a window whose exe cannot be read is kept, with `exe: ""`, `app_key: None`, `restricted: true` (section 03's `WindowInfo`, WS-10) and a subtitle of `Elevated`.

@@ -34,9 +34,15 @@ use tauri::{AppHandle, Manager};
 pub const MIN_TRIGGER_LEN: usize = 2;
 pub const MAX_TRIGGER_LEN: usize = 32;
 
-/// §3.4: past this the editor paginates. Enforced here as a store ceiling too,
-/// so a runaway importer cannot grow the file without bound.
-pub const MAX_SNIPPETS: usize = 2_000;
+/// PA-40's ceiling on the snippet store, in bytes of serialised JSON.
+///
+/// A byte cap rather than a count: PA-40 bounds the *file*, and section 04
+/// §3.4's 2,000 is where the editor starts paginating, which is a rendering
+/// decision and not a limit on what the user may keep. Two thousand one-line
+/// snippets are a few hundred kilobytes and nowhere near this; a hundred
+/// snippets each holding a pasted document are over it, and those are the ones
+/// worth refusing.
+pub const MAX_STORE_BYTES: usize = 5 * 1024 * 1024;
 
 const SNIPPETS_FILE: &str = "snippets.json";
 
@@ -715,12 +721,56 @@ pub fn import_any(text: &str, now: u64) -> Result<(Vec<Snippet>, ImportReport), 
 // The store
 // ---------------------------------------------------------------------------
 
-fn snippets_path(app: &AppHandle) -> Result<PathBuf, String> {
+/// `%LocalAppData%` + `Flux/store/snippets.json` — PA-40 and section 01 §6.2,
+/// the same directory `clipboard.rs` writes its store into.
+///
+/// Local rather than roaming: a snippet store follows the machine, and a
+/// roaming profile would drag it onto every domain-joined desktop the user
+/// signs in to, which is not where they put it.
+pub fn snippets_path(app: &AppHandle) -> Result<PathBuf, String> {
+    let local = app
+        .path()
+        .local_data_dir()
+        .map_err(|e| format!("no local app data dir: {e}"))?;
+    Ok(local.join("Flux").join("store").join(SNIPPETS_FILE))
+}
+
+/// Where builds before PA-40 landed wrote it.
+fn legacy_snippets_path(app: &AppHandle) -> Result<PathBuf, String> {
     let dir = app
         .path()
         .app_data_dir()
         .map_err(|e| format!("no app data dir: {e}"))?;
     Ok(dir.join(SNIPPETS_FILE))
+}
+
+/// The one-shot move from the roaming path to PA-40's.
+///
+/// Read the old, write the new, then rename the old aside, in that order, so a
+/// crash at any point leaves a readable file at one of the two paths and never
+/// at neither. The rename rather than a delete is what makes the step
+/// one-shot: what is left behind is no longer a `snippets.json`, so the next
+/// start finds nothing to move, and the user's snippets are still on disk if
+/// the write turns out to have been wrong.
+///
+/// Every failure is silent and non-fatal. A machine where this cannot run is a
+/// machine that starts with an empty snippet set, which is recoverable; one
+/// that refuses to start is not.
+pub fn migrate_from_roaming(from: &Path, to: &Path) -> bool {
+    if to.exists() || !from.exists() {
+        return false;
+    }
+    let Ok(bytes) = std::fs::read(from) else {
+        return false;
+    };
+    if let Some(parent) = to.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if crate::config::write_atomic(to, &bytes).is_err() {
+        return false;
+    }
+    let _ = std::fs::rename(from, from.with_extension("json.migrated"));
+    true
 }
 
 /// Reads the file. A missing one is an empty set.
@@ -743,7 +793,10 @@ pub fn load(path: &Path) -> (SnippetFile, Option<String>) {
     let text = String::from_utf8_lossy(&bytes);
     let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
     match serde_json::from_str::<SnippetFile>(text) {
-        Ok(file) => (sanitize(file), None),
+        Ok(file) => match sanitize(file) {
+            (file, 0) => (file, None),
+            (file, cleared) => (file, Some(cleared_trigger_message(cleared))),
+        },
         Err(e) => {
             let backup = path.with_extension("json.bak");
             let _ = std::fs::write(&backup, &bytes);
@@ -762,22 +815,85 @@ pub fn load(path: &Path) -> (SnippetFile, Option<String>) {
 /// Drops what cannot be honoured rather than failing the load, the rule the
 /// config file already follows: a file from a newer build loses a snippet
 /// instead of losing all of them.
-fn sanitize(mut file: SnippetFile) -> SnippetFile {
+fn sanitize(mut file: SnippetFile) -> (SnippetFile, usize) {
     file.version = SCHEMA_VERSION;
     file.snippets.retain(|s| !s.id.is_empty());
+    let mut cleared = 0;
     for s in &mut file.snippets {
-        if validate_trigger(&s.trigger).is_err() {
+        // An empty trigger is the ordinary overlay-only snippet (SN-2), not
+        // something that was cleared, so it is not counted as one.
+        if !s.trigger.is_empty() && validate_trigger(&s.trigger).is_err() {
             s.trigger.clear();
+            cleared += 1;
         }
     }
-    file.snippets.truncate(MAX_SNIPPETS);
-    file
+    (file, cleared)
 }
 
-pub fn save(path: &Path, file: &SnippetFile) -> Result<(), String> {
+/// What §3.4 owes the user when `sanitize` silently disarms a snippet.
+///
+/// A trigger that no longer validates is dropped rather than kept, because a
+/// stored trigger Flux will not honour is worse than none: the user types it,
+/// nothing happens, and there is nothing on screen that says why. Clearing it
+/// makes the snippet overlay-only, which is a state the editor shows, but only
+/// once they go and look. So the strip says it happened.
+fn cleared_trigger_message(cleared: usize) -> String {
+    if cleared == 1 {
+        "One snippet's shortcut was not valid, so it was cleared; the snippet is still in the list.".into()
+    } else {
+        format!("{cleared} snippets had shortcuts that were not valid, so they were cleared; the snippets are still in the list.")
+    }
+}
+
+/// Why a save did not happen. Typed rather than a string because PA-40's
+/// ceiling is a decision a caller may want to act on — the editor can offer to
+/// delete something — and a formatted sentence is not something to match on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SaveError {
+    /// PA-40: the serialised store would be over `MAX_STORE_BYTES`.
+    TooLarge { bytes: usize, cap: usize },
+    /// Serialising or writing failed.
+    Io(String),
+}
+
+impl std::fmt::Display for SaveError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            SaveError::TooLarge { bytes, cap } => write!(
+                f,
+                "Your snippets come to {:.1} MB, over Flux's {} MB limit; nothing was saved. Delete or shorten a snippet and try again.",
+                *bytes as f64 / (1024.0 * 1024.0),
+                cap / (1024 * 1024)
+            ),
+            SaveError::Io(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+impl From<SaveError> for String {
+    fn from(e: SaveError) -> String {
+        e.to_string()
+    }
+}
+
+/// PA-40's ceiling, enforced where it can still be refused: the size is
+/// measured on the bytes that would be written, before anything is written, so
+/// a store that is already over the limit is left exactly as it was rather
+/// than truncated to fit.
+pub fn save(path: &Path, file: &SnippetFile) -> Result<(), SaveError> {
     let bytes = serde_json::to_vec_pretty(file)
-        .map_err(|e| format!("could not serialise the snippets: {e}"))?;
-    crate::config::write_atomic(path, &bytes)
+        .map_err(|e| SaveError::Io(format!("could not serialise the snippets: {e}")))?;
+    if bytes.len() > MAX_STORE_BYTES {
+        return Err(SaveError::TooLarge {
+            bytes: bytes.len(),
+            cap: MAX_STORE_BYTES,
+        });
+    }
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| SaveError::Io(format!("could not create {parent:?}: {e}")))?;
+    }
+    crate::config::write_atomic(path, &bytes).map_err(SaveError::Io)
 }
 
 /// The in-memory copy every reader uses. Loaded once at startup; the file is
@@ -789,7 +905,16 @@ static PENDING_STRIP: Mutex<Option<String>> = Mutex::new(None);
 fn with_store<T>(app: &AppHandle, f: impl FnOnce(&mut SnippetFile) -> T) -> Result<T, String> {
     let mut guard = STORE.lock().unwrap_or_else(|e| e.into_inner());
     if guard.is_none() {
-        let (file, warning) = load(&snippets_path(app)?);
+        let path = snippets_path(app)?;
+        // PA-40's one-shot move, attempted before the first read and never
+        // again: `migrate_from_roaming` returns immediately once the new path
+        // exists, which it does from the first save onwards.
+        if let Ok(legacy) = legacy_snippets_path(app) {
+            if migrate_from_roaming(&legacy, &path) {
+                tracing::info!("flux: moved snippets.json to {path:?} (PA-40)");
+            }
+        }
+        let (file, warning) = load(&path);
         if let Some(w) = warning {
             *PENDING_STRIP.lock().unwrap_or_else(|e| e.into_inner()) = Some(w);
         }
@@ -860,12 +985,10 @@ pub fn snippets_upsert(app: AppHandle, snippet: Snippet) -> Result<Snippet, Stri
                 snippet.last_used_ms = existing.last_used_ms.max(snippet.last_used_ms);
                 *existing = snippet.clone();
             }
-            None => {
-                if f.snippets.len() >= MAX_SNIPPETS {
-                    return Err(format!("Flux holds at most {MAX_SNIPPETS} snippets."));
-                }
-                f.snippets.push(snippet.clone());
-            }
+            // No count ceiling: PA-40 bounds the store in bytes, and `save` is
+            // where that is refused. A cap here would have turned an oversized
+            // store into a silently short one.
+            None => f.snippets.push(snippet.clone()),
         }
         Ok(snippet)
     })??;
@@ -917,11 +1040,7 @@ pub fn snippets_import(app: AppHandle, text: String) -> Result<ImportReport, Str
                         existing.name = s.name;
                     }
                 }
-                None if f.snippets.len() < MAX_SNIPPETS => f.snippets.push(s),
-                None => {
-                    report.imported = report.imported.saturating_sub(1);
-                    report.skipped += 1;
-                }
+                None => f.snippets.push(s),
             }
         }
     })?;
@@ -933,11 +1052,21 @@ pub fn snippets_import(app: AppHandle, text: String) -> Result<ImportReport, Str
 fn persist(app: &AppHandle) -> Result<(), String> {
     let path = snippets_path(app)?;
     let file = with_store(app, |f| f.clone())?;
-    save(&path, &file)
+    save(&path, &file).map_err(String::from)
 }
 
 /// SN-10 step 6, and SI-17's "snippets carry launch history": a fired snippet
-/// bumps its counters here and records a `snip:` launch through `usage.rs`.
+/// bumps its counters here **and** records a `snip:<id>` launch through
+/// `usage.rs`, which is the history SI-16's ranking actually reads.
+///
+/// Two records rather than one because they answer different questions. The
+/// counters on the snippet are what the editor shows — how often this snippet
+/// is used, for the whole life of the store — and the `usage.rs` entry is
+/// frecency, which decays and is pruned. Neither can be derived from the other.
+///
+/// The key is `snip:<id>` and SI-3 already reserves the prefix; it is the same
+/// string `sources/snippets.ts` builds with `keyFor("snippet", id)`, so a
+/// trigger expansion and an overlay launch land on the same row's history.
 pub fn record_use(app: &AppHandle, id: &str) {
     let _ = with_store(app, |f| {
         if let Some(s) = f.snippets.iter_mut().find(|s| s.id == id) {
@@ -946,6 +1075,17 @@ pub fn record_use(app: &AppHandle, id: &str) {
         }
     });
     let _ = persist(app);
+    // Best-effort, like every other launch record: a snippet that expanded is
+    // not undone by a history file that would not open.
+    if let Err(e) = crate::usage::record_for(app, &usage_key(id)) {
+        tracing::warn!("flux: could not record a snippet launch: {e}");
+    }
+}
+
+/// SI-3's `snip:` prefix. Kept here so both halves of the record agree, and so
+/// the test below is what pins it to the frontend's `keyFor("snippet", id)`.
+pub fn usage_key(id: &str) -> String {
+    format!("snip:{id}")
 }
 
 #[cfg(test)]
@@ -1238,14 +1378,150 @@ matches:
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A fresh directory per test, so they can run in parallel without
+    /// fighting over the same file — the shape `config.rs`'s tests use.
+    fn temp_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("flux-snip-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// SI-3's prefix, pinned from both sides: `usage.rs` will not accept a
+    /// namespace that is not in its list, and the frontend builds the same
+    /// string with `keyFor("snippet", id)`.
+    #[test]
+    fn a_snippet_launch_is_recorded_under_the_snip_namespace() {
+        assert_eq!(usage_key("sn-1"), "snip:sn-1");
+        let prefix = usage_key("x").split_once(':').unwrap().0.to_string() + ":";
+        assert!(
+            crate::usage::KNOWN_PREFIXES.contains(&prefix.as_str()),
+            "usage.rs would rewrite {prefix} as an app key"
+        );
+    }
+
+    // --- PA-40 -------------------------------------------------------------
+
+    #[test]
+    fn the_roaming_store_is_moved_once_and_left_behind() {
+        let dir = temp_dir("migrate");
+        let old = dir.join("roaming").join(SNIPPETS_FILE);
+        let new = dir.join("local").join("Flux").join("store").join(SNIPPETS_FILE);
+        std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+
+        let mut file = SnippetFile::default();
+        file.snippets.push(snip("a", ";sig"));
+        std::fs::write(&old, serde_json::to_vec_pretty(&file).unwrap()).unwrap();
+
+        assert!(migrate_from_roaming(&old, &new));
+        // The snippets are at the new path, byte for byte.
+        assert_eq!(load(&new).0.snippets.len(), 1);
+        // The old file is still on disk, under a name nothing loads.
+        assert!(!old.exists());
+        assert!(old.with_extension("json.migrated").exists());
+
+        // One-shot: a second run finds the new path present and does nothing,
+        // even if something recreates the old one.
+        std::fs::write(&old, b"{}").unwrap();
+        assert!(!migrate_from_roaming(&old, &new));
+        assert_eq!(load(&new).0.snippets.len(), 1);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn nothing_to_migrate_is_not_a_migration() {
+        let dir = temp_dir("migrate-none");
+        let old = dir.join("snippets.json");
+        let new = dir.join("store").join("snippets.json");
+        assert!(!migrate_from_roaming(&old, &new));
+        assert!(!new.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// PA-40's ceiling, refused rather than trimmed: an over-size store leaves
+    /// what was on disk exactly as it was.
+    #[test]
+    fn a_store_over_five_megabytes_is_refused_and_the_old_file_survives() {
+        let dir = temp_dir("cap");
+        let path = dir.join("store").join(SNIPPETS_FILE);
+
+        let mut small = SnippetFile::default();
+        small.snippets.push(snip("keep", ";keep"));
+        save(&path, &small).unwrap();
+
+        let mut huge = SnippetFile::default();
+        let mut big = snip("big", ";big");
+        big.body = "x".repeat(MAX_STORE_BYTES + 1);
+        huge.snippets.push(big);
+
+        match save(&path, &huge) {
+            Err(SaveError::TooLarge { bytes, cap }) => {
+                assert!(bytes > cap);
+                assert_eq!(cap, MAX_STORE_BYTES);
+                // The sentence the user sees names both numbers.
+                let said = SaveError::TooLarge { bytes, cap }.to_string();
+                assert!(said.contains("5 MB"), "{said}");
+            }
+            other => panic!("expected TooLarge, got {other:?}"),
+        }
+
+        // Untouched: the refusal happened before the write.
+        assert_eq!(load(&path).0.snippets[0].id, "keep");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Two thousand snippets are not a limit. §3.4's number paginates the
+    /// editor; the store takes them.
+    #[test]
+    fn more_than_two_thousand_snippets_save_fine() {
+        let dir = temp_dir("many");
+        let path = dir.join("store").join(SNIPPETS_FILE);
+        let mut file = SnippetFile::default();
+        for i in 0..2_500 {
+            file.snippets.push(snip(&format!("s{i}"), ""));
+        }
+        save(&path, &file).unwrap();
+        assert_eq!(load(&path).0.snippets.len(), 2_500);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// §3.4 and the deviation note on `sanitize`: a cleared trigger is a thing
+    /// that happened to the user's data, so it reaches the strip.
+    #[test]
+    fn a_cleared_trigger_raises_a_strip_on_load() {
+        let dir = temp_dir("cleared-strip");
+        let path = dir.join("store").join(SNIPPETS_FILE);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(
+            &path,
+            br#"{"version":1,"snippets":[
+                 {"id":"a","trigger":"x","name":"n","body":"b"},
+                 {"id":"b","trigger":"","name":"m","body":"c"}]}"#,
+        )
+        .unwrap();
+
+        let (file, warning) = load(&path);
+        assert_eq!(file.snippets.len(), 2);
+        let warning = warning.expect("a cleared trigger must be reported");
+        assert!(warning.contains("One snippet"), "{warning}");
+        // The empty trigger on the second snippet is the ordinary
+        // overlay-only case and is not counted as a clearing.
+        assert!(!warning.contains('2'), "{warning}");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn a_hand_edited_illegal_trigger_is_dropped_rather_than_failing_the_load() {
         let file: SnippetFile = serde_json::from_str(
             r#"{"version":1,"snippets":[{"id":"a","trigger":"x","name":"n","body":"b"}]}"#,
         )
         .unwrap();
-        let cleaned = sanitize(file);
+        let (cleaned, dropped) = sanitize(file);
         assert_eq!(cleaned.snippets[0].trigger, "");
+        // And it is *counted*, which is what the strip is raised from.
+        assert_eq!(dropped, 1);
         // `#[serde(default)]` on the two flags is what the spec's model asks
         // for, and a file written before they existed must load with them on.
         assert!(cleaned.snippets[0].word_boundary);

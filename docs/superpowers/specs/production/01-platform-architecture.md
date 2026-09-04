@@ -534,6 +534,14 @@ requirement.
 `src-tauri/` and fails the build on a hit that is not accompanied by an approved
 `// av-exempt:` justification comment.
 
+*Implementation note (2026-09-04, accepted deviation):* Flux installs **two** low-level
+hooks under this requirement, not one. The keyboard hook (`WH_KEYBOARD_LL`) is
+section 04's SN-5; the second is a click-only `WH_MOUSE_LL` whose procedure sets
+a single atomic and calls `CallNextHookEx`, which is SN-6's mouse reset. It
+reads no coordinates, no window, and no button beyond "a button went down", and
+it is installed and removed with the keyboard hook by the same SN-8 gate. Both
+carry the `av-exempt:` marker the CI step greps for.
+
 ### 2.6 Auto-update
 
 **Decision: the Tauri updater plugin** (`tauri-plugin-updater`), with the
@@ -1085,6 +1093,18 @@ per-caller filtering is worthless if the raw file can simply be opened.
 fails with access denied; the MSI sets this ACL at install and a test asserts it
 after a clean install.
 
+*Implementation note (2026-09-04):* the snippet store moves to
+`store\snippets.json` above from the roaming `%AppData%\com.flux.launcher\`
+path earlier builds wrote, by the same shape PA-42 uses for the icon cache: read
+the old, write the new, rename the old aside, in that order, so a crash leaves a
+readable file at one of the two paths and never at neither. It is attempted
+once, before the first read, and is a no-op from the first save onwards. Every
+failure is silent and non-fatal. The 5 MB cap in the table is enforced in bytes
+on the serialised JSON before it is written, and an oversized store is
+**refused** with a typed error rather than trimmed, leaving what is on disk
+exactly as it was. Section 04 §3.4's 2,000 is editor pagination and is not a
+store ceiling.
+
 **PA-42.** Moving the icon cache from `%AppData%` to `%LocalAppData%` is done
 once, on first run of the new version, by copy-then-delete, and a failure is
 non-fatal (the cache refills itself — `README.md` already says deleting it is
@@ -1095,8 +1115,7 @@ read-only, first run still starts and logs.
 
 ### 6.3 Encryption at rest
 
-**PA-43.** The clipboard store and the snippets store are encrypted at rest with
-DPAPI, user scope.
+**PA-43.** The clipboard store is encrypted at rest with DPAPI, user scope.
 - `CryptProtectData` / `CryptUnprotectData` with `CRYPTPROTECT_UI_FORBIDDEN` and
   a fixed application entropy blob (32 bytes, compiled in — it is not a secret,
   it prevents another app on the same account from trivially unprotecting the
@@ -1125,6 +1144,21 @@ DPAPI, user scope.
 - There is no password, no master key, and no "unlock" step. DPAPI user scope
   ties the data to the Windows account, which is the same trust boundary the user
   already accepted by logging in.
+- **The snippets store is exempt, decided 2026-09-04.** This requirement named it
+  alongside the clipboard, and section 04 §3.1 requires the same file to be
+  hand-editable, diffable and exportable — a sealed blob is none of those, and
+  SN-4's export exists precisely so the user can take their snippets elsewhere.
+  The two stores also have different threat models. The clipboard is a passive
+  recording of everything the user copied, including things they never meant to
+  keep: passwords pasted from a manager, one-time codes, account numbers. The
+  snippet store holds text the user typed on purpose, into an editor, knowing it
+  would be saved and re-typed into other applications. Sealing it would buy no
+  secrecy the user did not already choose to give up, and would cost the three
+  properties §3.1 asks for by name. So `%LocalAppData%\Flux\store\snippets.json`
+  is plain JSON (PA-40 bounds it to 5 MB and locates it), and Flux's snippet
+  settings carry the note that snippets are **stored in plain text** so the user
+  knows not to keep a password in one. PA-44's opt-out markers and SN-11's
+  password-field gate are unaffected.
 
 *Acceptance:* the store file's first bytes are not the plaintext of a copied
 string (asserted by copying a known sentinel and grepping the file for it);
@@ -1247,6 +1281,27 @@ recreated independently and do not count against the main window's budget.
 *Acceptance:* killing the `msedgewebview2.exe` renderer child while the overlay
 is hidden, then pressing the hotkey, shows a working overlay; doing it four times
 in five minutes leaves the tray menu functional and the balloon shown.
+
+> **Implementation note — v1 does not fire a balloon, for AU-5's reason.**
+> Giving up announces itself two ways instead: it writes
+> `Flux — the window keeps crashing; see Settings → Diagnostics` into the **tray
+> icon's tooltip**, and emits a **`flux://notice`** event carrying the same text,
+> which is the channel AU-5 already established.
+>
+> The blocker is the same one AU-5 recorded, re-checked against Tauri 2.11.5 for
+> this requirement. `TrayIcon` exposes `set_icon`, `set_tooltip`, `set_title`,
+> `set_visible` and `set_icon_as_template`, and nothing that shows a
+> notification. The Win32 route, `Shell_NotifyIconW` with `NIF_INFO`, needs the
+> `hWnd` and `uID` of an existing tray icon; those live in the `tray-icon` crate
+> (0.24.2) behind private fields, and `with_inner_tray_icon` hands back a
+> `&tray_icon::TrayIcon` that does not expose them either. So a balloon would
+> mean a *second* tray icon created and destroyed around each message, which
+> flickers the tray — rejected there, rejected here.
+>
+> `tauri-plugin-notification` would do it, and remains the upgrade path: one
+> plugin, one capability entry, and both AU-5 and PA-49 get real balloons. It is
+> one decision covering two requirements rather than two, which is why it is
+> parked rather than taken piecemeal.
 
 **PA-50. On next launch after a crash, the user is told once.** A crash file
 newer than the last acknowledged one puts a single dismissible line in Settings —

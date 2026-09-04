@@ -74,4 +74,11 @@ com-policy-config = "0.6.0"
 windows_pc = { package = "windows", version = "0.61", features = ["Win32_Media_Audio", "Win32_System_Com"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "registry"] }
+# PA-51's "Save diagnostics bundle (.zip)". Pure Rust, no C dependency, and the
+# bar PA-61 sets for a new dependency is met the way `image` met it: this adds
+# two crates to the tree (`zip` and `typed-path`) and nothing else, because
+# `deflate-flate2` compresses through `flate2`, which is already here as a
+# transitive dependency. Default features are off deliberately — they pull
+# bzip2, zstd, lzma and AES, none of which a diagnostics bundle needs.
+zip = { version = "8.6.0", default-features = false, features = ["deflate-flate2"] }
 
