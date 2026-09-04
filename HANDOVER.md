@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-05T09:20Z · branch: feat/production-h1 · last commit: 4dfe17f_
+_Updated: 2026-09-05T10:10Z · branch: feat/production-h1 · last commit: faf8018_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -32,11 +32,9 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
   implementer a2679f3 fixing (worktree).
 - T7 snippets: spec fixes MERGED (ca0702d); re-review → only the notice drain
   (`snippets_take_notice` has no caller) remains, forwarded to T6's shared notice
-  channel with the FR-2 hide-first ordering ruling. Quality → 1 critical (Ring
-  is not SPSC: producer writes tail) + 8 (liveness gating on UIPI, mouse-hook
-  failure swallowed, orphaned hook thread, no Exit shutdown, surrogate-split
-  batches, stale stage, dead SIGNAL → semaphore, save rollback); fresh
-  implementer a850c1e fixing in a new worktree. Worktree removed. Note: `WidgetWindow.test.tsx` flaked twice in the
+  channel with the FR-2 hide-first ordering ruling. Quality fixes MERGED (SPSC
+  ring, liveness gating, hook join, semaphore, save rollback); re-review running
+  (a39d0ba). Worktree removed. Worktree removed. Note: `WidgetWindow.test.tsx` flaked twice in the
   full run under load (5 s timeouts) — the pre-existing flake parked on T12.
 - T6 clipboard mode MERGED (773 vitest / 417 cargo on its base): `//` mode,
   clip source, paste via verified focus return with FR-2 hide-first ordering
