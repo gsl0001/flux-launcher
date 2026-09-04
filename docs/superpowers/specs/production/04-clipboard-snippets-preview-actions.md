@@ -161,6 +161,17 @@ rather than the generic SendInput error.
 *Acceptance:* a unit test over the integrity-comparison function; a manual
 `#[ignore]` test against an elevated Task Manager.
 
+*Implementation note, closed 2026-09-04, T13 final review.* The comparison and
+both messages had tests; the *decision over them* did not, because `refusal`
+read the two integrity levels from live processes and so could not be called
+from one. It is split: `refusal_for(exe, target, own)` is the whole rule — refuse
+or not, which of the two sentences, and that the sentence names the executable's
+base rather than a path the user never typed — and it is pure. The manual half
+is `an_elevated_target_is_refused_by_name`, an `#[ignore]` test that says what
+to do by hand, and the residual is recorded in `docs/KNOWN-ISSUES.md`: an
+elevated window still cannot be typed into, and the fix is the signed `uiAccess`
+build in Horizon 2.
+
 ---
 
 ## 2. Feature A — Clipboard history
@@ -452,6 +463,23 @@ kept." A blob that fails to unseal marks that one item unusable — the row show
 *Acceptance:* tests that truncate the DB mid-file and that corrupt a single blob,
 asserting the app still opens and the other items still paste.
 
+*Implementation note, 2026-09-04, T13 final review — two failures, two
+sentences, and a channel that can deliver them.* CL-14's wording and §2.5's
+DPAPI row describe different failures and the code was collapsing them: one
+`unseal(..).and_then(parse)` produced one message for both. `Store::open` now
+reports a `Recovery::Unreadable` (bytes that decrypt and will not parse: CL-14's
+"a copy has been kept", which is true) or a `Recovery::Undecryptable` (DPAPI
+refuses them outright, which is a profile carried to another machine: §2.5's
+"it has been cleared", because a copy nothing can open is not a copy worth
+offering).
+
+The message was also going nowhere. It was `app.emit("clipboard://notice", ..)`
+raised from `clipboard::start`, which runs inside `setup()` — before the webview
+exists, so no listener was attached and the one notice about a user's clipboard
+history disappearing was emitted into a void on every launch. It goes through
+`notices::raise` now, which is the channel built for a failure with no surface:
+the tray tooltip immediately, and the red strip on the next showing, aged.
+
 ### 2.4 Surface and keyboard
 
 **CL-15. The clipboard is a dedicated view reached by prefix `//` or by
@@ -561,6 +589,15 @@ alias so existing configs and `widget_tools` entries keep working.
 *Acceptance:* `resolve("clipboard")` and `resolve("windows_clipboard")` both
 yield `WinChord(VK_V)`; the tools-grid test asserts clicking Clipboard changes
 view rather than invoking a Tauri command.
+
+*Implementation note, closed 2026-09-04, T13 final review.* The backend half
+and the two tiles landed with T6; the tools-grid test did not, and
+`ToolsGrid.test.tsx` is it — clicking Clipboard calls `onOpenClipboard`, calls
+no Tauri command at all, and does not hide the overlay, because a view swap
+takes no foreground. It also caught a defect the requirement had not thought to
+name: both view-swapping tiles carry `action: null`, and the `aria-label` was
+written as a two-way choice, so a screen-reader user pressing Clipboard was
+told they were opening Settings. The Clipboard tile now names its own view.
 
 ### 2.5 Budgets and failure modes (clipboard)
 

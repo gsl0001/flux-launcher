@@ -43,7 +43,7 @@ import type { UseConfig } from "../../lib/useConfig";
 export const PRIVACY_STATEMENT = [
   "Flux runs entirely on your computer.",
   "There is no account, no sign-in, and no server. Flux does not send your searches, your files, your clipboard, your window titles, or anything about how you use it to anyone — including us. There is no telemetry, and there is no setting to turn telemetry on, because none was built.",
-  "Flux makes exactly two kinds of network request. It checks for updates, and only if you leave update checks on. And when you press Enter on a “search the web” result, it opens that search in your browser — because you asked it to.",
+  "Flux makes three kinds of network request, and you ask for two of them yourself. It checks for updates, and only if you leave update checks on. When you press Enter on a “search the web” result, it opens that search in your browser — because you asked it to. And while the weather card is on and you have set a place, Flux asks Open-Meteo where that place is and what the weather there is; turn the card off or clear the place and it stops.",
   "What Flux keeps, it keeps in one folder on this machine, and you can look inside it, export it, or delete all of it from this page.",
   "Flux honours the markers apps use to say “don’t record this”. Password managers set them on copied passwords, and Flux never stores that content.",
 ] as const;
@@ -312,21 +312,45 @@ export function Privacy({ update }: PrivacyProps) {
         </p>
       </Card>
 
-      {/* ST-15's single network line, with the updater's origin in it. The
-          hosts come from the same PA-52 allow-list the network gate enforces,
-          so this cannot claim a policy the build does not have. */}
+      {/* ST-15's network line, and PR-8's list of what makes it.
+
+          Rendered from `network_policy` rather than written out here: the
+          prose used to say "the only other outbound request", which was untrue
+          for as long as the weather card shipped, and a second copy of the
+          policy in TypeScript is how it stayed untrue. Rust holds one list, the
+          PA-52 allow-list is checked against it, and this reads it. */}
       <Card title="What Flux talks to">
         <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
           Update checks go to{" "}
           <span className="font-mono text-[var(--text-primary)]">
             {policy?.updater_origin ?? "the update endpoint"}
-          </span>{" "}
-          and nowhere else, and only while update checks are on. The only other outbound request is
-          the browser opening a web search you pressed Enter on. There is no analytics endpoint, no
-          crash-report upload and no model API.
+          </span>
+          , and nothing here is an analytics endpoint, a crash-report upload or a model API — there
+          are none of those, and there is no setting that adds one.
         </p>
+
+        {/* `?? []` rather than `policy.outbound`: a frontend newer than the
+            build it is talking to would otherwise take the whole Settings page
+            down over a field that was not there yet. */}
         {policy && (
-          <p className="mt-2 text-xs text-[var(--text-tertiary)]">
+          <ul className="mt-3 flex list-none flex-col gap-2">
+            {(policy.outbound ?? []).map((kind) => (
+              <li
+                key={kind.id}
+                className="rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-xs leading-relaxed"
+              >
+                <p className="text-[var(--text-primary)]">{kind.what}</p>
+                <p className="text-[var(--text-secondary)]">{kind.when}.</p>
+                <p className="mt-0.5 font-mono text-[var(--text-tertiary)]">
+                  {kind.hosts.join(", ")}
+                </p>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {policy && (
+          <p className="mt-3 text-xs text-[var(--text-tertiary)]">
             Every host this build is allowed to name:{" "}
             <span className="font-mono">{policy.hosts.join(", ")}</span>.
           </p>
