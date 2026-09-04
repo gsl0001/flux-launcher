@@ -37,6 +37,7 @@ import {
 import { useWindowsChanged } from "../lib/useWindowList";
 import { useRowCapture, type CaptureTarget } from "../lib/useRowCapture";
 import hide from "../lib/hide";
+import { previewTargetFor, spacePreviews, type PreviewTarget } from "../lib/preview";
 import { useMotion } from "../lib/MotionProvider";
 import { useNotify } from "../lib/notify";
 import { useRefresh } from "../lib/RefreshProvider";
@@ -95,6 +96,10 @@ const NO_TRAVEL: Transition = { type: false };
  */
 const FIELD_OUTSET = 4;
 const ROW_INSET = 2;
+
+/** How long the selection must sit still before the open preview follows it
+ *  (QL-3, and QL-12's 150 ms budget for a move with the preview open). */
+const FOLLOW_MS = 60;
 
 const CORNERS = [
   { key: "tl", top: 0, left: 0, borderTopWidth: STROKE, borderLeftWidth: STROKE },
@@ -202,6 +207,21 @@ interface SearchBarProps {
   /** Extra sources appended to `defaultSources` — the seam a test uses to hand
    *  the pool a deliberately slow source, and nothing in the app passes it. */
   extraSources?: AnySource[];
+
+  // Quick Look (04, QL-1…QL-3; 05, KB-7, KB-9, KB-10). The panel is mounted by
+  // Overlay, beside the results, because it is a sibling of the whole search
+  // card rather than a child of the dropdown (PS-14). What the bar owns is the
+  // keyboard: which key opens it, which closes it, and keeping it pointed at
+  // the highlighted row.
+  /** Whether the preview panel is open right now. */
+  previewOpen?: boolean;
+  /** Open/update with a target, or close with `null`. */
+  onPreviewChange?: (target: PreviewTarget | null) => void;
+  /** KB-7: `Ctrl+↑/↓` and `Ctrl+Home/End` scroll the panel from here, because
+   *  focus never leaves this input (QL-14). */
+  onPreviewScroll?: (cmd: "up" | "down" | "start" | "end") => void;
+  /** `quicklook_space_always` (QL-1): Space previews unconditionally. */
+  quicklookSpaceAlways?: boolean;
 }
 
 export function SearchBar({
@@ -220,6 +240,10 @@ export function SearchBar({
   inputRef,
   keepCommsDevice = false,
   extraSources,
+  previewOpen = false,
+  onPreviewChange,
+  onPreviewScroll,
+  quicklookSpaceAlways = false,
 }: SearchBarProps) {
   const { dropdown, reticle } = useMotion();
   const notify = useNotify();
@@ -401,6 +425,43 @@ export function SearchBar({
   const results = list.rows;
   const active = Math.max(0, selectedIndex(list));
 
+  // QL-2: while the preview is open the arrows keep moving the selection and
+  // the preview follows it — the behaviour the Windows preview pane gets wrong.
+  //
+  // Debounced, because a user holding `↓` moves faster than a file can be read:
+  // the panel is repointed once the selection settles rather than once per
+  // keystroke, and `Pane` drops any answer that arrives for a row the selection
+  // has already left (QL-3).
+  const selectedTarget = previewTargetFor(results[active]);
+  const selectedPath = selectedTarget?.path ?? null;
+  useEffect(() => {
+    if (!previewOpen || !onPreviewChange) return;
+    // An empty list is "the pool is being rebuilt", not "the selection moved
+    // off": every keystroke starts a new epoch whose rows arrive a tick later
+    // (`startEpoch`), and closing the panel on that would make it flicker shut
+    // on any re-query while it is open.
+    if (results.length === 0) return;
+    // A move onto a row with nothing to preview closes the panel rather than
+    // leaving the previous file's contents under a different highlighted row.
+    if (!selectedPath) {
+      onPreviewChange(null);
+      return;
+    }
+    const timer = setTimeout(() => onPreviewChange(selectedTarget), FOLLOW_MS);
+    return () => clearTimeout(timer);
+    // `selectedPath` rather than the object: the target is rebuilt every render
+    // and only its path decides whether the panel is pointed somewhere new.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [previewOpen, selectedPath, results.length, onPreviewChange]);
+
+  // KB-10 layer 3 and QL-2: typing any character closes the preview and returns
+  // to the query. Wrapped here rather than in every caller, so the one place
+  // the query changes is the one place the preview is dismissed.
+  const changeQuery = (next: string) => {
+    if (previewOpen) onPreviewChange?.(null);
+    onQueryChange(next);
+  };
+
   // WS-26: only the *selected* row's window is captured, after 120 ms of stable
   // selection and at most once per 400 ms. Arrowing through twenty window
   // results photographs nothing.
@@ -429,6 +490,8 @@ export function SearchBar({
       return;
     }
     onQueryChange("");
+    // QL-2: Enter launches the previewed item and closes everything.
+    if (previewOpen) onPreviewChange?.(null);
     try {
       // WS-7, and it is an invariant rather than an accident of order: the
       // overlay is hidden *after* this resolves, never before. Flux's ownership
@@ -498,6 +561,57 @@ export function SearchBar({
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    // KB-7: with the preview open, Ctrl+arrows and Ctrl+Home/End scroll it.
+    // Checked before the plain arrows below, and only while it is open, so the
+    // list keeps every key it had.
+    if (previewOpen && e.ctrlKey && onPreviewScroll) {
+      const scroll =
+        e.key === "ArrowUp"
+          ? "up"
+          : e.key === "ArrowDown"
+            ? "down"
+            : e.key === "Home"
+              ? "start"
+              : e.key === "End"
+                ? "end"
+                : null;
+      if (scroll) {
+        e.preventDefault();
+        onPreviewScroll(scroll);
+        return;
+      }
+    }
+    // KB-9, the space bar rule: Space previews only when it cannot be part of
+    // the query — the caret at the end of a query that is empty, already ends
+    // in a space, or is exactly the highlighted row's name. Everywhere else it
+    // types a space, which is what makes multi-word queries possible.
+    //
+    // With the preview already open, Space closes it (KB-7) whatever the query
+    // says: the key that opened it is the key that closes it.
+    if (e.key === " ") {
+      if (previewOpen) {
+        e.preventDefault();
+        onPreviewChange?.(null);
+        return;
+      }
+      const target = previewTargetFor(results[active]);
+      const previews =
+        !!onPreviewChange &&
+        spacePreviews({
+          query,
+          caret: e.currentTarget.selectionStart,
+          rowName: target ? target.name : null,
+          always: quicklookSpaceAlways,
+        });
+      if (!previews || !target) return; // types a space, as it always did
+      e.preventDefault();
+      // Opening is a commitment like every other selection-committing key
+      // (PA-34): the row under the panel must not be re-sorted away by a source
+      // that lands a moment later.
+      setList(freeze);
+      onPreviewChange(target);
+      return;
+    }
     // Every one of these is a commitment: the list freezes and late arrivals
     // append below it from here on (PA-34, SI-74).
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -576,6 +690,14 @@ export function SearchBar({
       void activate(result, e);
       return;
     }
+    // KB-10 layer 3: an open preview is peeled before the query is cleared, and
+    // long before the overlay is hidden. Exactly one layer per press.
+    if (e.key === "Escape" && previewOpen) {
+      e.preventDefault();
+      e.stopPropagation();
+      onPreviewChange?.(null);
+      return;
+    }
     if (e.key === "Escape" && query) {
       // Add-mode Esc never reaches here: Overlay swallows it in the capture
       // phase, so cancelling works even when focus has left the bar. What is
@@ -587,6 +709,17 @@ export function SearchBar({
   };
 
   const open = results.length > 0;
+  // KB-9's promise that the user is never guessing: the hint shows only while
+  // the binding is actually live, which is exactly the condition Space tests.
+  const spaceHint =
+    !previewOpen &&
+    !!onPreviewChange &&
+    spacePreviews({
+      query,
+      caret: query.length,
+      rowName: previewTargetFor(results[active])?.name ?? null,
+      always: quicklookSpaceAlways,
+    });
   // Rows that no longer exist must not keep a stale node alive for the
   // measurement below to target.
   rowRefs.current.length = results.length;
@@ -670,7 +803,7 @@ export function SearchBar({
         value={query}
         onChange={(e) => {
           perf.keystroke(); // PA-27's timer start, first statement.
-          onQueryChange(e.target.value);
+          changeQuery(e.target.value);
         }}
         onKeyDown={onKeyDown}
         // The type-in target is the reason the hotkey was pressed, so it is the
@@ -695,6 +828,11 @@ export function SearchBar({
         style={{ fontSize: "var(--text-label)" }}
         className="pointer-events-none absolute right-4 top-1/2 flex -translate-y-1/2 items-center gap-2 text-[var(--text-tertiary)]"
       >
+        {spaceHint && (
+          <span data-flux-space-hint="">
+            <kbd className="font-mono text-[var(--text-secondary)]">␣</kbd> preview
+          </span>
+        )}
         {query ? `${results.length} result${results.length === 1 ? "" : "s"}` : "Type to search"}
         <span className="h-1.5 w-1.5 rounded-full" style={{ background: "var(--nominal)" }} />
       </span>

@@ -8,6 +8,7 @@ mod expand;
 mod inject;
 mod keyhook;
 mod packaged;
+mod preview;
 mod recent;
 mod settings_index;
 mod snippets;
@@ -428,6 +429,7 @@ pub fn run() {
             clipboard::clipboard_set_exclusions,
             clipboard::clipboard_set_retention,
             clipboard::clipboard_status,
+            preview::preview_file,
             snippets::snippets_list,
             snippets::snippets_get,
             snippets::snippets_upsert,

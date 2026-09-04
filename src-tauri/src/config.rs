@@ -165,6 +165,13 @@ pub struct FluxConfig {
     /// Writes only `AppsUseLightTheme`, leaving the taskbar light (QT-1).
     pub dark_mode_apps_only: bool,
 
+    /// Quick Look's opt-out from KB-9's disambiguation (04, QL-1).
+    ///
+    /// Off by default, which is the rule: Space types a space unless it cannot
+    /// be part of the query. On, Space always previews — for users who never
+    /// type multi-word queries and would rather not press it twice.
+    pub quicklook_space_always: bool,
+
     // Snippets — section 04, SN-8 and SN-11 ---------------------------------
     /// Whether the trigger hook is installed at all (SN-8). **`false`, and the
     /// default is not negotiable**: the overlay path (SN-9) is a complete
@@ -283,6 +290,8 @@ impl Default for FluxConfig {
             quick_toggles: vec!["wifi".into(), "bluetooth".into(), "dark_mode".into()],
             quick_toggles_experimental: false,
             dark_mode_apps_only: false,
+            // KB-9 is the default rule; this removes its condition (QL-1).
+            quicklook_space_always: false,
             snippets_expand_enabled: false,
             snippets_exclude: crate::inject::default_exclude(),
             snippets_exclude_is_allowlist: false,

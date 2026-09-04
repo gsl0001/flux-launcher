@@ -101,6 +101,9 @@ export interface FluxConfig {
   quick_toggles_experimental: boolean;
   /** Writes only `AppsUseLightTheme`, leaving the taskbar light (QT-1). */
   dark_mode_apps_only: boolean;
+  /** Quick Look's opt-out from KB-9 (QL-1). Off by default: Space types a
+   *  space unless it cannot be part of the query. On, Space always previews. */
+  quicklook_space_always: boolean;
 
   // Snippets — section 04, SN-8 and SN-11.
   /** Whether the trigger hook is installed at all (SN-8). Off by default and

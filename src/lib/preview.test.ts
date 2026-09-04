@@ -1,0 +1,132 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  formatBytes,
+  previewTargetFor,
+  spacePreviews,
+  summarise,
+  type Preview,
+} from "./preview";
+
+/**
+ * KB-9 — the space bar rule, as a pure function of the three things the search
+ * field already holds: the query, the caret, and the highlighted row's name.
+ *
+ * The acceptance cases are 05's own: typing `visual studio` then Space types a
+ * space; pressing Space again previews; typing `report.pdf` where the top row is
+ * `report.pdf` previews on the first press.
+ */
+describe("KB-9, the space bar rule", () => {
+  const row = "report.pdf";
+
+  it("types a space in the middle of a word", () => {
+    expect(spacePreviews({ query: "visual studio", caret: 13, rowName: row })).toBe(false);
+  });
+
+  it("previews once the query already ends in a space", () => {
+    expect(spacePreviews({ query: "visual studio ", caret: 14, rowName: row })).toBe(true);
+  });
+
+  it("previews on an empty query", () => {
+    expect(spacePreviews({ query: "", caret: 0, rowName: row })).toBe(true);
+  });
+
+  it("previews when the query is exactly the highlighted row", () => {
+    expect(spacePreviews({ query: "report.pdf", caret: 10, rowName: row })).toBe(true);
+    // Case-folded: nobody types a row's capitals to reach it.
+    expect(spacePreviews({ query: "REPORT.PDF", caret: 10, rowName: row })).toBe(true);
+  });
+
+  it("types a space when the caret is not at the end", () => {
+    expect(spacePreviews({ query: "report.pdf", caret: 3, rowName: row })).toBe(false);
+    // A range selection has no single end-of-query caret either.
+    expect(spacePreviews({ query: "a ", caret: 1, rowName: row })).toBe(false);
+  });
+
+  it("never previews with nothing highlighted", () => {
+    expect(spacePreviews({ query: "", caret: 0, rowName: null })).toBe(false);
+    expect(spacePreviews({ query: "", caret: 0, rowName: null, always: true })).toBe(false);
+  });
+
+  /** QL-1's `quicklook_space_always`: the condition is removed, not the row. */
+  it("previews unconditionally under quicklook_space_always", () => {
+    expect(spacePreviews({ query: "visual studio", caret: 13, rowName: row, always: true })).toBe(
+      true,
+    );
+  });
+});
+
+describe("what a row can be previewed from", () => {
+  it("takes the path off a file row's key", () => {
+    expect(previewTargetFor({ key: "file:C:\\a\\b.txt", name: "b.txt" })).toEqual({
+      path: "C:\\a\\b.txt",
+      name: "b.txt",
+    });
+  });
+
+  it("refuses every other namespace", () => {
+    expect(previewTargetFor({ key: "app:C:\\chrome.exe", name: "Chrome" })).toBeNull();
+    expect(previewTargetFor({ key: "win:1234", name: "Downloads" })).toBeNull();
+    expect(previewTargetFor({ key: "web", name: "Search" })).toBeNull();
+    expect(previewTargetFor(undefined)).toBeNull();
+    // A `file:` key with nothing after it is not a path.
+    expect(previewTargetFor({ key: "file:", name: "" })).toBeNull();
+  });
+});
+
+describe("the curated highlighter (QL-6)", () => {
+  it("registers every language QL-6 names", async () => {
+    const { CURATED, allRegistered, highlight } = await import("./previewHighlight");
+    expect(allRegistered()).toBe(true);
+    expect(CURATED).toHaveLength(27);
+    // A hint outside the set falls back to auto-detection over the registered
+    // grammars rather than throwing or pulling one in.
+    expect(highlight("SELECT 1", "sql")).toContain("hljs-keyword");
+    expect(typeof highlight("plain words", "klingon")).toBe("string");
+  });
+
+  /** QL-7: raw HTML never enters the pipeline, so a `<script>` is text. */
+  it("renders Markdown with raw HTML disabled", async () => {
+    const { renderMarkdown } = await import("./previewMarkdown");
+    const html = renderMarkdown("# Hi\n\n<script>alert(1)</script>\n\n<img onerror=x>");
+    expect(html).toContain("<h1>");
+    expect(html).not.toContain("<script>");
+    expect(html).toContain("&lt;script&gt;");
+    // The `<img onerror>` fixture is visible text too, not an element.
+    expect(html).not.toContain("<img");
+    expect(html).toContain("&lt;img onerror=x&gt;");
+  });
+});
+
+describe("the metadata card's formatting", () => {
+  it("reads sizes in the unit a human would", () => {
+    expect(formatBytes(512)).toBe("512 B");
+    expect(formatBytes(2048)).toBe("2.0 KB");
+    expect(formatBytes(5 * 1024 * 1024)).toBe("5.0 MB");
+  });
+
+  /** QL-14: the one line a screen reader says when the preview opens. */
+  it("summarises a preview in one line", () => {
+    const preview: Preview = {
+      meta: {
+        path: "C:\\a\\shot.png",
+        name: "shot.png",
+        extension: "png",
+        size_bytes: 2411724,
+        created_ms: null,
+        modified_ms: Date.UTC(2026, 8, 2, 12),
+        accessed_ms: null,
+        read_only: false,
+        hidden: false,
+        system: false,
+        is_dir: false,
+      },
+      body: { type: "image", url: "http://asset.localhost/x" },
+    };
+    const line = summarise(preview);
+    expect(line).toContain("shot.png");
+    expect(line).toContain("PNG file");
+    expect(line).toContain("2.3 MB");
+    expect(line).toContain("modified");
+  });
+});
