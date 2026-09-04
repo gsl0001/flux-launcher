@@ -12,8 +12,8 @@
 //!
 //! ```text
 //! flux-testwin --class <name> --title <text> --size WxH --at X,Y
-//!              [--tool] [--owned-by <hwnd>] [--min-size WxH] [--hang-after <ms>]
-//!              [--minimized] [--maximized] [--no-taskbar] [--elevated-fake]
+//!              [--tool] [--owned-by <hwnd>] [--min-size WxH]
+//!              [--minimized] [--maximized] [--elevated-fake]
 //! ```
 //!
 //! Thereafter it reads **one command per line** from stdin and answers one line
@@ -25,12 +25,19 @@
 //! close <title>                      -> closed <hwnd>
 //! retitle <title> <new-title>        -> ok <hwnd>
 //! move <title> X,Y [WxH]             -> ok <hwnd>
-//! list                               -> hwnds <hwnd> <hwnd> ...
 //! exit                               -> (process ends; so does EOF on stdin)
 //! ```
 //!
 //! Anything that fails answers `error <what>`, and the caller is expected to
-//! fail its test rather than continue against a desktop it does not know.
+//! fail its test rather than continue against a desktop it does not know. That
+//! includes a title already in use: the map is how every later command names a
+//! window, and a second `create` under one title would silently make the first
+//! window unreachable.
+//!
+//! Every flag and command here is exercised by a row in `cargo test
+//! integration::`. A harness feature nothing drives is a feature nobody has
+//! ever run, which is what `--hang-after`, `--no-taskbar` and `list` turned out
+//! to be, so they are gone rather than waiting for a caller.
 //!
 //! `--elevated-fake` cannot make a window elevated: `restricted` comes from
 //! `OpenProcess` being refused, and an unelevated harness cannot be refused by
@@ -44,7 +51,7 @@
 use std::collections::HashMap;
 use std::io::{BufRead, Write};
 use std::sync::mpsc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
@@ -53,8 +60,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetWindowLongPtrW,
     PeekMessageW, RegisterClassW, SetWindowLongPtrW, SetWindowPos, SetWindowTextW,
     TranslateMessage, CW_USEDEFAULT, GWLP_USERDATA, HMENU, MINMAXINFO, MSG, PM_REMOVE,
-    SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SW_SHOWMAXIMIZED, SW_SHOWMINIMIZED, SW_SHOWNORMAL,
-    WM_GETMINMAXINFO, WNDCLASSW, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, WS_OVERLAPPEDWINDOW,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_SHOWMAXIMIZED, SW_SHOWMINIMIZED,
+    SW_SHOWNORMAL, WM_GETMINMAXINFO, WNDCLASSW, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    WS_OVERLAPPEDWINDOW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SHOW_WINDOW_CMD, WINDOW_EX_STYLE};
 
@@ -101,10 +109,8 @@ struct Spec {
     size: (i32, i32),
     at: Option<(i32, i32)>,
     tool: bool,
-    no_taskbar: bool,
     owned_by: Option<isize>,
     min_size: Option<(i32, i32)>,
-    hang_after: Option<u64>,
     minimized: bool,
     maximized: bool,
     elevated_fake: bool,
@@ -118,10 +124,8 @@ impl Spec {
             size: (640, 480),
             at: None,
             tool: false,
-            no_taskbar: false,
             owned_by: None,
             min_size: None,
-            hang_after: None,
             minimized: false,
             maximized: false,
             elevated_fake: false,
@@ -145,13 +149,7 @@ fn parse(args: &[String]) -> Result<Option<Spec>, String> {
         let arg = args[i].as_str();
         let takes_value = matches!(
             arg,
-            "--class"
-                | "--title"
-                | "--size"
-                | "--at"
-                | "--owned-by"
-                | "--min-size"
-                | "--hang-after"
+            "--class" | "--title" | "--size" | "--at" | "--owned-by" | "--min-size"
         );
         let value = if takes_value {
             i += 1;
@@ -195,16 +193,7 @@ fn parse(args: &[String]) -> Result<Option<Spec>, String> {
                         .map_err(|_| bad("an hwnd"))?,
                 )
             }
-            "--hang-after" => {
-                built.hang_after = Some(
-                    value
-                        .expect("parsed with a value")
-                        .parse()
-                        .map_err(|_| bad("milliseconds"))?,
-                )
-            }
             "--tool" => built.tool = true,
-            "--no-taskbar" => built.no_taskbar = true,
             "--minimized" => built.minimized = true,
             "--maximized" => built.maximized = true,
             "--elevated-fake" => built.elevated_fake = true,
@@ -242,7 +231,7 @@ fn create(spec: &Spec, registered: &mut Vec<String>) -> Result<isize, String> {
     let class = wide(&spec.class_name);
     let title = wide(&spec.title);
     let mut ex = WINDOW_EX_STYLE(0);
-    if spec.tool || spec.no_taskbar {
+    if spec.tool {
         ex |= WS_EX_TOOLWINDOW;
     } else if spec.owned_by.is_some() {
         // WS-14: an owned window is dropped unless it asked for Alt-Tab, and a
@@ -274,6 +263,22 @@ fn create(spec: &Spec, registered: &mut Vec<String>) -> Result<isize, String> {
         // SAFETY: a window this thread owns; the value is read back only by the
         // procedure above.
         unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, pack_min(w, h)) };
+        // `CreateWindowExW` sent its own `WM_GETMINMAXINFO` before that line
+        // ran, so the window was sized with no minimum in force and the flag
+        // did nothing. Asking for the size again is what makes Windows send
+        // the message a second time, this time to a procedure that can answer.
+        // SAFETY: a live window this thread created.
+        let _ = unsafe {
+            SetWindowPos(
+                hwnd,
+                None,
+                0,
+                0,
+                spec.size.0,
+                spec.size.1,
+                SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+            )
+        };
     }
     let how: SHOW_WINDOW_CMD = if spec.minimized {
         SW_SHOWMINIMIZED
@@ -297,7 +302,6 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut registered: Vec<String> = Vec::new();
     let mut windows: HashMap<String, isize> = HashMap::new();
-    let mut hang_at: Option<Instant> = None;
 
     match parse(&args) {
         Err(e) => {
@@ -307,9 +311,6 @@ fn main() {
         Ok(Some(spec)) => match create(&spec, &mut registered) {
             Ok(hwnd) => {
                 windows.insert(spec.title.clone(), hwnd);
-                if let Some(ms) = spec.hang_after {
-                    hang_at = Some(Instant::now() + Duration::from_millis(ms));
-                }
                 println!("hwnd {hwnd}");
             }
             Err(e) => {
@@ -324,8 +325,8 @@ fn main() {
     // stdin is read on its own thread because the windows above must be pumped
     // by the thread that created them: a blocking `read_line` on this thread
     // would be a window that stops responding for as long as the test is
-    // thinking, which is exactly the state `--hang-after` exists to produce
-    // deliberately.
+    // thinking, and a window that stops responding is a desktop the rows on the
+    // other side of the pipe cannot reason about.
     let (tx, rx) = mpsc::channel::<String>();
     std::thread::spawn(move || {
         for line in std::io::stdin().lock().lines() {
@@ -341,20 +342,17 @@ fn main() {
 
     let mut msg = MSG::default();
     loop {
-        let hung = hang_at.is_some_and(|at| Instant::now() >= at);
-        if !hung {
-            // SAFETY: a `MSG` this thread owns; `PM_REMOVE` takes what is
-            // waiting and returns false when nothing is.
-            while unsafe { PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE) }.as_bool() {
-                unsafe {
-                    let _ = TranslateMessage(&msg);
-                    DispatchMessageW(&msg);
-                }
+        // SAFETY: a `MSG` this thread owns; `PM_REMOVE` takes what is waiting
+        // and returns false when nothing is.
+        while unsafe { PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE) }.as_bool() {
+            unsafe {
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
             }
         }
         match rx.recv_timeout(Duration::from_millis(IDLE_MS)) {
             Ok(line) => {
-                if !handle(&line, &mut registered, &mut windows, &mut hang_at) {
+                if !handle(&line, &mut registered, &mut windows) {
                     return;
                 }
             }
@@ -365,23 +363,11 @@ fn main() {
 }
 
 /// One command. Returns whether the harness should keep running.
-fn handle(
-    line: &str,
-    registered: &mut Vec<String>,
-    windows: &mut HashMap<String, isize>,
-    hang_at: &mut Option<Instant>,
-) -> bool {
+fn handle(line: &str, registered: &mut Vec<String>, windows: &mut HashMap<String, isize>) -> bool {
     let mut parts = line.split_whitespace();
     let answer = match parts.next() {
         None => return true,
         Some("exit") => return false,
-        Some("list") => {
-            let mut line = String::from("hwnds");
-            for hwnd in windows.values() {
-                line.push_str(&format!(" {hwnd}"));
-            }
-            line
-        }
         Some("create") => {
             let rest: Vec<String> = parts.map(str::to_string).collect();
             let Some(title) = rest.first().cloned() else {
@@ -392,45 +378,69 @@ fn handle(
             match parse(&argv) {
                 Err(e) => format!("error {e}"),
                 Ok(None) => "error create wants a title".into(),
+                // A title is how every later command names a window, so a
+                // second window under one title is a first window nothing can
+                // reach again — including the `close` that would have
+                // destroyed it. Refused rather than overwritten.
+                Ok(Some(_)) if windows.contains_key(&title) => {
+                    format!("error {title} is already a window")
+                }
                 Ok(Some(spec)) => match create(&spec, registered) {
                     Err(e) => format!("error {e}"),
                     Ok(hwnd) => {
                         windows.insert(title, hwnd);
-                        if let Some(ms) = spec.hang_after {
-                            *hang_at = Some(Instant::now() + Duration::from_millis(ms));
-                        }
                         format!("hwnd {hwnd}")
                     }
                 },
             }
         }
-        Some("close") => match parts.next().and_then(|t| windows.remove(t)) {
-            None => "error no such window".into(),
-            Some(hwnd) => {
-                // SAFETY: a window this thread created and has not yet
-                // destroyed — `remove` above is what makes that "not yet".
-                let ok = unsafe { DestroyWindow(HWND(hwnd as *mut std::ffi::c_void)) };
-                match ok {
-                    Ok(()) => format!("closed {hwnd}"),
-                    Err(e) => format!("error DestroyWindow: {e}"),
+        // The entry goes when the window does, and not before: a failed
+        // `DestroyWindow` used to leave a live window with no name, so nothing
+        // could close it and the harness's own exit was what tidied it up.
+        Some("close") => {
+            let Some(title) = parts.next() else {
+                return say("error close wants a title");
+            };
+            match windows.get(title).copied() {
+                None => "error no such window".into(),
+                Some(hwnd) => {
+                    // SAFETY: a window this thread created and has not
+                    // destroyed — the entry below is removed only once this
+                    // has succeeded.
+                    let ok = unsafe { DestroyWindow(HWND(hwnd as *mut std::ffi::c_void)) };
+                    match ok {
+                        Ok(()) => {
+                            windows.remove(title);
+                            format!("closed {hwnd}")
+                        }
+                        Err(e) => format!("error DestroyWindow: {e}"),
+                    }
                 }
             }
-        },
+        }
+        // Likewise: the window is only re-keyed once it really carries the new
+        // title. Re-keying regardless left the map naming a window by a title
+        // the desktop had never heard of.
         Some("retitle") => {
             let (Some(old), Some(new)) = (parts.next(), parts.next()) else {
                 return say("error retitle wants <title> <new-title>");
             };
-            match windows.remove(old) {
+            let taken = old != new && windows.contains_key(new);
+            match windows.get(old).copied() {
                 None => "error no such window".into(),
+                Some(_) if taken => format!("error {new} is already a window"),
                 Some(hwnd) => {
                     let text = wide(new);
                     // SAFETY: a live window and a NUL-terminated string.
                     let ok = unsafe {
                         SetWindowTextW(HWND(hwnd as *mut std::ffi::c_void), PCWSTR(text.as_ptr()))
                     };
-                    windows.insert(new.to_string(), hwnd);
                     match ok {
-                        Ok(()) => format!("ok {hwnd}"),
+                        Ok(()) => {
+                            windows.remove(old);
+                            windows.insert(new.to_string(), hwnd);
+                            format!("ok {hwnd}")
+                        }
                         Err(e) => format!("error SetWindowTextW: {e}"),
                     }
                 }

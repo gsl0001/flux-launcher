@@ -1157,7 +1157,9 @@ mod tests {
     /// Gated on `FLUX_INTEGRATION=1`; see `window_store::tests::integration`
     /// for why the gate is an environment variable rather than `#[ignore]`.
     mod integration {
-        use crate::window_store::tests::{find, integration_gate, listed, unique, Harness};
+        use crate::window_store::tests::{
+            find, integration_gate, listed, poll, unique, Harness, APPEAR_MS,
+        };
         use crate::windows_list::WindowInfo;
 
         /// "Exactly the harness windows that should be kept are kept": an
@@ -1210,6 +1212,124 @@ mod tests {
             assert_eq!(a.pid, b.pid, "one process");
             assert_eq!(a.identity_key, b.identity_key, "one identity");
             assert_ne!(a.title, b.title, "two rows the user can tell apart");
+        }
+
+        // —- The harness's own flags and commands ————————————————
+        //
+        // WS-58's min-size and monitor-move rows wait on `placement.rs`, which
+        // is Horizon 2, so the harness features they were built on had nothing
+        // driving them. A flag no row uses is a flag nobody has run, and two of
+        // these did not work: `--min-size` recorded the minimum after Windows
+        // had already asked for it, and `retitle` re-keyed its map whether or
+        // not the window took the new title. The rows below are about the
+        // harness rather than about `placement.rs`, which is what lets them
+        // exist while the product rows are still deferred.
+
+        /// `--min-size`. The window is asked for at 200x150 and comes back far
+        /// larger, which nothing but the minimum can account for. Sizes rather
+        /// than exact pixels: the assertion has to survive whatever DPI the
+        /// runner's desktop is on.
+        #[test]
+        fn a_min_size_window_is_bigger_than_the_size_it_was_asked_for() {
+            if !integration_gate() {
+                return;
+            }
+            let mut harness = Harness::start();
+            let hwnd = harness.create(&unique("minsize"), "--size 200x150 --min-size 520x420");
+
+            let rect = find(hwnd).expect("listed").window_rect;
+            assert!(
+                rect[2] > 300 && rect[3] > 250,
+                "the minimum was applied: {rect:?} is not much bigger than the 200x150 asked for"
+            );
+        }
+
+        /// `--maximized`, the other half of WS-15's pair: a minimized window is
+        /// kept and so is a window filling its monitor, and the second had no
+        /// row at all.
+        #[test]
+        fn a_maximized_window_is_listed_filling_more_than_it_asked_for() {
+            if !integration_gate() {
+                return;
+            }
+            let mut harness = Harness::start();
+            let hwnd = harness.create(&unique("maximized"), "--size 320x240 --maximized");
+
+            let row = find(hwnd).expect("listed");
+            assert!(!row.minimized, "maximized is not minimized");
+            assert!(
+                row.window_rect[2] > 320,
+                "it fills its monitor rather than the size it was created at: {:?}",
+                row.window_rect
+            );
+        }
+
+        /// `--owned-by`. WS-14 drops an owned window unless it asks for
+        /// Alt-Tab, and the flag adds `WS_EX_APPWINDOW` for exactly the kept
+        /// half of that rule. Both windows belong to one process, so the owner
+        /// is also what makes the pair distinguishable from two unrelated ones.
+        #[test]
+        fn an_owned_window_that_asks_for_the_taskbar_is_kept() {
+            if !integration_gate() {
+                return;
+            }
+            let mut harness = Harness::start();
+            let owner = harness.create(&unique("owner"), "");
+            let owned = harness.create(&unique("owned"), &format!("--owned-by {owner}"));
+
+            assert_ne!(owner, owned, "two windows, not one");
+            assert!(find(owner).is_some(), "the owner is listed");
+            assert!(
+                find(owned).is_some(),
+                "WS-14 keeps an owned window that asked for the taskbar"
+            );
+        }
+
+        /// `retitle`, read back through the enumeration rather than through the
+        /// harness's own bookkeeping — which is the half that was wrong.
+        #[test]
+        fn a_retitled_window_is_read_back_under_its_new_title() {
+            if !integration_gate() {
+                return;
+            }
+            let mut harness = Harness::start();
+            let before = unique("retitle-before");
+            let after = unique("retitle-after");
+            let hwnd = harness.create(&before, "");
+            assert_eq!(find(hwnd).expect("listed").title, before);
+
+            harness.command(&format!("retitle {before} {after}"));
+            assert!(
+                poll(APPEAR_MS, || find(hwnd).filter(|w| w.title == after)).is_some(),
+                "the new title reaches the list: {:?}",
+                find(hwnd).map(|w| w.title.clone())
+            );
+        }
+
+        /// `move`. WS-58's own move row is about moving a window between
+        /// monitors, which needs two of them and `placement.rs`; this is the
+        /// harness command that row will be built on, and it asserts the
+        /// direction rather than the coordinates so it does not depend on the
+        /// runner's DPI.
+        #[test]
+        fn a_moved_window_is_read_back_where_it_was_put() {
+            if !integration_gate() {
+                return;
+            }
+            let mut harness = Harness::start();
+            let title = unique("move");
+            let hwnd = harness.create(&title, "--size 400x300 --at 120,140");
+            let before = find(hwnd).expect("listed").window_rect;
+
+            harness.command(&format!("move {title} 420,380"));
+            let after = poll(APPEAR_MS, || {
+                find(hwnd).filter(|w| w.window_rect[0] != before[0])
+            })
+            .map(|w| w.window_rect);
+            assert!(
+                after.is_some_and(|r| r[0] > before[0] && r[1] > before[1]),
+                "the window moved down and to the right: {before:?} then {after:?}"
+            );
         }
 
         /// SI-34's elevated window, as far as a harness can reach it.

@@ -321,8 +321,19 @@ accident in the ordinary test job.
 **WS-58 — six of its twelve rows have nothing to test yet.** Place, min-size
 window, hung window, monitor move, layout round-trip and layout with a gone
 window all exercise `placement.rs` and `layouts.rs`, which are Horizon 2. The
-harness already carries the flags they need (`--min-size`, `--hang-after`,
-`--at`), so those rows are a test to write and not a harness to build.
+harness already carries the flags they need (`--min-size`, `--at`, and the
+`move` command), so those rows are a test to write and not a harness to build.
+
+That claim is now checked rather than asserted. A flag no row drives is a flag
+nobody has ever run, and two of these did not work: `--min-size` recorded the
+minimum *after* `CreateWindowExW` had already asked the window for it, so the
+window came up at whatever size it was given. So every remaining flag and
+command has an integration row of its own about the harness — separate from
+the deferred product row, and enough to say the harness half is ready. The
+three that had neither a row nor a caller, `--hang-after`, `--no-taskbar` and
+`list`, are deleted; `--hang-after` in particular was the only reason the
+message pump could be stopped deliberately, and a hung window is WS-58's own
+deferred row rather than a harness feature waiting for one.
 
 **SI-94 — the elevated case cannot be produced by the harness.** `restricted`
 comes from `OpenProcess` being refused, and an unelevated harness cannot be
