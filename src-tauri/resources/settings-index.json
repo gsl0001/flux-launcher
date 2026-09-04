@@ -1,0 +1,7569 @@
+{
+  "schema": 1,
+  "generated": "2026-09-03",
+  "entries": [
+    {
+      "id": "ms-settings.workplace",
+      "type": "ms-settings",
+      "invoke": "ms-settings:workplace",
+      "title": "Access work or school",
+      "group": "Accounts",
+      "glyph": "account",
+      "path": [
+        "Accounts",
+        "Access work or school"
+      ],
+      "aliases": [
+        "work or school account",
+        "connect to work or school"
+      ],
+      "keywords": [
+        "azure",
+        "entra",
+        "mdm",
+        "enterprise",
+        "join"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.emailandaccounts",
+      "type": "ms-settings",
+      "invoke": "ms-settings:emailandaccounts",
+      "title": "Email & accounts",
+      "group": "Accounts",
+      "glyph": "account",
+      "path": [
+        "Accounts",
+        "Email & accounts"
+      ],
+      "aliases": [
+        "email and app accounts",
+        "add an email account"
+      ],
+      "keywords": [
+        "mail",
+        "outlook",
+        "account"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.otherusers",
+      "type": "ms-settings",
+      "invoke": "ms-settings:otherusers",
+      "title": "Other users",
+      "group": "Accounts",
+      "glyph": "account",
+      "path": [
+        "Accounts",
+        "Other users"
+      ],
+      "aliases": [
+        "family & other people",
+        "add a user",
+        "add someone else to this pc"
+      ],
+      "keywords": [
+        "user",
+        "family",
+        "account",
+        "child"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.provisioning",
+      "type": "ms-settings",
+      "invoke": "ms-settings:provisioning",
+      "title": "Provisioning",
+      "group": "Accounts",
+      "glyph": "account",
+      "path": [
+        "Accounts",
+        "Provisioning"
+      ],
+      "aliases": [],
+      "keywords": [
+        "provisioning",
+        "package",
+        "enterprise"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.workplace-provisioning",
+      "type": "ms-settings",
+      "invoke": "ms-settings:workplace-provisioning",
+      "title": "Workplace provisioning",
+      "group": "Accounts",
+      "glyph": "account",
+      "path": [
+        "Accounts",
+        "Workplace provisioning"
+      ],
+      "aliases": [],
+      "keywords": [
+        "provisioning",
+        "package",
+        "enterprise"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.workplace-repairtoken",
+      "type": "ms-settings",
+      "invoke": "ms-settings:workplace-repairtoken",
+      "title": "Repair token",
+      "group": "Accounts",
+      "glyph": "account",
+      "path": [
+        "Accounts",
+        "Repair token"
+      ],
+      "aliases": [],
+      "keywords": [
+        "token",
+        "repair",
+        "enterprise"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.assignedaccess",
+      "type": "ms-settings",
+      "invoke": "ms-settings:assignedaccess",
+      "title": "Set up a kiosk",
+      "group": "Accounts",
+      "glyph": "account",
+      "path": [
+        "Accounts",
+        "Set up a kiosk"
+      ],
+      "aliases": [
+        "assigned access",
+        "kiosk mode"
+      ],
+      "keywords": [
+        "kiosk",
+        "single",
+        "app"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.signinoptions",
+      "type": "ms-settings",
+      "invoke": "ms-settings:signinoptions",
+      "title": "Sign-in options",
+      "group": "Accounts",
+      "glyph": "account",
+      "path": [
+        "Accounts",
+        "Sign-in options"
+      ],
+      "aliases": [
+        "change my pin",
+        "windows hello",
+        "change password"
+      ],
+      "keywords": [
+        "pin",
+        "password",
+        "hello",
+        "login",
+        "signin",
+        "biometric"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.signinoptions-dynamiclock",
+      "type": "ms-settings",
+      "invoke": "ms-settings:signinoptions-dynamiclock",
+      "title": "Dynamic lock",
+      "group": "Accounts",
+      "glyph": "account",
+      "path": [
+        "Accounts",
+        "Dynamic lock"
+      ],
+      "aliases": [
+        "lock when i walk away"
+      ],
+      "keywords": [
+        "lock",
+        "bluetooth",
+        "phone",
+        "away"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.sync",
+      "type": "ms-settings",
+      "invoke": "ms-settings:sync",
+      "title": "Sync your settings",
+      "group": "Accounts",
+      "glyph": "account",
+      "path": [
+        "Accounts",
+        "Sync your settings"
+      ],
+      "aliases": [
+        "windows backup",
+        "sync settings across devices"
+      ],
+      "keywords": [
+        "sync",
+        "backup",
+        "roaming"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.backup",
+      "type": "ms-settings",
+      "invoke": "ms-settings:backup",
+      "title": "Backup",
+      "group": "Accounts",
+      "glyph": "account",
+      "path": [
+        "Accounts",
+        "Backup"
+      ],
+      "aliases": [],
+      "keywords": [
+        "backup",
+        "restore",
+        "sync"
+      ],
+      "minBuild": 0,
+      "maxBuild": 22000,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.windowsanywhere",
+      "type": "ms-settings",
+      "invoke": "ms-settings:windowsanywhere",
+      "title": "Windows Anywhere",
+      "group": "Accounts",
+      "glyph": "account",
+      "path": [
+        "Accounts",
+        "Windows Anywhere"
+      ],
+      "aliases": [],
+      "keywords": [
+        "anywhere",
+        "roaming"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.signinoptions-launchfaceenrollment",
+      "type": "ms-settings",
+      "invoke": "ms-settings:signinoptions-launchfaceenrollment",
+      "title": "Set up Windows Hello face",
+      "group": "Accounts",
+      "glyph": "account",
+      "path": [
+        "Accounts",
+        "Set up Windows Hello face"
+      ],
+      "aliases": [
+        "face recognition setup",
+        "windows hello face"
+      ],
+      "keywords": [
+        "face",
+        "hello",
+        "camera",
+        "biometric",
+        "enroll"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.signinoptions-launchfingerprintenrollment",
+      "type": "ms-settings",
+      "invoke": "ms-settings:signinoptions-launchfingerprintenrollment",
+      "title": "Set up Windows Hello fingerprint",
+      "group": "Accounts",
+      "glyph": "account",
+      "path": [
+        "Accounts",
+        "Set up Windows Hello fingerprint"
+      ],
+      "aliases": [
+        "fingerprint setup",
+        "windows hello fingerprint"
+      ],
+      "keywords": [
+        "fingerprint",
+        "hello",
+        "biometric",
+        "enroll"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.yourinfo",
+      "type": "ms-settings",
+      "invoke": "ms-settings:yourinfo",
+      "title": "Your info",
+      "group": "Accounts",
+      "glyph": "account",
+      "path": [
+        "Accounts",
+        "Your info"
+      ],
+      "aliases": [
+        "account picture",
+        "microsoft account"
+      ],
+      "keywords": [
+        "profile",
+        "picture",
+        "account",
+        "name"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.appsfeatures",
+      "type": "ms-settings",
+      "invoke": "ms-settings:appsfeatures",
+      "title": "Installed apps",
+      "group": "Apps",
+      "glyph": "apps",
+      "path": [
+        "Apps",
+        "Installed apps"
+      ],
+      "aliases": [
+        "apps & features",
+        "uninstall a program"
+      ],
+      "keywords": [
+        "uninstall",
+        "remove",
+        "programs",
+        "apps"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.appsfeatures-app",
+      "type": "ms-settings",
+      "invoke": "ms-settings:appsfeatures-app",
+      "title": "Advanced app options",
+      "group": "Apps",
+      "glyph": "apps",
+      "path": [
+        "Apps",
+        "Advanced app options"
+      ],
+      "aliases": [
+        "app features",
+        "reset an app",
+        "background app permissions"
+      ],
+      "keywords": [
+        "reset",
+        "repair",
+        "addon",
+        "advanced"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.appsforwebsites",
+      "type": "ms-settings",
+      "invoke": "ms-settings:appsforwebsites",
+      "title": "Apps for websites",
+      "group": "Apps",
+      "glyph": "apps",
+      "path": [
+        "Apps",
+        "Apps for websites"
+      ],
+      "aliases": [],
+      "keywords": [
+        "links",
+        "website",
+        "handler"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.defaultapps",
+      "type": "ms-settings",
+      "invoke": "ms-settings:defaultapps",
+      "title": "Default apps",
+      "group": "Apps",
+      "glyph": "apps",
+      "path": [
+        "Apps",
+        "Default apps"
+      ],
+      "aliases": [
+        "change default browser",
+        "choose default apps by file type"
+      ],
+      "keywords": [
+        "default",
+        "browser",
+        "association",
+        "open",
+        "with"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.defaultbrowsersettings",
+      "type": "ms-settings",
+      "invoke": "ms-settings:defaultbrowsersettings",
+      "title": "Default browser settings",
+      "group": "Apps",
+      "glyph": "apps",
+      "path": [
+        "Apps",
+        "Default browser settings"
+      ],
+      "aliases": [],
+      "keywords": [
+        "browser",
+        "default"
+      ],
+      "minBuild": 0,
+      "maxBuild": 22000,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.optionalfeatures",
+      "type": "ms-settings",
+      "invoke": "ms-settings:optionalfeatures",
+      "title": "Optional features",
+      "group": "Apps",
+      "glyph": "apps",
+      "path": [
+        "Apps",
+        "Optional features"
+      ],
+      "aliases": [
+        "manage optional features",
+        "add a feature"
+      ],
+      "keywords": [
+        "feature",
+        "install",
+        "rsat",
+        "wordpad"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.maps",
+      "type": "ms-settings",
+      "invoke": "ms-settings:maps",
+      "title": "Offline maps",
+      "group": "Apps",
+      "glyph": "apps",
+      "path": [
+        "Apps",
+        "Offline maps"
+      ],
+      "aliases": [],
+      "keywords": [
+        "maps",
+        "offline",
+        "download"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.maps-downloadmaps",
+      "type": "ms-settings",
+      "invoke": "ms-settings:maps-downloadmaps",
+      "title": "Download maps",
+      "group": "Apps",
+      "glyph": "apps",
+      "path": [
+        "Apps",
+        "Download maps"
+      ],
+      "aliases": [],
+      "keywords": [
+        "maps",
+        "download",
+        "offline"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.startupapps",
+      "type": "ms-settings",
+      "invoke": "ms-settings:startupapps",
+      "title": "Startup apps",
+      "group": "Apps",
+      "glyph": "apps",
+      "path": [
+        "Apps",
+        "Startup apps"
+      ],
+      "aliases": [
+        "apps that run at startup",
+        "disable startup programs"
+      ],
+      "keywords": [
+        "startup",
+        "boot",
+        "autostart",
+        "login"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.videoplayback",
+      "type": "ms-settings",
+      "invoke": "ms-settings:videoplayback",
+      "title": "Video playback",
+      "group": "Apps",
+      "glyph": "apps",
+      "path": [
+        "Apps",
+        "Video playback"
+      ],
+      "aliases": [
+        "hdr video streaming"
+      ],
+      "keywords": [
+        "video",
+        "hdr",
+        "streaming",
+        "playback"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.controlcenter",
+      "type": "ms-settings",
+      "invoke": "ms-settings:controlcenter",
+      "title": "Control center",
+      "group": "Personalization",
+      "glyph": "personalization",
+      "path": [
+        "Personalization",
+        "Control center"
+      ],
+      "aliases": [
+        "quick settings"
+      ],
+      "keywords": [
+        "quick",
+        "toggles",
+        "flyout"
+      ],
+      "minBuild": 26100,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.autoplay",
+      "type": "ms-settings",
+      "invoke": "ms-settings:autoplay",
+      "title": "AutoPlay",
+      "group": "Devices",
+      "glyph": "devices",
+      "path": [
+        "Devices",
+        "AutoPlay"
+      ],
+      "aliases": [
+        "what happens when i insert a usb drive"
+      ],
+      "keywords": [
+        "autoplay",
+        "usb",
+        "removable",
+        "insert"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.bluetooth",
+      "type": "ms-settings",
+      "invoke": "ms-settings:bluetooth",
+      "title": "Bluetooth & devices",
+      "group": "Devices",
+      "glyph": "devices",
+      "path": [
+        "Devices",
+        "Bluetooth & devices"
+      ],
+      "aliases": [
+        "add a bluetooth device",
+        "pair a device"
+      ],
+      "keywords": [
+        "bluetooth",
+        "pair",
+        "device",
+        "wireless"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": [
+        "bluetooth"
+      ]
+    },
+    {
+      "id": "ms-settings.connecteddevices",
+      "type": "ms-settings",
+      "invoke": "ms-settings:connecteddevices",
+      "title": "Connected devices",
+      "group": "Devices",
+      "glyph": "devices",
+      "path": [
+        "Devices",
+        "Connected devices"
+      ],
+      "aliases": [],
+      "keywords": [
+        "device",
+        "connected",
+        "pair"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.camera",
+      "type": "ms-settings",
+      "invoke": "ms-settings:camera",
+      "title": "Cameras",
+      "group": "Devices",
+      "glyph": "devices",
+      "path": [
+        "Devices",
+        "Cameras"
+      ],
+      "aliases": [
+        "camera settings",
+        "connected cameras"
+      ],
+      "keywords": [
+        "camera",
+        "webcam"
+      ],
+      "minBuild": 22000,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.mousetouchpad",
+      "type": "ms-settings",
+      "invoke": "ms-settings:mousetouchpad",
+      "title": "Mouse & touchpad",
+      "group": "Devices",
+      "glyph": "devices",
+      "path": [
+        "Devices",
+        "Mouse & touchpad"
+      ],
+      "aliases": [],
+      "keywords": [
+        "mouse",
+        "touchpad",
+        "pointer",
+        "cursor"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.pen",
+      "type": "ms-settings",
+      "invoke": "ms-settings:pen",
+      "title": "Pen & Windows Ink",
+      "group": "Devices",
+      "glyph": "devices",
+      "path": [
+        "Devices",
+        "Pen & Windows Ink"
+      ],
+      "aliases": [],
+      "keywords": [
+        "pen",
+        "stylus",
+        "ink",
+        "handwriting"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": [
+        "pen"
+      ]
+    },
+    {
+      "id": "ms-settings.pen-button",
+      "type": "ms-settings",
+      "invoke": "ms-settings:pen-button",
+      "title": "Pen shortcut button",
+      "group": "Devices",
+      "glyph": "devices",
+      "path": [
+        "Devices",
+        "Pen shortcut button"
+      ],
+      "aliases": [],
+      "keywords": [
+        "pen",
+        "button",
+        "shortcut"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": [
+        "pen"
+      ]
+    },
+    {
+      "id": "ms-settings.printers",
+      "type": "ms-settings",
+      "invoke": "ms-settings:printers",
+      "title": "Printers & scanners",
+      "group": "Devices",
+      "glyph": "devices",
+      "path": [
+        "Devices",
+        "Printers & scanners"
+      ],
+      "aliases": [
+        "add a printer",
+        "add a scanner"
+      ],
+      "keywords": [
+        "printer",
+        "scanner",
+        "print",
+        "queue"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.devices-touch",
+      "type": "ms-settings",
+      "invoke": "ms-settings:devices-touch",
+      "title": "Touch",
+      "group": "Devices",
+      "glyph": "devices",
+      "path": [
+        "Devices",
+        "Touch"
+      ],
+      "aliases": [],
+      "keywords": [
+        "touch",
+        "screen",
+        "digitizer"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": [
+        "touch"
+      ]
+    },
+    {
+      "id": "ms-settings.devices-touchpad",
+      "type": "ms-settings",
+      "invoke": "ms-settings:devices-touchpad",
+      "title": "Touchpad",
+      "group": "Devices",
+      "glyph": "devices",
+      "path": [
+        "Devices",
+        "Touchpad"
+      ],
+      "aliases": [
+        "touchpad gestures",
+        "turn off touchpad"
+      ],
+      "keywords": [
+        "touchpad",
+        "trackpad",
+        "gesture",
+        "scroll"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.devicestyping-hwkbtextsuggestions",
+      "type": "ms-settings",
+      "invoke": "ms-settings:devicestyping-hwkbtextsuggestions",
+      "title": "Text suggestions",
+      "group": "Devices",
+      "glyph": "devices",
+      "path": [
+        "Devices",
+        "Text suggestions"
+      ],
+      "aliases": [],
+      "keywords": [
+        "typing",
+        "suggestion",
+        "autocorrect",
+        "keyboard"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.typing",
+      "type": "ms-settings",
+      "invoke": "ms-settings:typing",
+      "title": "Typing",
+      "group": "Devices",
+      "glyph": "devices",
+      "path": [
+        "Devices",
+        "Typing"
+      ],
+      "aliases": [
+        "autocorrect",
+        "spell check"
+      ],
+      "keywords": [
+        "typing",
+        "spelling",
+        "autocorrect",
+        "keyboard"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.usb",
+      "type": "ms-settings",
+      "invoke": "ms-settings:usb",
+      "title": "USB",
+      "group": "Devices",
+      "glyph": "devices",
+      "path": [
+        "Devices",
+        "USB"
+      ],
+      "aliases": [
+        "usb notifications",
+        "connection notifications"
+      ],
+      "keywords": [
+        "usb",
+        "notification",
+        "battery",
+        "charging"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.wheel",
+      "type": "ms-settings",
+      "invoke": "ms-settings:wheel",
+      "title": "Wheel",
+      "group": "Devices",
+      "glyph": "devices",
+      "path": [
+        "Devices",
+        "Wheel"
+      ],
+      "aliases": [
+        "surface dial"
+      ],
+      "keywords": [
+        "dial",
+        "wheel",
+        "surface"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.mobile-devices",
+      "type": "ms-settings",
+      "invoke": "ms-settings:mobile-devices",
+      "title": "Mobile devices",
+      "group": "Devices",
+      "glyph": "devices",
+      "path": [
+        "Devices",
+        "Mobile devices"
+      ],
+      "aliases": [
+        "your phone",
+        "link your phone"
+      ],
+      "keywords": [
+        "phone",
+        "android",
+        "iphone",
+        "link"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.easeofaccess-audio",
+      "type": "ms-settings",
+      "invoke": "ms-settings:easeofaccess-audio",
+      "title": "Audio (accessibility)",
+      "group": "Accessibility",
+      "glyph": "accessibility",
+      "path": [
+        "Accessibility",
+        "Audio (accessibility)"
+      ],
+      "aliases": [
+        "mono audio",
+        "turn on mono audio"
+      ],
+      "keywords": [
+        "mono",
+        "audio",
+        "hearing",
+        "accessibility"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.easeofaccess-closedcaptioning",
+      "type": "ms-settings",
+      "invoke": "ms-settings:easeofaccess-closedcaptioning",
+      "title": "Captions",
+      "group": "Accessibility",
+      "glyph": "accessibility",
+      "path": [
+        "Accessibility",
+        "Captions"
+      ],
+      "aliases": [
+        "closed captions",
+        "caption style"
+      ],
+      "keywords": [
+        "caption",
+        "subtitle",
+        "hearing"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.easeofaccess-colorfilter",
+      "type": "ms-settings",
+      "invoke": "ms-settings:easeofaccess-colorfilter",
+      "title": "Color filters",
+      "group": "Accessibility",
+      "glyph": "accessibility",
+      "path": [
+        "Accessibility",
+        "Color filters"
+      ],
+      "aliases": [
+        "colour filters",
+        "colour blindness filter",
+        "grayscale"
+      ],
+      "keywords": [
+        "color",
+        "filter",
+        "colorblind",
+        "grayscale",
+        "invert"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.easeofaccess-colorfilter-adaptivecolorlink",
+      "type": "ms-settings",
+      "invoke": "ms-settings:easeofaccess-colorfilter-adaptivecolorlink",
+      "title": "Adaptive color",
+      "group": "Accessibility",
+      "glyph": "accessibility",
+      "path": [
+        "Accessibility",
+        "Adaptive color"
+      ],
+      "aliases": [],
+      "keywords": [
+        "color",
+        "adaptive"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.easeofaccess-colorfilter-bluelightlink",
+      "type": "ms-settings",
+      "invoke": "ms-settings:easeofaccess-colorfilter-bluelightlink",
+      "title": "Blue light (from color filters)",
+      "group": "Accessibility",
+      "glyph": "accessibility",
+      "path": [
+        "Accessibility",
+        "Blue light (from color filters)"
+      ],
+      "aliases": [],
+      "keywords": [
+        "blue",
+        "light",
+        "night"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.easeofaccess-display",
+      "type": "ms-settings",
+      "invoke": "ms-settings:easeofaccess-display",
+      "title": "Text size",
+      "group": "Accessibility",
+      "glyph": "accessibility",
+      "path": [
+        "Accessibility",
+        "Text size"
+      ],
+      "aliases": [
+        "make text bigger",
+        "make everything bigger"
+      ],
+      "keywords": [
+        "text",
+        "size",
+        "scale",
+        "bigger",
+        "font"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.easeofaccess-eyecontrol",
+      "type": "ms-settings",
+      "invoke": "ms-settings:easeofaccess-eyecontrol",
+      "title": "Eye control",
+      "group": "Accessibility",
+      "glyph": "accessibility",
+      "path": [
+        "Accessibility",
+        "Eye control"
+      ],
+      "aliases": [],
+      "keywords": [
+        "eye",
+        "gaze",
+        "tracker"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.easeofaccess-hearingaids",
+      "type": "ms-settings",
+      "invoke": "ms-settings:easeofaccess-hearingaids",
+      "title": "Hearing devices",
+      "group": "Accessibility",
+      "glyph": "accessibility",
+      "path": [
+        "Accessibility",
+        "Hearing devices"
+      ],
+      "aliases": [
+        "hearing aids"
+      ],
+      "keywords": [
+        "hearing",
+        "aid",
+        "bluetooth"
+      ],
+      "minBuild": 26100,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.easeofaccess-highcontrast",
+      "type": "ms-settings",
+      "invoke": "ms-settings:easeofaccess-highcontrast",
+      "title": "Contrast themes",
+      "group": "Accessibility",
+      "glyph": "accessibility",
+      "path": [
+        "Accessibility",
+        "Contrast themes"
+      ],
+      "aliases": [
+        "high contrast",
+        "high contrast mode"
+      ],
+      "keywords": [
+        "contrast",
+        "theme",
+        "vision"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.easeofaccess-keyboard",
+      "type": "ms-settings",
+      "invoke": "ms-settings:easeofaccess-keyboard",
+      "title": "Keyboard (accessibility)",
+      "group": "Accessibility",
+      "glyph": "accessibility",
+      "path": [
+        "Accessibility",
+        "Keyboard (accessibility)"
+      ],
+      "aliases": [
+        "sticky keys",
+        "filter keys",
+        "toggle keys",
+        "on-screen keyboard"
+      ],
+      "keywords": [
+        "sticky",
+        "filter",
+        "toggle",
+        "keyboard"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.easeofaccess-magnifier",
+      "type": "ms-settings",
+      "invoke": "ms-settings:easeofaccess-magnifier",
+      "title": "Magnifier",
+      "group": "Accessibility",
+      "glyph": "accessibility",
+      "path": [
+        "Accessibility",
+        "Magnifier"
+      ],
+      "aliases": [
+        "zoom the screen",
+        "screen magnifier"
+      ],
+      "keywords": [
+        "magnifier",
+        "zoom",
+        "vision"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.easeofaccess-mouse",
+      "type": "ms-settings",
+      "invoke": "ms-settings:easeofaccess-mouse",
+      "title": "Mouse (accessibility)",
+      "group": "Accessibility",
+      "glyph": "accessibility",
+      "path": [
+        "Accessibility",
+        "Mouse (accessibility)"
+      ],
+      "aliases": [
+        "mouse keys",
+        "control the mouse with the keypad"
+      ],
+      "keywords": [
+        "mouse",
+        "keys",
+        "numpad"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.easeofaccess-mousepointer",
+      "type": "ms-settings",
+      "invoke": "ms-settings:easeofaccess-mousepointer",
+      "title": "Mouse pointer & touch",
+      "group": "Accessibility",
+      "glyph": "accessibility",
+      "path": [
+        "Accessibility",
+        "Mouse pointer & touch"
+      ],
+      "aliases": [
+        "make the pointer bigger",
+        "change the cursor colour"
+      ],
+      "keywords": [
+        "pointer",
+        "cursor",
+        "size",
+        "colour",
+        "color"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.easeofaccess-narrator",
+      "type": "ms-settings",
+      "invoke": "ms-settings:easeofaccess-narrator",
+      "title": "Narrator",
+      "group": "Accessibility",
+      "glyph": "accessibility",
+      "path": [
+        "Accessibility",
+        "Narrator"
+      ],
+      "aliases": [
+        "screen reader"
+      ],
+      "keywords": [
+        "narrator",
+        "reader",
+        "speech",
+        "voice"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.easeofaccess-narrator-isautostartenabled",
+      "type": "ms-settings",
+      "invoke": "ms-settings:easeofaccess-narrator-isautostartenabled",
+      "title": "Start Narrator automatically",
+      "group": "Accessibility",
+      "glyph": "accessibility",
+      "path": [
+        "Accessibility",
+        "Start Narrator automatically"
+      ],
+      "aliases": [],
+      "keywords": [
+        "narrator",
+        "autostart",
+        "signin"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.easeofaccess-speechrecognition",
+      "type": "ms-settings",
+      "invoke": "ms-settings:easeofaccess-speechrecognition",
+      "title": "Speech (accessibility)",
+      "group": "Accessibility",
+      "glyph": "accessibility",
+      "path": [
+        "Accessibility",
+        "Speech (accessibility)"
+      ],
+      "aliases": [
+        "voice access",
+        "voice typing"
+      ],
+      "keywords": [
+        "speech",
+        "voice",
+        "dictation"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.easeofaccess-cursor",
+      "type": "ms-settings",
+      "invoke": "ms-settings:easeofaccess-cursor",
+      "title": "Text cursor",
+      "group": "Accessibility",
+      "glyph": "accessibility",
+      "path": [
+        "Accessibility",
+        "Text cursor"
+      ],
+      "aliases": [
+        "text cursor indicator",
+        "caret thickness"
+      ],
+      "keywords": [
+        "cursor",
+        "caret",
+        "indicator",
+        "thickness"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.easeofaccess-visualeffects",
+      "type": "ms-settings",
+      "invoke": "ms-settings:easeofaccess-visualeffects",
+      "title": "Visual effects",
+      "group": "Accessibility",
+      "glyph": "accessibility",
+      "path": [
+        "Accessibility",
+        "Visual effects"
+      ],
+      "aliases": [
+        "turn off animations",
+        "transparency effects",
+        "always show scrollbars"
+      ],
+      "keywords": [
+        "animation",
+        "transparency",
+        "scrollbar",
+        "effects"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.extras",
+      "type": "ms-settings",
+      "invoke": "ms-settings:extras",
+      "title": "Extras",
+      "group": "System",
+      "glyph": "system",
+      "path": [
+        "System",
+        "Extras"
+      ],
+      "aliases": [],
+      "keywords": [
+        "extras",
+        "third",
+        "party"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.family-group",
+      "type": "ms-settings",
+      "invoke": "ms-settings:family-group",
+      "title": "Family group",
+      "group": "Accounts",
+      "glyph": "account",
+      "path": [
+        "Accounts",
+        "Family group"
+      ],
+      "aliases": [
+        "family settings",
+        "child account settings"
+      ],
+      "keywords": [
+        "family",
+        "child",
+        "parental",
+        "safety"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.gaming-gamebar",
+      "type": "ms-settings",
+      "invoke": "ms-settings:gaming-gamebar",
+      "title": "Game Bar",
+      "group": "Gaming",
+      "glyph": "gaming",
+      "path": [
+        "Gaming",
+        "Game Bar"
+      ],
+      "aliases": [
+        "xbox game bar"
+      ],
+      "keywords": [
+        "game",
+        "bar",
+        "overlay",
+        "xbox"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.gaming-gamedvr",
+      "type": "ms-settings",
+      "invoke": "ms-settings:gaming-gamedvr",
+      "title": "Captures",
+      "group": "Gaming",
+      "glyph": "gaming",
+      "path": [
+        "Gaming",
+        "Captures"
+      ],
+      "aliases": [
+        "game dvr",
+        "record game clips",
+        "background recording"
+      ],
+      "keywords": [
+        "record",
+        "capture",
+        "clip",
+        "dvr"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.gaming-gamemode",
+      "type": "ms-settings",
+      "invoke": "ms-settings:gaming-gamemode",
+      "title": "Game Mode",
+      "group": "Gaming",
+      "glyph": "gaming",
+      "path": [
+        "Gaming",
+        "Game Mode"
+      ],
+      "aliases": [],
+      "keywords": [
+        "game",
+        "mode",
+        "performance"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.quietmomentsgame",
+      "type": "ms-settings",
+      "invoke": "ms-settings:quietmomentsgame",
+      "title": "Playing a game full screen",
+      "group": "Gaming",
+      "glyph": "gaming",
+      "path": [
+        "Gaming",
+        "Playing a game full screen"
+      ],
+      "aliases": [],
+      "keywords": [
+        "focus",
+        "quiet",
+        "game",
+        "fullscreen"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.gaming-trueplay",
+      "type": "ms-settings",
+      "invoke": "ms-settings:gaming-trueplay",
+      "title": "TruePlay",
+      "group": "Gaming",
+      "glyph": "gaming",
+      "path": [
+        "Gaming",
+        "TruePlay"
+      ],
+      "aliases": [],
+      "keywords": [
+        "trueplay",
+        "anticheat"
+      ],
+      "minBuild": 0,
+      "maxBuild": 17763,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.holographic-audio",
+      "type": "ms-settings",
+      "invoke": "ms-settings:holographic-audio",
+      "title": "Audio and speech (mixed reality)",
+      "group": "Devices",
+      "glyph": "devices",
+      "path": [
+        "Devices",
+        "Audio and speech (mixed reality)"
+      ],
+      "aliases": [],
+      "keywords": [
+        "mixed",
+        "reality",
+        "audio",
+        "headset"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.privacy-holographic-environment",
+      "type": "ms-settings",
+      "invoke": "ms-settings:privacy-holographic-environment",
+      "title": "Environment (mixed reality)",
+      "group": "Privacy",
+      "glyph": "privacy",
+      "path": [
+        "Privacy",
+        "Environment (mixed reality)"
+      ],
+      "aliases": [],
+      "keywords": [
+        "mixed",
+        "reality",
+        "environment"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.holographic-headset",
+      "type": "ms-settings",
+      "invoke": "ms-settings:holographic-headset",
+      "title": "Headset display",
+      "group": "Devices",
+      "glyph": "devices",
+      "path": [
+        "Devices",
+        "Headset display"
+      ],
+      "aliases": [],
+      "keywords": [
+        "mixed",
+        "reality",
+        "headset",
+        "display"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.holographic-management",
+      "type": "ms-settings",
+      "invoke": "ms-settings:holographic-management",
+      "title": "Uninstall mixed reality",
+      "group": "Devices",
+      "glyph": "devices",
+      "path": [
+        "Devices",
+        "Uninstall mixed reality"
+      ],
+      "aliases": [],
+      "keywords": [
+        "mixed",
+        "reality",
+        "uninstall"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.holographic-startupandesktop",
+      "type": "ms-settings",
+      "invoke": "ms-settings:holographic-startupandesktop",
+      "title": "Startup and desktop (mixed reality)",
+      "group": "Devices",
+      "glyph": "devices",
+      "path": [
+        "Devices",
+        "Startup and desktop (mixed reality)"
+      ],
+      "aliases": [],
+      "keywords": [
+        "mixed",
+        "reality",
+        "startup",
+        "desktop"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.network-status",
+      "type": "ms-settings",
+      "invoke": "ms-settings:network-status",
+      "title": "Network & internet",
+      "group": "Network",
+      "glyph": "network",
+      "path": [
+        "Network",
+        "Network & internet"
+      ],
+      "aliases": [
+        "network status",
+        "network settings"
+      ],
+      "keywords": [
+        "network",
+        "internet",
+        "status",
+        "connection"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.network-advancedsettings",
+      "type": "ms-settings",
+      "invoke": "ms-settings:network-advancedsettings",
+      "title": "Advanced network settings",
+      "group": "Network",
+      "glyph": "network",
+      "path": [
+        "Network",
+        "Advanced network settings"
+      ],
+      "aliases": [
+        "network adapter options",
+        "more network adapter options"
+      ],
+      "keywords": [
+        "adapter",
+        "advanced",
+        "reset",
+        "nic"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.network-airplanemode",
+      "type": "ms-settings",
+      "invoke": "ms-settings:network-airplanemode",
+      "title": "Airplane mode",
+      "group": "Network",
+      "glyph": "network",
+      "path": [
+        "Network",
+        "Airplane mode"
+      ],
+      "aliases": [
+        "flight mode"
+      ],
+      "keywords": [
+        "airplane",
+        "flight",
+        "radio",
+        "offline"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.proximity",
+      "type": "ms-settings",
+      "invoke": "ms-settings:proximity",
+      "title": "Proximity",
+      "group": "Network",
+      "glyph": "network",
+      "path": [
+        "Network",
+        "Proximity"
+      ],
+      "aliases": [],
+      "keywords": [
+        "proximity",
+        "nfc",
+        "tap"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.network-cellular",
+      "type": "ms-settings",
+      "invoke": "ms-settings:network-cellular",
+      "title": "Cellular & SIM",
+      "group": "Network",
+      "glyph": "network",
+      "path": [
+        "Network",
+        "Cellular & SIM"
+      ],
+      "aliases": [
+        "mobile data",
+        "sim card"
+      ],
+      "keywords": [
+        "cellular",
+        "sim",
+        "mobile",
+        "data",
+        "lte",
+        "5g"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.network-dialup",
+      "type": "ms-settings",
+      "invoke": "ms-settings:network-dialup",
+      "title": "Dial-up",
+      "group": "Network",
+      "glyph": "network",
+      "path": [
+        "Network",
+        "Dial-up"
+      ],
+      "aliases": [],
+      "keywords": [
+        "dialup",
+        "modem"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.network-directaccess",
+      "type": "ms-settings",
+      "invoke": "ms-settings:network-directaccess",
+      "title": "DirectAccess",
+      "group": "Network",
+      "glyph": "network",
+      "path": [
+        "Network",
+        "DirectAccess"
+      ],
+      "aliases": [],
+      "keywords": [
+        "directaccess",
+        "corporate",
+        "vpn"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": [
+        "domain-joined"
+      ]
+    },
+    {
+      "id": "ms-settings.network-ethernet",
+      "type": "ms-settings",
+      "invoke": "ms-settings:network-ethernet",
+      "title": "Ethernet",
+      "group": "Network",
+      "glyph": "network",
+      "path": [
+        "Network",
+        "Ethernet"
+      ],
+      "aliases": [
+        "wired network"
+      ],
+      "keywords": [
+        "ethernet",
+        "wired",
+        "lan",
+        "cable"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.network-wifisettings",
+      "type": "ms-settings",
+      "invoke": "ms-settings:network-wifisettings",
+      "title": "Manage known networks",
+      "group": "Network",
+      "glyph": "network",
+      "path": [
+        "Network",
+        "Manage known networks"
+      ],
+      "aliases": [
+        "forget a wifi network",
+        "saved wifi networks"
+      ],
+      "keywords": [
+        "wifi",
+        "known",
+        "forget",
+        "saved",
+        "password"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.network-mobilehotspot",
+      "type": "ms-settings",
+      "invoke": "ms-settings:network-mobilehotspot",
+      "title": "Mobile hotspot",
+      "group": "Network",
+      "glyph": "network",
+      "path": [
+        "Network",
+        "Mobile hotspot"
+      ],
+      "aliases": [
+        "share my internet connection",
+        "tethering"
+      ],
+      "keywords": [
+        "hotspot",
+        "tether",
+        "share",
+        "wifi"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.network-proxy",
+      "type": "ms-settings",
+      "invoke": "ms-settings:network-proxy",
+      "title": "Proxy",
+      "group": "Network",
+      "glyph": "network",
+      "path": [
+        "Network",
+        "Proxy"
+      ],
+      "aliases": [
+        "proxy server settings",
+        "manual proxy setup"
+      ],
+      "keywords": [
+        "proxy",
+        "pac",
+        "server"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.network-vpn",
+      "type": "ms-settings",
+      "invoke": "ms-settings:network-vpn",
+      "title": "VPN",
+      "group": "Network",
+      "glyph": "network",
+      "path": [
+        "Network",
+        "VPN"
+      ],
+      "aliases": [
+        "add a vpn connection"
+      ],
+      "keywords": [
+        "vpn",
+        "tunnel",
+        "remote"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.network-wifi",
+      "type": "ms-settings",
+      "invoke": "ms-settings:network-wifi",
+      "title": "Wi-Fi",
+      "group": "Network",
+      "glyph": "network",
+      "path": [
+        "Network",
+        "Wi-Fi"
+      ],
+      "aliases": [
+        "wifi",
+        "wireless network"
+      ],
+      "keywords": [
+        "wifi",
+        "wireless",
+        "network",
+        "connect"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.wifi-provisioning",
+      "type": "ms-settings",
+      "invoke": "ms-settings:wifi-provisioning",
+      "title": "Wi-Fi provisioning",
+      "group": "Network",
+      "glyph": "network",
+      "path": [
+        "Network",
+        "Wi-Fi provisioning"
+      ],
+      "aliases": [],
+      "keywords": [
+        "wifi",
+        "provisioning"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.personalization-background",
+      "type": "ms-settings",
+      "invoke": "ms-settings:personalization-background",
+      "title": "Background",
+      "group": "Personalization",
+      "glyph": "personalization",
+      "path": [
+        "Personalization",
+        "Background"
+      ],
+      "aliases": [
+        "change my wallpaper",
+        "desktop background",
+        "wallpaper"
+      ],
+      "keywords": [
+        "wallpaper",
+        "background",
+        "desktop",
+        "picture",
+        "slideshow"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.personalization-start-places",
+      "type": "ms-settings",
+      "invoke": "ms-settings:personalization-start-places",
+      "title": "Choose which folders appear on Start",
+      "group": "Personalization",
+      "glyph": "personalization",
+      "path": [
+        "Personalization",
+        "Choose which folders appear on Start"
+      ],
+      "aliases": [
+        "folders on start"
+      ],
+      "keywords": [
+        "start",
+        "folder",
+        "menu"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.personalization-colors",
+      "type": "ms-settings",
+      "invoke": "ms-settings:personalization-colors",
+      "title": "Colors",
+      "group": "Personalization",
+      "glyph": "personalization",
+      "path": [
+        "Personalization",
+        "Colors"
+      ],
+      "aliases": [
+        "dark mode",
+        "light mode",
+        "accent colour",
+        "colours"
+      ],
+      "keywords": [
+        "dark",
+        "light",
+        "accent",
+        "theme",
+        "transparency"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.colors",
+      "type": "ms-settings",
+      "invoke": "ms-settings:colors",
+      "title": "Colors (short URI)",
+      "group": "Personalization",
+      "glyph": "personalization",
+      "path": [
+        "Personalization",
+        "Colors (short URI)"
+      ],
+      "aliases": [],
+      "keywords": [
+        "dark",
+        "light",
+        "accent"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.personalization-textinput-copilot-hardwarekey",
+      "type": "ms-settings",
+      "invoke": "ms-settings:personalization-textinput-copilot-hardwarekey",
+      "title": "Customize Copilot key",
+      "group": "Personalization",
+      "glyph": "personalization",
+      "path": [
+        "Personalization",
+        "Customize Copilot key"
+      ],
+      "aliases": [
+        "remap the copilot key"
+      ],
+      "keywords": [
+        "copilot",
+        "key",
+        "keyboard",
+        "remap"
+      ],
+      "minBuild": 26100,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.personalization-lighting",
+      "type": "ms-settings",
+      "invoke": "ms-settings:personalization-lighting",
+      "title": "Dynamic Lighting",
+      "group": "Personalization",
+      "glyph": "personalization",
+      "path": [
+        "Personalization",
+        "Dynamic Lighting"
+      ],
+      "aliases": [
+        "rgb lighting"
+      ],
+      "keywords": [
+        "rgb",
+        "lighting",
+        "led"
+      ],
+      "minBuild": 22621,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.fonts",
+      "type": "ms-settings",
+      "invoke": "ms-settings:fonts",
+      "title": "Fonts",
+      "group": "Personalization",
+      "glyph": "personalization",
+      "path": [
+        "Personalization",
+        "Fonts"
+      ],
+      "aliases": [
+        "install a font"
+      ],
+      "keywords": [
+        "font",
+        "typeface",
+        "install"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.personalization-glance",
+      "type": "ms-settings",
+      "invoke": "ms-settings:personalization-glance",
+      "title": "Glance",
+      "group": "Personalization",
+      "glyph": "personalization",
+      "path": [
+        "Personalization",
+        "Glance"
+      ],
+      "aliases": [],
+      "keywords": [
+        "glance",
+        "screen"
+      ],
+      "minBuild": 0,
+      "maxBuild": 17763,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.lockscreen",
+      "type": "ms-settings",
+      "invoke": "ms-settings:lockscreen",
+      "title": "Lock screen",
+      "group": "Personalization",
+      "glyph": "personalization",
+      "path": [
+        "Personalization",
+        "Lock screen"
+      ],
+      "aliases": [
+        "change the lock screen picture",
+        "screen timeout"
+      ],
+      "keywords": [
+        "lock",
+        "screen",
+        "picture",
+        "timeout",
+        "screensaver"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.personalization-navbar",
+      "type": "ms-settings",
+      "invoke": "ms-settings:personalization-navbar",
+      "title": "Navigation bar",
+      "group": "Personalization",
+      "glyph": "personalization",
+      "path": [
+        "Personalization",
+        "Navigation bar"
+      ],
+      "aliases": [],
+      "keywords": [
+        "navigation",
+        "bar"
+      ],
+      "minBuild": 0,
+      "maxBuild": 17763,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.personalization",
+      "type": "ms-settings",
+      "invoke": "ms-settings:personalization",
+      "title": "Personalization",
+      "group": "Personalization",
+      "glyph": "personalization",
+      "path": [
+        "Personalization",
+        "Personalization"
+      ],
+      "aliases": [],
+      "keywords": [
+        "personalize",
+        "theme",
+        "appearance"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.personalization-start",
+      "type": "ms-settings",
+      "invoke": "ms-settings:personalization-start",
+      "title": "Start",
+      "group": "Personalization",
+      "glyph": "personalization",
+      "path": [
+        "Personalization",
+        "Start"
+      ],
+      "aliases": [
+        "start menu settings",
+        "recently added apps"
+      ],
+      "keywords": [
+        "start",
+        "menu",
+        "recommended",
+        "pinned"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.taskbar",
+      "type": "ms-settings",
+      "invoke": "ms-settings:taskbar",
+      "title": "Taskbar",
+      "group": "Personalization",
+      "glyph": "personalization",
+      "path": [
+        "Personalization",
+        "Taskbar"
+      ],
+      "aliases": [
+        "taskbar settings",
+        "hide the taskbar",
+        "align the taskbar left"
+      ],
+      "keywords": [
+        "taskbar",
+        "tray",
+        "align",
+        "hide",
+        "corner"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.personalization-textinput",
+      "type": "ms-settings",
+      "invoke": "ms-settings:personalization-textinput",
+      "title": "Text input",
+      "group": "Personalization",
+      "glyph": "personalization",
+      "path": [
+        "Personalization",
+        "Text input"
+      ],
+      "aliases": [],
+      "keywords": [
+        "text",
+        "input",
+        "ime",
+        "theme"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.personalization-touchkeyboard",
+      "type": "ms-settings",
+      "invoke": "ms-settings:personalization-touchkeyboard",
+      "title": "Touch keyboard",
+      "group": "Personalization",
+      "glyph": "personalization",
+      "path": [
+        "Personalization",
+        "Touch keyboard"
+      ],
+      "aliases": [],
+      "keywords": [
+        "touch",
+        "keyboard",
+        "onscreen"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.themes",
+      "type": "ms-settings",
+      "invoke": "ms-settings:themes",
+      "title": "Themes",
+      "group": "Personalization",
+      "glyph": "personalization",
+      "path": [
+        "Personalization",
+        "Themes"
+      ],
+      "aliases": [
+        "desktop icon settings",
+        "change my theme",
+        "mouse cursor scheme"
+      ],
+      "keywords": [
+        "theme",
+        "desktop",
+        "icons",
+        "cursor",
+        "sounds"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.mobile-devices-addphone",
+      "type": "ms-settings",
+      "invoke": "ms-settings:mobile-devices-addphone",
+      "title": "Add a phone",
+      "group": "Devices",
+      "glyph": "devices",
+      "path": [
+        "Devices",
+        "Add a phone"
+      ],
+      "aliases": [
+        "link a phone",
+        "phone link"
+      ],
+      "keywords": [
+        "phone",
+        "link",
+        "android",
+        "iphone"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.mobile-devices-addphone-direct",
+      "type": "ms-settings",
+      "invoke": "ms-settings:mobile-devices-addphone-direct",
+      "title": "Open Phone Link",
+      "group": "Devices",
+      "glyph": "devices",
+      "path": [
+        "Devices",
+        "Open Phone Link"
+      ],
+      "aliases": [],
+      "keywords": [
+        "phone",
+        "link",
+        "open"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.deviceusage",
+      "type": "ms-settings",
+      "invoke": "ms-settings:deviceusage",
+      "title": "Device usage",
+      "group": "System",
+      "glyph": "system",
+      "path": [
+        "System",
+        "Device usage"
+      ],
+      "aliases": [],
+      "keywords": [
+        "usage",
+        "device",
+        "recommendation"
+      ],
+      "minBuild": 22621,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.privacy-accessoryapps",
+      "type": "ms-settings",
+      "invoke": "ms-settings:privacy-accessoryapps",
+      "title": "Accessory apps",
+      "group": "Privacy",
+      "glyph": "privacy",
+      "path": [
+        "Privacy",
+        "Accessory apps"
+      ],
+      "aliases": [],
+      "keywords": [
+        "accessory",
+        "apps"
+      ],
+      "minBuild": 0,
+      "maxBuild": 17763,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.privacy-accountinfo",
+      "type": "ms-settings",
+      "invoke": "ms-settings:privacy-accountinfo",
+      "title": "Account info privacy",
+      "group": "Privacy",
+      "glyph": "privacy",
+      "path": [
+        "Privacy",
+        "Account info privacy"
+      ],
+      "aliases": [],
+      "keywords": [
+        "account",
+        "info",
+        "privacy",
+        "permission"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.privacy-activityhistory",
+      "type": "ms-settings",
+      "invoke": "ms-settings:privacy-activityhistory",
+      "title": "Activity history",
+      "group": "Privacy",
+      "glyph": "privacy",
+      "path": [
+        "Privacy",
+        "Activity history"
+      ],
+      "aliases": [
+        "clear my activity history",
+        "timeline"
+      ],
+      "keywords": [
+        "activity",
+        "history",
+        "timeline",
+        "clear"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.privacy-advertisingid",
+      "type": "ms-settings",
+      "invoke": "ms-settings:privacy-advertisingid",
+      "title": "Advertising ID",
+      "group": "Privacy",
+      "glyph": "privacy",
+      "path": [
+        "Privacy",
+        "Advertising ID"
+      ],
+      "aliases": [],
+      "keywords": [
+        "advertising",
+        "id",
+        "tracking"
+      ],
+      "minBuild": 0,
+      "maxBuild": 17763,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.privacy-appdiagnostics",
+      "type": "ms-settings",
+      "invoke": "ms-settings:privacy-appdiagnostics",
+      "title": "App diagnostics",
+      "group": "Privacy",
+      "glyph": "privacy",
+      "path": [
+        "Privacy",
+        "App diagnostics"
+      ],
+      "aliases": [],
+      "keywords": [
+        "diagnostics",
+        "app",
+        "permission"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.privacy-automaticfiledownloads",
+      "type": "ms-settings",
+      "invoke": "ms-settings:privacy-automaticfiledownloads",
+      "title": "Automatic file downloads",
+      "group": "Privacy",
+      "glyph": "privacy",
+      "path": [
+        "Privacy",
+        "Automatic file downloads"
+      ],
+      "aliases": [],
+      "keywords": [
+        "download",
+        "automatic",
+        "ondemand"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.privacy-backgroundapps",
+      "type": "ms-settings",
+      "invoke": "ms-settings:privacy-backgroundapps",
+      "title": "Background apps",
+      "group": "Privacy",
+      "glyph": "privacy",
+      "path": [
+        "Privacy",
+        "Background apps"
+      ],
+      "aliases": [
+        "stop apps running in the background"
+      ],
+      "keywords": [
+        "background",
+        "apps",
+        "battery"
+      ],
+      "minBuild": 0,
+      "maxBuild": 22000,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.privacy-backgroundspatialperception",
+      "type": "ms-settings",
+      "invoke": "ms-settings:privacy-backgroundspatialperception",
+      "title": "Background spatial perception",
+      "group": "Privacy",
+      "glyph": "privacy",
+      "path": [
+        "Privacy",
+        "Background spatial perception"
+      ],
+      "aliases": [],
+      "keywords": [
+        "spatial",
+        "perception",
+        "mixed",
+        "reality"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.privacy-calendar",
+      "type": "ms-settings",
+      "invoke": "ms-settings:privacy-calendar",
+      "title": "Calendar privacy",
+      "group": "Privacy",
+      "glyph": "privacy",
+      "path": [
+        "Privacy",
+        "Calendar privacy"
+      ],
+      "aliases": [],
+      "keywords": [
+        "calendar",
+        "permission",
+        "privacy"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.privacy-callhistory",
+      "type": "ms-settings",
+      "invoke": "ms-settings:privacy-callhistory",
+      "title": "Call history privacy",
+      "group": "Privacy",
+      "glyph": "privacy",
+      "path": [
+        "Privacy",
+        "Call history privacy"
+      ],
+      "aliases": [],
+      "keywords": [
+        "call",
+        "history",
+        "permission"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.privacy-webcam",
+      "type": "ms-settings",
+      "invoke": "ms-settings:privacy-webcam",
+      "title": "Camera privacy",
+      "group": "Privacy",
+      "glyph": "privacy",
+      "path": [
+        "Privacy",
+        "Camera privacy"
+      ],
+      "aliases": [
+        "let apps use my camera",
+        "camera permissions",
+        "turn off the camera"
+      ],
+      "keywords": [
+        "camera",
+        "webcam",
+        "permission",
+        "privacy"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.privacy-contacts",
+      "type": "ms-settings",
+      "invoke": "ms-settings:privacy-contacts",
+      "title": "Contacts privacy",
+      "group": "Privacy",
+      "glyph": "privacy",
+      "path": [
+        "Privacy",
+        "Contacts privacy"
+      ],
+      "aliases": [],
+      "keywords": [
+        "contacts",
+        "permission",
+        "privacy"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.privacy-documents",
+      "type": "ms-settings",
+      "invoke": "ms-settings:privacy-documents",
+      "title": "Documents library privacy",
+      "group": "Privacy",
+      "glyph": "privacy",
+      "path": [
+        "Privacy",
+        "Documents library privacy"
+      ],
+      "aliases": [],
+      "keywords": [
+        "documents",
+        "permission",
+        "library"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.privacy-downloadsfolder",
+      "type": "ms-settings",
+      "invoke": "ms-settings:privacy-downloadsfolder",
+      "title": "Downloads folder privacy",
+      "group": "Privacy",
+      "glyph": "privacy",
+      "path": [
+        "Privacy",
+        "Downloads folder privacy"
+      ],
+      "aliases": [],
+      "keywords": [
+        "downloads",
+        "permission",
+        "folder"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.privacy-email",
+      "type": "ms-settings",
+      "invoke": "ms-settings:privacy-email",
+      "title": "Email privacy",
+      "group": "Privacy",
+      "glyph": "privacy",
+      "path": [
+        "Privacy",
+        "Email privacy"
+      ],
+      "aliases": [],
+      "keywords": [
+        "email",
+        "permission",
+        "privacy"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.privacy-eyetracker",
+      "type": "ms-settings",
+      "invoke": "ms-settings:privacy-eyetracker",
+      "title": "Eye tracker privacy",
+      "group": "Privacy",
+      "glyph": "privacy",
+      "path": [
+        "Privacy",
+        "Eye tracker privacy"
+      ],
+      "aliases": [],
+      "keywords": [
+        "eye",
+        "tracker",
+        "permission"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.privacy-feedback",
+      "type": "ms-settings",
+      "invoke": "ms-settings:privacy-feedback",
+      "title": "Diagnostics & feedback",
+      "group": "Privacy",
+      "glyph": "privacy",
+      "path": [
+        "Privacy",
+        "Diagnostics & feedback"
+      ],
+      "aliases": [
+        "telemetry",
+        "diagnostic data",
+        "feedback frequency"
+      ],
+      "keywords": [
+        "telemetry",
+        "diagnostic",
+        "feedback",
+        "data"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.privacy-broadfilesystemaccess",
+      "type": "ms-settings",
+      "invoke": "ms-settings:privacy-broadfilesystemaccess",
+      "title": "File system privacy",
+      "group": "Privacy",
+      "glyph": "privacy",
+      "path": [
+        "Privacy",
+        "File system privacy"
+      ],
+      "aliases": [
+        "let apps access my whole file system"
+      ],
+      "keywords": [
+        "file",
+        "system",
+        "permission",
+        "access"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.privacy",
+      "type": "ms-settings",
+      "invoke": "ms-settings:privacy",
+      "title": "Privacy",
+      "group": "Privacy",
+      "glyph": "privacy",
+      "path": [
+        "Privacy",
+        "Privacy"
+      ],
+      "aliases": [],
+      "keywords": [
+        "privacy",
+        "permission"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.privacy-general",
+      "type": "ms-settings",
+      "invoke": "ms-settings:privacy-general",
+      "title": "General privacy",
+      "group": "Privacy",
+      "glyph": "privacy",
+      "path": [
+        "Privacy",
+        "General privacy"
+      ],
+      "aliases": [
+        "turn off personalised ads"
+      ],
+      "keywords": [
+        "privacy",
+        "general",
+        "advertising",
+        "tracking"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.privacy-graphicscaptureprogrammatic",
+      "type": "ms-settings",
+      "invoke": "ms-settings:privacy-graphicscaptureprogrammatic",
+      "title": "Graphics capture (programmatic)",
+      "group": "Privacy",
+      "glyph": "privacy",
+      "path": [
+        "Privacy",
+        "Graphics capture (programmatic)"
+      ],
+      "aliases": [],
+      "keywords": [
+        "capture",
+        "graphics",
+        "screen",
+        "permission"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.privacy-graphicscapturewithoutborder",
+      "type": "ms-settings",
+      "invoke": "ms-settings:privacy-graphicscapturewithoutborder",
+      "title": "Graphics capture without border",
+      "group": "Privacy",
+      "glyph": "privacy",
+      "path": [
+        "Privacy",
+        "Graphics capture without border"
+      ],
+      "aliases": [],
+      "keywords": [
+        "capture",
+        "graphics",
+        "border"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.privacy-speechtyping",
+      "type": "ms-settings",
+      "invoke": "ms-settings:privacy-speechtyping",
+      "title": "Inking & typing personalization",
+      "group": "Privacy",
+      "glyph": "privacy",
+      "path": [
+        "Privacy",
+        "Inking & typing personalization"
+      ],
+      "aliases": [
+        "custom dictionary",
+        "clear my typing history"
+      ],
+      "keywords": [
+        "inking",
+        "typing",
+        "dictionary",
+        "personalization"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.privacy-location",
+      "type": "ms-settings",
+      "invoke": "ms-settings:privacy-location",
+      "title": "Location privacy",
+      "group": "Privacy",
+      "glyph": "privacy",
+      "path": [
+        "Privacy",
+        "Location privacy"
+      ],
+      "aliases": [
+        "turn off location",
+        "location services",
+        "let apps use my location"
+      ],
+      "keywords": [
+        "location",
+        "gps",
+        "permission",
+        "privacy"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.privacy-messaging",
+      "type": "ms-settings",
+      "invoke": "ms-settings:privacy-messaging",
+      "title": "Messaging privacy",
+      "group": "Privacy",
+      "glyph": "privacy",
+      "path": [
+        "Privacy",
+        "Messaging privacy"
+      ],
+      "aliases": [],
+      "keywords": [
+        "messaging",
+        "sms",
+        "permission"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.privacy-microphone",
+      "type": "ms-settings",
+      "invoke": "ms-settings:privacy-microphone",
+      "title": "Microphone privacy",
+      "group": "Privacy",
+      "glyph": "privacy",
+      "path": [
+        "Privacy",
+        "Microphone privacy"
+      ],
+      "aliases": [
+        "let apps use my microphone",
+        "microphone permissions",
+        "turn off the microphone"
+      ],
+      "keywords": [
+        "microphone",
+        "mic",
+        "permission",
+        "privacy"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.privacy-motion",
+      "type": "ms-settings",
+      "invoke": "ms-settings:privacy-motion",
+      "title": "Motion privacy",
+      "group": "Privacy",
+      "glyph": "privacy",
+      "path": [
+        "Privacy",
+        "Motion privacy"
+      ],
+      "aliases": [],
+      "keywords": [
+        "motion",
+        "sensor",
+        "permission"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.privacy-musiclibrary",
+      "type": "ms-settings",
+      "invoke": "ms-settings:privacy-musiclibrary",
+      "title": "Music library privacy",
+      "group": "Privacy",
+      "glyph": "privacy",
+      "path": [
+        "Privacy",
+        "Music library privacy"
+      ],
+      "aliases": [],
+      "keywords": [
+        "music",
+        "library",
+        "permission"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.privacy-notifications",
+      "type": "ms-settings",
+      "invoke": "ms-settings:privacy-notifications",
+      "title": "Notifications privacy",
+      "group": "Privacy",
+      "glyph": "privacy",
+      "path": [
+        "Privacy",
+        "Notifications privacy"
+      ],
+      "aliases": [],
+      "keywords": [
+        "notification",
+        "permission",
+        "privacy"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.privacy-customdevices",
+      "type": "ms-settings",
+      "invoke": "ms-settings:privacy-customdevices",
+      "title": "Other devices privacy",
+      "group": "Privacy",
+      "glyph": "privacy",
+      "path": [
+        "Privacy",
+        "Other devices privacy"
+      ],
+      "aliases": [],
+      "keywords": [
+        "devices",
+        "permission",
+        "pairing"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.privacy-phonecalls",
+      "type": "ms-settings",
+      "invoke": "ms-settings:privacy-phonecalls",
+      "title": "Phone calls privacy",
+      "group": "Privacy",
+      "glyph": "privacy",
+      "path": [
+        "Privacy",
+        "Phone calls privacy"
+      ],
+      "aliases": [],
+      "keywords": [
+        "phone",
+        "call",
+        "permission"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.privacy-pictures",
+      "type": "ms-settings",
+      "invoke": "ms-settings:privacy-pictures",
+      "title": "Pictures library privacy",
+      "group": "Privacy",
+      "glyph": "privacy",
+      "path": [
+        "Privacy",
+        "Pictures library privacy"
+      ],
+      "aliases": [],
+      "keywords": [
+        "pictures",
+        "library",
+        "permission"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.privacy-radios",
+      "type": "ms-settings",
+      "invoke": "ms-settings:privacy-radios",
+      "title": "Radios privacy",
+      "group": "Privacy",
+      "glyph": "privacy",
+      "path": [
+        "Privacy",
+        "Radios privacy"
+      ],
+      "aliases": [],
+      "keywords": [
+        "radio",
+        "bluetooth",
+        "permission"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.privacy-speech",
+      "type": "ms-settings",
+      "invoke": "ms-settings:privacy-speech",
+      "title": "Speech privacy",
+      "group": "Privacy",
+      "glyph": "privacy",
+      "path": [
+        "Privacy",
+        "Speech privacy"
+      ],
+      "aliases": [
+        "online speech recognition"
+      ],
+      "keywords": [
+        "speech",
+        "recognition",
+        "voice",
+        "privacy"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.privacy-tasks",
+      "type": "ms-settings",
+      "invoke": "ms-settings:privacy-tasks",
+      "title": "Tasks privacy",
+      "group": "Privacy",
+      "glyph": "privacy",
+      "path": [
+        "Privacy",
+        "Tasks privacy"
+      ],
+      "aliases": [],
+      "keywords": [
+        "tasks",
+        "permission"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.privacy-videos",
+      "type": "ms-settings",
+      "invoke": "ms-settings:privacy-videos",
+      "title": "Videos library privacy",
+      "group": "Privacy",
+      "glyph": "privacy",
+      "path": [
+        "Privacy",
+        "Videos library privacy"
+      ],
+      "aliases": [],
+      "keywords": [
+        "videos",
+        "library",
+        "permission"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.privacy-voiceactivation",
+      "type": "ms-settings",
+      "invoke": "ms-settings:privacy-voiceactivation",
+      "title": "Voice activation",
+      "group": "Privacy",
+      "glyph": "privacy",
+      "path": [
+        "Privacy",
+        "Voice activation"
+      ],
+      "aliases": [
+        "wake word"
+      ],
+      "keywords": [
+        "voice",
+        "activation",
+        "wake",
+        "cortana"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.search",
+      "type": "ms-settings",
+      "invoke": "ms-settings:search",
+      "title": "Search",
+      "group": "Search",
+      "glyph": "search",
+      "path": [
+        "Search",
+        "Search"
+      ],
+      "aliases": [
+        "searching windows",
+        "search settings"
+      ],
+      "keywords": [
+        "search",
+        "index",
+        "find"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.search-moredetails",
+      "type": "ms-settings",
+      "invoke": "ms-settings:search-moredetails",
+      "title": "Searching Windows — advanced",
+      "group": "Search",
+      "glyph": "search",
+      "path": [
+        "Search",
+        "Searching Windows — advanced"
+      ],
+      "aliases": [
+        "advanced indexing options",
+        "search indexing"
+      ],
+      "keywords": [
+        "index",
+        "indexing",
+        "advanced",
+        "search"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.search-permissions",
+      "type": "ms-settings",
+      "invoke": "ms-settings:search-permissions",
+      "title": "Search permissions",
+      "group": "Search",
+      "glyph": "search",
+      "path": [
+        "Search",
+        "Search permissions"
+      ],
+      "aliases": [
+        "safe search",
+        "cloud content search"
+      ],
+      "keywords": [
+        "safe",
+        "search",
+        "permission",
+        "cloud"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.apps-volume",
+      "type": "ms-settings",
+      "invoke": "ms-settings:apps-volume",
+      "title": "Volume mixer",
+      "group": "Sound",
+      "glyph": "sound",
+      "path": [
+        "Sound",
+        "Volume mixer"
+      ],
+      "aliases": [
+        "per-app volume",
+        "app volume and device preferences"
+      ],
+      "keywords": [
+        "volume",
+        "mixer",
+        "app",
+        "audio"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.sound",
+      "type": "ms-settings",
+      "invoke": "ms-settings:sound",
+      "title": "Sound",
+      "group": "Sound",
+      "glyph": "sound",
+      "path": [
+        "Sound",
+        "Sound"
+      ],
+      "aliases": [
+        "audio settings",
+        "change my output device"
+      ],
+      "keywords": [
+        "sound",
+        "audio",
+        "output",
+        "input",
+        "speaker"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.sound-devices",
+      "type": "ms-settings",
+      "invoke": "ms-settings:sound-devices",
+      "title": "All sound devices",
+      "group": "Sound",
+      "glyph": "sound",
+      "path": [
+        "Sound",
+        "All sound devices"
+      ],
+      "aliases": [],
+      "keywords": [
+        "sound",
+        "device",
+        "speaker",
+        "microphone"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.sound-defaultinputproperties",
+      "type": "ms-settings",
+      "invoke": "ms-settings:sound-defaultinputproperties",
+      "title": "Default microphone properties",
+      "group": "Sound",
+      "glyph": "sound",
+      "path": [
+        "Sound",
+        "Default microphone properties"
+      ],
+      "aliases": [],
+      "keywords": [
+        "microphone",
+        "input",
+        "default",
+        "properties"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.sound-defaultoutputproperties",
+      "type": "ms-settings",
+      "invoke": "ms-settings:sound-defaultoutputproperties",
+      "title": "Default audio output properties",
+      "group": "Sound",
+      "glyph": "sound",
+      "path": [
+        "Sound",
+        "Default audio output properties"
+      ],
+      "aliases": [],
+      "keywords": [
+        "speaker",
+        "output",
+        "default",
+        "properties"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.sound-properties",
+      "type": "ms-settings",
+      "invoke": "ms-settings:sound-properties",
+      "title": "Audio device properties",
+      "group": "Sound",
+      "glyph": "sound",
+      "path": [
+        "Sound",
+        "Audio device properties"
+      ],
+      "aliases": [],
+      "keywords": [
+        "audio",
+        "device",
+        "properties"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.about",
+      "type": "ms-settings",
+      "invoke": "ms-settings:about",
+      "title": "About this PC",
+      "group": "System",
+      "glyph": "system",
+      "path": [
+        "System",
+        "About this PC"
+      ],
+      "aliases": [
+        "system information",
+        "rename this pc",
+        "windows specifications"
+      ],
+      "keywords": [
+        "about",
+        "spec",
+        "version",
+        "ram",
+        "processor",
+        "rename"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.display-advanced",
+      "type": "ms-settings",
+      "invoke": "ms-settings:display-advanced",
+      "title": "Advanced display",
+      "group": "System",
+      "glyph": "system",
+      "path": [
+        "System",
+        "Advanced display"
+      ],
+      "aliases": [
+        "refresh rate",
+        "change the refresh rate"
+      ],
+      "keywords": [
+        "refresh",
+        "rate",
+        "hz",
+        "display",
+        "advanced"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.batterysaver",
+      "type": "ms-settings",
+      "invoke": "ms-settings:batterysaver",
+      "title": "Battery",
+      "group": "System",
+      "glyph": "system",
+      "path": [
+        "System",
+        "Battery"
+      ],
+      "aliases": [
+        "battery saver"
+      ],
+      "keywords": [
+        "battery",
+        "power",
+        "saver"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": [
+        "battery"
+      ]
+    },
+    {
+      "id": "ms-settings.batterysaver-settings",
+      "type": "ms-settings",
+      "invoke": "ms-settings:batterysaver-settings",
+      "title": "Battery saver settings",
+      "group": "System",
+      "glyph": "system",
+      "path": [
+        "System",
+        "Battery saver settings"
+      ],
+      "aliases": [],
+      "keywords": [
+        "battery",
+        "saver",
+        "threshold"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": [
+        "battery"
+      ]
+    },
+    {
+      "id": "ms-settings.batterysaver-usagedetails",
+      "type": "ms-settings",
+      "invoke": "ms-settings:batterysaver-usagedetails",
+      "title": "Battery usage by app",
+      "group": "System",
+      "glyph": "system",
+      "path": [
+        "System",
+        "Battery usage by app"
+      ],
+      "aliases": [
+        "what is draining my battery"
+      ],
+      "keywords": [
+        "battery",
+        "usage",
+        "drain",
+        "app"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": [
+        "battery"
+      ]
+    },
+    {
+      "id": "ms-settings.clipboard",
+      "type": "ms-settings",
+      "invoke": "ms-settings:clipboard",
+      "title": "Clipboard",
+      "group": "System",
+      "glyph": "system",
+      "path": [
+        "System",
+        "Clipboard"
+      ],
+      "aliases": [
+        "clipboard history",
+        "clear clipboard history",
+        "sync across devices"
+      ],
+      "keywords": [
+        "clipboard",
+        "history",
+        "paste",
+        "sync"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.savelocations",
+      "type": "ms-settings",
+      "invoke": "ms-settings:savelocations",
+      "title": "Where new content is saved",
+      "group": "System",
+      "glyph": "system",
+      "path": [
+        "System",
+        "Where new content is saved"
+      ],
+      "aliases": [
+        "default save locations"
+      ],
+      "keywords": [
+        "save",
+        "location",
+        "default",
+        "drive"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.display",
+      "type": "ms-settings",
+      "invoke": "ms-settings:display",
+      "title": "Display",
+      "group": "System",
+      "glyph": "system",
+      "path": [
+        "System",
+        "Display"
+      ],
+      "aliases": [
+        "screen resolution",
+        "change my resolution",
+        "scaling",
+        "multiple displays"
+      ],
+      "keywords": [
+        "display",
+        "resolution",
+        "monitor",
+        "scale",
+        "screen"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.screenrotation",
+      "type": "ms-settings",
+      "invoke": "ms-settings:screenrotation",
+      "title": "Screen rotation",
+      "group": "System",
+      "glyph": "system",
+      "path": [
+        "System",
+        "Screen rotation"
+      ],
+      "aliases": [
+        "rotation lock"
+      ],
+      "keywords": [
+        "rotate",
+        "rotation",
+        "orientation",
+        "lock"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.quietmomentspresentation",
+      "type": "ms-settings",
+      "invoke": "ms-settings:quietmomentspresentation",
+      "title": "While duplicating my display",
+      "group": "System",
+      "glyph": "system",
+      "path": [
+        "System",
+        "While duplicating my display"
+      ],
+      "aliases": [],
+      "keywords": [
+        "focus",
+        "quiet",
+        "presentation",
+        "duplicate"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.quietmomentsscheduled",
+      "type": "ms-settings",
+      "invoke": "ms-settings:quietmomentsscheduled",
+      "title": "During these hours",
+      "group": "System",
+      "glyph": "system",
+      "path": [
+        "System",
+        "During these hours"
+      ],
+      "aliases": [],
+      "keywords": [
+        "focus",
+        "quiet",
+        "schedule",
+        "hours"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.deviceencryption",
+      "type": "ms-settings",
+      "invoke": "ms-settings:deviceencryption",
+      "title": "Device encryption",
+      "group": "System",
+      "glyph": "system",
+      "path": [
+        "System",
+        "Device encryption"
+      ],
+      "aliases": [
+        "bitlocker",
+        "turn on device encryption"
+      ],
+      "keywords": [
+        "encryption",
+        "bitlocker",
+        "device",
+        "drive"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.energyrecommendations",
+      "type": "ms-settings",
+      "invoke": "ms-settings:energyrecommendations",
+      "title": "Energy recommendations",
+      "group": "System",
+      "glyph": "system",
+      "path": [
+        "System",
+        "Energy recommendations"
+      ],
+      "aliases": [],
+      "keywords": [
+        "energy",
+        "power",
+        "carbon",
+        "recommendation"
+      ],
+      "minBuild": 22621,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.quiethours",
+      "type": "ms-settings",
+      "invoke": "ms-settings:quiethours",
+      "title": "Focus assist",
+      "group": "System",
+      "glyph": "system",
+      "path": [
+        "System",
+        "Focus assist"
+      ],
+      "aliases": [
+        "do not disturb",
+        "focus",
+        "quiet hours"
+      ],
+      "keywords": [
+        "focus",
+        "disturb",
+        "quiet",
+        "notification"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.display-advancedgraphics",
+      "type": "ms-settings",
+      "invoke": "ms-settings:display-advancedgraphics",
+      "title": "Graphics settings",
+      "group": "System",
+      "glyph": "system",
+      "path": [
+        "System",
+        "Graphics settings"
+      ],
+      "aliases": [
+        "gpu preference for an app",
+        "hardware accelerated gpu scheduling"
+      ],
+      "keywords": [
+        "graphics",
+        "gpu",
+        "performance",
+        "scheduling"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.display-advancedgraphics-default",
+      "type": "ms-settings",
+      "invoke": "ms-settings:display-advancedgraphics-default",
+      "title": "Default graphics settings",
+      "group": "System",
+      "glyph": "system",
+      "path": [
+        "System",
+        "Default graphics settings"
+      ],
+      "aliases": [],
+      "keywords": [
+        "graphics",
+        "gpu",
+        "default"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.multitasking",
+      "type": "ms-settings",
+      "invoke": "ms-settings:multitasking",
+      "title": "Multitasking",
+      "group": "System",
+      "glyph": "system",
+      "path": [
+        "System",
+        "Multitasking"
+      ],
+      "aliases": [
+        "snap windows",
+        "turn off snap assist",
+        "alt tab settings"
+      ],
+      "keywords": [
+        "snap",
+        "multitasking",
+        "alttab",
+        "desktop",
+        "window"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.multitasking-sgupdate",
+      "type": "ms-settings",
+      "invoke": "ms-settings:multitasking-sgupdate",
+      "title": "Multitasking — Snap groups",
+      "group": "System",
+      "glyph": "system",
+      "path": [
+        "System",
+        "Multitasking — Snap groups"
+      ],
+      "aliases": [],
+      "keywords": [
+        "snap",
+        "group",
+        "multitasking"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.nightlight",
+      "type": "ms-settings",
+      "invoke": "ms-settings:nightlight",
+      "title": "Night light settings",
+      "group": "System",
+      "glyph": "system",
+      "path": [
+        "System",
+        "Night light settings"
+      ],
+      "aliases": [
+        "blue light filter",
+        "warm screen at night"
+      ],
+      "keywords": [
+        "night",
+        "light",
+        "blue",
+        "warm",
+        "colour"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.project",
+      "type": "ms-settings",
+      "invoke": "ms-settings:project",
+      "title": "Projecting to this PC",
+      "group": "System",
+      "glyph": "system",
+      "path": [
+        "System",
+        "Projecting to this PC"
+      ],
+      "aliases": [
+        "wireless display receiver"
+      ],
+      "keywords": [
+        "project",
+        "miracast",
+        "wireless",
+        "display"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.crossdevice",
+      "type": "ms-settings",
+      "invoke": "ms-settings:crossdevice",
+      "title": "Shared experiences",
+      "group": "System",
+      "glyph": "system",
+      "path": [
+        "System",
+        "Shared experiences"
+      ],
+      "aliases": [
+        "nearby sharing"
+      ],
+      "keywords": [
+        "shared",
+        "nearby",
+        "share",
+        "crossdevice"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.tabletmode",
+      "type": "ms-settings",
+      "invoke": "ms-settings:tabletmode",
+      "title": "Tablet mode",
+      "group": "System",
+      "glyph": "system",
+      "path": [
+        "System",
+        "Tablet mode"
+      ],
+      "aliases": [],
+      "keywords": [
+        "tablet",
+        "mode",
+        "touch"
+      ],
+      "minBuild": 0,
+      "maxBuild": 22000,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.notifications",
+      "type": "ms-settings",
+      "invoke": "ms-settings:notifications",
+      "title": "Notifications",
+      "group": "System",
+      "glyph": "system",
+      "path": [
+        "System",
+        "Notifications"
+      ],
+      "aliases": [
+        "notifications & actions",
+        "turn off notifications",
+        "notification settings"
+      ],
+      "keywords": [
+        "notification",
+        "toast",
+        "banner",
+        "action"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.remotedesktop",
+      "type": "ms-settings",
+      "invoke": "ms-settings:remotedesktop",
+      "title": "Remote Desktop",
+      "group": "System",
+      "glyph": "system",
+      "path": [
+        "System",
+        "Remote Desktop"
+      ],
+      "aliases": [
+        "enable remote desktop",
+        "rdp"
+      ],
+      "keywords": [
+        "remote",
+        "desktop",
+        "rdp",
+        "connection"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.phone",
+      "type": "ms-settings",
+      "invoke": "ms-settings:phone",
+      "title": "Phone",
+      "group": "System",
+      "glyph": "system",
+      "path": [
+        "System",
+        "Phone"
+      ],
+      "aliases": [],
+      "keywords": [
+        "phone",
+        "link"
+      ],
+      "minBuild": 0,
+      "maxBuild": 17763,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.powersleep",
+      "type": "ms-settings",
+      "invoke": "ms-settings:powersleep",
+      "title": "Power & sleep",
+      "group": "System",
+      "glyph": "system",
+      "path": [
+        "System",
+        "Power & sleep"
+      ],
+      "aliases": [
+        "when to turn off the screen",
+        "when the pc goes to sleep",
+        "power mode"
+      ],
+      "keywords": [
+        "power",
+        "sleep",
+        "screen",
+        "timeout",
+        "hibernate"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.presence",
+      "type": "ms-settings",
+      "invoke": "ms-settings:presence",
+      "title": "Presence sensing",
+      "group": "System",
+      "glyph": "system",
+      "path": [
+        "System",
+        "Presence sensing"
+      ],
+      "aliases": [
+        "wake on approach",
+        "lock on leave"
+      ],
+      "keywords": [
+        "presence",
+        "sensor",
+        "wake",
+        "lock"
+      ],
+      "minBuild": 22621,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.storagesense",
+      "type": "ms-settings",
+      "invoke": "ms-settings:storagesense",
+      "title": "Storage",
+      "group": "System",
+      "glyph": "system",
+      "path": [
+        "System",
+        "Storage"
+      ],
+      "aliases": [
+        "free up space",
+        "what is using my disk"
+      ],
+      "keywords": [
+        "storage",
+        "disk",
+        "space",
+        "free",
+        "cleanup"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.storagepolicies",
+      "type": "ms-settings",
+      "invoke": "ms-settings:storagepolicies",
+      "title": "Storage Sense",
+      "group": "System",
+      "glyph": "system",
+      "path": [
+        "System",
+        "Storage Sense"
+      ],
+      "aliases": [
+        "automatic disk cleanup",
+        "delete temporary files automatically"
+      ],
+      "keywords": [
+        "storage",
+        "sense",
+        "cleanup",
+        "temporary"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.storagerecommendations",
+      "type": "ms-settings",
+      "invoke": "ms-settings:storagerecommendations",
+      "title": "Cleanup recommendations",
+      "group": "System",
+      "glyph": "system",
+      "path": [
+        "System",
+        "Cleanup recommendations"
+      ],
+      "aliases": [],
+      "keywords": [
+        "cleanup",
+        "storage",
+        "recommendation"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.disksandvolumes",
+      "type": "ms-settings",
+      "invoke": "ms-settings:disksandvolumes",
+      "title": "Disks & volumes",
+      "group": "System",
+      "glyph": "system",
+      "path": [
+        "System",
+        "Disks & volumes"
+      ],
+      "aliases": [
+        "manage disks",
+        "partition a drive"
+      ],
+      "keywords": [
+        "disk",
+        "volume",
+        "partition",
+        "drive",
+        "format"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.dateandtime",
+      "type": "ms-settings",
+      "invoke": "ms-settings:dateandtime",
+      "title": "Date & time",
+      "group": "Time & language",
+      "glyph": "time",
+      "path": [
+        "Time & language",
+        "Date & time"
+      ],
+      "aliases": [
+        "change the time zone",
+        "set the clock",
+        "sync the clock"
+      ],
+      "keywords": [
+        "date",
+        "time",
+        "clock",
+        "timezone",
+        "ntp"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.regionlanguage-jpnime",
+      "type": "ms-settings",
+      "invoke": "ms-settings:regionlanguage-jpnime",
+      "title": "Japanese IME settings",
+      "group": "Time & language",
+      "glyph": "time",
+      "path": [
+        "Time & language",
+        "Japanese IME settings"
+      ],
+      "aliases": [],
+      "keywords": [
+        "japanese",
+        "ime",
+        "input"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.regionformatting",
+      "type": "ms-settings",
+      "invoke": "ms-settings:regionformatting",
+      "title": "Region",
+      "group": "Time & language",
+      "glyph": "time",
+      "path": [
+        "Time & language",
+        "Region"
+      ],
+      "aliases": [
+        "regional format",
+        "change the date format",
+        "first day of the week"
+      ],
+      "keywords": [
+        "region",
+        "format",
+        "locale",
+        "country"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.keyboard",
+      "type": "ms-settings",
+      "invoke": "ms-settings:keyboard",
+      "title": "Typing — keyboard",
+      "group": "Time & language",
+      "glyph": "time",
+      "path": [
+        "Time & language",
+        "Typing — keyboard"
+      ],
+      "aliases": [
+        "keyboard layout",
+        "input language"
+      ],
+      "keywords": [
+        "keyboard",
+        "layout",
+        "language",
+        "input"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.keyboard-advanced",
+      "type": "ms-settings",
+      "invoke": "ms-settings:keyboard-advanced",
+      "title": "Advanced keyboard settings",
+      "group": "Time & language",
+      "glyph": "time",
+      "path": [
+        "Time & language",
+        "Advanced keyboard settings"
+      ],
+      "aliases": [
+        "override the input method",
+        "language bar options"
+      ],
+      "keywords": [
+        "keyboard",
+        "advanced",
+        "input",
+        "override"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.regionlanguage",
+      "type": "ms-settings",
+      "invoke": "ms-settings:regionlanguage",
+      "title": "Language",
+      "group": "Time & language",
+      "glyph": "time",
+      "path": [
+        "Time & language",
+        "Language"
+      ],
+      "aliases": [
+        "add a display language",
+        "change the display language"
+      ],
+      "keywords": [
+        "language",
+        "display",
+        "pack",
+        "translate"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.regionlanguage-bpmfime",
+      "type": "ms-settings",
+      "invoke": "ms-settings:regionlanguage-bpmfime",
+      "title": "Bopomofo IME settings",
+      "group": "Time & language",
+      "glyph": "time",
+      "path": [
+        "Time & language",
+        "Bopomofo IME settings"
+      ],
+      "aliases": [],
+      "keywords": [
+        "bopomofo",
+        "ime",
+        "chinese"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.regionlanguage-cangjieime",
+      "type": "ms-settings",
+      "invoke": "ms-settings:regionlanguage-cangjieime",
+      "title": "Cangjie IME settings",
+      "group": "Time & language",
+      "glyph": "time",
+      "path": [
+        "Time & language",
+        "Cangjie IME settings"
+      ],
+      "aliases": [],
+      "keywords": [
+        "cangjie",
+        "ime",
+        "chinese"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.regionlanguage-chsime-wubi-udp",
+      "type": "ms-settings",
+      "invoke": "ms-settings:regionlanguage-chsime-wubi-udp",
+      "title": "Wubi IME user dictionary",
+      "group": "Time & language",
+      "glyph": "time",
+      "path": [
+        "Time & language",
+        "Wubi IME user dictionary"
+      ],
+      "aliases": [],
+      "keywords": [
+        "wubi",
+        "ime",
+        "dictionary"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.regionlanguage-quickime",
+      "type": "ms-settings",
+      "invoke": "ms-settings:regionlanguage-quickime",
+      "title": "Quick IME settings",
+      "group": "Time & language",
+      "glyph": "time",
+      "path": [
+        "Time & language",
+        "Quick IME settings"
+      ],
+      "aliases": [],
+      "keywords": [
+        "quick",
+        "ime",
+        "chinese"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.regionlanguage-korime",
+      "type": "ms-settings",
+      "invoke": "ms-settings:regionlanguage-korime",
+      "title": "Korean IME settings",
+      "group": "Time & language",
+      "glyph": "time",
+      "path": [
+        "Time & language",
+        "Korean IME settings"
+      ],
+      "aliases": [],
+      "keywords": [
+        "korean",
+        "ime",
+        "input"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.regionlanguage-chsime-pinyin",
+      "type": "ms-settings",
+      "invoke": "ms-settings:regionlanguage-chsime-pinyin",
+      "title": "Pinyin IME settings",
+      "group": "Time & language",
+      "glyph": "time",
+      "path": [
+        "Time & language",
+        "Pinyin IME settings"
+      ],
+      "aliases": [],
+      "keywords": [
+        "pinyin",
+        "ime",
+        "chinese"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.regionlanguage-chsime-pinyin-domainlexicon",
+      "type": "ms-settings",
+      "invoke": "ms-settings:regionlanguage-chsime-pinyin-domainlexicon",
+      "title": "Pinyin IME domain lexicon",
+      "group": "Time & language",
+      "glyph": "time",
+      "path": [
+        "Time & language",
+        "Pinyin IME domain lexicon"
+      ],
+      "aliases": [],
+      "keywords": [
+        "pinyin",
+        "lexicon",
+        "ime"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.regionlanguage-chsime-pinyin-keyconfig",
+      "type": "ms-settings",
+      "invoke": "ms-settings:regionlanguage-chsime-pinyin-keyconfig",
+      "title": "Pinyin IME key configuration",
+      "group": "Time & language",
+      "glyph": "time",
+      "path": [
+        "Time & language",
+        "Pinyin IME key configuration"
+      ],
+      "aliases": [],
+      "keywords": [
+        "pinyin",
+        "key",
+        "ime"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.regionlanguage-chsime-pinyin-udp",
+      "type": "ms-settings",
+      "invoke": "ms-settings:regionlanguage-chsime-pinyin-udp",
+      "title": "Pinyin IME user dictionary",
+      "group": "Time & language",
+      "glyph": "time",
+      "path": [
+        "Time & language",
+        "Pinyin IME user dictionary"
+      ],
+      "aliases": [],
+      "keywords": [
+        "pinyin",
+        "dictionary",
+        "ime"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.speech",
+      "type": "ms-settings",
+      "invoke": "ms-settings:speech",
+      "title": "Speech",
+      "group": "Time & language",
+      "glyph": "time",
+      "path": [
+        "Time & language",
+        "Speech"
+      ],
+      "aliases": [
+        "speech language",
+        "speech voice speed"
+      ],
+      "keywords": [
+        "speech",
+        "voice",
+        "language",
+        "tts"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.regionlanguage-chsime-wubi",
+      "type": "ms-settings",
+      "invoke": "ms-settings:regionlanguage-chsime-wubi",
+      "title": "Wubi IME settings",
+      "group": "Time & language",
+      "glyph": "time",
+      "path": [
+        "Time & language",
+        "Wubi IME settings"
+      ],
+      "aliases": [],
+      "keywords": [
+        "wubi",
+        "ime",
+        "chinese"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.activation",
+      "type": "ms-settings",
+      "invoke": "ms-settings:activation",
+      "title": "Activation",
+      "group": "Update & security",
+      "glyph": "update",
+      "path": [
+        "Update & security",
+        "Activation"
+      ],
+      "aliases": [
+        "change the product key",
+        "is windows activated"
+      ],
+      "keywords": [
+        "activation",
+        "licence",
+        "license",
+        "product",
+        "key"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.delivery-optimization",
+      "type": "ms-settings",
+      "invoke": "ms-settings:delivery-optimization",
+      "title": "Delivery optimization",
+      "group": "Update & security",
+      "glyph": "update",
+      "path": [
+        "Update & security",
+        "Delivery optimization"
+      ],
+      "aliases": [
+        "downloads from other pcs"
+      ],
+      "keywords": [
+        "delivery",
+        "optimization",
+        "bandwidth",
+        "peer"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.delivery-optimization-activity",
+      "type": "ms-settings",
+      "invoke": "ms-settings:delivery-optimization-activity",
+      "title": "Delivery optimization activity",
+      "group": "Update & security",
+      "glyph": "update",
+      "path": [
+        "Update & security",
+        "Delivery optimization activity"
+      ],
+      "aliases": [],
+      "keywords": [
+        "delivery",
+        "activity",
+        "bandwidth"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.delivery-optimization-advanced",
+      "type": "ms-settings",
+      "invoke": "ms-settings:delivery-optimization-advanced",
+      "title": "Delivery optimization — advanced",
+      "group": "Update & security",
+      "glyph": "update",
+      "path": [
+        "Update & security",
+        "Delivery optimization — advanced"
+      ],
+      "aliases": [
+        "limit update download bandwidth"
+      ],
+      "keywords": [
+        "delivery",
+        "bandwidth",
+        "limit",
+        "advanced"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.findmydevice",
+      "type": "ms-settings",
+      "invoke": "ms-settings:findmydevice",
+      "title": "Find my device",
+      "group": "Update & security",
+      "glyph": "update",
+      "path": [
+        "Update & security",
+        "Find my device"
+      ],
+      "aliases": [],
+      "keywords": [
+        "find",
+        "device",
+        "lost",
+        "locate"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.developers",
+      "type": "ms-settings",
+      "invoke": "ms-settings:developers",
+      "title": "For developers",
+      "group": "Update & security",
+      "glyph": "update",
+      "path": [
+        "Update & security",
+        "For developers"
+      ],
+      "aliases": [
+        "developer mode",
+        "turn on developer mode",
+        "enable sideloading"
+      ],
+      "keywords": [
+        "developer",
+        "mode",
+        "sideload",
+        "ssh",
+        "terminal"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.recovery",
+      "type": "ms-settings",
+      "invoke": "ms-settings:recovery",
+      "title": "Recovery",
+      "group": "Update & security",
+      "glyph": "update",
+      "path": [
+        "Update & security",
+        "Recovery"
+      ],
+      "aliases": [
+        "reset this pc",
+        "advanced startup",
+        "go back to the previous version"
+      ],
+      "keywords": [
+        "recovery",
+        "reset",
+        "reinstall",
+        "startup",
+        "restore"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.signinoptions-launchsecuritykeyenrollment",
+      "type": "ms-settings",
+      "invoke": "ms-settings:signinoptions-launchsecuritykeyenrollment",
+      "title": "Set up a security key",
+      "group": "Update & security",
+      "glyph": "update",
+      "path": [
+        "Update & security",
+        "Set up a security key"
+      ],
+      "aliases": [
+        "fido key enrollment",
+        "yubikey setup"
+      ],
+      "keywords": [
+        "security",
+        "key",
+        "fido",
+        "enroll",
+        "passkey"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.troubleshoot",
+      "type": "ms-settings",
+      "invoke": "ms-settings:troubleshoot",
+      "title": "Troubleshoot",
+      "group": "Update & security",
+      "glyph": "update",
+      "path": [
+        "Update & security",
+        "Troubleshoot"
+      ],
+      "aliases": [
+        "run a troubleshooter",
+        "other troubleshooters"
+      ],
+      "keywords": [
+        "troubleshoot",
+        "fix",
+        "repair",
+        "diagnose"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.windowsdefender",
+      "type": "ms-settings",
+      "invoke": "ms-settings:windowsdefender",
+      "title": "Windows Security",
+      "group": "Update & security",
+      "glyph": "update",
+      "path": [
+        "Update & security",
+        "Windows Security"
+      ],
+      "aliases": [
+        "windows defender",
+        "virus & threat protection",
+        "antivirus"
+      ],
+      "keywords": [
+        "defender",
+        "security",
+        "antivirus",
+        "virus",
+        "firewall"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.windowsinsider",
+      "type": "ms-settings",
+      "invoke": "ms-settings:windowsinsider",
+      "title": "Windows Insider Program",
+      "group": "Update & security",
+      "glyph": "update",
+      "path": [
+        "Update & security",
+        "Windows Insider Program"
+      ],
+      "aliases": [],
+      "keywords": [
+        "insider",
+        "preview",
+        "beta",
+        "dev",
+        "channel"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.windowsinsider-optin",
+      "type": "ms-settings",
+      "invoke": "ms-settings:windowsinsider-optin",
+      "title": "Join the Windows Insider Program",
+      "group": "Update & security",
+      "glyph": "update",
+      "path": [
+        "Update & security",
+        "Join the Windows Insider Program"
+      ],
+      "aliases": [],
+      "keywords": [
+        "insider",
+        "join",
+        "optin"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.windowsupdate",
+      "type": "ms-settings",
+      "invoke": "ms-settings:windowsupdate",
+      "title": "Windows Update",
+      "group": "Update & security",
+      "glyph": "update",
+      "path": [
+        "Update & security",
+        "Windows Update"
+      ],
+      "aliases": [
+        "check for updates",
+        "install updates"
+      ],
+      "keywords": [
+        "update",
+        "windows",
+        "patch",
+        "check"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.windowsupdate-action",
+      "type": "ms-settings",
+      "invoke": "ms-settings:windowsupdate-action",
+      "title": "Check for updates now",
+      "group": "Update & security",
+      "glyph": "update",
+      "path": [
+        "Update & security",
+        "Check for updates now"
+      ],
+      "aliases": [
+        "check for updates"
+      ],
+      "keywords": [
+        "update",
+        "check",
+        "scan"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.windowsupdate-activehours",
+      "type": "ms-settings",
+      "invoke": "ms-settings:windowsupdate-activehours",
+      "title": "Active hours",
+      "group": "Update & security",
+      "glyph": "update",
+      "path": [
+        "Update & security",
+        "Active hours"
+      ],
+      "aliases": [
+        "stop windows restarting while i work"
+      ],
+      "keywords": [
+        "active",
+        "hours",
+        "restart",
+        "update"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.windowsupdate-options",
+      "type": "ms-settings",
+      "invoke": "ms-settings:windowsupdate-options",
+      "title": "Windows Update — advanced options",
+      "group": "Update & security",
+      "glyph": "update",
+      "path": [
+        "Update & security",
+        "Windows Update — advanced options"
+      ],
+      "aliases": [
+        "pause updates",
+        "metered connection updates"
+      ],
+      "keywords": [
+        "update",
+        "advanced",
+        "pause",
+        "option"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.windowsupdate-optionalupdates",
+      "type": "ms-settings",
+      "invoke": "ms-settings:windowsupdate-optionalupdates",
+      "title": "Optional updates",
+      "group": "Update & security",
+      "glyph": "update",
+      "path": [
+        "Update & security",
+        "Optional updates"
+      ],
+      "aliases": [
+        "driver updates"
+      ],
+      "keywords": [
+        "optional",
+        "driver",
+        "update"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.windowsupdate-restartoptions",
+      "type": "ms-settings",
+      "invoke": "ms-settings:windowsupdate-restartoptions",
+      "title": "Update restart options",
+      "group": "Update & security",
+      "glyph": "update",
+      "path": [
+        "Update & security",
+        "Update restart options"
+      ],
+      "aliases": [
+        "schedule a restart"
+      ],
+      "keywords": [
+        "restart",
+        "schedule",
+        "update"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.windowsupdate-seekerondemand",
+      "type": "ms-settings",
+      "invoke": "ms-settings:windowsupdate-seekerondemand",
+      "title": "Updates on demand",
+      "group": "Update & security",
+      "glyph": "update",
+      "path": [
+        "Update & security",
+        "Updates on demand"
+      ],
+      "aliases": [],
+      "keywords": [
+        "update",
+        "seeker",
+        "demand"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "ms-settings.windowsupdate-history",
+      "type": "ms-settings",
+      "invoke": "ms-settings:windowsupdate-history",
+      "title": "Update history",
+      "group": "Update & security",
+      "glyph": "update",
+      "path": [
+        "Update & security",
+        "Update history"
+      ],
+      "aliases": [
+        "view update history",
+        "uninstall an update"
+      ],
+      "keywords": [
+        "update",
+        "history",
+        "uninstall",
+        "kb"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cpl.actioncenter",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.ActionCenter",
+      "title": "Security and Maintenance",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Security and Maintenance"
+      ],
+      "aliases": [
+        "action center",
+        "problem reports",
+        "reliability monitor"
+      ],
+      "keywords": [
+        "action",
+        "maintenance",
+        "security",
+        "reliability"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cpl.administrativetools",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.AdministrativeTools",
+      "title": "Windows Tools",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Windows Tools"
+      ],
+      "aliases": [
+        "administrative tools",
+        "windows administrative tools"
+      ],
+      "keywords": [
+        "admin",
+        "tools",
+        "services",
+        "eventvwr"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cpl.autoplay",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.AutoPlay",
+      "title": "AutoPlay (Control Panel)",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "AutoPlay (Control Panel)"
+      ],
+      "aliases": [],
+      "keywords": [
+        "autoplay",
+        "removable",
+        "media"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cpl.biometricdevices",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.BiometricDevices",
+      "title": "Biometric Devices",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Biometric Devices"
+      ],
+      "aliases": [
+        "fingerprint reader"
+      ],
+      "keywords": [
+        "biometric",
+        "fingerprint",
+        "device"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cpl.bitlocker",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.BitLockerDriveEncryption",
+      "title": "BitLocker Drive Encryption",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "BitLocker Drive Encryption"
+      ],
+      "aliases": [
+        "manage bitlocker",
+        "suspend bitlocker",
+        "recovery key"
+      ],
+      "keywords": [
+        "bitlocker",
+        "encryption",
+        "drive",
+        "recovery"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cpl.colormanagement",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.ColorManagement",
+      "title": "Color Management",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Color Management"
+      ],
+      "aliases": [
+        "icc profile",
+        "monitor colour profile"
+      ],
+      "keywords": [
+        "color",
+        "colour",
+        "profile",
+        "icc",
+        "calibrate"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cpl.credentialmanager",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.CredentialManager",
+      "title": "Credential Manager",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Credential Manager"
+      ],
+      "aliases": [
+        "saved passwords",
+        "windows credentials",
+        "web credentials"
+      ],
+      "keywords": [
+        "credential",
+        "password",
+        "vault",
+        "saved"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cpl.dateandtime",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.DateAndTime",
+      "title": "Date and Time (Control Panel)",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Date and Time (Control Panel)"
+      ],
+      "aliases": [
+        "additional clocks",
+        "internet time"
+      ],
+      "keywords": [
+        "date",
+        "time",
+        "clock",
+        "timezone"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cpl.defaultprograms",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.DefaultPrograms",
+      "title": "Default Programs",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Default Programs"
+      ],
+      "aliases": [
+        "set associations",
+        "set default programs",
+        "file associations"
+      ],
+      "keywords": [
+        "default",
+        "program",
+        "association",
+        "open"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cpl.devicemanager",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.DeviceManager",
+      "title": "Device Manager",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Device Manager"
+      ],
+      "aliases": [
+        "update a driver",
+        "devmgmt"
+      ],
+      "keywords": [
+        "device",
+        "manager",
+        "driver",
+        "hardware"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cpl.devicesandprinters",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.DevicesAndPrinters",
+      "title": "Devices and Printers",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Devices and Printers"
+      ],
+      "aliases": [],
+      "keywords": [
+        "device",
+        "printer",
+        "add",
+        "hardware"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cpl.display",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.Display",
+      "title": "Display (Control Panel)",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Display (Control Panel)"
+      ],
+      "aliases": [],
+      "keywords": [
+        "display",
+        "screen",
+        "resolution"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cpl.easeofaccesscenter",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.EaseOfAccessCenter",
+      "title": "Ease of Access Center",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Ease of Access Center"
+      ],
+      "aliases": [
+        "make the keyboard easier to use",
+        "make the mouse easier to use"
+      ],
+      "keywords": [
+        "ease",
+        "access",
+        "accessibility"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cpl.parentalcontrols",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.ParentalControls",
+      "title": "Family Safety",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Family Safety"
+      ],
+      "aliases": [
+        "parental controls"
+      ],
+      "keywords": [
+        "family",
+        "parental",
+        "child",
+        "safety"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cpl.filehistory",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.FileHistory",
+      "title": "File History",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "File History"
+      ],
+      "aliases": [
+        "backup and restore",
+        "restore previous versions"
+      ],
+      "keywords": [
+        "file",
+        "history",
+        "backup",
+        "restore"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cpl.folderoptions",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.FolderOptions",
+      "title": "File Explorer Options",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "File Explorer Options"
+      ],
+      "aliases": [
+        "folder options",
+        "show hidden files",
+        "show file extensions"
+      ],
+      "keywords": [
+        "folder",
+        "explorer",
+        "hidden",
+        "extension",
+        "view"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cpl.fonts",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.Fonts",
+      "title": "Fonts (Control Panel)",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Fonts (Control Panel)"
+      ],
+      "aliases": [],
+      "keywords": [
+        "font",
+        "typeface",
+        "install"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cpl.homegroup",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.HomeGroup",
+      "title": "HomeGroup",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "HomeGroup"
+      ],
+      "aliases": [],
+      "keywords": [
+        "homegroup",
+        "share",
+        "network"
+      ],
+      "minBuild": 0,
+      "maxBuild": 19045,
+      "requires": []
+    },
+    {
+      "id": "cpl.indexingoptions",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.IndexingOptions",
+      "title": "Indexing Options",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Indexing Options"
+      ],
+      "aliases": [
+        "which folders are indexed",
+        "rebuild the search index"
+      ],
+      "keywords": [
+        "index",
+        "indexing",
+        "search",
+        "rebuild"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cpl.infrared",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.Infrared",
+      "title": "Infrared",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Infrared"
+      ],
+      "aliases": [],
+      "keywords": [
+        "infrared",
+        "irda"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cpl.internetoptions",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.InternetOptions",
+      "title": "Internet Options",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Internet Options"
+      ],
+      "aliases": [
+        "internet properties",
+        "lan settings",
+        "proxy settings"
+      ],
+      "keywords": [
+        "internet",
+        "proxy",
+        "security",
+        "zone",
+        "certificate"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cpl.iscsiinitiator",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.iSCSIInitiator",
+      "title": "iSCSI Initiator",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "iSCSI Initiator"
+      ],
+      "aliases": [],
+      "keywords": [
+        "iscsi",
+        "storage",
+        "target"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cpl.isnsserver",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.iSNSServer",
+      "title": "iSNS Server",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "iSNS Server"
+      ],
+      "aliases": [],
+      "keywords": [
+        "isns",
+        "storage",
+        "server"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cpl.keyboard",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.Keyboard",
+      "title": "Keyboard Properties",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Keyboard Properties"
+      ],
+      "aliases": [
+        "key repeat rate",
+        "cursor blink rate"
+      ],
+      "keywords": [
+        "keyboard",
+        "repeat",
+        "blink",
+        "delay"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cpl.locationsettings",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.LocationSettings",
+      "title": "Location Settings",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Location Settings"
+      ],
+      "aliases": [],
+      "keywords": [
+        "location",
+        "sensor",
+        "gps"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cpl.mouse",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.Mouse",
+      "title": "Mouse Properties",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Mouse Properties"
+      ],
+      "aliases": [
+        "pointer speed",
+        "swap mouse buttons",
+        "double click speed"
+      ],
+      "keywords": [
+        "mouse",
+        "pointer",
+        "button",
+        "wheel",
+        "speed"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cpl.mpioconfiguration",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.MPIOConfiguration",
+      "title": "MPIO Configuration",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "MPIO Configuration"
+      ],
+      "aliases": [],
+      "keywords": [
+        "mpio",
+        "multipath",
+        "storage"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cpl.networkandsharingcenter",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.NetworkAndSharingCenter",
+      "title": "Network and Sharing Center",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Network and Sharing Center"
+      ],
+      "aliases": [
+        "advanced sharing settings",
+        "change adapter settings"
+      ],
+      "keywords": [
+        "network",
+        "sharing",
+        "adapter",
+        "discovery"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cpl.notificationareaicons",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.NotificationAreaIcons",
+      "title": "Notification Area Icons",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Notification Area Icons"
+      ],
+      "aliases": [
+        "system tray icons",
+        "which icons appear on the taskbar"
+      ],
+      "keywords": [
+        "tray",
+        "notification",
+        "icon",
+        "taskbar"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cpl.penandtouch",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.PenAndTouch",
+      "title": "Pen and Touch",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Pen and Touch"
+      ],
+      "aliases": [
+        "flicks",
+        "handwriting settings"
+      ],
+      "keywords": [
+        "pen",
+        "touch",
+        "flick",
+        "handwriting"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cpl.personalization",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.Personalization",
+      "title": "Personalization (Control Panel)",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Personalization (Control Panel)"
+      ],
+      "aliases": [
+        "classic personalization",
+        "color and appearance"
+      ],
+      "keywords": [
+        "personalize",
+        "theme",
+        "wallpaper",
+        "colour"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cpl.phoneandmodem",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.PhoneAndModem",
+      "title": "Phone and Modem",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Phone and Modem"
+      ],
+      "aliases": [
+        "dialing rules",
+        "location information"
+      ],
+      "keywords": [
+        "phone",
+        "modem",
+        "dialing",
+        "telephony"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cpl.poweroptions",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.PowerOptions",
+      "title": "Power Options",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Power Options"
+      ],
+      "aliases": [
+        "choose a power plan",
+        "what the power button does",
+        "edit plan settings"
+      ],
+      "keywords": [
+        "power",
+        "plan",
+        "sleep",
+        "hibernate",
+        "balanced"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cpl.programsandfeatures",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.ProgramsAndFeatures",
+      "title": "Programs and Features",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Programs and Features"
+      ],
+      "aliases": [
+        "add or remove programs",
+        "installed updates"
+      ],
+      "keywords": [
+        "uninstall",
+        "program",
+        "feature",
+        "remove",
+        "update"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cpl.recovery",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.Recovery",
+      "title": "Recovery (Control Panel)",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Recovery (Control Panel)"
+      ],
+      "aliases": [
+        "system restore",
+        "create a restore point"
+      ],
+      "keywords": [
+        "recovery",
+        "restore",
+        "point",
+        "rollback"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cpl.regionandlanguage",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.RegionAndLanguage",
+      "title": "Region (Control Panel)",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Region (Control Panel)"
+      ],
+      "aliases": [
+        "regional settings",
+        "administrative language settings",
+        "unicode utf-8"
+      ],
+      "keywords": [
+        "region",
+        "locale",
+        "format",
+        "administrative",
+        "unicode"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cpl.remoteappanddesktopconnections",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.RemoteAppAndDesktopConnections",
+      "title": "RemoteApp and Desktop Connections",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "RemoteApp and Desktop Connections"
+      ],
+      "aliases": [],
+      "keywords": [
+        "remoteapp",
+        "desktop",
+        "connection",
+        "rds"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cpl.sound",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.Sound",
+      "title": "Sound (Control Panel)",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Sound (Control Panel)"
+      ],
+      "aliases": [
+        "playback devices",
+        "recording devices",
+        "sound scheme"
+      ],
+      "keywords": [
+        "sound",
+        "playback",
+        "recording",
+        "device",
+        "scheme"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cpl.speechrecognition",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.SpeechRecognition",
+      "title": "Speech Recognition",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Speech Recognition"
+      ],
+      "aliases": [
+        "train your computer to understand you",
+        "text to speech"
+      ],
+      "keywords": [
+        "speech",
+        "recognition",
+        "dictation",
+        "voice"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cpl.storagespaces",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.StorageSpaces",
+      "title": "Storage Spaces",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Storage Spaces"
+      ],
+      "aliases": [],
+      "keywords": [
+        "storage",
+        "spaces",
+        "pool",
+        "raid"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cpl.synccenter",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.SyncCenter",
+      "title": "Sync Center",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Sync Center"
+      ],
+      "aliases": [
+        "offline files"
+      ],
+      "keywords": [
+        "sync",
+        "offline",
+        "files"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cpl.system",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.System",
+      "title": "System (Control Panel)",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "System (Control Panel)"
+      ],
+      "aliases": [
+        "system properties",
+        "computer name",
+        "advanced system settings"
+      ],
+      "keywords": [
+        "system",
+        "properties",
+        "computer",
+        "name",
+        "domain"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cpl.tabletpcsettings",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.TabletPCSettings",
+      "title": "Tablet PC Settings",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Tablet PC Settings"
+      ],
+      "aliases": [
+        "calibrate the screen for pen or touch input"
+      ],
+      "keywords": [
+        "tablet",
+        "calibrate",
+        "pen",
+        "touch"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cpl.taskbar",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.Taskbar",
+      "title": "Taskbar and Navigation",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Taskbar and Navigation"
+      ],
+      "aliases": [],
+      "keywords": [
+        "taskbar",
+        "navigation",
+        "start"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cpl.troubleshooting",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.Troubleshooting",
+      "title": "Troubleshooting (Control Panel)",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Troubleshooting (Control Panel)"
+      ],
+      "aliases": [
+        "troubleshooting history"
+      ],
+      "keywords": [
+        "troubleshoot",
+        "fix",
+        "history"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cpl.tsappinstall",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.TSAppInstall",
+      "title": "Install Application on Remote Desktop Server",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Install Application on Remote Desktop Server"
+      ],
+      "aliases": [],
+      "keywords": [
+        "remote",
+        "desktop",
+        "install",
+        "terminal"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cpl.useraccounts",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.UserAccounts",
+      "title": "User Accounts",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "User Accounts"
+      ],
+      "aliases": [
+        "change account type",
+        "change my account name",
+        "manage another account",
+        "user account control settings"
+      ],
+      "keywords": [
+        "user",
+        "account",
+        "administrator",
+        "uac",
+        "password"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cpl.windowsanytimeupgrade",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.WindowsAnytimeUpgrade",
+      "title": "Windows Anytime Upgrade",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Windows Anytime Upgrade"
+      ],
+      "aliases": [],
+      "keywords": [
+        "upgrade",
+        "edition",
+        "anytime"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cpl.windowsdefender",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.WindowsDefender",
+      "title": "Windows Defender (Control Panel)",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Windows Defender (Control Panel)"
+      ],
+      "aliases": [],
+      "keywords": [
+        "defender",
+        "antivirus",
+        "security"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cpl.windowsfirewall",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.WindowsFirewall",
+      "title": "Windows Defender Firewall",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Windows Defender Firewall"
+      ],
+      "aliases": [
+        "allow an app through the firewall",
+        "firewall settings"
+      ],
+      "keywords": [
+        "firewall",
+        "allow",
+        "block",
+        "port",
+        "network"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cpl.mobilitycenter",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.MobilityCenter",
+      "title": "Windows Mobility Center",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Windows Mobility Center"
+      ],
+      "aliases": [],
+      "keywords": [
+        "mobility",
+        "brightness",
+        "presentation",
+        "laptop"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cpl.portableworkspacecreator",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.PortableWorkspaceCreator",
+      "title": "Windows To Go",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Windows To Go"
+      ],
+      "aliases": [],
+      "keywords": [
+        "portable",
+        "workspace",
+        "usb",
+        "togo"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cpl.windowsupdate",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.WindowsUpdate",
+      "title": "Windows Update (Control Panel)",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Windows Update (Control Panel)"
+      ],
+      "aliases": [],
+      "keywords": [
+        "update",
+        "history",
+        "settings"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cpl.workfolders",
+      "type": "cpl-canonical",
+      "invoke": "Microsoft.WorkFolders",
+      "title": "Work Folders",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Work Folders"
+      ],
+      "aliases": [],
+      "keywords": [
+        "work",
+        "folders",
+        "sync",
+        "enterprise"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cplfile.powercfg.advanced",
+      "type": "cpl-file",
+      "invoke": "powercfg.cpl,,3",
+      "title": "Power Options (advanced)",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "System",
+        "Power & sleep",
+        "Advanced settings"
+      ],
+      "aliases": [
+        "usb selective suspend",
+        "hard disk sleep",
+        "turn off hard disk after",
+        "processor power management",
+        "minimum processor state",
+        "maximum processor state",
+        "pci express link state power management",
+        "advanced power settings",
+        "change advanced power settings"
+      ],
+      "keywords": [
+        "battery",
+        "sleep",
+        "hibernate",
+        "power",
+        "usb",
+        "processor"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cplfile.powercfg",
+      "type": "cpl-file",
+      "invoke": "powercfg.cpl",
+      "title": "Power Options (applet)",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Power Options (applet)"
+      ],
+      "aliases": [
+        "choose what the power button does",
+        "power plans"
+      ],
+      "keywords": [
+        "power",
+        "plan",
+        "button",
+        "lid"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cplfile.sysdm",
+      "type": "cpl-file",
+      "invoke": "sysdm.cpl",
+      "title": "System Properties",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "System Properties"
+      ],
+      "aliases": [
+        "computer name",
+        "join a domain",
+        "rename this computer"
+      ],
+      "keywords": [
+        "system",
+        "properties",
+        "computer",
+        "domain",
+        "workgroup"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cplfile.sysdm.advanced",
+      "type": "cpl-file",
+      "invoke": "sysdm.cpl,,3",
+      "title": "System Properties — Advanced",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "System Properties — Advanced"
+      ],
+      "aliases": [
+        "environment variables",
+        "performance options",
+        "virtual memory",
+        "page file",
+        "startup and recovery"
+      ],
+      "keywords": [
+        "environment",
+        "variable",
+        "path",
+        "pagefile",
+        "performance"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cplfile.sysdm.protection",
+      "type": "cpl-file",
+      "invoke": "sysdm.cpl,,4",
+      "title": "System Properties — System Protection",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "System Properties — System Protection"
+      ],
+      "aliases": [
+        "system restore points",
+        "configure system protection"
+      ],
+      "keywords": [
+        "restore",
+        "protection",
+        "shadow",
+        "point"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cplfile.sysdm.remote",
+      "type": "cpl-file",
+      "invoke": "sysdm.cpl,,5",
+      "title": "System Properties — Remote",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "System Properties — Remote"
+      ],
+      "aliases": [
+        "allow remote assistance",
+        "remote desktop users"
+      ],
+      "keywords": [
+        "remote",
+        "assistance",
+        "rdp",
+        "desktop"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cplfile.desk",
+      "type": "cpl-file",
+      "invoke": "desk.cpl",
+      "title": "Display Settings (applet)",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Display Settings (applet)"
+      ],
+      "aliases": [
+        "classic display settings",
+        "multiple monitors"
+      ],
+      "keywords": [
+        "display",
+        "resolution",
+        "monitor",
+        "screen"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cplfile.main",
+      "type": "cpl-file",
+      "invoke": "main.cpl",
+      "title": "Mouse Properties (applet)",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Mouse Properties (applet)"
+      ],
+      "aliases": [
+        "mouse buttons",
+        "double click speed"
+      ],
+      "keywords": [
+        "mouse",
+        "pointer",
+        "button",
+        "click"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cplfile.main.pointers",
+      "type": "cpl-file",
+      "invoke": "main.cpl,,1",
+      "title": "Mouse — Pointers",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Mouse — Pointers"
+      ],
+      "aliases": [
+        "change the mouse cursor",
+        "cursor scheme"
+      ],
+      "keywords": [
+        "pointer",
+        "cursor",
+        "scheme",
+        "mouse"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cplfile.main.pointeroptions",
+      "type": "cpl-file",
+      "invoke": "main.cpl,,2",
+      "title": "Mouse — Pointer Options",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Mouse — Pointer Options"
+      ],
+      "aliases": [
+        "pointer speed",
+        "enhance pointer precision",
+        "mouse acceleration"
+      ],
+      "keywords": [
+        "pointer",
+        "speed",
+        "acceleration",
+        "precision"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cplfile.main.wheel",
+      "type": "cpl-file",
+      "invoke": "main.cpl,,3",
+      "title": "Mouse — Wheel",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Mouse — Wheel"
+      ],
+      "aliases": [
+        "scroll lines per notch",
+        "horizontal scrolling"
+      ],
+      "keywords": [
+        "wheel",
+        "scroll",
+        "lines"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cplfile.timedate",
+      "type": "cpl-file",
+      "invoke": "timedate.cpl",
+      "title": "Date and Time (applet)",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Date and Time (applet)"
+      ],
+      "aliases": [],
+      "keywords": [
+        "date",
+        "time",
+        "clock",
+        "timezone"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cplfile.timedate.clocks",
+      "type": "cpl-file",
+      "invoke": "timedate.cpl,,1",
+      "title": "Additional Clocks",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Additional Clocks"
+      ],
+      "aliases": [
+        "second time zone clock"
+      ],
+      "keywords": [
+        "clock",
+        "timezone",
+        "additional"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cplfile.inetcpl",
+      "type": "cpl-file",
+      "invoke": "inetcpl.cpl",
+      "title": "Internet Properties (applet)",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Internet Properties (applet)"
+      ],
+      "aliases": [
+        "internet options",
+        "clear browser cache"
+      ],
+      "keywords": [
+        "internet",
+        "options",
+        "cache",
+        "homepage"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cplfile.inetcpl.security",
+      "type": "cpl-file",
+      "invoke": "inetcpl.cpl,,1",
+      "title": "Internet Properties — Security",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Internet Properties — Security"
+      ],
+      "aliases": [
+        "trusted sites",
+        "security zones"
+      ],
+      "keywords": [
+        "security",
+        "zone",
+        "trusted",
+        "intranet"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cplfile.inetcpl.privacy",
+      "type": "cpl-file",
+      "invoke": "inetcpl.cpl,,2",
+      "title": "Internet Properties — Privacy",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Internet Properties — Privacy"
+      ],
+      "aliases": [],
+      "keywords": [
+        "privacy",
+        "cookies",
+        "popup"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cplfile.inetcpl.content",
+      "type": "cpl-file",
+      "invoke": "inetcpl.cpl,,3",
+      "title": "Internet Properties — Content",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Internet Properties — Content"
+      ],
+      "aliases": [
+        "certificates",
+        "manage certificates"
+      ],
+      "keywords": [
+        "certificate",
+        "content",
+        "publisher"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cplfile.inetcpl.connections",
+      "type": "cpl-file",
+      "invoke": "inetcpl.cpl,,4",
+      "title": "Internet Properties — Connections",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Internet Properties — Connections"
+      ],
+      "aliases": [
+        "lan settings",
+        "proxy server",
+        "automatic configuration script"
+      ],
+      "keywords": [
+        "proxy",
+        "lan",
+        "connection",
+        "pac"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cplfile.inetcpl.programs",
+      "type": "cpl-file",
+      "invoke": "inetcpl.cpl,,5",
+      "title": "Internet Properties — Programs",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Internet Properties — Programs"
+      ],
+      "aliases": [
+        "manage browser add-ons"
+      ],
+      "keywords": [
+        "addon",
+        "program",
+        "browser"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cplfile.inetcpl.advanced",
+      "type": "cpl-file",
+      "invoke": "inetcpl.cpl,,6",
+      "title": "Internet Properties — Advanced",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Internet Properties — Advanced"
+      ],
+      "aliases": [
+        "reset internet explorer settings",
+        "tls settings"
+      ],
+      "keywords": [
+        "advanced",
+        "tls",
+        "ssl",
+        "reset"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cplfile.intl",
+      "type": "cpl-file",
+      "invoke": "intl.cpl",
+      "title": "Region (applet)",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Region (applet)"
+      ],
+      "aliases": [
+        "classic regional format",
+        "change the decimal separator"
+      ],
+      "keywords": [
+        "region",
+        "format",
+        "decimal",
+        "currency"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cplfile.intl.administrative",
+      "type": "cpl-file",
+      "invoke": "intl.cpl,,2",
+      "title": "Region — Administrative",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Region — Administrative"
+      ],
+      "aliases": [
+        "system locale",
+        "language for non-unicode programs",
+        "beta utf-8 support"
+      ],
+      "keywords": [
+        "locale",
+        "unicode",
+        "utf8",
+        "nonunicode",
+        "administrative"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cplfile.mmsys",
+      "type": "cpl-file",
+      "invoke": "mmsys.cpl",
+      "title": "Sound (applet)",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Sound (applet)"
+      ],
+      "aliases": [
+        "playback devices",
+        "set as default device"
+      ],
+      "keywords": [
+        "sound",
+        "playback",
+        "speaker",
+        "device"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cplfile.mmsys.recording",
+      "type": "cpl-file",
+      "invoke": "mmsys.cpl,,1",
+      "title": "Sound — Recording",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Sound — Recording"
+      ],
+      "aliases": [
+        "recording devices",
+        "microphone levels",
+        "listen to this device"
+      ],
+      "keywords": [
+        "recording",
+        "microphone",
+        "input",
+        "level"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cplfile.mmsys.sounds",
+      "type": "cpl-file",
+      "invoke": "mmsys.cpl,,2",
+      "title": "Sound — Sounds",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Sound — Sounds"
+      ],
+      "aliases": [
+        "sound scheme",
+        "turn off the startup sound",
+        "system sounds"
+      ],
+      "keywords": [
+        "sound",
+        "scheme",
+        "beep",
+        "notification"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cplfile.ncpa",
+      "type": "cpl-file",
+      "invoke": "ncpa.cpl",
+      "title": "Network Connections",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Network Connections"
+      ],
+      "aliases": [
+        "change adapter settings",
+        "network adapters",
+        "ipv4 settings",
+        "set a static ip"
+      ],
+      "keywords": [
+        "network",
+        "adapter",
+        "ip",
+        "dns",
+        "ethernet",
+        "wifi"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cplfile.appwiz",
+      "type": "cpl-file",
+      "invoke": "appwiz.cpl",
+      "title": "Programs and Features (applet)",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Programs and Features (applet)"
+      ],
+      "aliases": [
+        "turn windows features on or off"
+      ],
+      "keywords": [
+        "uninstall",
+        "program",
+        "feature",
+        "remove"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cplfile.firewall",
+      "type": "cpl-file",
+      "invoke": "firewall.cpl",
+      "title": "Windows Defender Firewall (applet)",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Windows Defender Firewall (applet)"
+      ],
+      "aliases": [],
+      "keywords": [
+        "firewall",
+        "network",
+        "block",
+        "allow"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cplfile.hdwwiz",
+      "type": "cpl-file",
+      "invoke": "hdwwiz.cpl",
+      "title": "Device Manager (applet)",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Device Manager (applet)"
+      ],
+      "aliases": [
+        "add legacy hardware"
+      ],
+      "keywords": [
+        "device",
+        "hardware",
+        "driver",
+        "manager"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cplfile.joy",
+      "type": "cpl-file",
+      "invoke": "joy.cpl",
+      "title": "Game Controllers",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Game Controllers"
+      ],
+      "aliases": [
+        "calibrate a controller",
+        "gamepad settings"
+      ],
+      "keywords": [
+        "controller",
+        "joystick",
+        "gamepad",
+        "calibrate"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cplfile.telephon",
+      "type": "cpl-file",
+      "invoke": "telephon.cpl",
+      "title": "Phone and Modem (applet)",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Phone and Modem (applet)"
+      ],
+      "aliases": [],
+      "keywords": [
+        "phone",
+        "modem",
+        "dialing"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cplfile.tabletpc",
+      "type": "cpl-file",
+      "invoke": "tabletpc.cpl",
+      "title": "Tablet PC Settings (applet)",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Tablet PC Settings (applet)"
+      ],
+      "aliases": [],
+      "keywords": [
+        "tablet",
+        "pen",
+        "touch",
+        "calibrate"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cplfile.irprops",
+      "type": "cpl-file",
+      "invoke": "irprops.cpl",
+      "title": "Infrared (applet)",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Infrared (applet)"
+      ],
+      "aliases": [],
+      "keywords": [
+        "infrared",
+        "irda"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cplfile.bthprops",
+      "type": "cpl-file",
+      "invoke": "bthprops.cpl",
+      "title": "Bluetooth Devices (applet)",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Bluetooth Devices (applet)"
+      ],
+      "aliases": [
+        "bluetooth settings",
+        "classic bluetooth devices"
+      ],
+      "keywords": [
+        "bluetooth",
+        "pair",
+        "device"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": [
+        "bluetooth"
+      ]
+    },
+    {
+      "id": "cplfile.sapi",
+      "type": "cpl-file",
+      "invoke": "sapi.cpl",
+      "title": "Speech Properties",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Speech Properties"
+      ],
+      "aliases": [
+        "text to speech voices",
+        "narrator voice speed"
+      ],
+      "keywords": [
+        "speech",
+        "voice",
+        "tts",
+        "sapi"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "cplfile.wscui",
+      "type": "cpl-file",
+      "invoke": "wscui.cpl",
+      "title": "Security and Maintenance (applet)",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Security and Maintenance (applet)"
+      ],
+      "aliases": [],
+      "keywords": [
+        "security",
+        "maintenance",
+        "action",
+        "center"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "shell.controlpanel",
+      "type": "shell-folder",
+      "invoke": "shell:ControlPanelFolder",
+      "title": "Control Panel",
+      "group": "Control Panel",
+      "glyph": "controlpanel",
+      "path": [
+        "Control Panel",
+        "Control Panel"
+      ],
+      "aliases": [
+        "open control panel",
+        "all control panel items"
+      ],
+      "keywords": [
+        "control",
+        "panel",
+        "classic"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "shell.apps",
+      "type": "shell-folder",
+      "invoke": "shell:AppsFolder",
+      "title": "Applications folder",
+      "group": "Apps",
+      "glyph": "apps",
+      "path": [
+        "Apps",
+        "Applications folder"
+      ],
+      "aliases": [
+        "all installed apps",
+        "apps folder"
+      ],
+      "keywords": [
+        "apps",
+        "applications",
+        "folder",
+        "aumid"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "shell.startupapps",
+      "type": "shell-folder",
+      "invoke": "shell:Startup",
+      "title": "Startup folder",
+      "group": "Apps",
+      "glyph": "apps",
+      "path": [
+        "Apps",
+        "Startup folder"
+      ],
+      "aliases": [
+        "run a program at login",
+        "startup folder"
+      ],
+      "keywords": [
+        "startup",
+        "login",
+        "autostart",
+        "boot"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "shell.commonstartup",
+      "type": "shell-folder",
+      "invoke": "shell:Common Startup",
+      "title": "Startup folder (all users)",
+      "group": "Apps",
+      "glyph": "apps",
+      "path": [
+        "Apps",
+        "Startup folder (all users)"
+      ],
+      "aliases": [],
+      "keywords": [
+        "startup",
+        "allusers",
+        "machine"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "shell.networkconnections",
+      "type": "shell-folder",
+      "invoke": "shell:ConnectionsFolder",
+      "title": "Network Connections folder",
+      "group": "Network",
+      "glyph": "network",
+      "path": [
+        "Network",
+        "Network Connections folder"
+      ],
+      "aliases": [
+        "network adapters folder"
+      ],
+      "keywords": [
+        "network",
+        "connection",
+        "adapter"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "shell.printers",
+      "type": "shell-folder",
+      "invoke": "shell:PrintersFolder",
+      "title": "Printers folder",
+      "group": "Devices",
+      "glyph": "devices",
+      "path": [
+        "Devices",
+        "Printers folder"
+      ],
+      "aliases": [],
+      "keywords": [
+        "printer",
+        "queue",
+        "folder"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "shell.recyclebin",
+      "type": "shell-folder",
+      "invoke": "shell:RecycleBinFolder",
+      "title": "Recycle Bin",
+      "group": "System",
+      "glyph": "system",
+      "path": [
+        "System",
+        "Recycle Bin"
+      ],
+      "aliases": [
+        "empty the recycle bin"
+      ],
+      "keywords": [
+        "recycle",
+        "bin",
+        "trash",
+        "deleted"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "shell.fonts",
+      "type": "shell-folder",
+      "invoke": "shell:Fonts",
+      "title": "Fonts folder",
+      "group": "Personalization",
+      "glyph": "personalization",
+      "path": [
+        "Personalization",
+        "Fonts folder"
+      ],
+      "aliases": [
+        "installed fonts"
+      ],
+      "keywords": [
+        "font",
+        "typeface",
+        "folder"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "shell.mycomputer",
+      "type": "shell-folder",
+      "invoke": "shell:MyComputerFolder",
+      "title": "This PC",
+      "group": "System",
+      "glyph": "system",
+      "path": [
+        "System",
+        "This PC"
+      ],
+      "aliases": [
+        "my computer",
+        "drives"
+      ],
+      "keywords": [
+        "computer",
+        "drives",
+        "thispc"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "shell.downloads",
+      "type": "shell-folder",
+      "invoke": "shell:Downloads",
+      "title": "Downloads folder",
+      "group": "System",
+      "glyph": "system",
+      "path": [
+        "System",
+        "Downloads folder"
+      ],
+      "aliases": [],
+      "keywords": [
+        "downloads",
+        "folder"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "shell.sendto",
+      "type": "shell-folder",
+      "invoke": "shell:SendTo",
+      "title": "Send To folder",
+      "group": "System",
+      "glyph": "system",
+      "path": [
+        "System",
+        "Send To folder"
+      ],
+      "aliases": [
+        "customise the send to menu"
+      ],
+      "keywords": [
+        "sendto",
+        "context",
+        "menu"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    },
+    {
+      "id": "shell.usersfiles",
+      "type": "shell-folder",
+      "invoke": "shell:UsersFilesFolder",
+      "title": "User profile folder",
+      "group": "System",
+      "glyph": "system",
+      "path": [
+        "System",
+        "User profile folder"
+      ],
+      "aliases": [
+        "my user folder",
+        "profile folder"
+      ],
+      "keywords": [
+        "profile",
+        "user",
+        "home",
+        "folder"
+      ],
+      "minBuild": 0,
+      "maxBuild": null,
+      "requires": []
+    }
+  ]
+}
