@@ -30,8 +30,11 @@ export const WINDOW_INHERIT = 0.85;
 /** SI-10: the frontmost window scores +4, the second +3, the fifth nothing. */
 export const windowMruBonus = (z: number) => Math.max(0, 4 - z);
 
-/** SI-20: a window row wins unless the app row beats it by more than this. */
-export const SWITCH_MARGIN = 6;
+// SI-20's `SWITCH_MARGIN` is not here. It was, as a second `= 6` that nothing
+// imported: the suppression it governs is the pool's, because SI-20 compares a
+// window against an *app* row and this module only ever sees windows. One
+// definition, in `buildResults.ts`, beside the `suppressLaunchable` that reads
+// it.
 
 /** SI-26: one word-boundary bonus, which is what `fuzzy.ts` pays for a match
  *  that starts a word — so a promotion means the title genuinely says
