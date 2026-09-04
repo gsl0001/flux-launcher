@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-04T15:40Z · branch: feat/production-h1 · last commit: 96ed58f_
+_Updated: 2026-09-04T15:50Z · branch: feat/production-h1 · last commit: a70b7cd_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -20,7 +20,7 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
 - T9: quality fixes merged (96ed58f); live_switch_and_restore passed on this desk;
   quality re-review running (a6d6f95).
 - T1: DONE — spec-compliant and quality APPROVED (merged bfef4c6).
-- T4: quality fixes merged; quality re-review running (a830853).
+- T4: DONE — spec-compliant and quality APPROVED (SI-41 predicate list amended).
 - T5: quality fixes merged (b00b9df, 212 cargo); quality re-review running (a6b4474).
 - Implementing in worktrees pinned to the branch: T3 windows (a2679f3), T10 platform
   (a114ec7), T8 Quick Look (aeba323), T7 snippets (a62e52a). Expect SearchBar.tsx
