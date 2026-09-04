@@ -260,6 +260,9 @@ describe("the general pool's one clipboard row (CL-16)", () => {
     expect(row.kind).toBe("tool");
     expect(row.name).toBe('Search clipboard history for "invoice" — 3 matches');
     expect(clipFallbackRow("x", 1, enter).name).toMatch(/1 match$/);
+    // SI-7: `clip-search` names a mode, not a thing that can be launched, so
+    // the row inherits no usage boost and writes no usage entry.
+    expect(row.frecency).toEqual({ key: null });
     // The overlay stays: taking it enters the mode rather than launching.
     expect(row.keepOpen).toBe(true);
     void row.run();

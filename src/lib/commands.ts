@@ -131,6 +131,10 @@ export interface FluxConfig {
   /** CL-11's entry ceiling, 100..10,000. */
   clipboard_max_items: number;
 
+  /** PA-38's opt-out from the exclusive-fullscreen guard. Off, which is the
+   *  guard on; borderless fullscreen is unaffected either way. */
+  show_over_fullscreen: boolean;
+
   /** ST-4 §4.2's per-source switches, keyed by `SOURCE_KINDS`. A missing key
    *  means on: SI-13 turns a source off only when the user said so. */
   sources: Record<string, boolean>;

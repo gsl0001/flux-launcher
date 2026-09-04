@@ -97,6 +97,7 @@ const config = (over: Partial<FluxConfig> = {}): FluxConfig =>
     clipboard_store_images: true,
     clipboard_store_files: true,
     clipboard_max_items: 10_000,
+    show_over_fullscreen: false,
     sources: { apps: true, windows: true, settings: true, snippets: true, web: true },
     ...over,
   }) as FluxConfig;
@@ -287,6 +288,35 @@ describe("General", () => {
 
     fireEvent.click(screen.getByRole("switch", { name: "Only change apps, not the taskbar" }));
     expect(update).toHaveBeenCalledWith({ dark_mode_apps_only: true });
+  });
+
+  /** PA-38: the guard's opt-out, drawn off and writing the field it names. */
+  it("writes the full-screen opt-out", async () => {
+    const update = vi.fn(async () => true);
+    render(<General config={config()} update={update} apps={[]} />);
+
+    const toggle = await screen.findByRole("switch", { name: "Show over full-screen games" });
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(toggle);
+    expect(update).toHaveBeenCalledWith({ show_over_fullscreen: true });
+  });
+
+  /** PR-8's owner ruling: the field the place is typed into names both halves
+   *  of the request and how to stop it, in the statement's own words. */
+  it("says what the weather place costs, at the field", async () => {
+    render(
+      <General
+        config={config({ widget_cards: ["weather"] })}
+        update={vi.fn(async () => true)}
+        apps={[]}
+      />,
+    );
+
+    expect(
+      await screen.findByText(
+        /Flux asks Open-Meteo where that place is and what the weather there is; clearing this box stops both\./,
+      ),
+    ).toBeTruthy();
   });
 });
 

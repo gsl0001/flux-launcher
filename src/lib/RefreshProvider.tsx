@@ -13,7 +13,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import * as perf from "./perf";
 import { warmSources } from "./buildResults";
 import { HIDE_SETTLED_EVENT, VISIBILITY_EVENT } from "./hide";
-import { createActionSource } from "./sources/actions";
+import { defaultSources, type SourceDeps } from "./sources";
 
 /**
  * What Rust puts on `flux:visibility`.
@@ -112,6 +112,25 @@ export function useRecheckVisibility(): () => void {
   return useContext(RefreshContext).recheck;
 }
 
+/**
+ * The deps `defaultSources` is built with for SI-87's warm, and nothing else.
+ *
+ * The registry is asked rather than a hand-picked array, so a source that grows
+ * a `warm` is warmed by being registered and by nothing further. Warming is
+ * about the round trips a source takes before the first keystroke, never about
+ * the rows it would build, so the data the view holds is not needed here and
+ * the empty lists below are the honest arguments: `warmSources` skips every
+ * source that declares no `warm`, and the ones that do read the machine, not
+ * these.
+ */
+const WARM_DEPS: SourceDeps = {
+  apps: [],
+  recents: [],
+  tools: [],
+  launchApp: () => {},
+  openPath: () => {},
+};
+
 export function RefreshProvider({ children }: { children: ReactNode }) {
   // The window is created hidden (`visible: false` in tauri.conf), so this is
   // the honest starting point even though the webview mounts at app start.
@@ -144,9 +163,7 @@ export function RefreshProvider({ children }: { children: ReactNode }) {
       if (!next) perf.hidden();
       // SI-87 and SI-19: the sources that need a round trip take it now,
       // while the overlay is drawing, rather than under the first keystroke.
-      // The array is every source that declares a `warm`; the rest of the
-      // pool is built in the view, from data it already holds.
-      if (next) void warmSources([createActionSource()]);
+      if (next) void warmSources(defaultSources(WARM_DEPS));
       // Every showing is a fresh invocation of Flux, so it bumps the key; a
       // hide changes visibility alone and refetches nothing.
       setState((prev) => ({

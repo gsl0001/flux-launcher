@@ -442,14 +442,29 @@ const QUNS_PRESENTATION_MODE: i32 = 4;
 
 /// PA-38's rule, as a pure function. `None` is a query that failed, which shows:
 /// a guard that cannot read the state must not become a launcher that will not
-/// open.
-pub(crate) fn show_verdict(state: Option<i32>) -> ShowVerdict {
+/// open. `show_over_fullscreen` is the setting of the same name, and it shows
+/// for the same reason a user turned it on.
+pub(crate) fn show_verdict(state: Option<i32>, show_over_fullscreen: bool) -> ShowVerdict {
+    if show_over_fullscreen {
+        return ShowVerdict::Show;
+    }
     match state {
         Some(QUNS_RUNNING_D3D_FULL_SCREEN) | Some(QUNS_PRESENTATION_MODE) => {
             ShowVerdict::HoldForFullscreen
         }
         _ => ShowVerdict::Show,
     }
+}
+
+/// PA-38's setting, read the way every other consumer of the config reads it.
+///
+/// A config that will not load leaves the guard on: the shipped default, and
+/// the direction that cannot cost a user their game session.
+fn show_over_fullscreen<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
+    config::config_path(app)
+        .and_then(|path| config::load(&path))
+        .map(|cfg| cfg.show_over_fullscreen)
+        .unwrap_or(false)
 }
 
 /// PA-38's amended notice (2026-09-04). The spec asked for a tray-icon flash,
@@ -468,7 +483,13 @@ static FULLSCREEN_TOLD: std::sync::atomic::AtomicBool = std::sync::atomic::Atomi
 /// caller must not show.
 fn hold_for_fullscreen<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
     use std::sync::atomic::Ordering;
-    match show_verdict(user_notification_state()) {
+    let state = user_notification_state();
+    // The setting is read only on a showing the guard would otherwise hold: an
+    // ordinary one must not pay a config read for an answer that cannot change
+    // it, and this function sits on the show path.
+    let allowed =
+        show_verdict(state, false) == ShowVerdict::HoldForFullscreen && show_over_fullscreen(app);
+    match show_verdict(state, allowed) {
         ShowVerdict::Show => {
             // The session is over: the next one gets its own telling.
             FULLSCREEN_TOLD.store(false, Ordering::SeqCst);
@@ -1953,18 +1974,32 @@ mod tests {
     #[test]
     fn only_exclusive_fullscreen_and_presentation_mode_hold_the_overlay_back() {
         use super::{show_verdict, ShowVerdict};
-        assert_eq!(show_verdict(Some(3)), ShowVerdict::HoldForFullscreen);
-        assert_eq!(show_verdict(Some(4)), ShowVerdict::HoldForFullscreen);
+        assert_eq!(show_verdict(Some(3), false), ShowVerdict::HoldForFullscreen);
+        assert_eq!(show_verdict(Some(4), false), ShowVerdict::HoldForFullscreen);
         for ordinary in [1, 2, 5, 6, 7] {
             assert_eq!(
-                show_verdict(Some(ordinary)),
+                show_verdict(Some(ordinary), false),
                 ShowVerdict::Show,
                 "state {ordinary} is not a reason to refuse to open"
             );
         }
         // A query that failed shows. A guard that cannot read the state must
         // never become a launcher that will not open.
-        assert_eq!(show_verdict(None), ShowVerdict::Show);
+        assert_eq!(show_verdict(None, false), ShowVerdict::Show);
+    }
+
+    /// PA-38's "with the setting on, the overlay shows": the other half of its
+    /// acceptance, and the whole of the setting's job.
+    #[test]
+    fn the_setting_shows_over_the_two_states_the_guard_holds_for() {
+        use super::{show_verdict, ShowVerdict};
+        for held in [3, 4] {
+            assert_eq!(
+                show_verdict(Some(held), true),
+                ShowVerdict::Show,
+                "state {held} is what the setting exists to show over"
+            );
+        }
     }
 
     /// The QuickLook backstop: a link in a previewed Markdown file may not

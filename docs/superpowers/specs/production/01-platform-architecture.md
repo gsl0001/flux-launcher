@@ -1110,7 +1110,7 @@ the two held states and the five ordinary ones are asserted on every platform;
 a query that fails shows, because a guard that cannot read the state must not
 become a launcher that will not open.
 
-Two deviations, both deliberate:
+One deviation, deliberate:
 
 - **The tray icon does not flash.** Neither Tauri 2.11's `TrayIcon` nor the
   `tray-icon` crate under it exposes a flash or a balloon, which is the same
@@ -1120,13 +1120,20 @@ Two deviations, both deliberate:
   keypress — a user leaning on the hotkey inside a game would otherwise queue
   the same sentence and meet it hours later — and the flag clears the first
   time the state comes back ordinary.
-- **"Show over full-screen games" is not in this build.** The setting needs a
-  config field and a row on Settings → General, both of which are outside this
-  change. It is recorded in `docs/KNOWN-ISSUES.md` as a residual: the guard is
-  always on in 0.2, and the case it costs is a user who *wants* the overlay
-  over an exclusive-fullscreen D3D app. Borderless-fullscreen, which is what
-  most modern games actually use, reports neither state and is unaffected, so
-  that user is rarer than the setting's existence suggests.
+
+*Amended 2026-09-05: the setting ships.* The note above recorded "Show over
+full-screen games" as absent, and the 2026-09-05 ruling put it in 0.2 rather
+than leaving the guard unconditional. `show_over_fullscreen` is a config field
+with a `false` default, which needs no migration (`FluxConfig` is
+`#[serde(default)]`, so a file written before the key existed loads with the
+guard on), and it draws as a switch in the Overlay card on Settings → General.
+`show_verdict` takes it as its second argument and is still a pure function of
+both, so "with the setting on, the overlay shows" is asserted on every platform
+alongside the two held states and the five ordinary ones. `hold_for_fullscreen`
+reads the config only on a showing the state would otherwise hold: the show
+path is a latency budget, and an ordinary showing must not pay a file read for
+an answer that cannot change it. A config that will not load leaves the guard
+on. The residual in `docs/KNOWN-ISSUES.md` is now the tray flash alone.
 
 **PA-39. The tray is always a way in.** Every hotkey failure mode above leaves
 the tray icon functional, with Open and Settings, exactly as
