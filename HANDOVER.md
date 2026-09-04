@@ -21,16 +21,21 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
   (6cbbc01); six code items merged (193d301: previewed bytes written, inventory
   rows + real walk, KB-1 `Ctrl+Alt+Shift+[`/`]` halves fallback, AX-7 order,
   OB-8 in the sheet layout). Spec re-check SPEC-COMPLIANT (rulings ea652aa).
+  Quality review → 12 items (clipboard_max_items never read; What's New
+  overwrites pins; wipe leaves stale config in memory; hotkey lock-order
+  inversion; ConfirmDialog focus return; KB-6 aria-activedescendant; dialog
+  owner/cancel; wipe report; capture counter; empty number field; high-contrast
+  flash; failure-path tests); implementer a5e4443 fixing in a worktree.
 
 ## In progress
 Tree green at b5a9ef5: 887 vitest / 486 cargo (three consecutive clean runs),
-clippy + fmt clean. Waiting on: T11 code-quality review (a575ae5) and the T12
+clippy + fmt clean. Waiting on: T11 quality fixes (a5e4443) and the T12
 prep implementer (abf6456: keyhook ring slot / HOOK_THREAD order / POLL_MS,
 prober strikes notice, T3 minors, WidgetWindow flake root cause, RECONCILIATION
 PA-55 rows) in a worktree.
 
 ## Next steps
-1. T11 code-quality review → fix loop → re-review.
+1. Merge T11 quality fixes → re-review (same reviewer a575ae5).
 2. Merge T12 prep → quality review of it.
 3. T12: README/known issues/CHANGELOG; WidgetWindow test flake real fix (interim
    20 s timeout); T7's four observations (ring exactly-full slot, HOOK_THREAD
