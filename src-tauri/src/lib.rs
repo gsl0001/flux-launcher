@@ -258,6 +258,14 @@ impl Drop for ShowingGuard {
     }
 }
 
+/// `None` while another request is mid-show; the caller returns, it does not wait.
+fn begin_showing() -> Option<ShowingGuard> {
+    SHOWING
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .ok()
+        .map(|_| ShowingGuard)
+}
+
 fn last_view() -> String {
     LAST_VIEW
         .lock()
@@ -358,13 +366,9 @@ pub(crate) fn request_view_staged<R: tauri::Runtime>(
     // `show_overlay` waits on main-thread round-trips, and the main thread
     // (tray, hotkey) reaches this function too, which is the deadlock
     // `lock_hotkeys` warns of.
-    if SHOWING
-        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-        .is_err()
-    {
+    let Some(_showing) = begin_showing() else {
         return;
-    }
-    let _showing = ShowingGuard;
+    };
     remember_view(view);
     let Some(window) = app.get_webview_window("main") else {
         return;
@@ -1347,6 +1351,63 @@ fn announce_crash_giving_up(app: &AppHandle) {
 
 #[cfg(test)]
 mod tests {
+    mod showing {
+        use super::super::begin_showing;
+        use std::sync::{Barrier, Mutex};
+
+        /// The flag is process-wide; these three take turns.
+        static LOCK: Mutex<()> = Mutex::new(());
+
+        #[test]
+        fn one_showing_at_a_time_and_the_flag_is_released_on_exit() {
+            let _l = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            let first = begin_showing();
+            assert!(first.is_some());
+            assert!(begin_showing().is_none());
+            drop(first);
+            assert!(begin_showing().is_some());
+        }
+
+        #[test]
+        fn concurrent_requests_yield_exactly_one_showing() {
+            let _l = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            const N: usize = 8;
+            let start = std::sync::Arc::new(Barrier::new(N));
+            let hold = std::sync::Arc::new(Barrier::new(N));
+            let handles: Vec<_> = (0..N)
+                .map(|_| {
+                    let (start, hold) = (start.clone(), hold.clone());
+                    std::thread::spawn(move || {
+                        start.wait();
+                        let guard = begin_showing();
+                        let won = guard.is_some();
+                        hold.wait();
+                        drop(guard);
+                        won
+                    })
+                })
+                .collect();
+            let winners = handles
+                .into_iter()
+                .map(|h| h.join().expect("thread"))
+                .filter(|won| *won)
+                .count();
+            assert_eq!(winners, 1);
+            assert!(begin_showing().is_some());
+        }
+
+        #[test]
+        fn a_panic_mid_show_does_not_wedge_the_flag() {
+            let _l = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            let outcome = std::panic::catch_unwind(|| {
+                let _showing = begin_showing().expect("free");
+                panic!("show_overlay blew up");
+            });
+            assert!(outcome.is_err());
+            assert!(begin_showing().is_some());
+        }
+    }
+
     use super::*;
 
     fn chord(s: &str) -> Shortcut {
