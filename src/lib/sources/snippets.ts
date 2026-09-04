@@ -155,6 +155,9 @@ export function snippetSource(
         ? [snippetTitle(snippet), snippet.trigger]
         : [snippetTitle(snippet)],
       weights: snippet.trigger ? [NAME_WEIGHT, TRIGGER_WEIGHT] : [NAME_WEIGHT],
+      // SI-16 into SI-70: typing the trigger in full is as precise as typing
+      // the name in full, so it collapses the list the same way.
+      exact: snippet.trigger ? [snippet.trigger] : undefined,
       primary: () => runWithFills(snippet, resolved, resolved.expand),
       // KB-8 / SI-17: Ctrl+Enter copies the expansion. Shift+Enter — "edit in
       // Flux Settings" — is T11's, and is deliberately absent rather than

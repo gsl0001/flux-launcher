@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  appLookup,
   MAX_PROMOTED_WINDOWS,
   TITLE_PROMOTE_MARGIN,
   WINDOW_INHERIT,
@@ -47,7 +48,7 @@ describe("identity and the app join (SI-5, SI-7)", () => {
   });
 
   it("joins a win32 window to its shortcut and a packaged one to its aumid", () => {
-    expect(resolveAppKey(chromeWindow(), [CHROME])).toBe(appKey(CHROME.path));
+    expect(resolveAppKey(chromeWindow(), appLookup([CHROME]))).toBe(appKey(CHROME.path));
 
     const store: AppEntry = {
       name: "Settings",
@@ -60,15 +61,15 @@ describe("identity and the app join (SI-5, SI-7)", () => {
       exe: "C:\\Windows\\ImmersiveControlPanel\\SystemSettings.exe",
       aumid: store.target.toUpperCase(),
     });
-    expect(resolveAppKey(uwp, [store])).toBe(appKey(store.path));
+    expect(resolveAppKey(uwp, appLookup([store]))).toBe(appKey(store.path));
   });
 
   /** SI-22: a window must never depend on the index to appear. */
   it("stands on its own executable when the app is not in the index", () => {
     const portable = windowFixture({ exe: "D:\\tools\\ripgrep-gui.exe", exe_name: "ripgrep-gui" });
-    expect(resolveAppKey(portable, [CHROME])).toBeNull();
-    expect(appNameFor(portable, [CHROME])).toBe("ripgrep-gui");
-    expect(groupKeyFor(portable, [CHROME])).toBe("d:\\tools\\ripgrep-gui.exe");
+    expect(resolveAppKey(portable, appLookup([CHROME]))).toBeNull();
+    expect(appNameFor(portable, appLookup([CHROME]))).toBe("ripgrep-gui");
+    expect(groupKeyFor(portable, appLookup([CHROME]))).toBe("d:\\tools\\ripgrep-gui.exe");
   });
 });
 
@@ -97,12 +98,22 @@ describe("what a row says (SI-8, SI-30, SI-32, SI-34)", () => {
     ]);
   });
 
-  it("labels a window whose rect intersects no monitor", () => {
-    expect(badges(windowFixture({ monitor: [0, 0, 0, 0] }))).toContain("Off-screen");
-    // A minimized window is parked off-screen by Windows and is not this.
+  /**
+   * SI-32: `off_screen` is Rust's answer, computed against the real screen set
+   * (`intersects_any`), not something the frontend re-derives.
+   *
+   * It used to be inferred here from a zero `monitor` rect — which
+   * `MONITOR_DEFAULTTONEAREST` never produces, so the badge could not fire at
+   * all. The rect the badge cares about and the rect the frontend has are not
+   * the same question, and this is the field that says so.
+   */
+  it("labels a window the backend says intersects no monitor", () => {
+    expect(badges(windowFixture({ off_screen: true }))).toContain("Off-screen");
+    expect(badges(windowFixture({ off_screen: false }))).not.toContain("Off-screen");
+    // Even a plausible-looking monitor rect does not override the backend.
     expect(
-      badges(windowFixture({ monitor: [0, 0, 0, 0], minimized: true })),
-    ).not.toContain("Off-screen");
+      badges(windowFixture({ off_screen: true, monitor: [0, 0, 1920, 1080] })),
+    ).toContain("Off-screen");
   });
 });
 
@@ -278,10 +289,41 @@ describe("what Enter does (WS-5, WS-8, SI-28)", () => {
     expect(launchApp).toHaveBeenCalledWith(CHROME.path);
   });
 
+  /** SI-28's middle case: the app is not in the index, so the window's own
+   *  executable is re-run with no arguments. */
+  it("re-runs the executable when the owning app is not in the index", async () => {
+    const runProgram = vi.fn();
+    const portable = windowFixture({
+      exe: "D:\tools\ripgrep-gui.exe",
+      exe_name: "ripgrep-gui",
+    });
+    const source = windowSource([portable], { apps: [CHROME], runProgram });
+    const row = source.toResult(portable);
+
+    expect(row.alternates?.shift?.label).toBe("Run ripgrep-gui");
+    await row.alternates?.shift?.run();
+    expect(runProgram).toHaveBeenCalledWith("D:\tools\ripgrep-gui.exe");
+  });
+
   it("omits the modifier entirely when there is nothing to launch", () => {
-    const source = windowSource([], { apps: [] });
+    const runProgram = vi.fn();
+    // An elevated process: no index entry and no readable exe either, so the
+    // action is absent rather than offered as something that fails.
+    const source = windowSource([], { apps: [], runProgram });
     const row = source.toResult(windowFixture({ exe: "", restricted: true }));
     expect(row.alternates?.shift).toBeUndefined();
+    expect(runProgram).not.toHaveBeenCalled();
+  });
+
+  /** SI-5's join, folded into one map: the same answers, one pass. */
+  it("resolves every window against one lookup rather than four scans", () => {
+    const lookup = appLookup([CHROME]);
+    expect(lookup.byTarget.size).toBe(1);
+    expect(resolveAppKey(chromeWindow(), lookup)).toBe(appKey(CHROME.path));
+    // Case folding, both sides: Windows paths are case-insensitive.
+    expect(
+      resolveAppKey(chromeWindow({ exe: CHROME.target.toUpperCase() }), lookup),
+    ).toBe(appKey(CHROME.path));
   });
 });
 

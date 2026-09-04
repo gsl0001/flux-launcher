@@ -127,7 +127,9 @@ Each new kind is specified below as: **source · identity · row · primary acti
 #### WINDOW
 
 **SI-5.** *Source.* The existing `windows_list::get_active_apps` snapshot (`src-tauri/src/windows_list.rs`), which already filters invisible, tool-window, cloaked and own-process windows and returns `hwnd`, `title`, `exe`, `icon`, `minimized`, `rect`, `monitor`. It gains three fields: `z: u32` (0-based index in `EnumWindows` order, which is z-order and therefore approximate MRU), `aumid: Option<String>` (from `IPropertyStore`/`PKEY_AppUserModel_ID` on the HWND, used to join a window to a packaged app), and `app_key: Option<String>` (the `app:` key of the index entry this window's `exe` or `aumid` resolves to, computed backend-side because the backend already owns the app index).
-*Acceptance:* every entry returned by `get_active_apps` carries `z`, and on a live desktop at least one entry resolves `app_key` to a key present in the app index.
+**`app_key` is resolved on the frontend** (amended 2026-09-04). The clause above says "computed backend-side because the backend already owns the app index", and it does not: `apps::index_apps` produces the index on demand and nothing caches it in Rust, so computing `app_key` there would mean a second index with a second lifetime. `sources/windows.ts` joins against the `AppEntry[]` the overlay already holds — AUMID for a packaged app, the shortcut's target for a win32 one — which is the same answer from the same data. The join is one `Map` built once per epoch (`appLookup`), not a linear `apps.find` per window per field: four scans of a 230-entry index for each of a hundred windows on every keystroke is the kind of arithmetic that only shows up on someone else's machine. SI-22 still holds either way — a window whose exe is in no index appears with its executable's base name as its subtitle.
+
+*Acceptance:* every entry returned by `list_windows` carries `z`, and on a live desktop at least one entry resolves `app_key` to a key present in the app index.
 
 **SI-6.** The snapshot is refreshed on overlay show and thereafter by `SetWinEventHook` for `EVENT_OBJECT_CREATE`, `EVENT_OBJECT_DESTROY`, `EVENT_OBJECT_NAMECHANGE` and `EVENT_SYSTEM_FOREGROUND`, coalesced at 100 ms, so that the window pool is warm before the first keystroke rather than enumerated on it.
 *Acceptance:* with the overlay closed, opening a new Notepad window and then invoking the hotkey and typing `note` yields the new window as a result with no enumeration performed after the keystroke (asserted by an instrumentation counter in a debug build).
@@ -206,6 +208,14 @@ Rationale for inheriting rather than zero: a user's launch history *is* their wi
 **SI-16.** A snippet is matched against **both** its name and its trigger (section 04's `trigger` field), at full weight on each, taking the better of the two — the same `max`-of-fields shape as SI-23, and for the same reason. A trigger typed in full is an exact match for the purposes of the single-result collapse in SI-70, so typing `;sig` yields exactly one row.
 *Acceptance:* a snippet named `Work signature` with trigger `;sig` is returned as the sole result for `;sig` and ranked normally for `signature`.
 
+*Implementation note (2026-09-04, accepted deviation):* a full trigger match reaches
+SI-70's collapse through a row-declared `exact?: string[]` on `ResultRowSpec`,
+which the snippet source fills with the trigger. Only the collapse reads it: it
+is not a search field — `searchText` already carries the trigger at full weight
+— so declaring a string there cannot make a row score better, only let an exact
+hit on it stand alone. Two rows claiming the same string is still an ambiguity
+and still does not collapse.
+
 **SI-17.** *Source.* The snippet store owned by section 04 (`snippets.json`, §3.1 of that section) — not `flux.config.json`. Snippets **do** join the general pool, where clipboard entries do not: there are tens of them, they are named artefacts the user created, and they carry launch history (SN-9).
 *Identity.* `snip:<id>`, stable across renames (same rule as `CustomCommand.id` in `src/lib/customCommands.ts`).
 *Row.* Title = the snippet's name. Subtitle = the first line of its expansion, capped at 90 chars, plus its trigger in monospace when it has one (`;sig`). Icon = a snippet glyph.
@@ -216,6 +226,12 @@ Rationale for inheriting rather than zero: a user's launch history *is* their wi
 ---
 
 #### ACTION
+
+*Implementation note (2026-09-04, accepted deviation):* `Shift+Enter` — "edit in Flux
+Settings" — is absent rather than stubbed, because the Settings snippet editor
+is T11's and an alternate verb that does nothing is worse than none. The trigger
+is shown in the row's subtitle after the body preview rather than in a monospace
+badge; that is presentation T11 owns, and the data is in the row either way.
 
 **SI-18.** *Source.* A generated list, not a static one: system actions that carry a *parameter* enumerated at query time from live state. v1 populates it from three providers, all of which already exist or are owned by section 04 (audio endpoints, AU-1 and AU-4; quick toggles, QT-1):
 *Acceptance:* with two audio output devices present, query `audio` returns one action row per device keyed on the device GUID, and renaming a device preserves its usage history.
@@ -277,6 +293,8 @@ using the existing `score()` in `src/lib/fuzzy.ts` unchanged. Weights below 1.0 
 ### 2.3 Multi-window apps
 
 **SI-25.** An app with two or more open windows produces **one collapsed row by default**, representing its most-recently-focused (lowest `z`) window, subtitled with `N windows`. Pressing `→` expands the row **in place** into one row per window, indented, ordered by z; `←` collapses it. (`→` and `←` are the only expand/collapse keys; `Tab` opens the row's action menu in every state — section 05, KB-6.) The collapsed row's Enter focuses the MRU window.
+The collapse is a **source-level** step, not a pool-level one: it compares a window against its siblings, which the pool's per-item `toResult` cannot see. `ResultSource` therefore carries an optional `refine(scored)` hook, and the window source is its only user. It runs on that source's scored rows **before** the pool truncates them to `POOL_CANDIDATES` (SI-69) — so a group of more than 50 matching windows of one app would be collapsed from a truncated set rather than from all of them. Recorded rather than fixed: 50 matching windows of a single app is not a desktop anyone has, and truncating first would be worse, since the row that survives the truncation is not necessarily the MRU one the collapsed row is supposed to represent. *(Recorded 2026-09-04.)*
+
 *Acceptance:* a fixture app with three open windows returns one row subtitled `3 windows`; the expand key renders three indented rows in z-order and the collapse key restores the single row.
 
 **SI-26.** Exception — *title-distinct promotion*: a window whose **title** match score exceeds the collapsed row's score by `TITLE_PROMOTE_MARGIN = 8` (one word-boundary bonus) is promoted to its own top-level row, alongside the collapsed row for its siblings. Typing `gmail` with six Chrome windows open gives the Gmail window as its own row and `Google Chrome · 5 windows` below it, rather than either one arbitrary Chrome window or six Chrome rows.
@@ -312,8 +330,10 @@ using the existing `score()` in `src/lib/fuzzy.ts` unchanged. Weights below 1.0 
 **SI-32.** Windows on a **different monitor** are included with no penalty, and their subtitle names the monitor (`Display 2`) only when more than one monitor is attached. Windows entirely off the virtual desktop bounds (a rect that intersects no monitor — the multi-monitor wake scramble the report cites) are included, labelled `Off-screen`, and section 03 provides the placement verbs that recover them (WS-29's `center` and `next-monitor`, reached with `Ctrl+Enter` per KB-8).
 *Acceptance:* on a two-monitor fixture the subtitle names the monitor; on a one-monitor fixture it does not; a window whose rect intersects no monitor is labelled `Off-screen`.
 
-**SI-33.** Windows on another **virtual desktop** are included with no special handling and no `IVirtualDesktop*` call. `SetForegroundWindow` switches desktops on its own, and the report's traps table is unambiguous that the undocumented interfaces break two to three times a year.
-*Acceptance:* a dependency-graph test asserts no `IVirtualDesktop`-family symbol is referenced anywhere in the tree.
+**SI-33.** Windows on another **virtual desktop** are included and switched to with no special handling: `SetForegroundWindow` switches desktops on its own, and the report's traps table is unambiguous that the *undocumented* interfaces break two to three times a year.
+
+*Superseded in part by WS-11* (owner: section 03), amended 2026-09-04. This requirement originally said "no `IVirtualDesktop*` call" at all, which conflicts with WS-11's read-only use of the three **documented** `IVirtualDesktopManager` methods — `IsWindowOnCurrentVirtualDesktop` and `GetWindowDesktopId` are what produce the badge WS-12 requires and the demotion this section asks for, and neither is in the undocumented family the report warns about. `MoveWindowToDesktop` remains unused. See RECONCILIATION.md §1, row 42.
+*Acceptance:* a dependency-graph test asserts no `IVirtualDesktop`-family symbol outside `IVirtualDesktopManager`'s three documented methods is referenced anywhere in the tree — in particular nothing from `IVirtualDesktopManagerInternal`.
 
 **SI-34.** Windows belonging to **elevated** processes appear when they survive the existing filter (their title is readable even when `OpenProcess` fails) but are dropped today because `exe_path` returns `None` and `active_windows` `continue`s. That is changed: a window whose exe cannot be read is kept, with `exe: ""`, `app_key: None`, `restricted: true` (section 03's `WindowInfo`, WS-10) and a subtitle of `Elevated`.
 

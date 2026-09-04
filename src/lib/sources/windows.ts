@@ -56,29 +56,56 @@ export const windowKey = (w: WindowInfo) =>
   keyFor("window", `${w.exe.toLowerCase()}#0x${w.hwnd.toString(16)}`);
 
 /**
+ * The app index, indexed by what a window can be joined on (SI-5's `app_key`).
+ *
+ * Built once per epoch rather than scanned per window: a linear `apps.find` per
+ * window per field is four scans of a 230-entry index for every one of a
+ * hundred windows on every keystroke, which is the kind of arithmetic that only
+ * shows up on someone else's machine. One `Map` over the lowercased target —
+ * the shortcut's exe for a win32 app, the AUMID for a packaged one — answers
+ * every lookup this module makes.
+ */
+export interface AppLookup {
+  byTarget: Map<string, AppEntry>;
+}
+
+export function appLookup(apps: AppEntry[]): AppLookup {
+  const byTarget = new Map<string, AppEntry>();
+  for (const app of apps) {
+    // First writer wins: two shortcuts to one exe are one app, and the index is
+    // already ordered the way the pool ranks it.
+    const key = app.target.toLowerCase();
+    if (key && !byTarget.has(key)) byTarget.set(key, app);
+  }
+  return { byTarget };
+}
+
+/** The index entry a window belongs to, or `undefined`. */
+export function resolveApp(w: WindowInfo, lookup: AppLookup): AppEntry | undefined {
+  const aumid = w.aumid?.toLowerCase();
+  if (aumid) {
+    const packaged = lookup.byTarget.get(aumid);
+    if (packaged) return packaged;
+  }
+  return w.exe ? lookup.byTarget.get(w.exe.toLowerCase()) : undefined;
+}
+
+/**
  * Which app a window belongs to (SI-5's `app_key`).
  *
- * Resolved against the index the overlay already holds: a packaged app matches
- * on AUMID, a win32 app on its shortcut target. `null` for a portable exe, an
- * app with no Start Menu shortcut, or an elevated process whose path could not
- * be read — SI-22 is explicit that a window must never depend on the index to
- * appear.
+ * `null` for a portable exe, an app with no Start Menu shortcut, or an elevated
+ * process whose path could not be read — SI-22 is explicit that a window must
+ * never depend on the index to appear.
  */
-export function resolveAppKey(w: WindowInfo, apps: AppEntry[]): string | null {
-  const match = apps.find((app) =>
-    app.kind === "packaged"
-      ? w.aumid !== null && app.target.toLowerCase() === w.aumid.toLowerCase()
-      : w.exe !== "" && app.target.toLowerCase() === w.exe.toLowerCase(),
-  );
-  return match ? appKey(match.path) : null;
+export function resolveAppKey(w: WindowInfo, lookup: AppLookup): string | null {
+  const app = resolveApp(w, lookup);
+  return app ? appKey(app.path) : null;
 }
 
 /** The app's display name, or the executable's base name when it is not in the
  *  index (SI-22). Empty for a restricted window, whose exe could not be read. */
-export function appNameFor(w: WindowInfo, apps: AppEntry[]): string {
-  const key = resolveAppKey(w, apps);
-  const match = key ? apps.find((app) => appKey(app.path) === key) : undefined;
-  return match?.name ?? w.exe_name;
+export function appNameFor(w: WindowInfo, lookup: AppLookup): string {
+  return resolveApp(w, lookup)?.name ?? w.exe_name;
 }
 
 /**
@@ -120,16 +147,10 @@ export function badges(
   // SI-32: only when there is more than one screen, because "Display 1" on a
   // laptop is noise.
   if (monitors > 1 && w.monitor[2] > 0) out.push(`Display ${monitorLabel(w)}`);
-  if (offScreen(w)) out.push("Off-screen");
+  if (w.off_screen) out.push("Off-screen");
   if (windows > 1) out.push(`${windows} windows`);
   return out;
 }
-
-/** A window whose frame intersects no monitor — the multi-monitor wake
- *  scramble (SI-32). A minimized window is parked off-screen by Windows and is
- *  not this. */
-export const offScreen = (w: WindowInfo) =>
-  !w.minimized && w.monitor[2] === 0 && w.monitor[3] === 0;
 
 /** `\\.\DISPLAY2` → `2`, and anything else falls back to the device name. */
 export function monitorLabel(w: WindowInfo): string {
@@ -140,8 +161,8 @@ export function monitorLabel(w: WindowInfo): string {
 /** The group several windows of one app collapse into (SI-27): the resolved
  *  app key, falling back to the lowercased exe path — never the pid, because
  *  Chromium runs one process per site-instance. */
-export const groupKeyFor = (w: WindowInfo, apps: AppEntry[]) =>
-  resolveAppKey(w, apps) ?? w.exe.toLowerCase() ?? "";
+export const groupKeyFor = (w: WindowInfo, lookup: AppLookup) =>
+  resolveAppKey(w, lookup) ?? w.exe.toLowerCase();
 
 export interface WindowSourceDeps {
   /** The app index, for the SI-5 join. Windows appear with or without it. */
@@ -261,7 +282,9 @@ export function windowSource(
   windows: WindowInfo[],
   deps: WindowSourceDeps,
 ): ResultSource<WindowInfo> {
-  const apps = deps.apps;
+  // SI-5: one lookup map per source, not four scans per window (see
+  // `appLookup`). A source is rebuilt when its deps change, which is the epoch.
+  const lookup = appLookup(deps.apps);
   const monitors = deps.monitors ?? 1;
   const switchTo = deps.switchTo ?? ((hwnd, key) => switchToWindow(hwnd, key));
   const launch = deps.launchApp ?? launchAppCommand;
@@ -272,8 +295,8 @@ export function windowSource(
     load: async () => windows,
 
     toResult: (w) => {
-      const appName = appNameFor(w, apps);
-      const key = resolveAppKey(w, apps);
+      const appName = appNameFor(w, lookup);
+      const key = resolveAppKey(w, lookup);
       const title = displayTitle(w.title, appName);
       const subtitle = [appName, ...badges(w, { monitors })].filter(Boolean).join(" · ");
 
@@ -297,7 +320,7 @@ export function windowSource(
         // KB-8: `Shift+Enter` launches a new instance (SI-28). `Ctrl+Enter` is
         // the placement menu (WS-29), which is Horizon 2 and therefore absent
         // rather than offered as something that would do nothing.
-        alternates: newInstance(w, apps, launch, deps.runProgram),
+        alternates: newInstance(w, lookup, launch, deps.runProgram),
         meta: {
           tooltip: w.exe ? `${w.title}\n${w.exe}` : w.title,
           // SI-7 and SI-10: a window has no history of its own and never
@@ -311,7 +334,7 @@ export function windowSource(
           window: {
             hwnd: w.hwnd,
             z: w.z_order,
-            group: groupKeyFor(w, apps),
+            group: groupKeyFor(w, lookup),
             identityKey: w.identity_key,
             minimized: w.minimized,
           },
@@ -334,12 +357,11 @@ export function windowSource(
  */
 function newInstance(
   w: WindowInfo,
-  apps: AppEntry[],
+  lookup: AppLookup,
   launch: (path: string) => void | Promise<void>,
   runProgram?: (path: string) => void | Promise<void>,
 ) {
-  const key = resolveAppKey(w, apps);
-  const app = key ? apps.find((entry) => appKey(entry.path) === key) : undefined;
+  const app = resolveApp(w, lookup);
   if (app) {
     return {
       shift: {

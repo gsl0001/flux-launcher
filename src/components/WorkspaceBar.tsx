@@ -4,7 +4,7 @@ import Card from "./Card";
 import { useMotion } from "../lib/MotionProvider";
 import { useWorkspaceLaunch } from "../lib/useWorkspaceLaunch";
 import { WorkspaceIcon } from "../lib/workspaceIcons";
-import type { ActiveApp, AppEntry, Workspace } from "../lib/commands";
+import type { AppEntry, WindowInfo, Workspace } from "../lib/commands";
 
 /**
  * Saved app groups, one pill each: press it and everything in the group that is
@@ -20,7 +20,7 @@ interface WorkspaceBarProps {
   /** The app index, for resolving a pinned `.lnk` to the exe it starts. */
   apps: AppEntry[];
   /** Polled once in Overlay; used here only to skip what is already up. */
-  activeApps: ActiveApp[];
+  activeApps: WindowInfo[];
   onOpenSettings: () => void;
 }
 

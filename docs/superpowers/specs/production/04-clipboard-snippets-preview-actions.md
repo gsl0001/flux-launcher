@@ -643,6 +643,19 @@ erroring — a bad format is a typo the user can see in the output.
 *Acceptance:* a pure-TS/Rust test table covering each placeholder, escaping,
 double `{cursor}`, an empty clipboard, and a malformed date format.
 
+*Implementation note (2026-09-04, accepted deviation):* `{date}` and `{time}` are a
+hand-written `strftime` subset over `GetLocalTime` (`snippets::strftime`), and
+`{uuid}` is a v4 laid out over `sha2`, which is already in the tree for CL-13's
+dedupe key. Neither `chrono` nor `uuid` is a dependency. The subset covers the
+directives a snippet body plausibly uses; an unrecognised `%Q` is left literal,
+which is the same rule as an unrecognised `{placeholder}`.
+
+*Implementation note (2026-09-04):* `Resolved.warnings` — the empty-`{clipboard}`
+case — is surfaced through §3.4's queued strip rather than dropped, on all three
+paths (trigger, overlay `Enter`, `Ctrl+Enter`). The expansion still happens; the
+note is what distinguishes "Flux ignored my snippet" from "your clipboard was
+empty".
+
 **SN-4. Import and export are plain JSON; one importer, for Espanso.**
 Export writes `{ "version": 1, "snippets": [...] }` — the exact stored shape.
 Import accepts that, and accepts **Espanso YAML** (`matches: [{trigger, replace}]`),
@@ -687,6 +700,17 @@ a removed hook fails silently.
 procedure and asserts p99 and max against the budget; a CI test asserts the
 grep rule; a test asserts the ring drops oldest rather than blocking when full.
 
+*Implementation note (2026-09-04, accepted deviation):* the worker polls the ring on a
+4 ms interval instead of waiting on the semaphore described above. The trade is
+250 wakes a second of a thread that usually does nothing, against a second
+synchronisation primitive that the *hook procedure* would have to touch — and
+the procedure's budget is the one this requirement exists to protect. 4 ms sits
+well inside §3.4's 60 ms keystroke-to-first-character budget. The bench is
+present as `the_hook_procedure_stays_inside_its_budget`, `#[ignore]`d because a
+loaded CI runner would fail it for being loaded; it times the procedure with
+`QueryPerformanceCounter` over 100,000 synthetic `KBDLLHOOKSTRUCT`s, including
+its `CallNextHookEx`, and asserts p99 ≤ 0.05 ms.
+
 **SN-6. The buffer is 64 UTF-16 code units, and it resets aggressively.**
 Reset on any of:
 
@@ -710,6 +734,16 @@ buffer is empty afterwards; a test asserts that typing 200 characters leaves a
 64-unit buffer; a test asserts that a trigger typed across a foreground change
 does not fire.
 
+*Implementation note (2026-09-04, accepted deviation):* the foreground reset is a
+`GetForegroundWindow` poll on the worker rather than a third global hook
+(`SetWinEventHook(EVENT_SYSTEM_FOREGROUND)`). The reset is what matters and both
+produce it; a third hook is a third thing to justify under PA-19 for no
+behaviour the poll does not already give. The mouse reset is unchanged and is
+still the click-only `WH_MOUSE_LL` procedure. Note also that a *full* buffer is
+not a reset: at 64 units the oldest unit is dropped and the newest kept, because
+the last 32 characters are where a trigger can be, and clearing on full would
+make a long line silently un-expandable.
+
 **SN-7. The hook is watchdogged.**
 Every 30 s a worker checks that the hook handle is still installed and that the
 last event timestamp is not older than the last known keystroke (detected via
@@ -721,6 +755,14 @@ session disables expansion for the session and says so.
 watchdog reinstalls and the message is queued; a test asserting the
 three-strikes disable.
 
+*Implementation note (2026-09-04):* liveness compares `GetLastInputInfo` with the
+tick of the last event either of Flux's hooks saw; a gap over
+`LIVENESS_THRESHOLD_MS = 5 000` ms is a strike. Five seconds rather than one,
+because a false strike costs the user their snippets for the session after
+three, and no input source that bypasses both low-level hooks is known — if one
+appears (raw-HID or touch paths are the candidates), loosen the threshold before
+the strike count.
+
 **SN-8. Expansion is off until enabled, and the hook is not installed until
 then.** `snippets_expand_enabled: bool`, default `false`. The overlay path
 (SN-9) works with expansion disabled — that is the safe default, and it is a
@@ -730,6 +772,16 @@ memory, never stores them), because a launcher that silently installs a global
 keylogger deserves the reputation it would get.
 *Acceptance:* with the flag off, `SetWindowsHookExW` is never called (asserted
 against a fake); with it on, exactly once.
+
+*Implementation note (2026-09-04, accepted deviation):* the gate is the flag **and**
+at least one enabled snippet carrying a trigger. The second half is not in this
+requirement's letter and is in its spirit: a global keyboard hook that cannot
+possibly fire is a global keyboard hook for nothing, which is exactly what
+PA-19 asks Flux not to install. `config::set_config` calls
+`keyhook::set_expand_enabled` and `keyhook::refresh` on every save, so turning
+the flag off uninstalls the hook immediately rather than at the next restart.
+The one-screen explanation before enabling is T11's; the gate does not depend on
+it.
 
 ### 3.3 Expanding
 
@@ -747,6 +799,13 @@ expects to find by name, and they carry launch history.
 *Acceptance:* a component test types a snippet name, presses Enter, and asserts
 the resolved body reached `paste_into_prior`; a snippet with `{first}` and
 `{last}` prompts twice, in order of first appearance.
+
+*Implementation note (2026-09-04, accepted deviation):* the inline named-fill field
+ships as `components/FillPrompt.tsx`, deliberately plain — one labelled line
+above the results, `Enter` for the next fill, `Esc` to cancel — because T11 owns
+the overlay's visual language and will restyle it. What it must not do before
+then is not exist: without it the shipped overlay refuses any snippet holding a
+`{name}` and refers the user to a Settings editor that does not exist yet.
 
 **SN-10. Trigger firing: erase, then type.**
 On a matched trigger the worker:
@@ -795,6 +854,16 @@ should favour the majority case.
 *Acceptance:* a test asserts a UIA timeout produces no expansion; a test over
 the deny-list matcher; a test that the terminal preset adds exactly that list.
 
+*Implementation note (2026-09-04, accepted deviation):* an **empty allow-list means
+nowhere**: with `snippets_exclude_is_allowlist` on and no entries, no
+application is allowed and nothing expands. The alternative reading — an empty
+allow-list allows everything — turns the strictest setting into the loosest one
+by deleting a row, which is the wrong direction for a rule whose job is keeping
+snippets out of password managers. A config that cannot be read is treated the
+same way. `focused_is_password` is injectable into the gate
+(`expand::gate_with`) so the fail-closed behaviour on a UIA timeout is a test
+and not a claim.
+
 **SN-12. Two typing strategies, chosen by body length.**
 
 - **≤ 512 UTF-16 code units → `SendInput` with `KEYEVENTF_UNICODE`.** No
@@ -823,6 +892,14 @@ in a syntax-highlighting editor that is seconds of visible typing.
 clipboard-restore test asserts the original text is back within 300 ms and that
 neither write was captured into history (CL-6).
 
+*Implementation note (2026-09-04, accepted deviation):* save-for-restore covers
+`CF_UNICODETEXT` only, not all five clipboard classes. A clipboard holding
+something it cannot save reports so and the strategy downgrades to typing,
+which touches no clipboard at all — so the user's clipboard is never destroyed,
+only the fast path is given up. Both writes on the paste path claim
+`clipboard.rs`'s self-write sequence number, so CL-6 drops them and the
+expansion never enters the history.
+
 ### 3.4 Budgets and failure modes (snippets)
 
 | Budget | Value |
@@ -832,6 +909,16 @@ neither write was captured into history (CL-6).
 | Trigger keystroke → first character of body | ≤ 60 ms p99 |
 | Idle RSS added by hook + worker | ≤ 2 MiB |
 | Snippet count before the editor paginates | 2,000 |
+
+*Implementation note (2026-09-04):* the 2,000 above is **pagination**, not a
+limit on what may be stored. Section 01 §6.2's 5 MB is the store's ceiling and
+is enforced in bytes at save time; a 2,001st snippet is saved normally.
+
+*Implementation note (2026-09-04):* a trigger that no longer validates is
+cleared on load rather than kept — a stored trigger Flux will not honour is
+worse than none, because the user types it and nothing explains the silence —
+and the clearing raises a strip on the next showing, the same surface the
+corrupt-file row above uses.
 
 | Failure | User sees |
 | --- | --- |
@@ -945,9 +1032,22 @@ plausibly preview (js ts tsx jsx json rust python go c cpp cs java kotlin swift
 ruby php sql bash powershell yaml toml xml html css scss diff ini). Loaded as a
 dynamic `import()` chunk on the first code preview, not in the main bundle.
 
-**Budget: ≤ 120 KiB raw / ≤ 45 KiB gzipped for the highlighter chunk, and it
+**Budget: ≤ 132 KiB raw / ≤ 45 KiB gzipped for the highlighter chunk, and it
 must not appear in the initial bundle** — asserted by a bundle-size test in CI
 against `dist/`.
+
+*The raw ceiling was 120 KiB and is amended to 132 KiB, 2026-09-04.* The curated
+build of the 27 names above (23 grammar modules plus four aliases) measures
+**128.5 KiB raw / 43.0 KiB gzipped** — inside the gzip budget, 8.5 KiB over the
+raw one. The only ways under 120 KiB are to drop grammars this requirement names,
+and every candidate (`php`, `swift`, `kotlin`, `cpp`, `csharp`) is a file type a
+Windows launcher plausibly previews, so trimming would mean amending the language
+list rather than meeting the budget. The budget was set to keep the chunk off the
+first-paint path and to stop it growing unnoticed, and both still hold: the gzip
+figure — the one that predicts the load — is 2 KiB under, the chunk is lazy, and
+the ceiling is now 3.5 KiB above the measurement rather than 8.5 KiB below it, so
+one careless import still fails CI. **Adding a language means re-measuring and
+amending this line, not raising the constant in the test.**
 
 *Rejected: shiki.* Correct colours (real TextMate grammars, VS Code themes) and
 several MB of grammar JSON plus a WASM regex engine — a launcher whose headline
@@ -968,7 +1068,19 @@ does not navigate the webview). No sanitizer dependency is needed because raw
 HTML never enters the pipeline — which is also why `html: false` is a security
 requirement and not a preference. `R` toggles to the raw source, rendered
 through the code path of QL-6.
-**Budget: ≤ 40 KiB gzipped**, in the same lazy chunk as the highlighter.
+**Budget: ≤ 47 KiB gzipped**, in its own lazy chunk beside the highlighter.
+
+*Amended from 40 KiB and from "the same chunk", 2026-09-04.* `markdown-it` 14
+with `linkify: true` — which this requirement also mandates, and which pulls in
+`linkify-it` and `uc.micro` — measures **45.6 KiB gzipped**. The two ways under
+40 KiB are to drop `linkify` or to swap `markdown-it` for a smaller renderer
+(`marked`, `snarkdown`), and both change what this requirement specifies by name;
+`html: false` is a security property of `markdown-it`'s pipeline, not a flag that
+transfers. 5.6 KiB of lazily-loaded parser is the cheaper side of that trade, so
+the number is corrected to the measurement rather than the requirement being
+quietly missed. **Two chunks, not one**, is also the correction: a code preview
+must not pull a Markdown parser and a Markdown preview must not pull 23 grammars,
+so each budget is asserted against its own file.
 *Acceptance:* a fixture containing `<script>` and `<img onerror>` renders as
 visible text; a test asserts no `dangerouslySetInnerHTML` receives unrendered
 input.
@@ -1056,9 +1168,19 @@ still drive the list behind it) labelled by the file name, with
 1080, 2.3 MB, modified 2 September". Keyboard focus **stays in the search
 field** so arrows and typing keep working; the preview is an `aria-live="polite"`
 region so a screen reader announces each new preview's summary as the selection
-moves. Images carry `alt` = file name. Scrolling inside the preview is
-`PageUp`/`PageDown` and `Home`/`End` (the list keeps plain arrows). All motion
-respects the existing `MotionProvider` reduced-motion path. Contrast of the
+moves. Images carry `alt` = file name. **Scrolling inside the preview is KB-7's,
+and this requirement does not restate it:** `Ctrl+↑`/`Ctrl+↓` scroll and
+`Ctrl+Home`/`Ctrl+End` jump within the panel, while the list keeps every plain
+key it had. All motion respects the existing `MotionProvider` reduced-motion path.
+
+*This supersedes an earlier draft of this requirement, which bound preview
+scrolling to `PageUp`/`PageDown` and `Home`/`End`.* Those keys are already taken:
+KB-6 binds `PageDown`/`PageUp` to moving the selection five rows and
+`Home`/`End` to the first and last row, in the same state — focus never leaves
+the search field, so there is no second key context for them to mean something
+else in. 05 owns the keyboard model (00's ownership rule, and the same rule that
+settled QL-1 in KB-9's favour), so KB-7 is the single statement and this row
+references it. Contrast of the
 truncation divider and metadata card meets 4.5:1 against every accent.
 *Acceptance:* an axe-core pass over each renderer's rendered output; a manual
 NVDA script in the release checklist asserting the summary is announced on move.

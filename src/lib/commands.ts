@@ -217,6 +217,11 @@ export interface WindowInfo {
    *  matches `currentMonitor()`'s `position`, which is how the overlay keeps
    *  each screen to its own windows. */
   monitor: [number, number, number, number];
+  /** The visible frame intersects no attached monitor (SI-32) — the
+   *  multi-monitor wake scramble. Computed in Rust against the real screen set,
+   *  because `monitor` above names the *nearest* screen and so can never say
+   *  "on none of them". Never true of a minimized window. */
+  off_screen: boolean;
   minimized: boolean;
   maximized: boolean;
   /** DWM says it is not on screen. On the current desktop that is a suspended
@@ -242,15 +247,6 @@ export interface WindowInfo {
   identity_key: string;
   icon: string | null;
 }
-
-/**
- * The pre-WS-1 name. Kept as an alias for the consumers that only ever wanted
- * a handle, a title and a rect — the active-apps strip and the widget layer —
- * so WS-1 is one type change rather than a sweep through every one of them.
- *
- * @deprecated Use `WindowInfo`.
- */
-export type ActiveApp = WindowInfo;
 
 /**
  * What a switch did (WS-8).
@@ -358,7 +354,22 @@ export const namedHotkeyStatus = () => invoke<string[]>("named_hotkey_status");
 
 // Apps and files -----------------------------------------------------------
 
-export const indexApps = () => invoke<AppEntry[]>("index_apps");
+/**
+ * PA-33: stamps a search command with the epoch it belongs to.
+ *
+ * Omits the argument object entirely when there is no generation, rather than
+ * sending `{ generation: undefined }`. Both deserialise to `None` in Rust, but
+ * only the first leaves the call identical to what it was before PA-33 — which
+ * is what makes adding the stamp additive for every existing caller and every
+ * existing test.
+ */
+const searchInvoke = <T>(cmd: string, generation?: number, args?: Record<string, unknown>) =>
+  generation === undefined && args === undefined
+    ? invoke<T>(cmd)
+    : invoke<T>(cmd, { ...args, generation });
+
+export const indexApps = (generation?: number) =>
+  searchInvoke<AppEntry[]>("index_apps", generation);
 
 export const launchApp = (path: string) => invoke<void>("launch_app", { path });
 
@@ -372,7 +383,8 @@ export const runProgram = (path: string, args: string[]) =>
 
 export const openPath = (path: string) => invoke<void>("open_path", { path });
 
-export const getRecentFiles = () => invoke<RecentFile[]>("get_recent_files");
+export const getRecentFiles = (generation?: number) =>
+  searchInvoke<RecentFile[]>("get_recent_files", generation);
 
 // Settings & Control Panel -------------------------------------------------
 
@@ -440,7 +452,8 @@ export const isSettingLaunchError = (e: unknown): e is SettingLaunchError =>
 /** The catalogue, gated to this machine and minus anything this session has
  *  retired (SI-43). The first call probes the OS build, the hardware and
  *  System32, so it is not free. */
-export const getSettingsIndex = () => invoke<SettingEntry[]>("get_settings_index");
+export const getSettingsIndex = (generation?: number) =>
+  searchInvoke<SettingEntry[]>("get_settings_index", generation);
 
 /** Opens one catalogue entry by id (SI-44). Rejects with a
  *  `SettingLaunchError`; the command waits up to ~1.5 s for an exit code, so it
@@ -526,10 +539,19 @@ export const toggleMicMute = () => invoke<boolean>("toggle_mic_mute");
 
 // Windows ------------------------------------------------------------------
 
-export const listWindows = () => invoke<WindowInfo[]>("list_windows");
-
-/** @deprecated The pre-WS-1 name for `listWindows`, kept for one release. */
-export const getActiveApps = listWindows;
+/**
+ * The store's current view (WS-21, SI-6).
+ *
+ * Answered from the map the store maintains rather than by enumerating, so a
+ * keystroke never pays for an `EnumWindows` pass — see `window_store.rs`, whose
+ * measurement is why the store holds a map at all.
+ *
+ * `generation` is PA-33's epoch stamp, carried for the fallback path: an empty
+ * store enumerates, and that is the one call worth abandoning when the
+ * keystroke behind it has already been superseded.
+ */
+export const listWindows = (generation?: number) =>
+  searchInvoke<WindowInfo[]>("list_windows", generation);
 
 /**
  * The event the window store emits when its list changed (WS-21, SI-6).
@@ -551,9 +573,6 @@ export const WINDOWS_CHANGED_EVENT = "flux:windows-changed";
 export const switchToWindow = (hwnd: number, identityKey?: string) =>
   invoke<WindowSwitchOutcome>("switch_to_window", { hwnd, identityKey: identityKey ?? null });
 
-/** The pre-WS-5 name, which discards the outcome. Rejects when the handle no
- *  longer belongs to a live window. */
-export const focusWindow = (hwnd: number) => invoke<void>("focus_window", { hwnd });
 
 /**
  * A window as a `data:image/jpeg;base64,…` URL, or null when there is no usable
@@ -737,8 +756,8 @@ export interface ClipStatus {
 }
 
 /** Pinned first, then most recently used. An empty query lists everything. */
-export const clipboardList = (query?: string, limit?: number) =>
-  invoke<ClipRow[]>("clipboard_list", { query, limit });
+export const clipboardList = (query?: string, limit?: number, generation?: number) =>
+  searchInvoke<ClipRow[]>("clipboard_list", generation, { query, limit });
 
 export const clipboardGet = (id: string) =>
   invoke<ClipContent>("clipboard_get", { id });
@@ -1072,3 +1091,11 @@ export const snippetsTerminalPreset = () =>
 /** The one-line message §3.4 queues for the next showing, taken once. */
 export const snippetsTakeNotice = () =>
   invoke<string | null>("snippets_take_notice");
+
+/**
+ * FR-1: forget the window the overlay was summoned in front of.
+ *
+ * Called from `hide.ts` on every dismissal, because the record belongs to one
+ * showing and this is where a showing ends.
+ */
+export const clearPriorWindow = () => invoke<void>("clear_prior_window");

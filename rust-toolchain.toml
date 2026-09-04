@@ -1,0 +1,15 @@
+# PA-61: the Rust toolchain is pinned, channel and exact version.
+#
+# An exact version rather than `stable`, because PA-62 asks for two clean builds
+# of the same commit to produce byte-identical unsigned binaries, and a compiler
+# that changes under the build makes that untestable. Moving this number is a
+# deliberate act with its own PR, which is the point.
+#
+# `rustup` reads this file automatically, so a contributor who clones the repo
+# gets the right compiler without being told; CI uses it rather than
+# `dtolnay/rust-toolchain@stable` for the same reason.
+[toolchain]
+channel = "1.98.0"
+components = ["rustfmt", "clippy"]
+targets = ["x86_64-pc-windows-msvc"]
+profile = "minimal"

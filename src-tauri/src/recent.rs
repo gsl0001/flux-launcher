@@ -132,9 +132,18 @@ fn recent_dir() -> Option<PathBuf> {
 /// call per new file type, and a synchronous command would run it on the thread
 /// that owns the webview's message pump.
 #[tauri::command(async)]
-pub fn get_recent_files(app: AppHandle) -> Result<Vec<RecentFile>, String> {
+pub fn get_recent_files(
+    app: AppHandle,
+    // PA-33. Optional so a caller that is not a search — a widget refreshing
+    // its tile — omits it and is never counted or cancelled.
+    generation: Option<u64>,
+) -> Result<Vec<RecentFile>, String> {
+    let search = crate::search_gen::Search::begin(generation);
     let dir = recent_dir().ok_or("APPDATA is not set")?;
     let cache = app.path().app_data_dir().map(|dir| dir.join("icons")).ok();
+    // The yield point: the directory walk and the icon extraction below are the
+    // expensive part, so the check goes before them rather than after.
+    search.bail_if_stale()?;
     Ok(recent_from_dir(&dir, LIMIT, cache.as_deref()))
 }
 

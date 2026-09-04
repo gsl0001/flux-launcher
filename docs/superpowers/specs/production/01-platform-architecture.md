@@ -534,6 +534,14 @@ requirement.
 `src-tauri/` and fails the build on a hit that is not accompanied by an approved
 `// av-exempt:` justification comment.
 
+*Implementation note (2026-09-04, accepted deviation):* Flux installs **two** low-level
+hooks under this requirement, not one. The keyboard hook (`WH_KEYBOARD_LL`) is
+section 04's SN-5; the second is a click-only `WH_MOUSE_LL` whose procedure sets
+a single atomic and calls `CallNextHookEx`, which is SN-6's mouse reset. It
+reads no coordinates, no window, and no button beyond "a button went down", and
+it is installed and removed with the keyboard hook by the same SN-8 gate. Both
+carry the `av-exempt:` marker the CI step greps for.
+
 ### 2.6 Auto-update
 
 **Decision: the Tauri updater plugin** (`tauri-plugin-updater`), with the
@@ -1085,6 +1093,18 @@ per-caller filtering is worthless if the raw file can simply be opened.
 fails with access denied; the MSI sets this ACL at install and a test asserts it
 after a clean install.
 
+*Implementation note (2026-09-04):* the snippet store moves to
+`store\snippets.json` above from the roaming `%AppData%\com.flux.launcher\`
+path earlier builds wrote, by the same shape PA-42 uses for the icon cache: read
+the old, write the new, rename the old aside, in that order, so a crash leaves a
+readable file at one of the two paths and never at neither. It is attempted
+once, before the first read, and is a no-op from the first save onwards. Every
+failure is silent and non-fatal. The 5 MB cap in the table is enforced in bytes
+on the serialised JSON before it is written, and an oversized store is
+**refused** with a typed error rather than trimmed, leaving what is on disk
+exactly as it was. Section 04 §3.4's 2,000 is editor pagination and is not a
+store ceiling.
+
 **PA-42.** Moving the icon cache from `%AppData%` to `%LocalAppData%` is done
 once, on first run of the new version, by copy-then-delete, and a failure is
 non-fatal (the cache refills itself — `README.md` already says deleting it is
@@ -1095,8 +1115,7 @@ read-only, first run still starts and logs.
 
 ### 6.3 Encryption at rest
 
-**PA-43.** The clipboard store and the snippets store are encrypted at rest with
-DPAPI, user scope.
+**PA-43.** The clipboard store is encrypted at rest with DPAPI, user scope.
 - `CryptProtectData` / `CryptUnprotectData` with `CRYPTPROTECT_UI_FORBIDDEN` and
   a fixed application entropy blob (32 bytes, compiled in — it is not a secret,
   it prevents another app on the same account from trivially unprotecting the
@@ -1125,6 +1144,21 @@ DPAPI, user scope.
 - There is no password, no master key, and no "unlock" step. DPAPI user scope
   ties the data to the Windows account, which is the same trust boundary the user
   already accepted by logging in.
+- **The snippets store is exempt, decided 2026-09-04.** This requirement named it
+  alongside the clipboard, and section 04 §3.1 requires the same file to be
+  hand-editable, diffable and exportable — a sealed blob is none of those, and
+  SN-4's export exists precisely so the user can take their snippets elsewhere.
+  The two stores also have different threat models. The clipboard is a passive
+  recording of everything the user copied, including things they never meant to
+  keep: passwords pasted from a manager, one-time codes, account numbers. The
+  snippet store holds text the user typed on purpose, into an editor, knowing it
+  would be saved and re-typed into other applications. Sealing it would buy no
+  secrecy the user did not already choose to give up, and would cost the three
+  properties §3.1 asks for by name. So `%LocalAppData%\Flux\store\snippets.json`
+  is plain JSON (PA-40 bounds it to 5 MB and locates it), and Flux's snippet
+  settings carry the note that snippets are **stored in plain text** so the user
+  knows not to keep a password in one. PA-44's opt-out markers and SN-11's
+  password-field gate are unaffected.
 
 *Acceptance:* the store file's first bytes are not the plaintext of a copied
 string (asserted by copying a known sentinel and grepping the file for it);
@@ -1208,8 +1242,12 @@ in non-test Rust code; a test asserts that after 5 MB of writes the file rolls
 and that no more than 5 files exist.
 
 **PA-47. Log redaction is structural, not best-effort.**
-- Full file paths are logged at `DEBUG` only. At `INFO` a path is logged as its
-  basename plus an extension.
+- Full file paths are logged at `DEBUG` only. At `INFO` a path is reduced to its
+  extension alone — `C:\Users\alice\Documents\tax.pdf` becomes `<path>.pdf`, and
+  a path with no extension becomes `<path>`. The basename does not survive: a
+  filename is content, and `tax.pdf` names the document as plainly as the
+  directory above it names the user. "Extension only" is what this requirement's
+  own acceptance below has always asserted, and it is the rule.
 - The user's profile directory is replaced with `%USERPROFILE%` in every emitted
   path, at the formatting layer, so a forgotten call site cannot leak a username.
 - Clipboard contents, snippet contents, and search *queries* are never logged at
@@ -1243,6 +1281,27 @@ recreated independently and do not count against the main window's budget.
 *Acceptance:* killing the `msedgewebview2.exe` renderer child while the overlay
 is hidden, then pressing the hotkey, shows a working overlay; doing it four times
 in five minutes leaves the tray menu functional and the balloon shown.
+
+> **Implementation note — v1 does not fire a balloon, for AU-5's reason.**
+> Giving up announces itself two ways instead: it writes
+> `Flux — the window keeps crashing; see Settings → Diagnostics` into the **tray
+> icon's tooltip**, and emits a **`flux://notice`** event carrying the same text,
+> which is the channel AU-5 already established.
+>
+> The blocker is the same one AU-5 recorded, re-checked against Tauri 2.11.5 for
+> this requirement. `TrayIcon` exposes `set_icon`, `set_tooltip`, `set_title`,
+> `set_visible` and `set_icon_as_template`, and nothing that shows a
+> notification. The Win32 route, `Shell_NotifyIconW` with `NIF_INFO`, needs the
+> `hWnd` and `uID` of an existing tray icon; those live in the `tray-icon` crate
+> (0.24.2) behind private fields, and `with_inner_tray_icon` hands back a
+> `&tray_icon::TrayIcon` that does not expose them either. So a balloon would
+> mean a *second* tray icon created and destroyed around each message, which
+> flickers the tray — rejected there, rejected here.
+>
+> `tauri-plugin-notification` would do it, and remains the upgrade path: one
+> plugin, one capability entry, and both AU-5 and PA-49 get real balloons. It is
+> one decision covering two requirements rather than two, which is why it is
+> parked rather than taken piecemeal.
 
 **PA-50. On next launch after a crash, the user is told once.** A crash file
 newer than the last acknowledged one puts a single dismissible line in Settings —
@@ -1317,13 +1376,46 @@ existence is the thing the audience objects to.
 currently has `"csp": null`, which disables Tauri's CSP injection entirely. For a
 process with `uiAccess` and a clipboard store, that is not acceptable.
 Required policy: `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
-img-src 'self' asset: data: blob:; font-src 'self'; connect-src 'self' ipc: http://ipc.localhost;
-frame-src 'none'; object-src 'none'; base-uri 'none'`.
+img-src 'self' asset: http://asset.localhost data: blob:;
+media-src 'self' asset: http://asset.localhost blob:; font-src 'self';
+connect-src 'self' ipc: http://ipc.localhost;
+frame-src http://asset.localhost; object-src 'none'; base-uri 'none'`.
 `'unsafe-inline'` for styles is required by framer-motion and Tailwind's runtime
 style injection and is the one concession; `script-src` has no such concession.
+
+*Amended 2026-09-04, and the amendment is the record of why.* The policy as
+first written said `frame-src 'none'` and named no `media-src`, and it named the
+asset protocol only as the `asset:` scheme. All three are wrong against the
+product 04 specifies:
+
+* **`frame-src http://asset.localhost`, not `'none'`.** QL-5 renders PDFs in
+  WebView2's own viewer in an `<iframe>` on the asset protocol, and `'none'`
+  blocks it outright — the requirement and the CSP could not both be satisfied.
+  The choice was to amend this row or to fail QL-5's PDF path, and QL-5's own
+  rejection of pdf.js already turned on not relaxing CSP for a bundled renderer;
+  admitting one local origin for the renderer WebView2 already ships is a
+  smaller concession than the ~1.1 MB and `unsafe-eval` it declined. **The
+  compensating control, recorded here so it is not lost:** the iframe carries
+  `sandbox="allow-same-origin"` and nothing else (QL-15), so the document cannot
+  run script, navigate the top frame, submit a form, or open a window; the host
+  is a single fixed local origin, not a wildcard; and `script-src 'self'` still
+  governs the main frame. If the sandbox attribute is ever removed, this row
+  reverts to `'none'` and the PDF path goes with it.
+* **`media-src` had to exist.** QL-4 streams video and audio from `<video>` /
+  `<audio>` elements on the asset protocol. With no `media-src`, those fall back
+  to `default-src 'self'` and are blocked, which would have made QL-4's media
+  rows silently blank.
+* **`http://asset.localhost` alongside `asset:`.** On Windows the asset protocol
+  is served over `http://asset.localhost`, which is the string `convertFileSrc`
+  produces; `asset:` alone is the macOS/Linux spelling and matches nothing on
+  the only platform Flux ships to. Both are listed so the policy is not
+  platform-specific.
+
 *Acceptance:* the built app loads with no CSP violations in the WebView2 console
 across every view (overlay, settings, onboarding, each widget); a test page
-injected with `<script>` fails to execute.
+injected with `<script>` fails to execute; a test asserts the preview iframe's
+`sandbox` attribute is exactly `allow-same-origin` (QL-15), since `frame-src` is
+only defensible while it is.
 
 **PA-54.** The Tauri capability files stay minimal and are reviewed on every
 change. `src-tauri/capabilities/default.json` and `widgets.json` are already
@@ -1337,8 +1429,55 @@ snapshot and requires an explicit approval label on any PR that changes them.
 `["$APPDATA/icons/*", "$APPDATA/icons/**"]`; when the icon cache moves to
 `%LocalAppData%` (§6.2) the scope moves with it and is not widened. Thumbnails
 continue to cross as data URLs rather than being served from disk.
+
+**Ruling, 2026-09-04 — Quick Look does not widen the static scope; it grants per
+file at runtime.** QL-4, QL-5 and QL-11 need images, PDFs, video and audio to
+reach the webview by URL rather than by IPC payload, and the first implementation
+took the obvious route: `"$HOME/**"` in `tauri.conf.json`, mirrored by an
+`in_asset_scope` check in `preview.rs`. That is not acceptable, for one reason
+that is not about how likely a compromise is:
+
+*The asset protocol does not run through `preview_file`.* Every other guarantee
+Quick Look makes — that the frontend never composes a path, that `validate_path`
+refuses `..`, device namespaces and wildcards, that nothing is executed — is
+enforced in a Tauri command. An `http://asset.localhost/...` request is served by
+Tauri's own protocol handler and reaches none of that code. So the static scope
+*is* the boundary, and `$HOME/**` sets it to "any renderer-side script can `GET`
+any file in the user's profile": `.ssh` keys, browser profiles, `%APPDATA%`
+tokens, and Flux's own snippet and clipboard stores. PA-53's CSP (no
+`unsafe-eval`, no remote script) makes reaching that position harder; it does not
+make the position acceptable, and defence in depth is exactly what this row is.
+The backend's `in_asset_scope` mirror does not help either — it decides only
+whether Flux *offers* a URL, not what the protocol will serve.
+
+**What ships instead**, and it is implementable today (`tauri` 2.11,
+`Manager::asset_protocol_scope()` → `Scope::allow_file` / `forbid_file`):
+
+1. The configured scope stays exactly what it is — the icon cache and nothing
+   else. `$HOME/**` is removed from `tauri.conf.json`.
+2. `preview_file` takes the `AppHandle`, and after `validate_path` succeeds and
+   the file has been classified as one of the streaming variants (image, PDF,
+   video, audio) it calls `asset_protocol_scope().allow_file(&path)` for that one
+   path, then returns the URL. A path Flux was never asked to preview is never
+   servable.
+3. The session's grants are bounded and revoked: at most 64 live grants, LRU,
+   `forbid_file` on eviction, and all of them dropped when the overlay hides —
+   the same lifetime QL-11's 256 MiB preview budget already implies.
+4. Small images may instead cross as `data:` URLs from the command, which is what
+   this row already requires of thumbnails; that is an optimisation, not the
+   mechanism. PDFs, video and audio must stream, so they take the grant path.
+
+The static-scope objection that "Tauri's scope is fixed at build time" is simply
+false for the runtime scope object, which is why the wide-glob trade was
+avoidable. `in_asset_scope` and `scope_matches_the_home_check` are replaced by a
+test that asserts the *configured* scope contains no `$HOME` entry and that a
+grant is issued exactly once per previewed path.
+
 *Acceptance:* a request through the asset protocol for a path outside the scope
-is refused; a test asserts the scope string matches the cache location exactly.
+is refused; a test asserts the configured scope string matches the cache location
+exactly and contains no user-profile glob; a test asserts that a path never
+passed to `preview_file` is not servable, and that a previewed path is, and that
+the grant is revoked when the overlay hides.
 
 ### 8.2 The elevated helper's attack surface
 

@@ -17,10 +17,15 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: npm
 
-      - uses: dtolnay/rust-toolchain@stable
+      # PA-61: the pinned toolchain, read from `rust-toolchain.toml`, not
+      # whatever `stable` happens to be on the day the job runs.
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.98.0"
+          components: rustfmt, clippy
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -32,6 +37,8 @@ jobs:
       - name: Typecheck
         run: npx tsc --noEmit
 
+      - name: Build the frontend (the bundle-size tests read dist/)
+        run: npm run build
       - name: Frontend tests
         run: npx vitest run
 
@@ -39,11 +46,11 @@ jobs:
       # `resources/settings-index.toml` and regenerates `settings-index.json`,
       # and a catalogue entry that fails validation fails this step (SI-36…SI-44).
       - name: Build
-        run: cargo build
+        run: cargo build --locked
         working-directory: src-tauri
 
       - name: Rust tests
-        run: cargo test
+        run: cargo test --locked
         working-directory: src-tauri
 
       # SN-5's hook-procedure discipline, as a build step rather than a code
@@ -184,10 +191,15 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: npm
 
-      - uses: dtolnay/rust-toolchain@stable
+      # PA-61: the pinned toolchain, read from `rust-toolchain.toml`, not
+      # whatever `stable` happens to be on the day the job runs.
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.98.0"
+          components: rustfmt, clippy
 
       # All four checks PA-61 names. `src-tauri/deny.toml` is the configuration,
       # and it already records the one deliberate duplicate in the tree.
@@ -242,3 +254,75 @@ jobs:
               exit 1
             fi
           done
+
+      # PA-30's second ceiling: the installed footprint, 40 MB, "the sum of file
+      # sizes under `%ProgramFiles%\Flux\` after install".
+      #
+      # There is no install to measure until the MSI exists, so the stand-in is
+      # the release bundle's own payload directory — the same files, before they
+      # are packed. It is the closest honest proxy, and it moves for the same
+      # reasons the real number will, so a regression shows up here first.
+      # Indexes and caches are excluded by construction: they are written at
+      # runtime under `%LocalAppData%`, not shipped.
+      - name: Weigh the installed footprint
+        shell: bash
+        run: |
+          dir=src-tauri/target/release
+          if [ ! -d "$dir" ]; then
+            echo "No release build in this job; PA-30's footprint gate is inert."
+            exit 0
+          fi
+          # Only what actually ships: the executable and the resources beside it.
+          # `target/release` also holds build intermediates that never leave the
+          # machine, and weighing those would report a number four times the truth.
+          bytes=$(find "$dir" -maxdepth 1 -type f \( -name '*.exe' -o -name '*.dll' \) \
+                    -printf '%s\n' 2>/dev/null | awk '{s+=$1} END {print s+0}')
+          res=$(find "$dir/resources" -type f -printf '%s\n' 2>/dev/null | awk '{s+=$1} END {print s+0}')
+          total=$(( ${bytes:-0} + ${res:-0} ))
+          limit=$((40 * 1024 * 1024))
+          echo "installed footprint: $total bytes (ceiling $limit)"
+          if [ "$total" -gt "$limit" ]; then
+            echo "::error::PA-30: the installed footprint is over the 40 MB ceiling."
+            exit 1
+          fi
+
+  # PA-30's frontend-bundle tracking: reported per-PR as a delta, "without a hard
+  # gate, so growth is visible before it is a problem". Deliberately not a gate —
+  # a number somebody reads on every PR catches the slow drift that a threshold
+  # only catches once it is already too late.
+  bundle-size:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build the frontend
+        run: npm run build
+
+      - name: Report dist size
+        shell: bash
+        run: |
+          raw=$(find dist -type f -printf '%s\n' | awk '{s+=$1} END {print s+0}')
+          gzip_total=0
+          while IFS= read -r f; do
+            g=$(gzip -c "$f" | wc -c)
+            gzip_total=$((gzip_total + g))
+          done < <(find dist -type f)
+          {
+            echo "### Frontend bundle (PA-30)"
+            echo ""
+            echo "| | bytes | KiB |"
+            echo "| --- | ---: | ---: |"
+            echo "| raw | $raw | $((raw / 1024)) |"
+            echo "| gzip | $gzip_total | $((gzip_total / 1024)) |"
+            echo ""
+            echo "No gate. Compare against the base branch's run to see the delta."
+          } >> "$GITHUB_STEP_SUMMARY"

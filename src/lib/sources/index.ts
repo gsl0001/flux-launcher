@@ -56,6 +56,10 @@ export interface SourceDeps {
   expandedGroups?: ReadonlySet<string>;
   launchApp: (path: string) => void | Promise<void>;
   openPath: (path: string) => void | Promise<void>;
+  /** SI-28: re-runs a window's own executable when its app is not in the index,
+   *  which is what keeps `Shift+Enter` on a portable app's window from being an
+   *  affordance that does nothing. */
+  runProgram?: (path: string) => void | Promise<void>;
   /**
    * `FluxConfig.audio_keep_comms_device` (AU-3).
    *
@@ -111,6 +115,7 @@ export function defaultSources(deps: SourceDeps): AnySource[] {
       monitors: deps.monitors,
       expandedGroups: deps.expandedGroups,
       launchApp: deps.launchApp,
+      runProgram: deps.runProgram,
     }),
     toolSource(deps.tools),
     recentSource(deps.recents, deps.openPath),
