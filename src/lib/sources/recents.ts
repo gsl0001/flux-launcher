@@ -29,6 +29,9 @@ export function recentSource(
 ): ResultSource<RecentFile> {
   return {
     kind: "file",
+    // SI-84 has no in-process file row; `sourceBudgetMs` gives this one the
+    // 4 ms every other in-process source carries, not the index's 25 ms.
+    synchronous: true,
     load: async () => recents,
     fields: recentFields,
     toResult: (recent) => ({

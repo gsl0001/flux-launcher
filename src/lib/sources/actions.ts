@@ -264,6 +264,7 @@ export function createActionSource(
 ): ResultSource<ActionItem> {
   return {
     kind: "action",
+    synchronous: true,
     minQueryLength: MIN_QUERY_LENGTH,
 
     warm: () => warmActions(deps),

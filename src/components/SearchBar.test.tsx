@@ -176,6 +176,7 @@ const flush = async () => {
 const arrivingAt = (ms: number, rows: Array<{ key: string; title: string }>): AnySource => ({
   kind: "window",
   load: () => new Promise((resolve) => setTimeout(() => resolve(rows), ms)),
+  fields: (item) => ({ searchText: [(item as { title: string }).title] }),
   toResult: (item) => {
     const row = item as { key: string; title: string };
     return {
@@ -353,6 +354,7 @@ describe("a drag does not restart the search (SI-74)", () => {
         setTimeout(() => resolve([{ key: "win:c:\\tea.exe#0x1", title: "tea" }]), ms),
       );
     },
+    fields: (item) => ({ searchText: [(item as { title: string }).title] }),
     toResult: (item) => {
       const row = item as { key: string; title: string };
       return {
@@ -700,6 +702,7 @@ describe("result stability under the cursor (PA-34)", () => {
         new Promise((resolve) => {
           answer = () => resolve([{ key: "win:c:\\tea.exe#0x1", title: "tea" }]);
         }),
+      fields: (item) => ({ searchText: [(item as { title: string }).title] }),
       toResult: (item) => {
         const row = item as { key: string; title: string };
         return {

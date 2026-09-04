@@ -10,6 +10,8 @@ import {
   fixtureWindows,
 } from "../__fixtures__";
 import type { AppEntry, ClipRow, Snippet, WindowInfo } from "../commands";
+import type { ResultKind } from "../kinds";
+import { createActionSource } from "../sources/actions";
 import { appSource } from "../sources/apps";
 import { clipSource } from "../sources/clips";
 import { settingsSource } from "../sources/settings";
@@ -103,17 +105,46 @@ beforeAll(() => {
   settings = { ...settingsSource, load: async () => catalogue } as AnySource;
 });
 
-const pool = (): AnySource[] => [
-  appSource(apps, () => {}),
-  windowSource(windows, { apps, switchTo: async () => ({ outcome: "focused", steps: 4 }) }),
-  toolSource(tools),
-  settings,
-  snippetSource(snippets),
+/**
+ * The pool the epochs are run against, over one corpus.
+ *
+ * Taken as an argument rather than read from the module's own corpus so that
+ * `sourceKinds` can build the same pool over empty arrays at collection time,
+ * before `beforeAll` has filled them. The two callers therefore cannot drift:
+ * a source added here is measured *and* asserted, which is what a hand-kept
+ * list of kinds could not promise — the action source sat in `defaultSources`
+ * and outside this pool, budgeted at 2 ms and never measured against it.
+ */
+const poolOver = (corpus: Corpus): AnySource[] => [
+  appSource(corpus.apps, () => {}),
+  windowSource(corpus.windows, {
+    apps: corpus.apps,
+    switchTo: async () => ({ outcome: "focused", steps: 4 }),
+  }),
+  toolSource(corpus.tools),
+  corpus.settings,
+  snippetSource(corpus.snippets),
+  // SI-19's shape: the two COM calls are `warm()`'s, and `load` answers from
+  // what they left. The cache is empty here and stays empty, so what is
+  // measured is the keystroke path — which is the thing SI-85 budgets.
+  createActionSource(undefined, false),
   // CL-16 keeps the clipboard out of the general pool, but SI-84 budgets it all
   // the same, so it is measured in the pool it actually runs in: clipboard
   // mode, which asks exactly this source and no other.
-  clipSource("chr", { load: async () => clips } as never),
+  clipSource("chr", { load: async () => corpus.clips } as never),
 ];
+
+interface Corpus {
+  apps: AppEntry[];
+  windows: WindowInfo[];
+  clips: ClipRow[];
+  snippets: Snippet[];
+  tools: ToolEntry[];
+  settings: AnySource;
+}
+
+const pool = (): AnySource[] =>
+  poolOver({ apps, windows, clips, snippets, tools, settings });
 
 describe.skipIf(!BENCH)("per-source budgets (SI-84, SI-85, SI-95)", () => {
   beforeAll(async () => {
@@ -169,8 +200,21 @@ describe.skipIf(!BENCH)("per-source budgets (SI-84, SI-85, SI-95)", () => {
   });
 });
 
-/** The kinds the pool above actually registers, so adding a source to it and
- *  not budgeting the addition fails here. */
-function sourceKinds() {
-  return ["app", "window", "tool", "setting", "snippet", "clip"] as const;
+/**
+ * The kinds the pool above actually registers, derived from it.
+ *
+ * Derived rather than written down, so that adding a source to `poolOver` adds
+ * a budget assertion for it in the same commit. The empty corpus is enough:
+ * every source names its kind on construction, and nothing here loads.
+ */
+function sourceKinds(): ResultKind[] {
+  const empty: Corpus = {
+    apps: [],
+    windows: [],
+    clips: [],
+    snippets: [],
+    tools: [],
+    settings: settingsSource as AnySource,
+  };
+  return [...new Set(poolOver(empty).map((source) => source.kind))];
 }

@@ -239,6 +239,13 @@ export interface ResultSource<T> {
    * "each source was asked for at most 50" is true of the query and not merely
    * of what the pool kept; a source answering from an in-memory array may
    * ignore it, since the pool truncates either way.
+   *
+   * **The array and its items are never mutated after they are returned.** The
+   * pool keeps what it derived from both — the prepared fields per item, and
+   * the previous epoch's survivors as positions in the array — keyed by their
+   * identity, so a source that rewrites an item in place, or splices its own
+   * corpus between epochs, gets stale fields and positions that point at the
+   * wrong items. A source with changing data answers with a new array.
    */
   load(signal?: AbortSignal, limit?: number): Promise<T[]>;
   /** One item as a row: its key, kind, title, search fields and per-field
@@ -251,8 +258,10 @@ export interface ResultSource<T> {
    * that survived the match and the `POOL_CANDIDATES` cap: building a row per
    * item — its verbs, its closures, its `dirname` and its formatted tooltip —
    * to keep fifty of them is what put the app, settings, snippet and clip
-   * sources over their budgets. Optional, and a source that omits it is
-   * matched by building the row, which is what every source did before.
+   * sources over their budgets. Required, and required rather than optional
+   * because the fallback — match by building the row — is the behaviour those
+   * budgets were breached under, and a source that quietly omitted this would
+   * be opting back into it with nothing to say so.
    *
    * Two properties the pool relies on, both of them checkable by reading the
    * function rather than by trusting a comment:
@@ -264,9 +273,25 @@ export interface ResultSource<T> {
    *     dependencies, and the pool re-derives whenever that closure changes.
    *   - It must be cheap. It runs once per corpus item per keystroke.
    */
-  fields?(item: T): RowFields;
+  fields(item: T): RowFields;
   /** Below this many characters the source is not asked at all (SI-15, SI-61). */
   minQueryLength?: number;
+
+  /**
+   * SI-84's "in-process, pure": this source answers from memory, on the
+   * webview's own thread, and is therefore on the keystroke path.
+   *
+   * It is what SI-85 sums into one frame and what chooses which of the two
+   * budget tables the source's p99 is held to (`sourceBudgetMs`). A property of
+   * the source rather than of its kind, because it is a fact about the
+   * implementation: the recents ledger and the file index SI-45–SI-59 will
+   * build both produce `file` rows, and one of them is an array in memory while
+   * the other is a helper round trip.
+   *
+   * Unset means asynchronous, which is the safe default for a source that
+   * reaches out of process and the one the file index will leave in place.
+   */
+  synchronous?: boolean;
 
   /**
    * This source's own scored rows, rearranged before they join the pool.

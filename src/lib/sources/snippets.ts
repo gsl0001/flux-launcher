@@ -235,6 +235,7 @@ export function snippetSource(
   const resolved: SnippetDeps = { ...REAL, ...deps };
   return {
     kind: "snippet",
+    synchronous: true,
 
     // An array passed in is used as-is; otherwise the store is asked. Both
     // shapes exist because the overlay already holds the list for its editor,

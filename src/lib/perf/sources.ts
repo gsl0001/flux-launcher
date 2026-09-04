@@ -46,22 +46,26 @@ export const SOURCE_BUDGET_MS: Readonly<Record<ResultKind, number>> = {
 };
 
 /**
- * The sources SI-84 marks "in-process, pure", which are the ones SI-85 sums.
+ * The same table for a source that answers in-process, where it differs.
  *
- * `file` and `semantic` are the two that are not: one is helper IPC and the
- * other is inference, and both append rather than sitting on the keystroke
- * path. Deriving this list from the budgets would be neat and wrong — 4 ms is
- * not what makes a source synchronous, being in-process and pure is.
+ * Only `file` does. SI-84's file row is the helper index at 25 ms, and the
+ * recents ledger is not that: it is an in-memory array on the keystroke path
+ * that happens to produce `file` rows. A source that declares itself
+ * synchronous is held to 4 ms instead, the value SI-84 gives every in-process
+ * row it does not tighten further.
+ *
+ * Which sources are synchronous is `ResultSource.synchronous`, not a list of
+ * kinds here: "in-process, pure" is a fact about an implementation, and only
+ * the implementation knows it. The list of kinds this replaces got the recents
+ * ledger wrong in both directions at once — out of SI-85's sum, and held to the
+ * helper index's ceiling.
  */
-export const SYNCHRONOUS_KINDS: readonly ResultKind[] = [
-  "app",
-  "tool",
-  "window",
-  "setting",
-  "snippet",
-  "action",
-  "clip",
-];
+export const SYNC_SOURCE_BUDGET_MS: Partial<Record<ResultKind, number>> = { file: 4 };
+
+/** The ceiling one source's p99 is held to (SI-84). */
+export function sourceBudgetMs(kind: ResultKind, synchronous: boolean): number {
+  return (synchronous ? SYNC_SOURCE_BUDGET_MS[kind] : undefined) ?? SOURCE_BUDGET_MS[kind];
+}
 
 /** One source's measured latency, as ST-17's Performance card renders it. */
 export interface SourceLatency {
@@ -71,9 +75,22 @@ export interface SourceLatency {
   samples: number;
   /** SI-84's ceiling, so the panel can say what the number is being held to. */
   budgetMs: number;
+  /** Whether every sample in this ring came from an in-process, pure source,
+   *  which is what chose the budget above. */
+  synchronous: boolean;
 }
 
-const rings = new Map<ResultKind, Ring>();
+/**
+ * One ring per kind, and whether every source that fed it was synchronous.
+ *
+ * A kind served by two sources of different shapes — the recents ledger and the
+ * helper file index, once it lands — shares one ring, and is then reported
+ * against the looser of the two ceilings, because a ring holding both is not a
+ * measurement of either alone. SI-85's sum does not come through here: the pool
+ * adds up its own per-source elapsed times, so a synchronous source still
+ * counts towards the frame where its kind's ring is mixed.
+ */
+const rings = new Map<ResultKind, { ring: Ring; synchronous: boolean }>();
 
 /**
  * SI-88's recording point: called by the pool around each source's `load()`.
@@ -83,32 +100,34 @@ const rings = new Map<ResultKind, Ring>();
  * below their minimum query length would otherwise report four rings full of
  * zeroes and a p99 that describes the sources that did not run.
  */
-export function recordSourceLatency(kind: ResultKind, ms: number): void {
-  let ring = rings.get(kind);
-  if (ring === undefined) {
-    ring = new Ring(CAPACITY);
-    rings.set(kind, ring);
+export function recordSourceLatency(kind: ResultKind, ms: number, synchronous = false): void {
+  let entry = rings.get(kind);
+  if (entry === undefined) {
+    entry = { ring: new Ring(CAPACITY), synchronous };
+    rings.set(kind, entry);
   }
-  ring.push(ms);
+  entry.synchronous &&= synchronous;
+  entry.ring.push(ms);
 }
 
 /** The samples behind one kind's numbers, oldest first. For the benchmarks,
  *  which assert over the whole run rather than over a percentile of it. */
 export function sourceSamples(kind: ResultKind): number[] {
-  return rings.get(kind)?.samples() ?? [];
+  return rings.get(kind)?.ring.samples() ?? [];
 }
 
 /** SI-88's read: p50 and p99 per source, measured, in a stable order. */
 export function sourceReport(): SourceLatency[] {
   return [...rings.entries()]
-    .map(([kind, ring]) => {
+    .map(([kind, { ring, synchronous }]) => {
       const samples = ring.samples();
       return {
         kind,
         p50: percentile(samples, 50),
         p99: percentile(samples, 99),
         samples: samples.length,
-        budgetMs: SOURCE_BUDGET_MS[kind],
+        budgetMs: sourceBudgetMs(kind, synchronous),
+        synchronous,
       };
     })
     .sort((a, b) => a.kind.localeCompare(b.kind));

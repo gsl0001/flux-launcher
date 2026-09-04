@@ -98,6 +98,7 @@ const fileSource = (query: string): AnySource => ({
     best.sort((a, b) => b.score - a.score);
     return best.slice(0, limit).map((b) => b.file);
   },
+  fields: (item) => ({ searchText: [(item as RecentFile).name] }),
   toResult: (item) => {
     const file = item as RecentFile;
     return {

@@ -22,7 +22,7 @@ import {
 import { score as matchScore } from "../fuzzy";
 import { appKey } from "../frecency";
 import { keyFor } from "../kinds";
-import type { ResultRowSpec, ResultSource, ScoredRow } from "./types";
+import type { ResultRowSpec, ResultSource, RowFields, ScoredRow } from "./types";
 
 /** SI-10: a window inherits its owning app's history, damped. */
 export const WINDOW_INHERIT = 0.85;
@@ -294,6 +294,28 @@ const withCount = (detail: string, count: number) =>
   detail ? `${detail} · ${count} windows` : `${count} windows`;
 
 /**
+ * SI-23's match fields, one closure per app index rather than per source.
+ *
+ * The pool keys its prepared-fields caches on the identity of this function, so
+ * a new one means every window is re-prepared. `appLookup` is already kept per
+ * index array, so this is kept per lookup: the closure changes exactly when
+ * what it reads does, which is the invalidation the pool asks for.
+ */
+const windowFieldsFor = new WeakMap<AppLookup, (w: WindowInfo) => RowFields>();
+
+function windowFields(lookup: AppLookup): (w: WindowInfo) => RowFields {
+  let fields = windowFieldsFor.get(lookup);
+  if (fields === undefined) {
+    fields = (w) => ({
+      searchText: [w.title, appNameFor(w, lookup), w.exe_name],
+      weights: FIELD_WEIGHTS,
+    });
+    windowFieldsFor.set(lookup, fields);
+  }
+  return fields;
+}
+
+/**
  * The source itself.
  *
  * `load` answers from the array the overlay already holds — the window store
@@ -313,17 +335,18 @@ export function windowSource(
 
   return {
     kind: "window",
+    synchronous: true,
 
     load: async () => windows,
 
     // SI-84's cheap match fields. Unlike every other source's, this closure
     // reads something outside its item — the app index, for SI-23's second
-    // field — so it is built per source rather than at module level, and the
-    // pool re-derives from it whenever the index changes underneath.
-    fields: (w) => ({
-      searchText: [w.title, appNameFor(w, lookup), w.exe_name],
-      weights: FIELD_WEIGHTS,
-    }),
+    // field — so it cannot live at module level, and the pool re-derives from
+    // it whenever the index changes underneath. Memoised on the lookup so that
+    // "whenever the index changes" is what happens, rather than every epoch:
+    // the source object is rebuilt per render and a fresh closure each time
+    // invalidated the pool's per-item and per-corpus caches on every keystroke.
+    fields: windowFields(lookup),
 
     toResult: (w) => {
       const appName = appNameFor(w, lookup);

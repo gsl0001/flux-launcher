@@ -1,4 +1,4 @@
-import { scoreLower, wordAnchoredWords, words } from "./fuzzy";
+import { words } from "./fuzzy";
 import { boost, type Usage } from "./frecency";
 import {
   KIND_TIEBREAK,
@@ -9,7 +9,8 @@ import {
   type RowGlyph,
 } from "./kinds";
 import { allCommands, matchCommands, parseSlash, type CustomCommand } from "./customCommands";
-import { SYNCHRONOUS_KINDS, recordSourceLatency, recordSyncTotal } from "./perf/sources";
+import { recordSourceLatency, recordSyncTotal } from "./perf/sources";
+import { POOL_CANDIDATES, rowFromSpec, scoreItems } from "./scorePool";
 import { commandSource } from "./sources/customCommands";
 import { copyRowText } from "./sources/shell";
 import type {
@@ -17,13 +18,25 @@ import type {
   AnySource,
   ClipRowFacts,
   Frecency,
-  ResultRowSpec,
-  RowFields,
   ScoredRow,
   WindowRowFacts,
 } from "./sources/types";
 
 export { dirname } from "./paths";
+
+/**
+ * The scoring half, re-exported so that a consumer of the pool does not have to
+ * know which of the two files a name lives in (`sources/clips.ts` runs its own
+ * mode through `bestFieldScore` and `rowFromSpec`).
+ */
+export {
+  POOL_CANDIDATES,
+  bestFieldScore,
+  resetSearchCaches,
+  rowFromSpec,
+  weigh,
+  type FieldScore,
+} from "./scorePool";
 
 /** One row of the search dropdown, whatever source it was built from. */
 export interface Result {
@@ -85,37 +98,6 @@ export interface Result {
 export const LIMITS = { total: 8 };
 
 /**
- * How many candidates a single source may contribute to the ranker (SI-69).
- *
- * Not the display cap: ranking needs material to work with and the quota needs
- * something to drop, so the pool is deep and the list is short.
- */
-export const POOL_CANDIDATES = 50;
-
-/** Turns what a source said about an item into the row the dropdown renders. */
-export function rowFromSpec(spec: ResultRowSpec): Result {
-  return {
-    key: spec.key,
-    kind: spec.kind,
-    name: spec.title,
-    detail: spec.subtitle ?? "",
-    title: spec.meta?.tooltip,
-    icon: spec.icon ?? null,
-    glyph: spec.meta?.glyph,
-    pinPath: spec.meta?.pinPath,
-    copyText: spec.meta?.copyText,
-    run: spec.primary,
-    alternates: spec.alternates,
-    keepOpen: spec.meta?.keepOpen,
-    hint: spec.meta?.hint,
-    frecency: spec.meta?.frecency,
-    window: spec.meta?.window,
-    clip: spec.meta?.clip,
-    exact: spec.exact,
-  };
-}
-
-/**
  * The usage key a row's boost is read from and its launch recorded under.
  *
  * Its own key for everything but a window: SI-7 is explicit that no `win:` key
@@ -132,101 +114,6 @@ function rowBoost(row: Result, usage: Usage, now: number): number {
   const base = key ? boost(usage[key], now) : 0;
   return base * (row.frecency?.scale ?? 1) + (row.frecency?.bonus ?? 0);
 }
-
-/**
- * The best of a row's search fields, or `null` when the query matches none.
- *
- * `max` rather than a sum, because a snippet that matches on its trigger has not
- * matched worse for failing to match on its name (SI-16, SI-23). One unweighted
- * field — the ordinary case — scores exactly what `fuzzyScored` scored.
- *
- * `match` chooses which fields are eligible at all (SI-38); it never changes
- * what an eligible field scores, so a row that omits it behaves exactly as it
- * did before the mode existed.
- */
-export function bestFieldScore(needle: string, fields: RowFields): FieldScore | null {
-  const prepared = prepareFields(fields);
-  const score = scorePrepared(needle, words(needle), prepared);
-  if (score === null) return null;
-  const lead = prepared.text.length > 0 ? (scoreLower(needle, prepared.text[0]) ?? 0) : 0;
-  return { score, lead };
-}
-
-/**
- * One row's search fields, in the shape the scorer actually reads them.
- *
- * Lower-cased once, and tokenised once for the word-anchored fields (SI-38),
- * because neither depends on the query: a source's corpus is the same five
- * thousand strings on every keystroke, and re-deriving both per keystroke was
- * most of what SI-84's app and settings rows were being spent on.
- */
-interface PreparedFields {
-  text: readonly string[];
-  weights?: readonly number[];
-  /** Present only for `match: "word-anchored"` fields, in `text` order. */
-  words?: readonly (readonly string[])[];
-}
-
-function prepareFields(fields: RowFields): PreparedFields {
-  const text = fields.searchText.map((field) => field.toLowerCase());
-  return {
-    text,
-    weights: fields.weights,
-    words: fields.match === "word-anchored" ? text.map((field) => words(field)) : undefined,
-  };
-}
-
-/**
- * What a row scored, and what its first field scored on its own.
- *
- * The lead field comes back from the same pass rather than from a second call
- * to `score`: it is a field this pass has already scored, and scoring it twice
- * was a second walk of every surviving row's title per keystroke.
- */
-export interface FieldScore {
-  /** The best weighted field, which is the row's match score. */
-  score: number;
-  /** The first field alone, before its weight — SI-26's promotion measure. */
-  lead: number;
-}
-
-/**
- * `bestFieldScore` over prepared fields, with the query tokenised once.
- *
- * `queryWords` is the query's own words, which the word-anchored fields are
- * tested against. It is the same for every item in the pool, so the pool
- * computes it once per epoch rather than once per row.
- */
-function scorePrepared(
-  needle: string,
-  queryWords: readonly string[],
-  fields: PreparedFields,
-): number | null {
-  if (!needle) return 0;
-  const { text } = fields;
-  let best: number | null = null;
-  for (let i = 0; i < text.length; i += 1) {
-    if (fields.words && queryWords.length > 0 && !wordAnchoredWords(queryWords, fields.words[i])) {
-      continue;
-    }
-    const raw = scoreLower(needle, text[i]);
-    if (raw === null) continue;
-    const weighted = weigh(raw, fields.weights?.[i] ?? 1);
-    if (best === null || weighted > best) best = weighted;
-  }
-  return best;
-}
-
-/**
- * A field's score after its weight, monotonically.
- *
- * `score()` can return a negative number — a long name whose length penalty
- * outweighs a thin match — and multiplying a negative by a sub-1 weight makes
- * it *larger*. That let a 0.7 keyword outrank a 1.0 title on identical text,
- * which is the exact inversion the weights exist to prevent. Below zero the
- * weight is skipped: a weight may lower a field's standing, never raise it.
- */
-export const weigh = (raw: number, weight: number) => (raw <= 0 ? raw : raw * weight);
 
 /**
  * The web-search fallback row.
@@ -499,6 +386,11 @@ const PAST_DEADLINE = Symbol("past deadline");
  * A source with no deadline is returned unchanged rather than wrapped: a source
  * that answers from memory has nothing to time out of, and a timer per source
  * per keystroke is a cost the pool should not pay for nothing.
+ *
+ * No shipped source sets `deadlineMs` yet — every one of them answers from
+ * memory. The first that will is the file index (SI-45–SI-59), at SI-84's
+ * 120 ms, and this is here so that it is one field rather than a change to the
+ * pool.
  */
 function withDeadline<T>(
   work: Promise<T>,
@@ -545,203 +437,6 @@ export class QueryAborted extends Error {
   }
 }
 
-/**
- * What one item cost the pool to prepare, kept for as long as the item lives.
- *
- * Keyed by the item object and guarded by the `fields` function that derived
- * it: `fields` is required to depend on nothing but its item, and a source
- * whose fields depend on anything else — `windowSource` reads the app index —
- * hands the pool a fresh closure whenever those dependencies change, which is
- * what invalidates this.
- */
-const preparedItems = new WeakMap<object, { by: unknown; fields: PreparedFields }>();
-
-/**
- * The same, per corpus rather than per item: one lookup an epoch, not five
- * thousand.
- *
- * A hash lookup per corpus item per keystroke is itself a millisecond at
- * SI-85's corpus sizes, and a source's array is the same object from one
- * keystroke to the next. When it is not — a source that answers from a store
- * round trip hands back a new array each epoch — this misses and the per-item
- * cache above is what keeps the preparation from being redone.
- */
-const preparedCorpora = new WeakMap<object, { by: unknown; fields: PreparedFields[] }>();
-
-/**
- * The previous epoch's survivors for one corpus, as positions in it, for a
- * query that is still growing.
- *
- * Keyed by the array the source returned from `load`, so the entry dies with
- * the corpus it describes and a source that answers with a fresh array — a
- * store round trip — is simply never narrowed. The rule it rests on: neither a
- * subsequence match nor SI-38's word anchoring can start succeeding when the
- * query grows, so an item that failed for `chr` cannot match `chrom`, and the
- * epoch that typed the `m` need only re-score what `chr` kept.
- *
- * Any query that is not an extension of the previous one — a backspace, a
- * different word, a paste — drops the entry and the next epoch scans the whole
- * corpus again.
- */
-const narrowed = new WeakMap<
-  object,
-  { by: unknown; needle: string; survivors: readonly number[] }
->();
-
-/**
- * Every item of one corpus, prepared, in corpus order.
- *
- * Rebuilt when the array is new or when the source's `fields` closure is, and
- * item by item out of `preparedItems` either way, so a new array over familiar
- * items re-prepares none of them.
- */
-function prepareCorpus(
-  items: readonly unknown[],
-  fields: (item: unknown) => RowFields,
-  by: unknown,
-): PreparedFields[] {
-  const cached = preparedCorpora.get(items);
-  if (cached !== undefined && cached.by === by && cached.fields.length === items.length) {
-    return cached.fields;
-  }
-  const out: PreparedFields[] = new Array(items.length);
-  for (let at = 0; at < items.length; at += 1) {
-    const item = items[at];
-    if (typeof item !== "object" || item === null) {
-      out[at] = prepareFields(fields(item));
-      continue;
-    }
-    const known = preparedItems.get(item);
-    if (known !== undefined && known.by === by) {
-      out[at] = known.fields;
-      continue;
-    }
-    out[at] = prepareFields(fields(item));
-    preparedItems.set(item, { by, fields: out[at] });
-  }
-  preparedCorpora.set(items, { by, fields: out });
-  return out;
-}
-
-/**
- * One source's survivors, before any of them is a row.
- *
- * Parallel arrays rather than an object per survivor: at five thousand corpus
- * items a keystroke, the object is the cost. `specs` is filled only for a
- * source with no `fields` accessor, whose row had to be built to be matched at
- * all and is therefore not built a second time.
- */
-interface Matched {
-  /** Positions in the source's own `items`, which is what the narrowing hands
-   *  back and what `materialise` indexes. Numbers rather than references, so
-   *  pushing a survivor costs no write barrier. */
-  at: number[];
-  scores: number[];
-  /** Parallel to `at`, and only for a source with no `fields` accessor. */
-  specs?: ResultRowSpec[];
-  prepared?: PreparedFields[];
-}
-
-/**
- * The source's items, scored, and the survivors turned into rows (SI-84).
- *
- * Score first and materialise second. `toResult` allocates a row, its two
- * alternates and their closures, a `dirname` and a formatted tooltip, and the
- * pool keeps at most `POOL_CANDIDATES` of them — so building one per corpus
- * item was five thousand rows and fifteen thousand closures per keystroke to
- * keep fifty. A source with a `fields` accessor pays for a row only where a row
- * survives; one without is matched by building the row, as every source was
- * before the accessor existed.
- *
- * The ordering is the one the pool has always applied: `refine` sees the source
- * in item order, then best-first, then the cap.
- */
-function scoreItems(
-  source: AnySource,
-  items: readonly unknown[],
-  needle: string,
-  queryWords: readonly string[],
-): Candidate[] {
-  const fieldsOf = source.fields?.bind(source);
-  const corpus = fieldsOf ? prepareCorpus(items, fieldsOf, source.fields) : undefined;
-  const previous = corpus ? narrowed.get(items) : undefined;
-  const base =
-    previous !== undefined &&
-    previous.by === source.fields &&
-    needle.startsWith(previous.needle)
-      ? previous.survivors
-      : items;
-
-  const matched: Matched = {
-    at: [],
-    scores: [],
-    specs: corpus ? undefined : [],
-    prepared: corpus ? undefined : [],
-  };
-  for (let n = 0; n < base.length; n += 1) {
-    const at = base === items ? n : (base[n] as number);
-    let prepared: PreparedFields;
-    let spec: ResultRowSpec | undefined;
-    if (corpus) {
-      prepared = corpus[at];
-    } else {
-      spec = source.toResult(items[at]);
-      prepared = prepareFields(spec);
-    }
-    const score = scorePrepared(needle, queryWords, prepared);
-    if (score === null) continue;
-    matched.at.push(at);
-    matched.scores.push(score);
-    if (spec !== undefined) {
-      matched.specs?.push(spec);
-      matched.prepared?.push(prepared);
-    }
-  }
-
-  if (corpus) narrowed.set(items, { by: source.fields, needle, survivors: matched.at });
-
-  const materialise = (n: number): Candidate => {
-    // SI-26's promotion measure: the first field alone, before its weight. It
-    // is taken here rather than in the scoring pass because it is wanted for
-    // the rows that survive and not for the corpus they were drawn from.
-    const text = (matched.prepared?.[n] ?? corpus![matched.at[n]]).text;
-    return {
-      row: {
-        ...rowFromSpec(matched.specs?.[n] ?? source.toResult(items[matched.at[n]])),
-        leadFieldScore: text.length > 0 ? (scoreLower(needle, text[0]) ?? 0) : 0,
-      },
-      score: matched.scores[n],
-    };
-  };
-
-  // The one hook a source has on its own scored set (SI-25): the window
-  // collapse compares siblings, which `toResult` cannot see. It compares rows,
-  // so a source that declares it gets a row per survivor rather than only per
-  // survivor the cap would have kept.
-  if (source.refine) {
-    const refined = source.refine(matched.at.map((_, n) => materialise(n)));
-    refined.sort((a, b) => b.score - a.score);
-    return refined;
-  }
-  // Best-first within the source, then capped: the ranker gets the material it
-  // can use and not a million rows it cannot. Only `POOL_CANDIDATES` of them
-  // can reach it, so the pool selects those rather than ordering every survivor
-  // — a one-character query leaves thousands of them and keeps fifty. Positions
-  // are taken in corpus order and inserted only on a strict improvement, which
-  // is the order a stable sort would have left them in.
-  const top: number[] = [];
-  for (let n = 0; n < matched.scores.length; n += 1) {
-    const score = matched.scores[n];
-    if (top.length === POOL_CANDIDATES && score <= matched.scores[top[POOL_CANDIDATES - 1]]) {
-      continue;
-    }
-    let i = top.length;
-    while (i > 0 && matched.scores[top[i - 1]] < score) i -= 1;
-    top.splice(i, 0, n);
-    if (top.length > POOL_CANDIDATES) top.pop();
-  }
-  return top.map(materialise);
-}
 
 /**
  * Turns the query and the registered sources into the ranked rows the dropdown
@@ -811,57 +506,80 @@ export async function buildResults({
       const dispatched = performance.now();
       const pending = source.load(signal, POOL_CANDIDATES);
       const prologue = performance.now() - dispatched;
-      const items = await withDeadline(pending, source.deadlineMs);
-      // The round trip, for the sources that make one. An in-memory source's
-      // wall clock is everybody else's work and says nothing about it; an
-      // out-of-process one's is the thing SI-84 budgets at 25 ms, and its own
-      // CPU cost is nearly nil. So the sample is the larger of the two, chosen
-      // by kind rather than by which happened to be bigger this epoch.
-      const wall = performance.now() - dispatched;
-      const mark = performance.now();
-      // Recorded even when this epoch is already superseded or the source is
-      // past its deadline: a source that answered and was then abandoned still
-      // paid for the answer, and dropping the sample would hide exactly the
-      // slow source that caused the supersession. `record` runs on every exit.
+      // `mark` is set before the await rather than after it, so that a throw out
+      // of `load` still has a stretch to measure. It is moved forward the
+      // moment the await returns, because what is between them is other
+      // sources' work.
+      let mark = performance.now();
+      /**
+       * The sample, recorded once, on whichever way this source leaves.
+       *
+       * Every exit records: an answer that was scored, an answer that arrived
+       * past its deadline or into a superseded epoch, and a rejection. A source
+       * that answered and was then abandoned still paid for the answer, and
+       * dropping the sample would hide exactly the source that caused the
+       * supersession; a source that *rejected* spent time too, and leaving it
+       * out meant a settings backend that failed slowly measured as never
+       * having run.
+       *
+       * The three exits that are not the scored one record a load-only sample:
+       * there were no rows to score. That makes them smaller than an ordinary
+       * epoch's, which is honest — they did less — and it is why the ring is
+       * read beside `samples` rather than alone.
+       */
+      let recorded = false;
       const record = () => {
+        if (recorded) return;
+        recorded = true;
         const cpu = prologue + (performance.now() - mark);
-        const took = SYNCHRONOUS_KINDS.includes(source.kind) ? cpu : Math.max(cpu, wall);
+        // The round trip, for the sources that make one. An in-memory source's
+        // wall clock is everybody else's work and says nothing about it; an
+        // out-of-process one's is the thing SI-84 budgets at 25 ms, and its own
+        // CPU cost is nearly nil. So the sample is the larger of the two,
+        // chosen by what the source says it is rather than by which happened to
+        // be bigger this epoch.
+        const wall = performance.now() - dispatched;
+        const took = source.synchronous ? cpu : Math.max(cpu, wall);
         elapsed.set(source, took);
-        recordSourceLatency(source.kind, took);
+        recordSourceLatency(source.kind, took, source.synchronous === true);
       };
-      // SI-84: past its deadline, the source is painted without. Its own answer
-      // is not cancelled — the abort signal is what does that — it is simply
-      // not waited for, so one slow source cannot hold back eight good rows.
-      if (items === PAST_DEADLINE || signal?.aborted) {
+      try {
+        const items = await withDeadline(pending, source.deadlineMs);
+        mark = performance.now();
+        // SI-84: past its deadline, the source is painted without. Its own
+        // answer is not cancelled — the abort signal is what does that — it is
+        // simply not waited for, so one slow source cannot hold back eight good
+        // rows.
+        if (items === PAST_DEADLINE || signal?.aborted) return;
+        const candidates = scoreItems(source, items, needle, queryWords);
+        gathered.set(source, candidates.slice(0, POOL_CANDIDATES));
+        // SI-84 measures a source "from the keystroke that starts the epoch", so
+        // the sample is the whole of what this source cost the epoch — its load,
+        // its rows, their scoring and its `refine` — not just the call that
+        // fetched the items. For an in-memory source the fetch is a return
+        // statement, and a ring full of those would report every synchronous
+        // source at zero and SI-85's frame budget as permanently met.
         record();
-        return;
-      }
-      const candidates = scoreItems(source, items, needle, queryWords);
-      gathered.set(source, candidates.slice(0, POOL_CANDIDATES));
-      // SI-84 measures a source "from the keystroke that starts the epoch", so
-      // the sample is the whole of what this source cost the epoch — its load,
-      // its rows, their scoring and its `refine` — not just the call that
-      // fetched the items. For an in-memory source the fetch is a return
-      // statement, and a ring full of those would report every synchronous
-      // source at zero and SI-85's frame budget as permanently met.
-      record();
 
-      // A partial pool with nothing in it is not an answer — the web fallback
-      // and the indexing row belong to the finished list, not to a source that
-      // has not spoken yet.
-      if (!onPartial || signal?.aborted) return;
-      const partial = compose();
-      if (partial.length > 0) onPartial(finish(partial, query, { expanded, fileFilter }));
+        // A partial pool with nothing in it is not an answer — the web fallback
+        // and the indexing row belong to the finished list, not to a source that
+        // has not spoken yet.
+        if (!onPartial || signal?.aborted) return;
+        const partial = compose();
+        if (partial.length > 0) onPartial(finish(partial, query, { expanded, fileFilter }));
+      } finally {
+        record();
+      }
     }),
   );
 
   // SI-85: the synchronous sources' total for this epoch, which is the number
-  // the 16 ms budget is about. The asynchronous ones are excluded by kind, not
-  // by how long they took — a fast helper round trip is still not on the
-  // keystroke path.
+  // the 16 ms budget is about. The asynchronous ones are excluded by what they
+  // are, not by how long they took — a fast helper round trip is still not on
+  // the keystroke path.
   let syncTotal = 0;
   for (const source of asked) {
-    if (SYNCHRONOUS_KINDS.includes(source.kind)) syncTotal += elapsed.get(source) ?? 0;
+    if (source.synchronous) syncTotal += elapsed.get(source) ?? 0;
   }
   recordSyncTotal(syncTotal);
 

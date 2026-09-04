@@ -5,11 +5,12 @@ import { CAPACITY, percentile } from "../perf";
 import type { AnySource } from "../sources/types";
 import {
   SOURCE_BUDGET_MS,
-  SYNCHRONOUS_KINDS,
   SYNC_BUDGET_MS,
+  SYNC_SOURCE_BUDGET_MS,
   recordSourceLatency,
   recordSyncTotal,
   resetSourceLatency,
+  sourceBudgetMs,
   sourceReport,
   sourceSamples,
   syncTotalReport,
@@ -21,10 +22,13 @@ import {
  * The distinction is the whole of what the ring measures. A synchronous source
  * is charged for the thread it occupies; a source that is waiting on another
  * process is charged for the wait. Both shapes are needed to say that the two
- * are told apart.
+ * are told apart. `spin` doubles as the declared synchronicity, because the two
+ * always agree in a real source: occupying the thread is what in-process means.
  */
 const stubSource = (kind: AnySource["kind"], costMs = 0, spin = true): AnySource => ({
   kind,
+  synchronous: spin,
+  fields: (item) => ({ searchText: [String(item)] }),
   load: async () => {
     if (costMs > 0) {
       if (spin) {
@@ -92,13 +96,38 @@ describe("per-source latency (SI-88)", () => {
     expect(syncTotalReport()).toEqual({ p50: 4, p99: 6, samples: 2 });
   });
 
-  it("every synchronous kind has a budget, and their sum is not the frame", () => {
-    for (const kind of SYNCHRONOUS_KINDS) expect(SOURCE_BUDGET_MS[kind]).toBeGreaterThan(0);
-    const sum = SYNCHRONOUS_KINDS.reduce((n, kind) => n + SOURCE_BUDGET_MS[kind], 0);
+  it("every kind has a budget, and the in-process ones do not sum to the frame", () => {
+    const inProcess = ["app", "tool", "window", "setting", "snippet", "action", "clip"] as const;
+    for (const kind of inProcess) expect(SOURCE_BUDGET_MS[kind]).toBeGreaterThan(0);
+    const sum = inProcess.reduce((n, kind) => n + SOURCE_BUDGET_MS[kind], 0);
     // 26 ms of individual ceilings against a 16 ms frame: SI-85 is a hard sum
     // over one epoch and deliberately tighter than the per-source table allows,
     // which is the thing a reader of the two tables has to be told once.
     expect(sum).toBeGreaterThan(SYNC_BUDGET_MS);
+  });
+
+  /**
+   * The recents ledger's regression, as a budget rather than as a note.
+   *
+   * It produces `file` rows from an array in memory, so SI-84's helper-index
+   * row is not its ceiling: measured against 25 ms it could spend six times a
+   * frame and pass. Synchronicity is the source's own property, so the budget
+   * follows it rather than following the kind.
+   */
+  it("an in-process file source is held to 4 ms, not the file index's 25", () => {
+    expect(sourceBudgetMs("file", true)).toBe(SYNC_SOURCE_BUDGET_MS.file);
+    expect(sourceBudgetMs("file", true)).toBeLessThan(SOURCE_BUDGET_MS.file);
+    expect(sourceBudgetMs("file", false)).toBe(SOURCE_BUDGET_MS.file);
+    // Every other kind has one shape of source, so the two tables agree.
+    expect(sourceBudgetMs("app", true)).toBe(SOURCE_BUDGET_MS.app);
+  });
+
+  it("a ring fed by both shapes is reported against the looser ceiling", () => {
+    recordSourceLatency("file", 1, true);
+    expect(sourceReport()[0].budgetMs).toBe(SYNC_SOURCE_BUDGET_MS.file);
+    recordSourceLatency("file", 1, false);
+    expect(sourceReport()[0].budgetMs).toBe(SOURCE_BUDGET_MS.file);
+    expect(sourceReport()[0].synchronous).toBe(false);
   });
 });
 
