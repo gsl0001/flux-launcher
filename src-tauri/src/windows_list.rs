@@ -1,6 +1,6 @@
 use serde::Serialize;
 use std::ffi::c_void;
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 use windows::core::{BOOL, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT};
 use windows::Win32::Graphics::Dwm::{
@@ -740,10 +740,9 @@ pub fn fill_icon(entry: &mut WindowInfo, app: &AppHandle) {
 /// call that reaches the disk, and the store's mutex is on the event path of
 /// every window on the desktop.
 pub fn icon_for(exe: &str, app: &AppHandle) -> Option<String> {
-    let dir = app.path().app_data_dir().ok()?;
     // Shared with the app index, so the second window of a program hits the PNG
     // the first one already extracted.
-    crate::apps::cache_icon(exe, &dir.join("icons"))
+    crate::apps::cache_icon(exe, &crate::datastore::icon_cache_dir(app)?)
 }
 
 /// A full sweep with icons — the reconciliation pass (WS-23) and the answer for

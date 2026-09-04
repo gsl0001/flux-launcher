@@ -2,7 +2,7 @@ use crate::apps;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 
 /// Explorer keeps far more than this; the launcher only ever shows a short list.
 ///
@@ -144,7 +144,7 @@ pub fn get_recent_files(
 ) -> Result<Vec<RecentFile>, String> {
     let search = crate::search_gen::Search::begin(generation);
     let dir = recent_dir().ok_or("APPDATA is not set")?;
-    let cache = app.path().app_data_dir().map(|dir| dir.join("icons")).ok();
+    let cache = crate::datastore::icon_cache_dir(&app);
     // The yield point: the directory walk and the icon extraction below are the
     // expensive part, so the check goes before them rather than after.
     search.bail_if_stale()?;
