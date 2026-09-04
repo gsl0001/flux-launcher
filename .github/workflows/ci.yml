@@ -96,6 +96,9 @@ jobs:
           for msi in "${msis[@]}"; do
             size=$(stat -c%s "$msi")
             echo "$msi: $size bytes (ceiling $limit)"
+            # §8.2 makes this a release gate, so the number goes where QA-2 says
+            # every gate's number goes rather than into this log alone.
+            node --experimental-strip-types scripts/perf-field.mjs installer_bytes "$size"
             if [ "$size" -gt "$limit" ]; then
               echo "::error::PA-30: $msi is over the 12 MB installer ceiling."
               exit 1
@@ -130,10 +133,24 @@ jobs:
           total=$(( ${bytes:-0} + ${res:-0} ))
           limit=$((40 * 1024 * 1024))
           echo "installed footprint: $total bytes (ceiling $limit)"
+          node --experimental-strip-types scripts/perf-field.mjs installed_footprint_bytes "$total"
           if [ "$total" -gt "$limit" ]; then
             echo "::error::PA-30: the installed footprint is over the 40 MB ceiling."
             exit 1
           fi
+
+      # QA-2: "every gate above is asserted by an automated run whose output is
+      # attached to the release". §8.2's two size rows are weighed here rather
+      # than in the `perf` job, because there is nothing to weigh without a
+      # build, so the partial report they write travels as its own artifact and
+      # the release merges it with the `perf` job's. Conditional on the file,
+      # because both steps above are inert until a release bundle exists and an
+      # inert step writes nothing.
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('perf-report.json') != ''
+        with:
+          name: perf-report-sizes
+          path: perf-report.json
 
       # SN-5's hook-procedure discipline, as a build step rather than a code
       # review habit.
@@ -448,11 +465,16 @@ jobs:
       # WS-20, WS-59 and the cost of PA-29's reading. Release profile: a debug
       # build's enumeration is several times the shipped one's, and a budget
       # asserted against it is a budget asserted against a build nobody runs.
+      # `FLUX_BENCH_REQUIRED` is the fail-closed half: without it `flux_bench`
+      # returns early and *passes* when `FLUX_BENCH` is unset, so a job that lost
+      # the variable — or a benchmark renamed out from under the test filter —
+      # was green having measured nothing. With it the test panics instead.
       - name: Rust benchmark (WS-20, WS-59, PA-29)
         run: cargo test --locked --release flux_bench -- --nocapture
         working-directory: src-tauri
         env:
           FLUX_BENCH: "1"
+          FLUX_BENCH_REQUIRED: "1"
           FLUX_PERF_RUNNER: windows-latest (GitHub-hosted)
 
       - name: Generate the report (QA-40)
@@ -461,8 +483,17 @@ jobs:
       # The gate itself. It re-reads the written file rather than trusting the
       # benchmarks' own assertions, so a budget that is breached in a field the
       # harness wrote but no test asserted still fails the build.
-      - name: Fail on a budget breach (SI-95)
-        run: npm run perf:gate
+      #
+      # `--measured-by` names the harnesses this job ran, and the gate takes
+      # every field they produce out of `PERF_FIELDS` and fails on an absent
+      # one. That is RL-1 made mechanical: the two benchmark steps above cannot
+      # silently measure nothing. The harnesses this job does *not* run —
+      # `verify-release` for PA-28's cold invoke, PA-29's memory figure, PA-31's
+      # process-start time and SI-50's helper and index sizes, and `ci-build`
+      # for PA-30's two sizes — are not named, so their fields stay reported as
+      # unmeasured rather than counted as passes.
+      - name: Fail on a budget breach or an absent measurement (SI-95, RL-1)
+        run: npm run perf:gate -- --measured-by=vitest-bench,rust-bench
 
       - name: Publish the report to the job summary
         if: always()

@@ -137,18 +137,29 @@ fn enumeration_samples(desktop: &[WindowFacts]) -> Vec<f64> {
     samples
 }
 
-/// A desktop that answers every call instantly and grants the foreground at the
-/// step the caller names.
+/// A desktop that answers every call instantly, grants the foreground at the
+/// step the caller names, and keeps the chain's clock.
 ///
-/// The chain's *waiting* is not what WS-59 can measure in CI — `verified`
-/// sleeps between polls and a real switch is dominated by the target process
-/// deciding to paint. What is measurable is the decision path: the guard, the
-/// restricted check, the ordering, and the outcome it returns. That is what
-/// this fake exposes, and the number below is labelled as the chain's pure
-/// parts rather than as a switch.
+/// What WS-59 cannot be given in CI is a real switch: a real one is dominated
+/// by the target process deciding to paint, which needs a desktop with real
+/// windows on it. What it can be given is the chain's own decision path and its
+/// own waiting — the guard, the restricted check, the step order, and the polls
+/// between them — with the clock faked so that waiting is counted rather than
+/// slept through. The number below is that, and is labelled as modelled waiting
+/// rather than as a switch.
 struct FastDesktop {
     wins_at_step: u8,
     foreground: std::cell::Cell<isize>,
+    /// The chain's own clock, in milliseconds, advanced by `sleep_ms`.
+    ///
+    /// It used to be `elapsed_ms() -> 0` and `sleep_ms` a no-op, which made the
+    /// reported `switch_chain_p99` the wall-clock cost of a few branches and a
+    /// `Cell` write — tens of nanoseconds against a 450 ms ceiling, a number
+    /// that could not regress if the chain grew a fourth verifying step or
+    /// doubled its poll interval. With the clock fake and advancing, what is
+    /// reported is the waiting the chain would do, which is what WS-59 budgets
+    /// and what a change to `VERIFY_POLLS` or the step order moves.
+    now_ms: std::cell::Cell<u64>,
 }
 
 impl Win32 for FastDesktop {
@@ -192,32 +203,47 @@ impl Win32 for FastDesktop {
         self.foreground.get()
     }
     fn elapsed_ms(&self) -> u64 {
-        0
+        self.now_ms.get()
     }
-    fn sleep_ms(&self, _ms: u64) {}
+    fn sleep_ms(&self, ms: u64) {
+        self.now_ms.set(self.now_ms.get() + ms);
+    }
 }
 
+/// WS-59's chain, measured as the time it would spend waiting.
+///
+/// The desktop grants the foreground at step 6, so the chain verifies at 4, at
+/// 5 and again at 6 — three verifications, of which the first two poll and
+/// sleep — which is the shape a slow but succeeding switch has and the one the
+/// budget is about. The number is the fake clock's, not the wall clock's: what
+/// this run costs in real time is a few hundred nanoseconds and says nothing,
+/// while the modelled wait moves the moment `VERIFY_POLLS`, `VERIFY_INTERVAL_MS`
+/// or the order of the steps does.
 fn switch_samples() -> Vec<f64> {
     let mut samples = Vec::with_capacity(RUNS);
     for run in 0..(WARMUP + RUNS) {
         let desktop = FastDesktop {
-            wins_at_step: 4,
+            wins_at_step: 6,
             foreground: std::cell::Cell::new(0),
+            now_ms: std::cell::Cell::new(0),
         };
-        let started = Instant::now();
         let outcome = crate::window_focus::switch(&desktop, 0x100);
-        let elapsed = started.elapsed().as_secs_f64() * 1000.0;
-        assert!(matches!(outcome, Ok(SwitchOutcome::Focused { .. })));
+        assert!(matches!(outcome, Ok(SwitchOutcome::Focused { steps: 6 })));
         if run >= WARMUP {
-            samples.push(elapsed);
+            samples.push(desktop.now_ms.get() as f64);
         }
     }
     samples
 }
 
-/// PA-29's reading, timed. The budget is not the memory number — CI cannot
-/// produce an idle Flux tree — it is the cost of taking the reading, which is
-/// what makes the Diagnostics panel's Refresh either instant or a stall.
+/// PA-29's reading, timed, and reported without a ceiling.
+///
+/// The budget is not the memory number — CI cannot produce an idle Flux tree.
+/// Nor is there a spec clause budgeting the *cost* of taking the reading: the
+/// 250 ms this used to assert against was invented at the keyboard, and a
+/// ceiling nobody wrote down fails a release on a number the spec never agreed
+/// to. So the reading is measured, reported and left ungated; see the field's
+/// note in `src/lib/perf/report.ts`.
 fn process_stats_samples() -> Vec<f64> {
     // Fewer runs than the others: this one enumerates every process on the
     // machine and opens a handle to each, so 500 of them is a minute of CI for
@@ -278,15 +304,23 @@ fn merge_report(fields: &[(&str, f64, usize)]) {
 
 /// WS-20's ceiling: a full enumeration on a 400-window desktop, p99 < 25 ms.
 const ENUMERATION_BUDGET_MS: f64 = 25.0;
-/// WS-59's ceiling for a switch, which the chain's pure parts are a floor for.
+/// WS-59's ceiling for a switch, which the chain's modelled waiting is a floor
+/// for.
 const SWITCH_BUDGET_MS: f64 = 450.0;
-/// The Diagnostics panel refreshes on demand; a reading that took longer than
-/// this would be a visible stall on a button press.
-const STATS_BUDGET_MS: f64 = 250.0;
 
 #[test]
 fn flux_bench() {
     if std::env::var("FLUX_BENCH").as_deref() != Ok("1") {
+        // A job that meant to run the harness says so, and this fails rather
+        // than passing quietly. Without it, a `perf` job that lost the
+        // environment variable — or one whose benchmark had been renamed out
+        // from under the filter — was green having measured nothing, which is
+        // RL-1's "a budget with no measurement is recorded as unmeasured, never
+        // as a pass" failing open.
+        assert!(
+            std::env::var("FLUX_BENCH_REQUIRED").as_deref() != Ok("1"),
+            "flux_bench: FLUX_BENCH_REQUIRED=1 but FLUX_BENCH is not 1, so nothing was measured"
+        );
         eprintln!("flux_bench: set FLUX_BENCH=1 to run the performance harness");
         return;
     }
@@ -307,7 +341,7 @@ fn flux_bench() {
 
     println!("WS-20 enumeration, {DESKTOP_WINDOWS} windows, {kept} kept: p50 {:.4} ms, p99 {enum_p99:.4} ms, {} samples", percentile(&mut enumeration, 50.0), enumeration.len());
     println!(
-        "WS-59 switch chain, pure parts: p50 {:.4} ms, p99 {switch_p99:.4} ms, {} samples",
+        "WS-59 switch chain, modelled waiting: p50 {:.4} ms, p99 {switch_p99:.4} ms, {} samples",
         percentile(&mut switching, 50.0),
         switching.len()
     );
@@ -329,12 +363,10 @@ fn flux_bench() {
     );
     assert!(
         switch_p99 < SWITCH_BUDGET_MS,
-        "WS-59: the switch chain's pure parts took {switch_p99:.4} ms, over the {SWITCH_BUDGET_MS} ms budget"
+        "WS-59: the switch chain would wait {switch_p99:.4} ms, over the {SWITCH_BUDGET_MS} ms budget"
     );
-    assert!(
-        stats_p99 < STATS_BUDGET_MS,
-        "PA-29: a memory reading took {stats_p99:.4} ms, over the {STATS_BUDGET_MS} ms budget"
-    );
+    // `stats_p99` is deliberately not asserted: see `process_stats_samples`.
+    assert!(stats_p99 >= 0.0);
 }
 
 /// The harness itself, checked in the ordinary test run.
@@ -359,6 +391,24 @@ mod harness_tests {
             .any(|f| crate::windows_list::CLASS_DENYLIST.contains(&f.class_name.as_str())));
         let kept = desktop.iter().filter(|f| keep_window(f, 1234)).count();
         assert!(kept > 100 && kept < 400, "kept {kept}");
+    }
+
+    /// WS-59's number is a model of the chain's waiting, and a model that
+    /// reported zero would be a number no change could move. Pinned to the two
+    /// constants it is derived from: the chain verifies at step 4 and at step 5
+    /// without winning, which is two polls' worth of sleeping each.
+    #[test]
+    fn the_switch_chain_bench_advances_its_fake_clock() {
+        use crate::window_focus::{VERIFY_INTERVAL_MS, VERIFY_POLLS};
+        let expected = (2 * (VERIFY_POLLS as u64 - 1) * VERIFY_INTERVAL_MS) as f64;
+        assert!(expected > 0.0);
+        let samples = switch_samples();
+        assert_eq!(samples.len(), RUNS);
+        assert!(
+            samples.iter().all(|s| (s - expected).abs() < f64::EPSILON),
+            "expected {expected} ms of modelled waiting, got {:?}",
+            &samples[..4]
+        );
     }
 
     /// Nearest-rank, and the same rule as `percentile` in `src/lib/perf.ts`:
