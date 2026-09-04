@@ -187,12 +187,16 @@ export function LiveWindows({ windows, onRefresh, live = false }: LiveWindowsPro
   // more windows than fit, and capturing the ones nobody can see would flash a
   // yellow border across the whole desktop for nothing.
   const strip = useRef<HTMLUListElement | null>(null);
+  // The list is refetched on a timer and arrives as a fresh array each time, so
+  // the observer is rebuilt on which windows there are rather than on the
+  // identity of the array holding them.
+  const tiles = windows.map((w) => w.hwnd).join(",");
   useEffect(() => {
     const root = strip.current;
     // jsdom and very old webviews have no observer; treating every tile as on
     // screen there is the behaviour this strip had before it had one.
     if (!root || typeof IntersectionObserver === "undefined") {
-      setOnScreen(new Set(windows.map((w) => w.hwnd)));
+      setOnScreen(new Set(tiles === "" ? [] : tiles.split(",").map(Number)));
       return;
     }
     const seen = new Set<number>();
@@ -211,7 +215,7 @@ export function LiveWindows({ windows, onRefresh, live = false }: LiveWindowsPro
       observer.observe(tile);
     }
     return () => observer.disconnect();
-  }, [windows]);
+  }, [tiles]);
 
   const focus = async (target: ActiveApp) => {
     try {
