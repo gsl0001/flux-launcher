@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-05T02:00Z · branch: feat/production-h1 · last commit: 47cff70_
+_Updated: 2026-09-05T02:40Z · branch: feat/production-h1 · last commit: 8dff08d_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -17,7 +17,8 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
 ## In progress
 - T10 platform: spec fixes MERGED (47cff70; PA-32 warm start + preboot buffer,
   PA-33 generation, PA-51 zip bundle, PA-49 per-window budgets, toolchain pins,
-  CHANGELOG.md); re-review running (a0e61a8). Worktree removed.
+  CHANGELOG.md); re-review → 4 small items, fixed by the controller (c973403,
+  8dff08d); final check running (a0e61a8). Worktree removed.
   NOTE: PA-46 guard test now forbids `eprintln!` in shipping Rust — use tracing.
 - T3 windows MERGED (b2c27d6 + 4d0d376): WindowInfo, WinEvent store, verified
   focus chain `switch_to_window`, window source, SI-75 wired. Spec review → 10
