@@ -32,6 +32,8 @@ jobs:
       - name: Typecheck
         run: npx tsc --noEmit
 
+      - name: Build the frontend (the bundle-size tests read dist/)
+        run: npm run build
       - name: Frontend tests
         run: npx vitest run
 
