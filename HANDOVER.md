@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-05T04:20Z · branch: feat/production-h1 · last commit: eac66b5_
+_Updated: 2026-09-05T05:10Z · branch: feat/production-h1 · last commit: 4ab019e_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -30,7 +30,11 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
   to 4d0d376.
 - T7 snippets: spec fixes MERGED (ca0702d); re-review → only the notice drain
   (`snippets_take_notice` has no caller) remains, forwarded to T6's shared notice
-  channel with the FR-2 hide-first ordering ruling. Quality review not yet run. Worktree removed. Note: `WidgetWindow.test.tsx` flaked twice in the
+  channel with the FR-2 hide-first ordering ruling. Quality → 1 critical (Ring
+  is not SPSC: producer writes tail) + 8 (liveness gating on UIPI, mouse-hook
+  failure swallowed, orphaned hook thread, no Exit shutdown, surrogate-split
+  batches, stale stage, dead SIGNAL → semaphore, save rollback); fresh
+  implementer a850c1e fixing in a new worktree. Worktree removed. Note: `WidgetWindow.test.tsx` flaked twice in the
   full run under load (5 s timeouts) — the pre-existing flake parked on T12.
 - T6 clipboard mode (a977678) additionally owns FR-2's CLIPBOARD_FOCUS_HANDOVER_MS
   call-site migration and FR-4's post-hide notice channel (tooltip + aged queued
