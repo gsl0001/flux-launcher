@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-04T17:30:00Z · branch: feat/production-h1 · last commit: ea652aa_
+_Updated: 2026-09-04T18:15:00Z · branch: feat/production-h1 · last commit: b5a9ef5_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -15,23 +15,23 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
 - WAVE 2 approved: T3 windows (a63b792), T7 snippets (faf8018), T10 platform
   (b31870b + 9b69a7b + 60c1013; CI gates clippy -D warnings + fmt), T8 Quick
   Look (f2c9e04 + 8c911b9; Pane/ClipPane `usePaneScroll` dedup landed after).
-- T6 clipboard mode: spec-compliant (a5cfefa, paste race serialized 4d807d6);
-  quality fixes merged (3a01bc6); re-review's critical — a lock held across
-  `show_overlay` deadlocks against main-thread callers — fixed with a
-  non-blocking `SHOWING` AtomicBool + drop guard (27fffc3).
+- T6: DONE — spec-compliant and quality APPROVED (3a01bc6 + 27fffc3 non-blocking
+  `SHOWING` flag + b5a9ef5 `begin_showing` seam tests).
 - T11 product surface: spec fixes merged (9c4019f); re-review rulings in spec
   (6cbbc01); six code items merged (193d301: previewed bytes written, inventory
   rows + real walk, KB-1 `Ctrl+Alt+Shift+[`/`]` halves fallback, AX-7 order,
   OB-8 in the sheet layout). Spec re-check SPEC-COMPLIANT (rulings ea652aa).
 
 ## In progress
-Tree green at 27fffc3/ea652aa: 887 vitest / 483 cargo, clippy + fmt clean, no
-worktrees. Waiting on: T6 re-verification of the SHOWING flag (a908ae4) and the
-T11 code-quality review (a575ae5).
+Tree green at b5a9ef5: 887 vitest / 486 cargo (three consecutive clean runs),
+clippy + fmt clean. Waiting on: T11 code-quality review (a575ae5) and the T12
+prep implementer (abf6456: keyhook ring slot / HOOK_THREAD order / POLL_MS,
+prober strikes notice, T3 minors, WidgetWindow flake root cause, RECONCILIATION
+PA-55 rows) in a worktree.
 
 ## Next steps
-1. T6 re-verification → record DONE (or fix loop).
-2. T11 code-quality review → fix loop → re-review.
+1. T11 code-quality review → fix loop → re-review.
+2. Merge T12 prep → quality review of it.
 3. T12: README/known issues/CHANGELOG; WidgetWindow test flake real fix (interim
    20 s timeout); T7's four observations (ring exactly-full slot, HOOK_THREAD
    stored after hook install, POLL_MS ~100 ms, wedged-prober strip); T3 minors
