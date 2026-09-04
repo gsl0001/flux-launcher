@@ -276,8 +276,8 @@ jobs:
           # `target/release` also holds build intermediates that never leave the
           # machine, and weighing those would report a number four times the truth.
           bytes=$(find "$dir" -maxdepth 1 -type f \( -name '*.exe' -o -name '*.dll' \) \
-                    -printf '%s\n' 2>/dev/null | paste -sd+ | bc)
-          res=$(find "$dir/resources" -type f -printf '%s\n' 2>/dev/null | paste -sd+ | bc)
+                    -printf '%s\n' 2>/dev/null | awk '{s+=$1} END {print s+0}')
+          res=$(find "$dir/resources" -type f -printf '%s\n' 2>/dev/null | awk '{s+=$1} END {print s+0}')
           total=$(( ${bytes:-0} + ${res:-0} ))
           limit=$((40 * 1024 * 1024))
           echo "installed footprint: $total bytes (ceiling $limit)"
@@ -310,7 +310,7 @@ jobs:
       - name: Report dist size
         shell: bash
         run: |
-          raw=$(find dist -type f -printf '%s\n' | paste -sd+ | bc)
+          raw=$(find dist -type f -printf '%s\n' | awk '{s+=$1} END {print s+0}')
           gzip_total=0
           while IFS= read -r f; do
             g=$(gzip -c "$f" | wc -c)
