@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-04T11:30Z · branch: feat/production-h1 · last commit: 1eb34c7_
+_Updated: 2026-09-04T11:45Z · branch: feat/production-h1 · last commit: 76f5d26_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -23,7 +23,11 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
 - T4: spec clean; quality → 1 critical (glyph→icon path) + 7, implementer a5db755
   fixing (worktree).
 - T5: spec-compliant; quality → 2 critical + 7, implementer af819e1 fixing (worktree).
-- T3 (a2679f3) and T10 (a114ec7) implementing in worktrees pinned to the branch.
+- Implementing in worktrees pinned to the branch: T3 windows (a2679f3), T10 platform
+  (a114ec7), T8 Quick Look (aeba323), T7 snippets (a62e52a). Expect SearchBar.tsx
+  and sources/index.ts conflicts at merge (T3/T8/T7 all touch them) — unions.
+- T6 deliberately held until T3 lands (needs the focus chain and would be a
+  fourth concurrent SearchBar editor). T11 after all of the above; T12 last.
 
 ## Next steps
 1. Close spec re-reviews (fix loops if ISSUES); apply the SI-38 alias ruling.
