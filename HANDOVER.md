@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-05T00:10Z · branch: feat/production-h1 · last commit: c8b74d9_
+_Updated: 2026-09-05T01:20Z · branch: feat/production-h1 · last commit: 00e3962_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -41,8 +41,10 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
   scope rejected → runtime per-file `allow_file` grants, 64 LRU, revoke on hide)
   and PA-53 amended (frame-src + media-src for asset origin). Fresh implementer
   ac9889a fixing in a new worktree (the original T8 worktree was removed).
-- T3 spec fixes MERGED (c8b74d9): per-event window map measured at 0.07% of a
-  core vs 10.5% for dirty-bit re-enumeration; re-review running (a85b8a1).
+- T3: SPEC-COMPLIANT (c8b74d9). Quality → 2 critical (store clone per event +
+  lock across icon I/O; every windows-changed emission restarts the epoch and
+  kills the settle freeze) + 10; fresh implementer aa22e33 fixing in a new
+  worktree (the original T3 worktree was removed).
 - T11 Settings/onboarding/Diagnostics: implementer started in a worktree pinned to
   the current tip (all backends merged; T6's hotkey helper adopted at merge).
 
