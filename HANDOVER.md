@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-04T19:00:00Z · branch: feat/production-h1 · last commit: e6fbc2d_
+_Updated: 2026-09-04T19:00:00Z · branch: feat/production-h1 · last commit: 5a5729f_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -32,12 +32,15 @@ Tree green at e6fbc2d: 887 vitest / 489 cargo, clippy + fmt clean. T12 prep
 MERGED (6290b69: ring reserves a slot, HOOK_THREAD stored after install,
 POLL_MS 100 ms, prober strikes → notice, anyone_watching per tick, flatten
 wire-shape test, WidgetWindow flake root-caused 22 s → 2 s, RECONCILIATION
-PA-55 rows). Waiting on: T11 quality fixes (a5e4443) and the T12-prep quality
-review (a666025).
+PA-55 rows). T12-prep quality review → 5 items (Medium: HOOK_THREAD published
+after install opens a stop-before-publish hang → PeekMessageW + publish before
+install; ring lap check; FALLBACK_POLL_MS 4; dead prober strikes; tooltip clear
++ wording); implementer ae78166 fixing. Waiting on it and T11 quality fixes
+(a5e4443).
 
 ## Next steps
 1. Merge T11 quality fixes → re-review (same reviewer a575ae5).
-2. T12-prep quality review → fix loop.
+2. Merge T12-prep fixes → re-review (reviewer a666025).
 3. T12 remainder: README/known issues/CHANGELOG; PA-12: set `bundle.targets` to `["msi"]` in
    tauri.conf.json and delete PR-2's top-level `*.exe` skip in datastore.rs;
    Overlay.tsx:316-321 under-indented; final whole-implementation review.
