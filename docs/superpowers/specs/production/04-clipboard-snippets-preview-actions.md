@@ -312,12 +312,21 @@ no plaintext searchable index on disk, a corrupt store moved aside rather than
 fatal) and its §6.2 owns the location, `%LocalAppData%\Flux\store\`; the caps in
 CL-11 and CL-12 are this section's and are the ones PA-43's table cites.
 
-> **Flagged for engineering, not yet resolved.** PA-43 describes the store as
-> *one* sealed blob rewritten atomically; a live SQLite WAL database cannot be
-> that. Either the index is sealed and opened through an unseal-into-memory
-> path, or the DB lives in a DPAPI-protected directory with per-record sealing
-> and PA-43's "one blob" rule is narrowed to the snippet store. The two sections
-> must pick one, and PA-43 is where the choice is recorded.
+> **Decided (2026-09-03), recorded in PA-43.** RECONCILIATION §3.3 left this
+> open: PA-43 described the store as *one* sealed blob rewritten atomically, and
+> a live SQLite WAL database cannot be that. The choice is
+> **seal-and-unseal-into-memory**, so the "(SQLite, WAL)" above is superseded —
+> `clip.db` is one DPAPI-sealed JSON index, unsealed into memory on open and
+> rewritten atomically on PA-43's 5-second debounce, and there is no SQLite
+> dependency and no journal file. The rejected shape, a WAL database in a
+> DPAPI-protected directory with per-record sealing, would have left row counts,
+> payload sizes and timestamps in the clear beside a file whose whole point is
+> that its contents are secret, and would have cost a bundled C library against
+> PA-30's 12 MB installer ceiling. Everything else in this requirement is
+> unchanged: the 64 KiB spill to `clipboard/blobs/`, id-derived blob names, and
+> the whole of PA-43's encryption rule. Queries are served from the in-memory
+> index, which is a linear scan over 10,000 rows and well inside the 30 ms
+> budget in §2.5.
 
 ```rust
 /// One thing that was on the clipboard. The payload classes are independent:

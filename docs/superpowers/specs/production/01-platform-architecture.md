@@ -1064,19 +1064,24 @@ DPAPI, user scope.
 - **User scope, not `CRYPTPROTECT_LOCAL_MACHINE`.** Local-machine scope would let
   every account on the machine, and every service, decrypt one user's clipboard.
 - The searchable text is as sensitive as the payload, so the **index must not be
-  left in the clear** on disk under any layout. *This is the rule; the layout
-  that satisfies it is not yet settled between this section and section 04's
-  CL-10, which specifies a SQLite/WAL index that cannot itself be a single
-  sealed blob. The choice — seal-and-unseal-into-memory, or a DPAPI-protected
-  directory with per-record sealing — is recorded here once made, and section 04
-  carries the same flag.* The rest of this requirement describes the
-  single-blob form. The blob is held decrypted in
-  memory only while the process runs, and is rewritten atomically (via the
-  existing `config::write_atomic`, which writes to a unique temp and renames)
-  with a 5-second debounce so a burst of copies is one write.
-- Images in the clipboard are stored as separate DPAPI-protected files under
-  `store\clipboard\<uuid>.bin`, referenced by the index blob, so a single 4 MB
-  screenshot does not force a rewrite of the whole history.
+  left in the clear** on disk under any layout. **Decided (2026-09-03, the
+  engineering question RECONCILIATION §3.3 left open): the seal-and-unseal-into-
+  memory shape.** The index is one DPAPI-sealed blob, unsealed into memory on
+  open; there is no SQLite database and no WAL journal, so nothing about the
+  history — not row counts, not sizes, not timestamps — is left in the clear
+  beside it. The alternative, a WAL database in a DPAPI-protected directory with
+  per-record sealing, was rejected because it leaves exactly that metadata
+  readable and because it costs a bundled C dependency against PA-30's 12 MB
+  installer ceiling; the spill rule below bounds what the single blob is asked
+  to hold. Section 04's CL-10 carries the same record. The blob is held
+  decrypted in memory only while the process runs, and is rewritten atomically
+  (via the existing `config::write_atomic`, which writes to a unique temp and
+  renames) with a 5-second debounce so a burst of copies is one write.
+- Payloads over **64 KiB** — images always, long text and rich text when they
+  are that big — are stored as separate DPAPI-protected files under
+  `store\clipboard\blobs\`, named for the item's id and never for their content,
+  and referenced by the index blob, so a single 4 MB screenshot does not force a
+  rewrite of the whole history. CL-10 owns the spill threshold.
 - There is no password, no master key, and no "unlock" step. DPAPI user scope
   ties the data to the Windows account, which is the same trust boundary the user
   already accepted by logging in.

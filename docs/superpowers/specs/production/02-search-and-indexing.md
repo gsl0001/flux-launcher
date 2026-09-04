@@ -74,24 +74,42 @@ export type ResultKind =
 **SI-3.** `KNOWN_PREFIXES` in `src-tauri/src/usage.rs` gains `"win:"`, `"set:"`, `"clip:"`, `"snip:"`, `"act:"`, `"cmd:"` and `"sem:"`. The comment above it already states that a namespace added later must be added there or its keys are rewritten as app keys by `migrate`; this requirement is that obligation discharged.
 *Acceptance:* a Rust unit test feeds one key of every namespace through `migrate` and asserts every key is returned unchanged. The test enumerates the namespaces from the same constant the frontend key builders are checked against, so adding a kind without updating the list fails the build.
 
-**SI-4.** Sources register through one internal interface so that adding a kind is additive, exactly as `buildResults` is additive today:
+**SI-4.** Sources register through one internal interface so that adding a kind is additive, exactly as `buildResults` is additive today. A source supplies its items and says how one item becomes a row; scoring, ranking, the kind prior, the quota, the caps and the freeze/append machine are the pool's, never the source's:
 
 ```ts
-export interface ResultSource {
-  id: string;                       // "windows", "settings", "files", …
-  /** Synchronous, pure, in-memory. Must return within SYNC_BUDGET_MS (SI-85). */
-  query?(q: ParsedQuery, ctx: SourceContext): Scored<Result>[];
-  /** Asynchronous, cancellable. Resolves with rows for `q.epoch` or rejects. */
-  queryAsync?(q: ParsedQuery, ctx: SourceContext, signal: AbortSignal):
-    Promise<Scored<Result>[]>;
-  /** Called once at tray start; resolves when the source can answer (SI-87). */
-  warm(): Promise<void>;
-  /** Deadline after which late rows for a given epoch are discarded (SI-84). */
-  deadlineMs: number;
+export interface ResultSource<T> {
+  /** The `ResultKind` every row from this source carries. */
+  kind: ResultKind;
+  /**
+   * This epoch's candidate items. Asynchronous for every source, including the
+   * in-memory ones, so the pool has one call shape rather than two.
+   *
+   * `signal` is aborted the moment a newer keystroke starts an epoch (PA-33,
+   * SI-76): a source that reaches out of process must stop, not finish and
+   * discard. A source that answers from memory may ignore it. A synchronous,
+   * pure, in-memory source must still resolve within SYNC_BUDGET_MS (SI-85).
+   */
+  load(signal?: AbortSignal): Promise<T[]>;
+  /** One item as a row: its key, kind, title, search fields and per-field
+   *  weights, its primary verb and its KB-8 alternates. */
+  toResult(item: T): ResultRowSpec;
+  /** Below this many characters the source is not asked at all (SI-15, SI-61). */
+  minQueryLength?: number;
+
+  /** Called once at tray start; resolves when the source can answer (SI-87).
+   *  Optional and not yet implemented — see the note below. */
+  warm?(): Promise<void>;
+  /** Deadline after which late rows for a given epoch are discarded (SI-84).
+   *  Optional and not yet implemented — see the note below. */
+  deadlineMs?: number;
 }
 ```
 
-*Acceptance:* `buildResults` takes `sources: ResultSource[]`; the existing apps/recents/tools paths are expressed as three `ResultSource` values with no behaviour change, proven by `ranking.fixture.test.ts` passing unmodified except for the call-shape change.
+`ParsedQuery` is not a parameter: the pool matches the query against the `searchText` fields a row declares, taking the best weighted field, which is what SI-16 and SI-23 ask for. Filter tokens (SI-55–SI-57) are parsed once by the pool and reach sources as their effect on the candidate set and on the quota lift (SI-68), not as an argument each source re-interprets.
+
+`warm()` and `deadlineMs` are **optional members, not yet implemented**. Until they are, SI-87's warm-before-the-first-hotkey obligation and SI-84's per-source deadline are unmet, and both remain requirements: the source that first needs either — the file index (SI-45–SI-59) and content search (SI-60–SI-63) need both — adds it here and to the pool that calls it. Nothing in the shape above prevents that: a member added to this interface is additive for every existing source, because both are optional.
+
+*Acceptance:* `buildResults` takes `sources: ResultSource[]`; the existing apps/recents/tools/commands paths are expressed as `ResultSource` values with no behaviour change, proven by `ranking.fixture.test.ts` keeping its four pinned expectations and changing only its call shape. A source registered in `src/lib/sources/index.ts` is asked with an `AbortSignal` that is aborted on the next epoch, and a test asserts a superseded epoch's source stops rather than finishing (SI-76).
 
 ### 1.2 Per-kind contract
 
