@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
+import { availableMonitors } from "@tauri-apps/api/window";
 
 import { listWindows, WINDOWS_CHANGED_EVENT, type WindowInfo } from "./commands";
 import { useVisibility } from "./RefreshProvider";
@@ -48,6 +49,38 @@ export function useWindowsChanged(onWindows: (windows: WindowInfo[]) => void) {
  * being lossy, so there is no frontend fallback poll: a missed hook is the
  * sweep's problem, on the side that can actually see it.
  */
+/**
+ * How many monitors are attached (SI-32).
+ *
+ * The badge naming a window's screen is noise on a laptop and the whole point
+ * on a desk, so the count decides whether it is drawn at all. Counting distinct
+ * `monitor_id`s in the window list would undercount — a screen with nothing on
+ * it is still attached — so this asks the window manager.
+ *
+ * Re-read on every showing rather than once: a laptop is docked and undocked
+ * while Flux is resident, and 1 is the safe answer if the ask fails, because it
+ * suppresses a badge rather than inventing one.
+ */
+export function useMonitorCount(): number {
+  const visible = useVisibility();
+  const [count, setCount] = useState(1);
+
+  useEffect(() => {
+    if (!visible) return;
+    let live = true;
+    void availableMonitors()
+      .then((monitors) => {
+        if (live) setCount(Math.max(1, monitors.length));
+      })
+      .catch((e) => console.error("flux: could not count the monitors", e));
+    return () => {
+      live = false;
+    };
+  }, [visible]);
+
+  return count;
+}
+
 export function useWindowList() {
   const visible = useVisibility();
   const [windows, setWindows] = useState<WindowInfo[]>([]);

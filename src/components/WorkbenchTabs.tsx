@@ -12,7 +12,7 @@ import { WorkspaceIcon } from "../lib/workspaceIcons";
 import {
   launchApp,
   openPath,
-  type ActiveApp,
+  type WindowInfo,
   type AppEntry,
   type RecentFile,
   type Workspace,
@@ -157,7 +157,7 @@ export function AllAppsView({ apps, indexing }: AllAppsViewProps) {
 interface WorkspacesViewProps {
   workspaces: Workspace[];
   apps: AppEntry[];
-  activeApps: ActiveApp[];
+  activeApps: WindowInfo[];
   onOpenSettings: () => void;
 }
 

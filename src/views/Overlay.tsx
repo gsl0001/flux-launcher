@@ -13,7 +13,7 @@ import SystemRings from "../components/SystemRings";
 import ToolsGrid from "../components/ToolsGrid";
 import WorkspaceBar from "../components/WorkspaceBar";
 import { AllAppsView, FilesView, WorkspacesView } from "../components/WorkbenchTabs";
-import useWindowList from "../lib/useWindowList";
+import useWindowList, { useMonitorCount } from "../lib/useWindowList";
 import { resolveLayout } from "../lib/appearance";
 import { useRefresh } from "../lib/RefreshProvider";
 import { useMotion } from "../lib/MotionProvider";
@@ -259,6 +259,7 @@ function CommandSheet({
   recents,
   recentsLoaded,
   windows,
+  monitors,
   usage,
   indexing,
   query,
@@ -278,6 +279,7 @@ function CommandSheet({
   /** The sheet drops the windows *strip*, not the windows: switch-don't-launch
    *  is the pool's, and typing a window's name is how the sheet reaches it. */
   windows: WindowInfo[];
+  monitors: number;
   usage: Usage;
   indexing: boolean;
   query: string;
@@ -312,6 +314,7 @@ function CommandSheet({
           commands={commands}
           recents={recents}
           windows={windows}
+          monitors={monitors}
           usage={usage}
           indexing={indexing}
           query={query}
@@ -474,6 +477,8 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
   // not anything had changed, was up to four seconds stale, and could not
   // produce `last_focused_at` at all.
   const { windows: activeApps, refresh: refreshActiveApps } = useWindowList();
+  // SI-32: the `Display 2` badge is drawn only on a multi-monitor desk.
+  const monitors = useMonitorCount();
 
   const toggleAdd = useCallback(() => {
     setAddMode((on) => !on);
@@ -532,6 +537,7 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
           recents={recents}
           recentsLoaded={recentsLoaded}
           windows={activeApps}
+          monitors={monitors}
           usage={usage}
           indexing={indexing}
           query={query}
@@ -628,6 +634,7 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
                 commands={config.commands ?? []}
                 recents={recents}
                 windows={activeApps}
+                monitors={monitors}
                 usage={usage}
                 indexing={indexing}
                 query={query}
