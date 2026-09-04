@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-05T02:00:00Z · branch: feat/production-h1 · last commit: c20a454_
+_Updated: 2026-09-05T02:00:00Z · branch: feat/production-h1 · last commit: a61c712_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -39,7 +39,18 @@ reserved list unpinned); implementer ab4ccf6 fixing.
 T15 MERGED (c20a454 via 9656328: fixtures, per-source rings, benches, perf CI
 job, perf-report; 941 vitest / 513 cargo). Three SI-84 breaches measured (app
 6.82 / setting 4.59 / snippet 3.80 ms p99 vs 4/4/2) — gate armed, perf job red
-until ruled; spec review running (a602714).
+until ruled; spec review running (a602714 — has an uncommitted ruling in 01 in
+the main checkout, which blocks merging T17 until it commits).
+T13 MERGED (58c0570; buildResults union: per-source timing records on the
+past-deadline exit); spec review running (abea5e4).
+T16 MERGED (a61c712; 1012 vitest / 526 cargo; contrast matrix, keys.json,
+focus trap, KB-8 alternates, Esc bug fixed); spec review running (a91be94).
+T17 DONE in its worktree (a120dd3, five commits 21e0b77…3b1e21f: flux-testwin,
+integration suite, PA-42/48/54/62, PR-4/7/9) — merge pending.
+NOTE: `Onboarding.steps.test.tsx` "asks with two buttons and pre-selects
+neither" failed once under the full suite and passed alone and on a rerun —
+order-dependent; hand to the second whole-implementation review.
+Reviewers are now told NOT to edit spec files; amendments come to me.
 
 ## Next steps
 1. As each wave-3 task lands: merge (unions; T15/T17 both add ci.yml jobs, T13/
