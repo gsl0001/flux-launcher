@@ -18,6 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import SearchBar, { COUNT_MS } from "./SearchBar";
 import { MotionProvider } from "../lib/MotionProvider";
 import { capture, transcriptDrift, transcriptMarkdown, type Line } from "../lib/a11y/transcript";
+import { resetCopySink } from "../lib/sources/shell";
 import { windowFixture } from "../lib/__fixtures__/window";
 import type { AppEntry, RecentFile, WindowInfo } from "../lib/commands";
 
@@ -103,6 +104,10 @@ function agreesWithTheCheckedInDocument(name: string, contents: string) {
 
 beforeEach(() => {
   Object.assign(navigator, { clipboard: { writeText: async () => {} } });
+  // `SearchBar` installs its own copy sink into a module global and puts the
+  // previous one back on unmount; a render that does not unmount cleanly would
+  // leave it pointing at a torn-down test.
+  resetCopySink();
 });
 
 afterEach(cleanup);

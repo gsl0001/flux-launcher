@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import SearchBar, { CLIP_MODE_CHORDS, COUNT_MS, SEARCH_BAR_CHORDS } from "./SearchBar";
 import { MotionProvider } from "../lib/MotionProvider";
 import KEYS from "../lib/keys.json";
+import { resetCopySink } from "../lib/sources/shell";
 import type { AppEntry, RecentFile, WindowInfo } from "../lib/commands";
 import { windowFixture } from "../lib/__fixtures__/window";
 
@@ -131,6 +132,10 @@ beforeEach(() => {
   calls.clipboard = false;
   written.length = 0;
   notified.mockClear();
+  // The copy sink is a module global that `SearchBar` installs on mount and
+  // puts back on unmount, so a render that never unmounts cleanly leaves the
+  // last test's sink in place and `written` fills up from somewhere else.
+  resetCopySink();
   Object.assign(navigator, {
     clipboard: {
       writeText: async (text: string) => {
