@@ -379,6 +379,15 @@ export function SliderRow({
  * A `select` is keyboard-operable as it stands (AX-8), which is why it is one
  * rather than a menu built out of buttons. `describe` renders a stored value
  * for the eye when the value itself is an id.
+ *
+ * `reorderable` adds Up and Down to each row, for the callers whose list is an
+ * order rather than a set. Audio favourites are one: AU-5 cycles them in the
+ * order they are stored, so which one is first is a setting, and without this
+ * the only way to change it was to remove every favourite and add them back in
+ * the order wanted. Buttons rather than a drag, on `QuickToggleOrder`'s reason:
+ * AX-8 asks that every control be operable from the keyboard, and a drag handle
+ * is the one interaction that is not. Off by default, because an exclusion list
+ * is a set and offering to reorder one would be a control that changes nothing.
  */
 export function EditableList({
   label,
@@ -388,6 +397,7 @@ export function EditableList({
   optionsEmptyNote,
   options,
   describe,
+  reorderable = false,
   normalise,
   onChange,
 }: {
@@ -398,11 +408,20 @@ export function EditableList({
   optionsEmptyNote?: string;
   options?: ReadonlyArray<Choice<string>>;
   describe?: (item: string) => string;
+  reorderable?: boolean;
   normalise: (raw: string, existing: string[]) => { value: string } | { error: string };
   onChange: (next: string[]) => void;
 }) {
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
+
+  const move = (from: number, to: number) => {
+    if (to < 0 || to >= items.length) return;
+    const next = [...items];
+    const [row] = next.splice(from, 1);
+    next.splice(to, 0, row);
+    onChange(next);
+  };
 
   const add = () => {
     const raw = draft.trim();
@@ -477,7 +496,7 @@ export function EditableList({
         <p className="text-xs text-[var(--text-tertiary)]">{emptyNote ?? "Nothing here yet."}</p>
       ) : (
         <ul aria-label={label} className="flex flex-col gap-1">
-          {items.map((item) => (
+          {items.map((item, index) => (
             <li
               key={item}
               className="flex items-center justify-between gap-3 rounded-lg border border-white/10 bg-black/20 px-3 py-1.5"
@@ -485,14 +504,38 @@ export function EditableList({
               <span className="min-w-0 truncate font-mono text-xs text-[var(--text-secondary)]">
                 {describe ? describe(item) : item}
               </span>
-              <button
-                type="button"
-                aria-label={`Remove ${describe ? describe(item) : item} from ${label}`}
-                onClick={() => onChange(items.filter((entry) => entry !== item))}
-                className="h-6 shrink-0 rounded-md px-2 text-xs text-[var(--text-tertiary)] transition hover:bg-white/10 hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-              >
-                Remove
-              </button>
+              <span className="flex shrink-0 items-center gap-1">
+                {reorderable && (
+                  <>
+                    <button
+                      type="button"
+                      aria-label={`Move ${describe ? describe(item) : item} up in ${label}`}
+                      disabled={index === 0}
+                      onClick={() => move(index, index - 1)}
+                      className={BUTTON_CLASS}
+                    >
+                      Up
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Move ${describe ? describe(item) : item} down in ${label}`}
+                      disabled={index === items.length - 1}
+                      onClick={() => move(index, index + 1)}
+                      className={BUTTON_CLASS}
+                    >
+                      Down
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  aria-label={`Remove ${describe ? describe(item) : item} from ${label}`}
+                  onClick={() => onChange(items.filter((entry) => entry !== item))}
+                  className="h-6 shrink-0 rounded-md px-2 text-xs text-[var(--text-tertiary)] transition hover:bg-white/10 hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                >
+                  Remove
+                </button>
+              </span>
             </li>
           ))}
         </ul>

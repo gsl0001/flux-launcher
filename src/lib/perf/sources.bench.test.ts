@@ -28,6 +28,7 @@ import {
   resetSourceLatency,
   sourceReport,
   syncTotalReport,
+  type SourceLatency,
 } from "./sources";
 
 /**
@@ -147,46 +148,89 @@ interface Corpus {
 const pool = (): AnySource[] =>
   poolOver({ apps, windows, clips, snippets, tools, settings });
 
+/**
+ * How many measured rounds the reported number is the median of (T19).
+ *
+ * One round of `EPOCHS` epochs was the whole measurement, and a single machine
+ * was observed to produce a 2.38x spread on the synchronous total between two
+ * such rounds — a spread SI-95's regression gate cannot tell from a code
+ * change. Three rounds and the middle one throws away the round that landed
+ * while something else on the box was busy, without pretending the fastest
+ * round is the truth the way a minimum would.
+ */
+const ROUNDS = 3;
+
+/** The middle value, for an odd `ROUNDS`. */
+const median = (values: number[]): number =>
+  [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
+
 describe.skipIf(!BENCH)("per-source budgets (SI-84, SI-85, SI-95)", () => {
+  /** The medianed rows and total, which every assertion below reads instead of
+   *  the rings: the rings hold the last round only. */
+  let sources: SourceLatency[] = [];
+  let syncTotal: { p99: number; samples: number } = { p99: 0, samples: 0 };
+
   beforeAll(async () => {
     const usage = fixtureUsage();
-    for (let i = 0; i < WARMUP; i += 1) {
-      await buildResults({
-        query: QUERIES[i % QUERIES.length],
-        sources: pool(),
-        usage,
-        now: 0,
-        openPath: () => {},
-      });
+    const epochs = async (count: number) => {
+      for (let i = 0; i < count; i += 1) {
+        await buildResults({
+          query: QUERIES[i % QUERIES.length],
+          sources: pool(),
+          usage,
+          now: 0,
+          openPath: () => {},
+        });
+      }
+    };
+
+    await epochs(WARMUP);
+
+    const rounds: SourceLatency[][] = [];
+    const totals: Array<{ p50?: number; p99?: number; samples: number }> = [];
+    for (let round = 0; round < ROUNDS; round += 1) {
+      resetSourceLatency();
+      await epochs(EPOCHS);
+      rounds.push(sourceReport());
+      totals.push(syncTotalReport());
     }
-    resetSourceLatency();
-    for (let i = 0; i < EPOCHS; i += 1) {
-      await buildResults({
-        query: QUERIES[i % QUERIES.length],
-        sources: pool(),
-        usage,
-        now: 0,
-        openPath: () => {},
-      });
-    }
-    writeBenchSources(sourceReport());
-    const total = syncTotalReport();
-    if (total.p99 !== undefined) {
-      writeBenchFields({ sync_sources_p99: { value: total.p99, samples: total.samples } });
-    }
-  }, 600_000);
+
+    // Every round measures the same pool, so the kinds are the same in each;
+    // taken from the first rather than unioned, so a kind that appeared in one
+    // round only would be a missing row somebody notices rather than a median
+    // of one.
+    sources = rounds[0].map((row) => {
+      const across = rounds.map(
+        (r) => r.find((s) => s.kind === row.kind) ?? { p50: undefined, p99: undefined, samples: 0 },
+      );
+      return {
+        ...row,
+        p50: median(across.map((s) => s.p50 ?? 0)),
+        p99: median(across.map((s) => s.p99 ?? 0)),
+        samples: median(across.map((s) => s.samples)),
+      };
+    });
+    syncTotal = {
+      p99: median(totals.map((t) => t.p99 ?? 0)),
+      samples: median(totals.map((t) => t.samples)),
+    };
+
+    writeBenchSources(sources);
+    writeBenchFields({
+      sync_sources_p99: { value: syncTotal.p99, samples: syncTotal.samples },
+    });
+  }, 1_800_000);
 
   it("every source that ran has a measured p99", () => {
-    const measured = sourceReport();
-    expect(measured.length).toBeGreaterThan(0);
-    for (const source of measured) {
+    expect(sources.length).toBeGreaterThan(0);
+    for (const source of sources) {
       expect(source.samples).toBeGreaterThan(0);
       expect(source.p99).toBeDefined();
     }
   });
 
   it.each(sourceKinds())("the %s source is inside its SI-84 budget", (kind) => {
-    const measured = sourceReport().find((s) => s.kind === kind);
+    const measured = sources.find((s) => s.kind === kind);
     // A source with no samples did not run, and a budget nothing exercised is
     // not a budget that passed — SI-95's regression gate has to be able to tell
     // "fast" from "absent".
@@ -195,9 +239,8 @@ describe.skipIf(!BENCH)("per-source budgets (SI-84, SI-85, SI-95)", () => {
   });
 
   it("the synchronous sources together fit one frame (SI-85)", () => {
-    const total = syncTotalReport();
-    expect(total.samples).toBe(EPOCHS);
-    expect(total.p99).toBeLessThanOrEqual(SYNC_BUDGET_MS);
+    expect(syncTotal.samples).toBe(EPOCHS);
+    expect(syncTotal.p99).toBeLessThanOrEqual(SYNC_BUDGET_MS);
   });
 });
 

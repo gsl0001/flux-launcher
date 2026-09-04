@@ -10,6 +10,7 @@ import {
   PUBLISHED_CLAIMS,
   REGRESSION_FLOOR_MS,
   REGRESSION_FACTOR,
+  REGRESSION_FACTOR_AGGREGATE,
   breaches,
   perfField,
   regressions,
@@ -166,7 +167,7 @@ describe("the perf-report fixture (ST-18, PA-31)", () => {
       ...REPORT,
       fields: { ...REPORT.fields, keystroke_p99: { value: 12, samples: 500, ...STAMP } },
     };
-    expect(regressions(REPORT, baseline)).toHaveLength(0);
+    expect(regressions(REPORT, baseline).failures).toHaveLength(0);
 
     const doubled: PerfReportFile = {
       ...baseline,
@@ -183,7 +184,7 @@ describe("the perf-report fixture (ST-18, PA-31)", () => {
         },
       ],
     };
-    const found = regressions(doubled, baseline);
+    const found = regressions(doubled, baseline).failures;
     expect(found).toHaveLength(2);
     expect(found[0]).toContain("keystroke_p99");
     expect(found[0]).toContain(`${REGRESSION_FACTOR}x`);
@@ -222,7 +223,7 @@ describe("the perf-report fixture (ST-18, PA-31)", () => {
         },
       ],
     };
-    expect(regressions(doubled, baseline)).toHaveLength(0);
+    expect(regressions(doubled, baseline).failures).toHaveLength(0);
   });
 
   /**
@@ -244,14 +245,97 @@ describe("the perf-report fixture (ST-18, PA-31)", () => {
       ...baseline,
       fields: { index_size_bytes: { value: 4_000_000, samples: 1, ...STAMP } },
     };
-    expect(regressions(grown, baseline)).toHaveLength(0);
+    expect(regressions(grown, baseline).failures).toHaveLength(0);
   });
 
   /** A field the baseline never measured has nothing to have risen from. A new
    *  field, or a run the baseline's harness did not make, is not a regression. */
   it("a field the baseline does not carry is not a regression (SI-95)", () => {
     const baseline: PerfReportFile = { ...REPORT, fields: {}, sources: [] };
-    expect(regressions(REPORT, baseline)).toHaveLength(0);
+    expect(regressions(REPORT, baseline).failures).toHaveLength(0);
+  });
+
+  /**
+   * Two runners are two machines, and a number from one is not a baseline for
+   * the other (T19).
+   *
+   * The committed report is stamped `"runner": "local"`, and the first hosted
+   * `perf` job's candidate will say `windows-latest`. Comparing those would
+   * fail the build on the difference between two machines and call it a code
+   * regression. The ceilings still apply, because a budget is a claim about
+   * whatever machine measured it; only the doubling half is skipped, and it
+   * says so once rather than silently.
+   */
+  it("skips the comparison and warns when the runners differ (SI-95)", () => {
+    const baseline: PerfReportFile = {
+      ...REPORT,
+      runner: "local",
+      fields: { ...REPORT.fields, keystroke_p99: { value: 12, samples: 500, ...STAMP } },
+    };
+    const doubled: PerfReportFile = {
+      ...REPORT,
+      runner: "windows-latest (GitHub-hosted)",
+      fields: { ...REPORT.fields, keystroke_p99: { value: 24, samples: 500, ...STAMP } },
+    };
+    const found = regressions(doubled, baseline);
+    expect(found.failures).toHaveLength(0);
+    expect(found.warnings).toHaveLength(1);
+    expect(found.warnings[0]).toContain("local");
+    expect(found.warnings[0]).toContain("windows-latest (GitHub-hosted)");
+  });
+
+  /**
+   * An aggregate field is a sum, so it carries every part's spread (T19).
+   *
+   * `sync_sources_p99` is the p99 of seven sources added together, and a
+   * single-machine run of it has been seen to spread 2.38x while no source
+   * moved by anything like that. Held to the per-source 2x it is a gate that
+   * fires on the machine rather than on the code; held to 3x it still catches a
+   * source that genuinely doubled, because a doubling of the sum is a doubling
+   * of the frame.
+   */
+  it("holds an aggregate field to the looser factor (SI-95)", () => {
+    const baseline: PerfReportFile = {
+      ...REPORT,
+      fields: { sync_sources_p99: { value: 4, samples: 500, ...STAMP } },
+      sources: [],
+    };
+    const spread = (value: number): PerfReportFile => ({
+      ...baseline,
+      fields: { sync_sources_p99: { value, samples: 500, ...STAMP } },
+    });
+    expect(perfField("sync_sources_p99").aggregate).toBe(true);
+    expect(regressions(spread(4 * 2.5), baseline).failures).toHaveLength(0);
+    const found = regressions(spread(4 * REGRESSION_FACTOR_AGGREGATE), baseline).failures;
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain(`${REGRESSION_FACTOR_AGGREGATE}x`);
+  });
+
+  /**
+   * A per-source row keeps 2x, and the floor beneath it is 0.25 ms (T19).
+   *
+   * The rows are single measurements rather than sums, and each is now the
+   * median of three measured rounds, so the run-to-run spread the old 0.5 ms
+   * floor was hiding a doubling behind is smaller than it was. 0.3 ms is under
+   * the floor this replaces and over the one it has.
+   */
+  it("keeps 2x for a per-source row, above a 0.25 ms floor (SI-95)", () => {
+    const row = (p99: number) => ({
+      kind: "app" as const,
+      p99,
+      samples: 120,
+      budgetMs: SOURCE_BUDGET_MS.app,
+      synchronous: true,
+      ...STAMP,
+    });
+    const baseline: PerfReportFile = { ...REPORT, fields: {}, sources: [row(0.3)] };
+    expect(REGRESSION_FLOOR_MS).toBe(0.25);
+    const found = regressions({ ...baseline, sources: [row(0.6)] }, baseline).failures;
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain(`${REGRESSION_FACTOR}x`);
+    expect(
+      regressions({ ...baseline, sources: [row(0.44)] }, baseline).failures,
+    ).toHaveLength(0);
   });
 
   /** WS-59's modelled waiting is not a field: see `FIELDS`' own note, and

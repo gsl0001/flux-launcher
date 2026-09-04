@@ -52,6 +52,13 @@ array of the right size, so what is measured is the scoring, which is the
 part SI-85 puts on the keystroke path, and not the IPC, which a headless
 run has nothing to measure. Both numbers are therefore a floor.
 
+The rule the benches write these by: each p50, each p99 and the
+synchronous total is measured **three times over, and the median
+reported**. One round of a sum of seven sources has been seen to spread
+by more than twice on a single machine, and that is a spread the SI-95
+regression gate cannot tell from a code change. A report written before
+that rule carries a single round's numbers instead.
+
 ## Not measured by this run (RL-1)
 
 - **PA-28** Cold invoke, p50 — measured by `verify-release`.

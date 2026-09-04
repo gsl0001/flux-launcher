@@ -71,6 +71,17 @@ export interface PerfField {
    * `verify-release.ps1`'s and that one is idle.
    */
   panelNote?: string;
+  /**
+   * True where the value is a sum of several measurements rather than one.
+   *
+   * It changes only the regression factor: a sum carries every part's spread,
+   * so it moves further between two runs of identical code than any of its
+   * parts does, and holding it to the per-source factor makes it fire on the
+   * machine. `sync_sources_p99` is the only one today. `installed_footprint_bytes`
+   * is a sum too and is deliberately not marked: file sizes are not sampled, so
+   * a build that grew by half again grew by half again.
+   */
+  aggregate?: boolean;
 }
 
 /**
@@ -111,6 +122,7 @@ const FIELDS = [
     budget: SYNC_BUDGET_MS,
     requirement: "SI-85",
     measuredBy: "vitest-bench",
+    aggregate: true,
   },
   {
     name: "overlay_entrance_ms",
@@ -367,26 +379,69 @@ export function breaches(report: PerfReportFile): string[] {
 export const REGRESSION_FACTOR = 2;
 
 /**
+ * The factor an aggregate field is held to instead (T19).
+ *
+ * `sync_sources_p99` is the p99 of seven sources' costs added together, so its
+ * run-to-run spread is the sum of theirs: a single machine has been observed to
+ * produce a 2.38x spread on it while no source moved by anything close. Two
+ * damping measures answer that together. The harnesses now report the median of
+ * three measured rounds rather than one round's number, which removes the worst
+ * of the spread; and what is left of it is given room here, because a sum is
+ * genuinely noisier than its parts and pretending otherwise makes the gate fire
+ * on the machine. 3x is still well inside "a source doubled": a source that
+ * doubles inside a frame doubles the frame.
+ */
+export const REGRESSION_FACTOR_AGGREGATE = 3;
+
+/** The factor one value is held to: its field's, or a per-source row's 2x. */
+function regressionFactor(field?: PerfField): number {
+  return field?.aggregate ? REGRESSION_FACTOR_AGGREGATE : REGRESSION_FACTOR;
+}
+
+/**
  * Below this, a doubling is not a signal.
  *
  * The fastest sources here read in hundredths of a millisecond, and a runner
  * that is a little busier reads 0.03 ms as 0.07 ms. A value that small cannot
  * double meaningfully: the second reading is not twice the work, it is the
- * timer's own grain. 0.5 ms is above every source's observed run-to-run spread
- * and far below every ceiling, so a real doubling that matters is still caught.
- * Byte fields have no floor, because nothing weighs half a millisecond.
+ * timer's own grain.
+ *
+ * It was 0.5 ms, chosen against a single round's spread. Each number is now the
+ * median of three measured rounds, so the spread the floor has to sit above is
+ * smaller, and a floor that is higher than it needs to be is a band of real
+ * doublings nothing reports. 0.25 ms is still above the observed spread of the
+ * medians and still two orders of magnitude below every ceiling. Byte fields
+ * have no floor, because nothing weighs a quarter of a millisecond.
  */
-export const REGRESSION_FLOOR_MS = 0.5;
+export const REGRESSION_FLOOR_MS = 0.25;
 
-const rose = (baseline: number, candidate: number, unit: PerfField["unit"]): boolean => {
+const rose = (
+  baseline: number,
+  candidate: number,
+  unit: PerfField["unit"],
+  factor: number,
+): boolean => {
   // Every number is at least twice zero. A byte field skips the floor below, so
   // a previous run that recorded a size of zero (a harness that measured
   // nothing, not a footprint that was empty) would otherwise fail the first
   // real reading taken after it.
   if (baseline <= 0) return false;
   if (unit === "ms" && baseline < REGRESSION_FLOOR_MS) return false;
-  return candidate >= baseline * REGRESSION_FACTOR;
+  return candidate >= baseline * factor;
 };
+
+/**
+ * What `regressions` found: what fails the build, and what a reader is told.
+ *
+ * Two lists rather than one, because a runner mismatch is not a failure and
+ * must not be printed as one: the gate turns `failures` into `::error::` and
+ * `warnings` into `::warning::`, and a caller cannot get that the wrong way
+ * round by reading a prefix out of a string.
+ */
+export interface RegressionReport {
+  failures: string[];
+  warnings: string[];
+}
 
 /**
  * Every field and per-source p99 that is at least `REGRESSION_FACTOR` times the
@@ -404,9 +459,30 @@ const rose = (baseline: number, candidate: number, unit: PerfField["unit"]): boo
  * measurement, or one whose harness did not run last time, has nothing to have
  * risen from, and treating an absent baseline as zero would fail every field
  * the first time it is measured.
+ *
+ * *And neither is a different machine (T19).* Every number here is a property
+ * of the runner as much as of the code, so two reports stamped with different
+ * runners have nothing comparable in them: the committed report says
+ * `"runner": "local"` and the first hosted `perf` job's candidate will say
+ * `windows-latest`, and comparing those would fail a build on the difference
+ * between two machines. The comparison is skipped in that case and warned
+ * about once, naming both, so the skip is a line somebody reads rather than a
+ * silence. The ceilings in `breaches` are unaffected: a budget is a claim about
+ * whatever machine measured it.
  */
-export function regressions(candidate: PerfReportFile, baseline: PerfReportFile): string[] {
+export function regressions(
+  candidate: PerfReportFile,
+  baseline: PerfReportFile,
+): RegressionReport {
   const out: string[] = [];
+  if (baseline.runner !== candidate.runner) {
+    return {
+      failures: [],
+      warnings: [
+        `SI-95: the regression comparison was skipped. The baseline was measured on "${baseline.runner}" and this run on "${candidate.runner}", and a latency from one machine is not a baseline for another. Every ceiling still applies.`,
+      ],
+    };
+  }
   const known = new Set<string>(PERF_FIELDS.map((f) => f.name));
   for (const [name, measurement] of Object.entries(candidate.fields ?? {}) as Array<
     [PerfFieldName, Measurement]
@@ -415,25 +491,27 @@ export function regressions(candidate: PerfReportFile, baseline: PerfReportFile)
     const before = baseline.fields?.[name]?.value;
     if (before === undefined) continue;
     const field = perfField(name);
-    if (!rose(before, measurement.value, field.unit)) continue;
+    const factor = regressionFactor(field);
+    if (!rose(before, measurement.value, field.unit, factor)) continue;
     out.push(
       `${field.requirement}: ${field.label} (${name}) is ${format(measurement.value, field.unit)}, ${(
         measurement.value / before
-      ).toFixed(1)}x the promoted ${format(before, field.unit)}; a ${REGRESSION_FACTOR}x rise fails the build`,
+      ).toFixed(1)}x the promoted ${format(before, field.unit)}; a ${factor}x rise fails the build`,
     );
   }
   const was = new Map((baseline.sources ?? []).map((source) => [source.kind, source.p99]));
   for (const source of candidate.sources ?? []) {
     const before = was.get(source.kind);
     if (before === undefined || source.p99 === undefined) continue;
-    if (!rose(before, source.p99, "ms")) continue;
+    // A per-source row is one source's own cost, not a sum, so it keeps 2x.
+    if (!rose(before, source.p99, "ms", REGRESSION_FACTOR)) continue;
     out.push(
       `SI-84: the ${source.kind} source's p99 is ${source.p99.toFixed(2)} ms, ${(
         source.p99 / before
       ).toFixed(1)}x the promoted ${before.toFixed(2)} ms; a ${REGRESSION_FACTOR}x rise fails the build`,
     );
   }
-  return out;
+  return { failures: out, warnings: [] };
 }
 
 export function format(value: number, unit: PerfField["unit"]): string {
@@ -574,6 +652,13 @@ export function renderPerfMarkdown(report: PerfReportFile): string {
       "array of the right size, so what is measured is the scoring, which is the",
       "part SI-85 puts on the keystroke path, and not the IPC, which a headless",
       "run has nothing to measure. Both numbers are therefore a floor.",
+      "",
+      "The rule the benches write these by: each p50, each p99 and the",
+      "synchronous total is measured **three times over, and the median",
+      "reported**. One round of a sum of seven sources has been seen to spread",
+      "by more than twice on a single machine, and that is a spread the SI-95",
+      "regression gate cannot tell from a code change. A report written before",
+      "that rule carries a single round's numbers instead.",
     );
   }
 

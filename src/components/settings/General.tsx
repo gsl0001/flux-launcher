@@ -379,6 +379,9 @@ const shortId = (id: string) => (id.length > 14 ? `${id.slice(0, 14)}…` : id);
  *
  * An empty list is not an empty feature: AU-5 cycles every output device when
  * nothing is chosen, which is what the note says.
+ *
+ * The order is a setting, not the order they happened to be added in: AU-5
+ * cycles them top to bottom, so each row carries Up and Down.
  */
 function AudioFavourites({ config, update }: SectionProps) {
   const [endpoints, setEndpoints] = useState<AudioEndpoint[] | null>(null);
@@ -429,6 +432,7 @@ function AudioFavourites({ config, update }: SectionProps) {
         .filter((e) => !chosen.includes(e.id))
         .map((e) => ({ value: e.id, label: e.adapter ? `${e.name} (${e.adapter})` : e.name }))}
       describe={describe}
+      reorderable
       normalise={(raw, existing) => {
         if (!endpoints?.some((e) => e.id === raw)) {
           return { error: "That is not an output device on this machine." };

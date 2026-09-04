@@ -41,8 +41,10 @@ if (existsSync(tracked)) {
     JSON.parse(readFileSync(local, "utf8")),
     JSON.parse(readFileSync(tracked, "utf8")),
   );
-  for (const line of rose) console.error(`::error::SI-95 regression against ${TRACKED_REPORT}: ${line}`);
-  if (rose.length > 0) process.exit(1);
+  for (const line of rose.warnings) console.log(`::warning::${line}`);
+  for (const line of rose.failures)
+    console.error(`::error::SI-95 regression against ${TRACKED_REPORT}: ${line}`);
+  if (rose.failures.length > 0) process.exit(1);
 }
 
 copyFileSync(local, tracked);

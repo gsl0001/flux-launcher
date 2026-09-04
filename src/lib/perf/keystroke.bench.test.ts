@@ -67,6 +67,22 @@ const KEYSTROKES = QUERY.length + 2;
  *  with a percentile's name on it. */
 const RUNS = 12;
 
+/**
+ * How many measured rounds of `RUNS` the reported p50 and p99 are the median of
+ * (T19).
+ *
+ * One round was the whole measurement, and one round of a benchmark on a shared
+ * machine carries the machine's spread into SI-95's regression gate, which then
+ * cannot tell a busy runner from a slower keystroke path. Three rounds and the
+ * middle one drops the round that landed badly without treating the fastest as
+ * the truth.
+ */
+const ROUNDS = 3;
+
+/** The middle value, for an odd `ROUNDS`. */
+const median = (values: number[]): number =>
+  [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** The field list is the one budget table; a field that lost its ceiling would
@@ -133,12 +149,14 @@ const fileSource = (query: string): AnySource => ({
 
 describe.skipIf(!BENCH)("keystroke to paint (PA-27, SI-95)", () => {
   let samples: number[] = [];
+  /** The last round's counts, which is what the rings hold once the loop below
+   *  is done: each round resets them, so a count is a count of one round. */
+  let keystrokeSamples = 0;
+  let fileSamples = 0;
 
   beforeAll(async () => {
     const usage = fixtureUsage();
     const windows = fixtureWindows();
-    reset();
-    resetSourceLatency();
 
     /** One keystroke, timed end to end: the key, the epoch, the first paint. */
     const type = async (key: string, query: string) => {
@@ -170,27 +188,37 @@ describe.skipIf(!BENCH)("keystroke to paint (PA-27, SI-95)", () => {
       await sleep(KEYSTROKE_MS);
     };
 
-    for (let run = 0; run < RUNS; run += 1) {
-      let query = "";
-      for (let at = 0; at < QUERY.length; at += 1) {
-        query += QUERY[at];
-        await type(QUERY[at], query);
-        if (at === BACKSPACE_AFTER - 1) {
-          query = query.slice(0, -1);
-          await type("Backspace", query);
+    const rounds: Array<ReturnType<typeof report>> = [];
+    for (let round = 0; round < ROUNDS; round += 1) {
+      reset();
+      resetSourceLatency();
+      for (let run = 0; run < RUNS; run += 1) {
+        let query = "";
+        for (let at = 0; at < QUERY.length; at += 1) {
           query += QUERY[at];
           await type(QUERY[at], query);
+          if (at === BACKSPACE_AFTER - 1) {
+            query = query.slice(0, -1);
+            await type("Backspace", query);
+            query += QUERY[at];
+            await type(QUERY[at], query);
+          }
         }
       }
+      rounds.push(report());
+      keystrokeSamples = rounds[round].keystroke_samples;
+      fileSamples = sourceReport().find((s) => s.kind === "file")?.samples ?? 0;
     }
 
-    const measured = report();
-    samples = [measured.keystroke_p50 ?? 0, measured.keystroke_p99 ?? 0];
+    samples = [
+      median(rounds.map((r) => r.keystroke_p50 ?? 0)),
+      median(rounds.map((r) => r.keystroke_p99 ?? 0)),
+    ];
     writeBenchFields({
-      keystroke_p50: { value: measured.keystroke_p50 ?? 0, samples: measured.keystroke_samples },
-      keystroke_p99: { value: measured.keystroke_p99 ?? 0, samples: measured.keystroke_samples },
+      keystroke_p50: { value: samples[0], samples: keystrokeSamples },
+      keystroke_p99: { value: samples[1], samples: keystrokeSamples },
     });
-  }, 600_000);
+  }, 1_800_000);
 
   it("the corpus is PA-27's 250,000 files", () => {
     expect(corpus).toHaveLength(250_000);
@@ -198,7 +226,7 @@ describe.skipIf(!BENCH)("keystroke to paint (PA-27, SI-95)", () => {
   });
 
   it("every keystroke of every run was measured", () => {
-    expect(report().keystroke_samples).toBe(RUNS * KEYSTROKES);
+    expect(keystrokeSamples).toBe(RUNS * KEYSTROKES);
   });
 
   it("p50 is inside PA-27's 8 ms", () => {
@@ -221,8 +249,7 @@ describe.skipIf(!BENCH)("keystroke to paint (PA-27, SI-95)", () => {
    * been measured. It is recorded as unmeasured instead (RL-1).
    */
   it("the index answered every keystroke", () => {
-    const file = sourceReport().find((s) => s.kind === "file");
-    expect(file?.samples).toBe(RUNS * KEYSTROKES);
+    expect(fileSamples).toBe(RUNS * KEYSTROKES);
   });
 
 });
