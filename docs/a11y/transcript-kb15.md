@@ -15,4 +15,5 @@ were still looking at it.
 | --- | --- | --- | --- |
 | Ctrl+C on a file row | Search apps, files and tools | code-notes.md, file, C:\Users\me\Docs, previewable | Copied. |
 | Enter on a minimized window | Search apps, files and tools | code-notes.md, window, code · Minimized, minimized | Restored and switched to code-notes.md. |
+| Enter on a window already on screen | Search apps, files and tools | spec.md, window, Visual Studio Code, 1 of 1 | Switched to Visual Studio Code, spec.md. |
 | Enters clipboard history | Search clipboard history | — | Clipboard history. 0 items. |

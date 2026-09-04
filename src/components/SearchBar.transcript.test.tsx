@@ -189,7 +189,7 @@ describe("KB-15: one transcript per outcome class", () => {
     lines.push(capture(copied.container, "Ctrl+C on a file row"));
     cleanup();
 
-    // Switch — WS-50's two wordings, and this window is minimized.
+    // Switch — the first of WS-50's two wordings: this window is minimized.
     const switched = show("code-notes.md - Code");
     await waitFor(() => expect(screen.queryAllByRole("option").length).toBeGreaterThan(0));
     fireEvent.keyDown(input(), { key: "ArrowDown" });
@@ -202,6 +202,28 @@ describe("KB-15: one transcript per outcome class", () => {
     lines.push(capture(switched.container, "Enter on a minimized window"));
     cleanup();
 
+    // The other half of WS-50's switch pair, which is the ordinary one: a
+    // window already on screen, announced as its app and then its title.
+    const raised = show("spec.md", {
+      // The full path, so the row resolves to the installed app's own name
+      // rather than to the executable's base name.
+      windows: [
+        windowFixture({
+          hwnd: 22,
+          title: "spec.md - Visual Studio Code",
+          exe: "C:\\Program Files\\Code\\code.exe",
+        }),
+      ],
+    });
+    await waitFor(() => expect(screen.queryAllByRole("option").length).toBeGreaterThan(0));
+    fireEvent.keyDown(input(), { key: "ArrowDown" });
+    fireEvent.keyDown(input(), { key: "Enter" });
+    await waitFor(() =>
+      expect(capture(raised.container, "").said).toBe("Switched to Visual Studio Code, spec.md."),
+    );
+    lines.push(capture(raised.container, "Enter on a window already on screen"));
+    cleanup();
+
     // Mode change — KB-14, which is the same region.
     const mode = show("//");
     await waitFor(() =>
@@ -212,6 +234,7 @@ describe("KB-15: one transcript per outcome class", () => {
     expect(lines.map((line) => line.said)).toEqual([
       "Copied.",
       "Restored and switched to code-notes.md.",
+      "Switched to Visual Studio Code, spec.md.",
       "Clipboard history. 0 items.",
     ]);
 

@@ -1052,11 +1052,20 @@ export function SearchBar({
     // feel: a window that was already on screen came forward, and one that was
     // minimized had to be restored first. Both facts are on the row, which is
     // why this reads the row rather than the switch chain's return value.
+    //
+    // The succeeded wording names the app and then the window: "Switched to
+    // Visual Studio Code, spec.md." The app is the head of the row's `detail`,
+    // which windows compose as `app · badges`, so the badges are dropped and
+    // the app survives. A row with no app to name falls back to the title
+    // alone rather than announcing a stray comma.
     if (result.window) {
+      const app = result.detail.split(" · ")[0];
       announce(
         result.window.minimized
           ? `Restored and switched to ${result.name}.`
-          : `Switched to ${result.name}.`,
+          : app
+            ? `Switched to ${app}, ${result.name}.`
+            : `Switched to ${result.name}.`,
       );
     }
     // Deliberately not awaited: a ranking hint is never worth delaying — or

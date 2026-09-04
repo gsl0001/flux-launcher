@@ -3,8 +3,15 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { BARS, composite, contrastRatio, parseColor, round2 } from "./contrast";
-import { buildMatrix, matrixMarkdown, readTokens } from "./contrastMatrix";
-import { SURFACE_DIM_FLOOR, resolveOpacity } from "../appearance";
+import {
+  ROLES,
+  WALLPAPERS,
+  buildMatrix,
+  dimsFor,
+  matrixMarkdown,
+  readTokens,
+} from "./contrastMatrix";
+import { ACCENTS, SURFACES, SURFACE_DIM_FLOOR, resolveOpacity } from "../appearance";
 
 const DOC = fileURLToPath(new URL("../../../docs/a11y/contrast-matrix.md", import.meta.url));
 
@@ -35,9 +42,17 @@ describe("AX-4: the full matrix clears AA", () => {
 
   it("enumerates every surface, dim, accent and wallpaper", () => {
     // 3 surfaces × 4 wallpapers × their dim steps × 6 accents × 10 roles, plus
-    // the popover's own rows. The assertion is that the matrix is a matrix and
-    // not one lucky combination.
-    expect(cells.length).toBeGreaterThan(1_000);
+    // the popover's own 60. The count is spelled out per axis rather than as a
+    // floor, so dropping an axis fails here instead of quietly shrinking the
+    // sweep: a `toBeGreaterThan` still passes with a wallpaper or an accent
+    // missing, which is exactly the regression this exists to catch.
+    const dimSteps = SURFACES.reduce((total, surface) => total + dimsFor(surface).length, 0);
+    expect(dimSteps).toBe(25);
+    const panelCells = dimSteps * Object.keys(WALLPAPERS).length * ACCENTS.length * ROLES.length;
+    const popoverCells = ACCENTS.length * ROLES.length;
+    expect(panelCells).toBe(6_000);
+    expect(popoverCells).toBe(60);
+    expect(cells.length).toBe(6_060);
     expect(new Set(cells.map((c) => c.surface)).size).toBe(4);
     expect(new Set(cells.map((c) => c.wallpaper)).size).toBe(5);
   });

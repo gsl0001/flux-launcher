@@ -251,7 +251,9 @@ describe("WS-50: a switch says where it landed", () => {
     await waitFor(() => expect(rowNames().some((n) => n.includes("notes.txt"))).toBe(true));
     fireEvent.keyDown(input(), { key: "ArrowDown" });
     fireEvent.keyDown(input(), { key: "Enter" });
-    await waitFor(() => expect(announced()).toBe("Switched to notes.txt."));
+    // WS-50's wording names the app and then the window: the app comes off the
+    // head of the row's subtitle, which is where the window source puts it.
+    await waitFor(() => expect(announced()).toBe("Switched to notepad, notes.txt."));
   });
 
   it("says a minimized window had to be restored first", async () => {

@@ -12,7 +12,7 @@
 // what `main.tsx` mounts. Testing the overlay without it would be testing a
 // composition the product does not ship.
 
-import { act, cleanup, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MotionConfig } from "framer-motion";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -38,10 +38,46 @@ vi.stubGlobal("matchMedia", (query: string) => {
   };
 });
 
+/** A file to search for, a clip to list: an empty overlay has no reticle, no
+ *  preview and no clipboard rows, and a sweep over a tree that never grew them
+ *  passes without ever looking at the thing AX-5 is about. */
+const RECENT = {
+  name: "report.pdf",
+  path: "C:\\Users\\me\\Docs\\report.pdf",
+  icon: null,
+  kind: "file",
+  last_used_ms: 0,
+};
+
+const CLIP = {
+  id: "01",
+  created_ms: 1_700_000_000_000,
+  last_used_ms: 1_700_000_000_000,
+  use_count: 0,
+  pinned: false,
+  source_exe: "Code",
+  source_title: null,
+  kinds: ["text"],
+  preview: "invoice #4471",
+  files: null,
+  thumb: null,
+  width: null,
+  height: null,
+  bytes: 13,
+  truncated: false,
+  truncated_by_cap: false,
+  truncated_by_deadline: false,
+  unavailable: false,
+};
+
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: async (cmd: string) => {
     if (cmd === "get_usage") return {};
-    if (cmd === "clipboard_status") return { enabled: false, items: 0 };
+    if (cmd === "get_recent_files") return [RECENT];
+    if (cmd === "clipboard_list") return [CLIP];
+    // Capture already on, so the mode opens on its list rather than on OB-7's
+    // consent question — the list is one of the trees being swept.
+    if (cmd === "clipboard_status") return { enabled: true, items: 1, windows_history: false };
     return /^(list_|index_|get_recent|get_settings|snippets_list|toggles)/.test(cmd) ? [] : null;
   },
 }));
@@ -112,12 +148,48 @@ describe("AX-5: reduced motion", () => {
     await act(async () => {});
 
     expect(asked.some((query) => query.includes("prefers-reduced-motion"))).toBe(true);
+
     // framer writes what it animates as inline style. A transform left on any
     // node is the entrance still moving; an opacity below 1 is it still
     // fading in. Reduced motion keeps the fade's *end state*, not its travel.
-    const moving = Array.from(view.container.querySelectorAll<HTMLElement>("*")).filter(
-      (node) => /translate|scale\(|rotate/.test(node.style.transform ?? ""),
+    //
+    // The sweep runs after each surface is mounted rather than once at the end:
+    // the mode chips and the preview panel do not coexist with the clipboard
+    // list, so a single pass over the final tree would miss whichever one the
+    // last step unmounted.
+    const moving = (where: string) => {
+      const nodes = Array.from(view.container.querySelectorAll<HTMLElement>("*")).filter(
+        (node) => /translate|scale\(|rotate/.test(node.style.transform ?? ""),
+      );
+      expect(nodes.map((node) => `${where} — ${node.tagName}: ${node.style.transform}`)).toEqual([]);
+    };
+
+    const input = () => screen.getByRole("combobox") as HTMLInputElement;
+    const type = async (text: string) => {
+      fireEvent.change(input(), { target: { value: text } });
+      await act(async () => {});
+    };
+
+    moving("empty overlay");
+
+    // A query, so there are result rows and a selection reticle to sweep.
+    await type("report.pdf");
+    await waitFor(() => expect(screen.queryAllByRole("option").length).toBeGreaterThan(0));
+    moving("results and reticle");
+
+    // KB-9's Space, which previews when the query is exactly the highlighted
+    // row's name. The panel is a sibling of the card and animates separately.
+    input().setSelectionRange("report.pdf".length, "report.pdf".length);
+    fireEvent.keyDown(input(), { key: " " });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeNull());
+    moving("open preview");
+
+    // KB-14's mode, which brings the mode chip and the clipboard list.
+    await type("//");
+    await waitFor(() =>
+      expect(screen.getByRole("combobox").getAttribute("aria-label")).toContain("clipboard"),
     );
-    expect(moving.map((node) => `${node.tagName}: ${node.style.transform}`)).toEqual([]);
+    await waitFor(() => expect(screen.queryAllByRole("option").length).toBeGreaterThan(0));
+    moving("clipboard mode");
   });
 });

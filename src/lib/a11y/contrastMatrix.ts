@@ -183,7 +183,7 @@ export function buildMatrix(tokens = readTokens()): Cell[] {
  * The worst cell of each surface × wallpaper × role, because the dim range and
  * the six accents move a figure without changing which combination is the
  * dangerous one: the worst dim is always the floor and the worst accent is
- * always the darkest of the six. Quoting 1,600 cells would bury that.
+ * always the darkest of the six. Quoting 6,060 cells would bury that.
  */
 export function matrixMarkdown(cells: Cell[]): string {
   const worst = new Map<string, Cell>();
