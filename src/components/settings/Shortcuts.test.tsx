@@ -3,8 +3,9 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import HotkeyCapture from "../HotkeyCapture";
-import { RegistrationNote, reservedGuard } from "./General";
-import { HOTKEY_REASON, isReservedChord } from "../../lib/commands";
+import { RegistrationNote, ShortcutRow, reservedGuard } from "./General";
+import { HOTKEY_REASON, RESERVED_CHORDS, isReservedChord } from "../../lib/commands";
+import reservedFixture from "../../lib/reservedChords.json";
 
 /** Every command the field could send, so a test can assert none was. */
 const calls: string[] = [];
@@ -67,6 +68,14 @@ describe("ST-3: the registration note", () => {
       `"The launcher shortcut is not registered — That is not a shortcut Flux understands."`,
     );
   });
+
+  it("ends the sentence rather than on a dash when there is no reason", () => {
+    // `reason` is optional on the bridge, and the note used to append the dash
+    // before reading it.
+    expect(note({ state: "taken" })).toMatchInlineSnapshot(
+      `"The launcher shortcut is not registered."`,
+    );
+  });
 });
 
 /**
@@ -77,6 +86,23 @@ describe("ST-3: the registration note", () => {
  * asking to happen before.
  */
 describe("PA-37: the reserved list", () => {
+  it("is the fixture Rust compiles in", () => {
+    // `src/lib/reservedChords.json` is the one list; `hotkeys.rs` reads the
+    // same file through `include_str!` and pins it with
+    // `the_reserved_list_is_the_shared_fixture`.
+    expect(RESERVED_CHORDS).toEqual(reservedFixture);
+    expect(RESERVED_CHORDS).toContain("Ctrl+Alt+Delete");
+  });
+
+  it("refuses a reserved chord whatever order its tokens are in", () => {
+    // Modifiers are told from the key by name, not by position, so a chord the
+    // capture assembled key-first still matches.
+    for (const chord of ["Delete+Ctrl+Alt", "Escape+Shift+Ctrl"]) {
+      expect(isReservedChord(chord)).toBe(true);
+    }
+    expect(isReservedChord("Ctrl+Alt+Backspace")).toBe(false);
+  });
+
   it("refuses every Windows-key chord under any spelling", () => {
     for (const chord of ["Win+Space", "Win+L", "Super+Space", "Meta+K", "Ctrl+Win+Left"]) {
       expect(isReservedChord(chord)).toBe(true);
@@ -136,6 +162,54 @@ describe("PA-37: the reserved list", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Change the launcher shortcut/ }));
     fireEvent.keyDown(window, { code: "Space", key: " ", altKey: true });
+
+    await waitFor(() => expect(calls).toEqual(["set_hotkey"]));
+    expect(onCommit).toHaveBeenCalledWith("Alt+Space");
+  });
+
+  /**
+   * KB-3's one-click alternative goes through the same guard as the field.
+   * It bypassed it, so a reserved fallback was sent to Rust to be refused,
+   * and the refusal went to the console where no user sees it.
+   */
+  it("refuses a reserved fallback on the button and says so inline", async () => {
+    const onCommit = vi.fn(async () => true);
+    render(
+      <ShortcutRow
+        label="launcher shortcut"
+        hint="Opens and closes the overlay"
+        hotkey="Ctrl+Space"
+        fallback="Win+Space"
+        status={{ state: "taken", reason: HOTKEY_REASON.taken }}
+        onCommit={onCommit}
+        onSettled={() => {}}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /instead/ }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain(HOTKEY_REASON.reserved);
+    expect(calls).toEqual([]);
+    expect(onCommit).not.toHaveBeenCalled();
+  });
+
+  /** The same button still takes a fallback Flux may have. */
+  it("commits a free fallback", async () => {
+    const onCommit = vi.fn(async () => true);
+    render(
+      <ShortcutRow
+        label="launcher shortcut"
+        hint="Opens and closes the overlay"
+        hotkey="Ctrl+Space"
+        fallback="Alt+Space"
+        status={{ state: "taken", reason: HOTKEY_REASON.taken }}
+        onCommit={onCommit}
+        onSettled={() => {}}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /instead/ }));
 
     await waitFor(() => expect(calls).toEqual(["set_hotkey"]));
     expect(onCommit).toHaveBeenCalledWith("Alt+Space");

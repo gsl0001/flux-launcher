@@ -9,7 +9,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 
 use serde::Serialize;
@@ -119,6 +119,13 @@ impl HotkeyStatuses {
 // PA-37: the reserved list, and the classification that reads it.
 // ---------------------------------------------------------------------------
 
+/// The fixture both sides read, so the list is written once.
+///
+/// `src/lib/reservedChords.json` is imported by `commands.ts` and compiled in
+/// here. Two hand-kept copies of the same list is the shape this was in, and a
+/// chord added to one of them is a warning the other side never gives.
+const RESERVED_FIXTURE: &str = include_str!("../../src/lib/reservedChords.json");
+
 /// Combinations the shell keeps and `RegisterHotKey` will never hand over
 /// (§5.1), spelled the way the plugin spells keys.
 ///
@@ -126,36 +133,61 @@ impl HotkeyStatuses {
 /// *every* `Win` combination, default or fallback, so `is_reserved` refuses the
 /// whole family before it gets here. What is left is the reserved set that
 /// carries no `Win` at all.
-pub const RESERVED_CHORDS: &[&str] = &["Ctrl+Alt+Delete", "Ctrl+Shift+Escape"];
+pub static RESERVED_CHORDS: LazyLock<Vec<String>> = LazyLock::new(|| {
+    serde_json::from_str(RESERVED_FIXTURE).expect("src/lib/reservedChords.json is a list of chords")
+});
 
-/// A chord in a form two spellings of the same keys agree on.
+/// The modifier tokens, under every spelling either side uses.
 ///
-/// Modifiers sorted, everything lowercased, and the two abbreviations Windows
-/// documentation uses folded into the plugin's names — a user who types
-/// `Ctrl+Alt+Del` means the combination Windows reserves, and a reserved list
-/// that only matched `Delete` would wave it through to a registration that
-/// fails for reasons Flux then could not explain.
+/// Membership rather than position is what tells a modifier from a key, so a
+/// chord assembled in an order nothing enforces — a capture that emits the key
+/// first, a hand-typed `Delete+Ctrl+Alt` — canonicalises to the same string as
+/// the spelling the reserved list is written in.
+const MODIFIERS: &[&str] = &[
+    "ctrl", "alt", "shift", "win", "super", "meta", "cmd", "command",
+];
+
+/// One token, lowercased, with the abbreviations Windows documentation uses
+/// folded into the plugin's names.
+///
+/// A user who types `Ctrl+Alt+Del` means the combination Windows reserves, and
+/// a reserved list that only matched `Delete` would wave it through to a
+/// registration that fails for reasons Flux then could not explain.
+fn normalise(token: &str) -> String {
+    match token.trim().to_ascii_lowercase().as_str() {
+        "del" => "delete".to_string(),
+        "esc" => "escape".to_string(),
+        "control" => "ctrl".to_string(),
+        other => other.to_string(),
+    }
+}
+
+/// A chord in a form two spellings of the same keys agree on: the modifiers
+/// sorted and first, then the remaining keys in the order they were written.
 fn canonical(chord: &str) -> String {
-    let mut parts: Vec<String> = chord
-        .split('+')
-        .map(|token| match token.trim().to_ascii_lowercase().as_str() {
-            "del" => "delete".to_string(),
-            "esc" => "escape".to_string(),
-            "control" => "ctrl".to_string(),
-            other => other.to_string(),
-        })
-        .filter(|token| !token.is_empty())
-        .collect();
-    let last = parts.pop().unwrap_or_default();
-    parts.sort();
-    parts.push(last);
-    parts.join("+")
+    let mut modifiers: Vec<String> = Vec::new();
+    let mut keys: Vec<String> = Vec::new();
+    for token in chord.split('+') {
+        let token = normalise(token);
+        if token.is_empty() {
+            continue;
+        }
+        if MODIFIERS.contains(&token.as_str()) {
+            modifiers.push(token);
+        } else {
+            keys.push(token);
+        }
+    }
+    modifiers.sort();
+    modifiers.dedup();
+    modifiers.extend(keys);
+    modifiers.join("+")
 }
 
 /// Whether a token names the Windows key under any of its spellings.
 fn is_windows_key(token: &str) -> bool {
     matches!(
-        token.trim().to_ascii_lowercase().as_str(),
+        normalise(token).as_str(),
         "win" | "super" | "meta" | "cmd" | "command"
     )
 }
@@ -204,16 +236,40 @@ pub fn classify(chord: &str) -> Classified {
     }
 }
 
-/// The state a refusal from the plugin earns (PA-35's `Taken`).
+/// What a refusal from the plugin turned out to be.
 ///
 /// The plugin flattens every registration failure to a string
 /// (`Error::GlobalHotkey`), so there is no `ERROR_HOTKEY_ALREADY_REGISTERED` to
-/// match on from here. There does not need to be: the chord has already parsed
-/// and already passed the reserved list, so the only thing left for Windows to
-/// object to is that somebody else got there first. The raw message is logged
-/// by the caller, which is where it is worth anything.
-pub fn refusal(_message: &str) -> Registration {
-    Registration::Taken
+/// match on from here — but the two failures behind that string are not the
+/// same event. `HotKey already registered` is the plugin's own registry saying
+/// *Flux* holds the chord, which is a registration that exists; anything else
+/// is another process having got there first, which is PA-35's `Taken`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    /// Flux already holds this chord: the registration asked for is live.
+    AlreadyOurs,
+    /// Somebody else holds it. The raw message is logged by the caller, which
+    /// is where it is worth anything.
+    Taken,
+}
+
+impl Refusal {
+    /// The state ST-3 shows for this refusal.
+    pub fn state(self) -> Registration {
+        match self {
+            Refusal::AlreadyOurs => Registration::Registered,
+            Refusal::Taken => Registration::Taken,
+        }
+    }
+}
+
+/// Reads the plugin's error text (PA-35).
+pub fn refusal(message: &str) -> Refusal {
+    if message.to_ascii_lowercase().contains("already registered") {
+        Refusal::AlreadyOurs
+    } else {
+        Refusal::Taken
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -261,9 +317,57 @@ impl Retry {
 /// process open for up to thirty seconds after the last window has gone.
 static RETRY_STOPPED: AtomicBool = AtomicBool::new(false);
 
-/// True once one retry worker is alive, so a second failure does not start a
-/// second one racing the first for the same chord.
-static RETRY_RUNNING: AtomicBool = AtomicBool::new(false);
+/// What an attempt to arm the launcher came to.
+///
+/// `Superseded` is the state a `Registration` cannot carry, because it is not
+/// a verdict on the chord: it says the attempt itself is stale, and nothing
+/// about it belongs in ST-3's note.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Armed {
+    Registered,
+    Taken,
+    Superseded,
+}
+
+/// Whether an attempt to arm `wanted` is already answered by what the launcher
+/// holds, or `None` when only a registration can say.
+///
+/// The retry worker sleeps for thirty seconds at a time, and a rebind that
+/// lands during one of those sleeps leaves the worker still carrying the combo
+/// the user replaced. The generation counter cancels it; this is the check that
+/// holds when a cancelled worker is already mid-attempt.
+pub fn stale_arming(held: Option<Shortcut>, wanted: Shortcut) -> Option<Armed> {
+    match held {
+        Some(held) if held == wanted => Some(Armed::Registered),
+        Some(_) => Some(Armed::Superseded),
+        None => None,
+    }
+}
+
+/// The single retry slot: which chord the live worker is chasing, and which
+/// generation it belongs to.
+///
+/// Keyed to the chord because a slot keyed to nothing cannot tell "a second
+/// failure for the combination already being retried" from "the user has since
+/// picked a different one" — and the second of those has to displace the first,
+/// or the worker spends twenty minutes chasing a chord nobody wants and
+/// registers it on top of the one they do.
+#[derive(Debug, Default)]
+struct RetrySlot {
+    target: Option<String>,
+    /// Bumped by every claim and every cancellation, so a worker asleep between
+    /// attempts can tell that its answer is no longer wanted.
+    generation: u64,
+}
+
+static RETRY_SLOT: Mutex<RetrySlot> = Mutex::new(RetrySlot {
+    target: None,
+    generation: 0,
+});
+
+fn lock_retry() -> std::sync::MutexGuard<'static, RetrySlot> {
+    RETRY_SLOT.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 /// Stops the retry worker. Called from `RunEvent::Exit`.
 pub fn stop_retry() {
@@ -274,14 +378,48 @@ pub fn retry_stopped() -> bool {
     RETRY_STOPPED.load(Ordering::SeqCst)
 }
 
-/// Claims the single retry slot; `false` means one is already running.
-pub fn claim_retry() -> bool {
-    !RETRY_RUNNING.swap(true, Ordering::SeqCst)
+/// Claims the retry slot for `combo`, answering the generation the worker runs
+/// under.
+///
+/// `None` means a worker is already chasing this same combo, and a second one
+/// would spend a second twenty minutes asking the same question. A worker
+/// chasing a *different* combo is cancelled and its slot taken.
+pub fn claim_retry(combo: &str) -> Option<u64> {
+    let mut slot = lock_retry();
+    if slot.target.as_deref() == Some(combo) {
+        return None;
+    }
+    slot.generation += 1;
+    slot.target = Some(combo.to_string());
+    Some(slot.generation)
+}
+
+/// Whether the worker running under `generation` is still the one wanted.
+pub fn retry_current(generation: u64) -> bool {
+    lock_retry().generation == generation
+}
+
+/// Ends whatever retry is running.
+///
+/// Called by every path that registers the launcher successfully: the chord a
+/// worker is chasing stopped mattering the moment the user picked another one,
+/// and a worker that wakes up after that would register the chord they replaced
+/// over the chord they chose.
+pub fn cancel_retry() {
+    let mut slot = lock_retry();
+    slot.generation += 1;
+    slot.target = None;
 }
 
 /// Releases the slot, so a later loss can start a fresh twenty minutes.
-pub fn release_retry() {
-    RETRY_RUNNING.store(false, Ordering::SeqCst);
+///
+/// A generation that has been superseded releases nothing: the slot belongs to
+/// whoever claimed it since.
+pub fn release_retry(generation: u64) {
+    let mut slot = lock_retry();
+    if slot.generation == generation {
+        slot.target = None;
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -470,10 +608,26 @@ mod tests {
     /// without claiming to know which process.
     #[test]
     fn a_refused_registration_is_taken() {
-        assert_eq!(refusal("hotkey already registered"), Registration::Taken);
-        assert_eq!(refusal("failed to register hotkey"), Registration::Taken);
+        assert_eq!(refusal("failed to register hotkey"), Refusal::Taken);
+        assert_eq!(
+            refusal("RegisterHotKey failed").state(),
+            Registration::Taken
+        );
         let reason = Registration::Taken.reason().expect("Taken explains itself");
         assert!(reason.contains("Another app already owns this shortcut"));
+    }
+
+    /// The plugin's own registry refusing a chord Flux already holds is not
+    /// another app owning it. Reported as `Taken`, it told the user to go and
+    /// quit an app that does not exist, about a shortcut that works.
+    ///
+    /// The text is `global_hotkey`'s: `HotKey already registered: {0:?}`.
+    #[test]
+    fn a_chord_flux_already_holds_is_not_taken() {
+        let message = "HotKey already registered: HotKey { id: 1, key: Space }";
+        assert_eq!(refusal(message), Refusal::AlreadyOurs);
+        assert_eq!(refusal(message).state(), Registration::Registered);
+        assert!(refusal(message).state().is_live());
     }
 
     /// PA-35's acceptance, third of three, and PA-37: `Win+Space` is
@@ -540,6 +694,29 @@ mod tests {
         assert!(!is_reserved("Ctrl+Space"));
     }
 
+    /// Modifiers are told from the key by name, not by position, so a chord
+    /// written in an order nothing enforces still matches the reserved list.
+    #[test]
+    fn a_chord_is_canonical_whatever_order_its_tokens_are_in() {
+        assert!(is_reserved("Delete+Ctrl+Alt"));
+        assert!(is_reserved("Escape+Shift+Ctrl"));
+        assert_eq!(canonical("Delete+Ctrl+Alt"), canonical("Ctrl+Alt+Delete"));
+        assert_eq!(canonical("Space+Ctrl"), canonical("Ctrl+Space"));
+        assert!(!is_reserved("Ctrl+Alt+Backspace"));
+    }
+
+    /// The reserved list is one list. `src/lib/reservedChords.json` is what
+    /// `commands.ts` imports, and a chord added there has to reach this side
+    /// without anybody remembering to copy it.
+    #[test]
+    fn the_reserved_list_is_the_shared_fixture() {
+        let fixture: Vec<String> =
+            serde_json::from_str(RESERVED_FIXTURE).expect("the fixture is a list of chords");
+        assert_eq!(*RESERVED_CHORDS, fixture);
+        assert!(fixture.contains(&"Ctrl+Alt+Delete".to_string()));
+        assert!(!fixture.is_empty());
+    }
+
     /// PA-36's cadence: forty attempts, thirty seconds apart, then it stops.
     #[test]
     fn the_retry_makes_forty_attempts_thirty_seconds_apart_and_stops() {
@@ -595,15 +772,45 @@ mod tests {
         );
     }
 
-    /// One worker at a time: a second failure while a retry is already running
-    /// must not start a second twenty-minute loop against the same chord.
+    /// The retry slot, in one test because there is one of it and the cases
+    /// would otherwise race each other across test threads.
+    ///
+    /// One worker per chord: a second failure while a retry is already running
+    /// must not start a second twenty-minute loop against the same chord. But
+    /// a request for a *different* chord takes the slot, because the incumbent
+    /// is chasing something the user has since replaced.
+    ///
+    /// The last half is the bug this keying exists for (PA-36): a retry is
+    /// started for `Ctrl+Space`, the user sets `Alt+Space`, and the worker that
+    /// wakes up thirty seconds later must not register `Ctrl+Space` over it.
+    /// It learns that two ways — its generation is stale, and an attempt that
+    /// gets past that finds the launcher holding something else.
     #[test]
-    fn only_one_retry_worker_is_claimed_at_a_time() {
-        assert!(claim_retry());
-        assert!(!claim_retry());
-        release_retry();
-        assert!(claim_retry());
-        release_retry();
+    fn the_retry_slot_is_keyed_to_the_chord_it_is_chasing() {
+        cancel_retry();
+
+        let first = claim_retry("Ctrl+Space").expect("a free slot is claimable");
+        assert!(claim_retry("Ctrl+Space").is_none(), "one worker per chord");
+        assert!(retry_current(first));
+
+        let second = claim_retry("Alt+Space").expect("another chord takes the slot");
+        assert!(!retry_current(first), "the incumbent is cancelled");
+        assert!(retry_current(second));
+
+        // The displaced worker releasing its slot must not free the one that
+        // displaced it.
+        release_retry(first);
+        assert!(claim_retry("Alt+Space").is_none());
+
+        // A successful set_hotkey ends the schedule outright.
+        cancel_retry();
+        assert!(!retry_current(second));
+
+        let a = chord("Ctrl+Space");
+        let b = chord("Alt+Space");
+        assert_eq!(stale_arming(Some(b), a), Some(Armed::Superseded));
+        assert_eq!(stale_arming(Some(a), a), Some(Armed::Registered));
+        assert_eq!(stale_arming(None, a), None);
     }
 
     /// ST-3: the status map answers per row, and a row that has never been
