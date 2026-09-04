@@ -1480,6 +1480,20 @@ worker, an index worker) does not take the process down — the existing
 with a resolvable backtrace and leaves the app usable; a panic on the main thread
 produces a crash file before the process dies.
 
+*Owner ruling, 2026-09-05, narrowing "must not allocate".* Read literally the
+sentence forbids the hook from doing the thing the same sentence requires:
+`Backtrace::force_capture` allocates, symbolisation allocates, and so does
+writing JSON. A hook that allocated nothing could not write a crash file. The
+requirement is therefore restated as what it was protecting against — a hook
+that cannot finish because it needs something the panicking thread was in the
+middle of. The panic hook **must not** perform IPC, must not touch Tauri state
+or an `AppHandle`, and must not take any lock a panicking thread may already
+hold. Allocation is permitted, because the allocator is not held by the
+panicking thread and an allocation failure aborts the process either way. This
+is a narrowing of the wording, not of the guarantee: the reason the original
+sentence existed was re-entrancy and deadlock, and those are what is now
+forbidden by name.
+
 **PA-49. Webview crashes are survived.** WebView2's render process can die
 independently of the host. Flux listens for the webview's process-failed
 condition and recreates the main window, preserving the current view. At most 3
@@ -1850,18 +1864,37 @@ compares SHA-256 of the three unsigned artifacts. Any embedded absolute path or
 build timestamp that breaks this is a bug to fix (`--remap-path-prefix` for
 Rust, deterministic asset hashing for Vite), not a reason to relax the rule.
 
-*Implementation note (2026-09-04).* The gate is CI's `reproducible` job and
-it covers `flux.exe` and `flux-testwin.exe`. Two flags beyond
-`SOURCE_DATE_EPOCH` and `--remap-path-prefix` turned out to be required, and
-were found by measuring rather than by reading: `-Clink-arg=/Brepro`,
-because the MSVC linker writes a wall-clock timestamp into the PE header,
-and `-Cdebuginfo=0`, because the PDB signature is a fresh GUID per link. With
-those, two builds of the same commit are byte-identical.
+*Implementation note (2026-09-05).* The gate is CI's `reproducible` job and it
+covers `flux.exe`. Two settings beyond `SOURCE_DATE_EPOCH` turned out to be
+required, and were found by measuring rather than by reading:
+`-Clink-arg=/Brepro`, because the MSVC linker writes a wall-clock timestamp into
+the PE header, and `debug = 0`, because the PDB signature is a fresh GUID per
+link. With those, two builds of the same commit are byte-identical.
 
-Two of the three artefacts are outside the gate and stay recorded rather
-than quietly dropped: there is no `flux-indexer.exe` in 0.2, and there is no
-MSI to double-build, so WiX's own determinism is untested and lands with
-signing. Both are in `docs/KNOWN-ISSUES.md`.
+**Both live with the build, not with the gate.** `/Brepro` is in
+`src-tauri/.cargo/config.toml` and `debug = 0` in `[profile.release]`, so
+`cargo tauri build`, a developer's release build and CI all link the same
+binary — a flag only the gate passed would have had the gate prove something
+about a binary nobody ships. The job consequently sets no `RUSTFLAGS` and fails
+if it finds one: cargo replaces the configured `rustflags` with the environment
+variable rather than merging them.
+
+That is also what happened to `--remap-path-prefix`. It cannot be written in the
+config (there is no `$PWD` there), and cargo's `trim-paths`, which can, is
+unstable in the pinned 1.98 toolchain. It was not load-bearing for the
+comparison — both builds run in the same workspace and embed the same absolute
+path — so it is gone until `trim-paths` stabilises, and the binary is
+reproducible without yet being path-independent. Recorded in
+`docs/KNOWN-ISSUES.md`.
+
+Three artefacts are outside the gate and stay recorded rather than quietly
+dropped. There is no `flux-indexer.exe` in 0.2 and no MSI to double-build, so
+WiX's own determinism is untested and lands with signing. The frontend bundle is
+covered by the `build` job producing it from content-hashed assets; a second
+`npm run build` inside this job would compare Vite against itself on one
+machine, which says nothing about a fresh container. `flux-testwin.exe` was
+compared and no longer is, deliberately: WS-57's harness is not bundled, so its
+bytes are not an artefact anyone receives (03 §9.2).
 
 
 ---
