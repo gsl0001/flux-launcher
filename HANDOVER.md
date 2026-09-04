@@ -76,8 +76,10 @@ rejecting source records no latency; NUL byte in fuzzy.ts; narrowing untested;
 allowlist without context; report provenance) → fixes MERGED (6b053fa, seven
 commits: `synchronous` flag, scorePool.ts split, narrowing equivalence tests,
 provenance, tracked perf-report.json; SI-85 3.37 ms over all seven sources;
-1088 vitest / 73 bench / 573 cargo); re-review running (a7cbad7). NOTE: a local
-`FLUX_BENCH=1` run rewrites the tracked report files — restore them after.
+1088 vitest / 73 bench / 573 cargo); re-review → pool half clean; report
+plumbing ruled: benches write untracked perf-report.local.json, perf:report
+reads the tracked JSON, CI promotes explicitly, build job diff-checks the two
+committed files (they were committed out of sync); + 3 minors → fixer a2a1905.
 T16 spec review → 4 code items + 8 amendments (A–H) MERGED (ebad40e via
 c5925df + 07a8ff0) → SPEC-COMPLIANT; quality review → 12 items (Critical:
 `openTerminalAt` builds a cmd line so a folder named `x&calc` runs calc;
