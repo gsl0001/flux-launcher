@@ -524,6 +524,13 @@ mod tests {
 
         let mut offences = Vec::new();
         for file in files {
+            // `src/bin/` is not shipping Rust: WS-57's `flux-testwin` is a test
+            // harness whose stdout *is* its protocol, and a `tracing` line there
+            // would go to a subscriber it never installs while the integration
+            // tests read nothing.
+            if file.components().any(|c| c.as_os_str() == "bin") {
+                continue;
+            }
             let Ok(text) = std::fs::read_to_string(&file) else {
                 continue;
             };
