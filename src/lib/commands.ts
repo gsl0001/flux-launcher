@@ -591,10 +591,22 @@ export const clipboardSetCapture = (enabled: boolean, deleteExisting?: boolean) 
 export const clipboardSetExclusions = (exclude: string[]) =>
   invoke<void>("clipboard_set_exclusions", { exclude });
 
+/**
+ * Each setting is left alone unless it is named. Passing no `maxAgeDays` means
+ * "not saying" rather than "no limit" — saving the budget alone used to wipe
+ * the age policy — so clearing it is `clearMaxAge: true`, which is the
+ * "Until I delete it" option.
+ */
 export const clipboardSetRetention = (
   budgetBytes?: number,
-  maxAgeDays?: number | null,
-) => invoke<void>("clipboard_set_retention", { budgetBytes, maxAgeDays });
+  maxAgeDays?: number,
+  clearMaxAge?: boolean,
+) =>
+  invoke<void>("clipboard_set_retention", {
+    budgetBytes,
+    maxAgeDays,
+    clearMaxAge,
+  });
 
 export const clipboardStatus = () => invoke<ClipStatus>("clipboard_status");
 

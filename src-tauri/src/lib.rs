@@ -1,8 +1,8 @@
 mod actions;
 mod apps;
+mod audio_devices;
 mod clipboard;
 mod clipboard_store;
-mod audio_devices;
 mod config;
 mod packaged;
 mod recent;
@@ -461,8 +461,18 @@ pub fn run() {
 
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running flux");
+        .build(tauri::generate_context!())
+        .expect("error while running flux")
+        // The clipboard index is written on a debounce (PA-43), so quitting
+        // inside that window used to lose it — including a delete or a pin the
+        // user had just made, which came back on the next start. `Exit` is
+        // after the last window has gone and before the process ends, which is
+        // the one place that write is guaranteed to happen.
+        .run(|_app, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                clipboard::shutdown();
+            }
+        });
 }
 
 #[cfg(test)]
