@@ -131,11 +131,18 @@ export function resolveLayout(name: string | undefined): Layout {
  * dim 0.5 over a pure white wallpaper, measured at 3.08:1 — resolved here
  * rather than by lifting `--text-tertiary`, which would have to out-shine
  * `--text-secondary` to work.
+ *
+ * `minimal` is **0.80** rather than the 0.75 it shipped with, and the matrix
+ * (`lib/a11y/contrastMatrix.ts`) is why: at 0.75 over a pure white wallpaper
+ * the same tertiary tier measures 4.33:1, the same failure one surface along.
+ * 0.80 measures 4.72:1. The floor moves rather than the tier, for ST-13's
+ * reason — a tertiary bright enough to fix this would have to out-shine
+ * secondary — and the two floors now have one derivation instead of two.
  */
 export const SURFACE_DIM_FLOOR: Record<Surface, number> = {
   glass: 0.6,
   solid: 0.5,
-  minimal: 0.75,
+  minimal: 0.8,
 };
 
 /**

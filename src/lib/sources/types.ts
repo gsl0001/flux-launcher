@@ -181,6 +181,10 @@ export interface RowMeta {
   glyph?: RowGlyph;
   /** Apps only — the value stored in `config.pins`. */
   pinPath?: string;
+  /** KB-6: what `Ctrl+C` copies, where the row's key is not it. A `setting`
+   *  row's URI and the web row's URL are the two: both are held by the source
+   *  and neither is derivable from the key (`lib/resultName.ts`). */
+  copyText?: string;
   /** The row swaps the view instead of launching, so the overlay stays. */
   keepOpen?: boolean;
   /** A status row, not an action: picking it must do nothing at all. */

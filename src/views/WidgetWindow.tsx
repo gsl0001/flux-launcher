@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { currentMonitor, getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
-import { PhysicalSize } from "@tauri-apps/api/dpi";
+import { PhysicalPosition, PhysicalSize } from "@tauri-apps/api/dpi";
 
 import {
   AudioCard,
@@ -51,6 +51,16 @@ const MARGIN = 24;
  *  screen, which is a window, not furniture. */
 const MIN_SCALE = 0.8;
 const MAX_SCALE = 1.8;
+
+/** AX-8's keyboard steps: a pixel, ten pixels with Shift, and one step of size
+ *  per Ctrl+arrow — twenty presses from the floor to the ceiling. */
+const NUDGE = 1;
+const NUDGE_FAR = 10;
+const SCALE_STEP = 0.05;
+
+/** How long the keys have to stop before the new place or size is written. The
+ *  same debounce the drag uses, for the same reason: the config is a file. */
+const SAVE_MS = 400;
 
 /** The corner marks' colour, from the theme rather than from here.
  *
@@ -319,6 +329,93 @@ export function WidgetWindow() {
     handle.addEventListener("pointercancel", stop);
   };
 
+  /**
+   * AX-8: the same two gestures, from the keyboard, while the grip has focus.
+   *
+   * A widget is placed and sized by dragging two 22px marks with a pointer, and
+   * AX-8 names "resizing and repositioning desktop widgets" as one of the five
+   * things that must work without a mouse. Arrows move it a pixel, Shift moves
+   * it ten — the step every drawing tool uses, so nothing has to be learned —
+   * and Ctrl+arrows size it, which is the corner's gesture on the same keys.
+   *
+   * The position is read back from the window rather than tracked here: Rust
+   * places a never-moved card, and a counter starting at zero would teleport it
+   * to the corner on the first key. The save is the same debounce the drag uses,
+   * so holding an arrow down writes the file once.
+   */
+  const nudgeTimer = useRef<number | undefined>(undefined);
+  /**
+   * Where the last key put it, which is not the same question as where the
+   * window manager says it is.
+   *
+   * `outerPosition` is a round trip, and a held-down arrow fires faster than one
+   * completes — five presses each read the same starting point and each set the
+   * window one pixel along, so the card moved one pixel for five presses. The
+   * running total is kept here and the window is asked only for the first move
+   * of a run.
+   */
+  const nudgedTo = useRef<{ x: number; y: number } | null>(null);
+  /** The moves in flight, as a chain — see the comment where it is extended. */
+  const nudges = useRef<Promise<void>>(Promise.resolve());
+  const onGripKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (e.key === "Enter" || e.key === " ") {
+      // The card's own click, from the one element that can hold focus. Without
+      // it the expanded state is pointer-only (AX-9).
+      e.preventDefault();
+      setExpanded((open) => !open);
+      return;
+    }
+    const axis =
+      e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0;
+    if (axis === 0) return;
+    const horizontal = e.key === "ArrowLeft" || e.key === "ArrowRight";
+    e.preventDefault();
+
+    if (e.ctrlKey) {
+      // Right and up grow it, left and down shrink it — the vertical axis is
+      // inverted against the move, where down means further down the screen.
+      const next = clampScale(scale + (horizontal ? axis : -axis) * SCALE_STEP);
+      if (next === scale) return;
+      setScale(next);
+      window.clearTimeout(nudgeTimer.current);
+      nudgeTimer.current = window.setTimeout(() => {
+        setWidgetScale(CARD, next).catch((err) =>
+          console.error("flux: widget size save failed", err),
+        );
+      }, SAVE_MS);
+      return;
+    }
+
+    const host = hostWindow();
+    if (!host) return;
+    const step = (e.shiftKey ? NUDGE_FAR : NUDGE) * axis;
+    const dx = horizontal ? step : 0;
+    const dy = horizontal ? 0 : step;
+
+    // Serialised, not fired in parallel. Five presses inside one round trip all
+    // read the same starting point and all set the window one pixel along — the
+    // card moves once for five keys. Chaining makes each press start from where
+    // the one before it landed.
+    nudges.current = nudges.current
+      .then(async () => {
+        const at = nudgedTo.current ?? (await host.outerPosition());
+        const x = at.x + dx;
+        const y = at.y + dy;
+        nudgedTo.current = { x, y };
+        await host.setPosition(new PhysicalPosition(x, y));
+        window.clearTimeout(nudgeTimer.current);
+        nudgeTimer.current = window.setTimeout(() => {
+          // The run is over: the next key asks the window where it is, so a
+          // drag or a placement in between is not overwritten by a stale total.
+          nudgedTo.current = null;
+          setWidgetPosition(CARD, x, y).catch((err) =>
+            console.error("flux: widget position save failed", err),
+          );
+        }, SAVE_MS);
+      })
+      .catch((err) => console.error("flux: widget move failed", err));
+  };
+
   return (
     // The body is a button in all but name: a click opens the card. That is why
     // the drag region is the grip in the corner rather than the whole card —
@@ -343,6 +440,9 @@ export function WidgetWindow() {
         openWidgetSettings().catch((err) => console.error("flux: settings failed", err));
       }}
       ref={card}
+      // AX-9: the body is clickable and deliberately not focusable — the grip
+      // is the card's one tab stop, and Enter on it does this.
+      data-flux-key-equivalent="Enter"
       // Every card's colours are custom properties; this is what decides which
       // set they resolve to. One attribute, and the whole layer is redressed.
       data-widget-theme={resolveWidgetTheme(config?.widget_theme)}
@@ -388,11 +488,20 @@ export function WidgetWindow() {
           "deep" on the grip rather than a bare attribute: bare means "only a
           press on this exact element", and the element under the pointer here
           is the SVG inside it. */}
-      <span
+      {/* A button rather than a span, and the card's one focusable thing: AX-8
+          asks for move and resize from the keyboard, and a gesture handle
+          nothing can focus has nowhere to put the keys. It keeps the drag
+          region — a press still starts a native window drag — and its label is
+          where the keys are written down, because a widget has no room for a
+          hint strip and no menu to hide one in. */}
+      <button
+        type="button"
         data-tauri-drag-region="deep"
         title="Drag to move"
+        aria-label={`Move the ${CARD} widget. Arrow keys move it, Shift for ten pixels, Ctrl and the arrows resize it, Enter opens it.`}
         onClick={(e) => e.stopPropagation()}
-        className="absolute top-2.5 right-2.5 flex h-[22px] w-[22px] cursor-grab items-start justify-end opacity-15 transition-opacity duration-200 group-hover:opacity-60 active:cursor-grabbing"
+        onKeyDown={onGripKeyDown}
+        className="absolute top-2.5 right-2.5 flex h-[22px] w-[22px] cursor-grab items-start justify-end opacity-15 transition-opacity duration-200 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--w-mark)] group-hover:opacity-60 active:cursor-grabbing"
         style={{ color: MARK }}
       >
         <svg aria-hidden="true" width="10" height="14" viewBox="0 0 10 14" fill="currentColor">
@@ -403,7 +512,7 @@ export function WidgetWindow() {
           <circle cx="2" cy="12" r="1.3" />
           <circle cx="8" cy="12" r="1.3" />
         </svg>
-      </span>
+      </button>
 
       <div
         data-tauri-drag-region="false"

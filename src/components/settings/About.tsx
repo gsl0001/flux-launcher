@@ -3,6 +3,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { appDataDir, join } from "@tauri-apps/api/path";
 
 import Card from "../Card";
+import KEYS from "../../lib/keys.json";
 import type { UseConfig } from "../../lib/useConfig";
 
 /** Must match `CONFIG_FILE` in `src-tauri/src/config.rs`. */
@@ -10,6 +11,105 @@ const CONFIG_FILE = "flux.config.json";
 
 interface AboutProps {
   update: UseConfig["update"];
+}
+
+/** A key chip, in the data face, drawn the way the overlay's footer draws one:
+ *  no border, because a bordered chip in a row of prose reads as a button. */
+function Chord({ label }: { label: string }) {
+  return (
+    <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs text-[var(--text-primary)]">
+      {label}
+    </kbd>
+  );
+}
+
+/**
+ * KB-12: "Keys and what they do", rendered from `lib/keys.json`.
+ *
+ * It is a group on this page rather than a rail entry of its own because ST-1
+ * is a list of ten pages and an eleventh would amend it — and a page of
+ * shortcuts is reference material for the thing About already is: what this
+ * build is and where it keeps its things.
+ *
+ * The file it renders is the same file the keyboard tests import, which is the
+ * whole point of the requirement: help that is written by hand drifts from the
+ * bindings within one release, and a test diffs the two
+ * (`SearchBar.keys.test.tsx`).
+ */
+export function KeysHelp() {
+  return (
+    <Card title="Keys and what they do">
+      <p className="mb-4 text-xs text-[var(--text-tertiary)]">
+        Every key Flux binds, by where you are when you press it.
+      </p>
+      <div className="flex flex-col gap-5">
+        {KEYS.sections.map((section) => (
+          <section key={section.id}>
+            <h3 className="flux-eyebrow-quiet mb-2">{section.title}</h3>
+            <dl className="flex flex-col gap-1.5">
+              {section.keys.map((key) => (
+                <div key={`${key.chord}-${key.effect}`} className="flex items-baseline gap-3">
+                  <dt className="w-40 shrink-0">
+                    <Chord label={key.label} />
+                  </dt>
+                  <dd className="min-w-0 text-xs text-[var(--text-secondary)]">{key.effect}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        ))}
+
+        <section>
+          <h3 className="flux-eyebrow-quiet mb-2">{KEYS.enter.title}</h3>
+          {/* A real table: this is a grid of four related facts per row, and a
+              list of definitions would lose the column headings that say which
+              modifier each cell is about. It scrolls inside itself rather than
+              pushing the pane sideways. */}
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="text-[var(--text-tertiary)]">
+                <tr>
+                  <th scope="col" className="py-1 pr-3 font-medium">
+                    Row
+                  </th>
+                  <th scope="col" className="py-1 pr-3 font-medium">
+                    Enter
+                  </th>
+                  <th scope="col" className="py-1 pr-3 font-medium">
+                    Shift+Enter
+                  </th>
+                  <th scope="col" className="py-1 font-medium">
+                    Ctrl+Enter
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="text-[var(--text-secondary)]">
+                {KEYS.enter.rows.map((row) => (
+                  <tr key={row.kind} className="border-t border-[var(--rule)]">
+                    <th scope="row" className="py-1.5 pr-3 font-normal text-[var(--text-primary)]">
+                      {row.kind}
+                    </th>
+                    <td className="py-1.5 pr-3">{row.enter}</td>
+                    <td className="py-1.5 pr-3">{row.shift}</td>
+                    <td className="py-1.5">{row.ctrl}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section>
+          <h3 className="flux-eyebrow-quiet mb-2">{KEYS.escape.title}</h3>
+          <ol className="flex list-decimal flex-col gap-1 pl-5 text-xs text-[var(--text-secondary)]">
+            {KEYS.escape.layers.map((layer) => (
+              <li key={layer}>{layer}</li>
+            ))}
+          </ol>
+        </section>
+      </div>
+    </Card>
+  );
 }
 
 export function About({ update }: AboutProps) {
@@ -71,6 +171,8 @@ export function About({ update }: AboutProps) {
           Re-run onboarding
         </button>
       </Card>
+
+      <KeysHelp />
     </div>
   );
 }

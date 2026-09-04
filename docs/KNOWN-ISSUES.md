@@ -243,11 +243,13 @@ not exist is not a failure, so on fresh CI the walk finds nothing. The opposite
 direction is a second test over a fixture, which asserts the walk can still
 find an unclaimed store.
 
-**One contrast corner is short of AA.** Glass at dim 0.5 over a pure white
-wallpaper composites the panel to rgb(64 64 67), where the tertiary text tier
-lands at 4.11:1, which is large-text AA. Dim 0.5 is the slider's minimum, so it
-is the worst case rather than a typical one. Lifting tertiary, or giving glass
-the dim floor `minimal` already has, is the fix; WCAG 2.2 AA is a 1.0 gate.
+**~~One contrast corner is short of AA.~~ Closed by ST-13's dim floors.** Glass
+now stops at dim 0.60 and `minimal` at 0.80, and at those floors over a pure
+white wallpaper the tertiary text tier measures 5.08:1 and 4.72:1 — AA with
+room. The whole matrix is enumerated from `src/theme.css` by
+`src/lib/a11y/contrastMatrix.ts` and recorded in `docs/a11y/contrast-matrix.md`;
+`src/lib/a11y/contrast.test.ts` fails the build on a cell below its bar, so this
+entry cannot come back without a test going red first.
 
 **A hung window can park a preview tile.** Captures run a few at a time and the
 capture call has no deadline, so a process that has stopped answering leaves
@@ -270,6 +272,25 @@ Store apps come from `shell:AppsFolder` and are unaffected.
 first wins, so a default another process already holds simply does not fire.
 Settings says so under the row rather than leaving the field looking healthy,
 rebinding takes effect with no restart, and the tray icon is always a way in.
+
+**KB-8's "search in a private window" is not bound.** Every other cell of the
+Enter matrix is implemented; the web row's `Shift+Enter` is not, because opening
+a private window means naming the user's browser and its own flag for one, and
+Flux has no command that can. The cell is absent rather than wired to something
+that would open an ordinary window, and `lib/keys.json` says so too — the help
+page and the bindings agree that this one does nothing (KB-12).
+
+**AX-9's 24 px target-size sweep is measured by eye, not by test.** The
+automated sweep asserts the half that a headless DOM can answer — every element
+with a click handler is focusable or names its keyboard equivalent
+(`lib/a11y/sweep.ts`) — and jsdom has no layout, so every box measures zero.
+Sizes stay a review item against the running app, alongside AX-6's high-contrast
+matrix and AX-11's 200 % text pass.
+
+**AX-10's greyscale pass is a review, and it is written down.** Colour-only
+meaning cannot be measured by a test the way contrast can. The states to check,
+the question each must answer without hue, and what this build changed for it
+are in `docs/a11y/greyscale-review.md`.
 
 ## Open questions for the product owner (Horizon 2 and 3)
 

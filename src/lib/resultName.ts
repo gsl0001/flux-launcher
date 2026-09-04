@@ -1,5 +1,5 @@
 import type { Result } from "./buildResults";
-import type { ResultKind } from "./kinds";
+import { KEY_PREFIX, type ResultKind } from "./kinds";
 
 /**
  * AX-7: the accessible name of one result row.
@@ -52,6 +52,37 @@ export function accessibleName(row: Result, previewable = false): string {
   if (previewable) parts.push("previewable");
 
   return parts.join(", ");
+}
+
+/**
+ * KB-6's "the row's canonical text": what `Ctrl+C` puts on the clipboard.
+ *
+ * The definition, per kind, and it is a definition rather than a preference —
+ * a user who copies a row means the durable string that identifies the thing,
+ * not the label the launcher happens to draw:
+ *
+ *   - `file` — its path, which is what SI-12 says and what a path is for.
+ *   - `app` — the path Flux launches, which is the `app:` key.
+ *   - `setting` — its `ms-settings:` URI or `.cpl` command line (SI-11). The
+ *     source supplies it as `copyText`, because the key holds a catalogue id
+ *     and an id is not something to paste anywhere.
+ *   - `tool`, the web fallback — the search URL, likewise from the source.
+ *   - `window` — its title. A handle recycles within minutes (SI-7) and is
+ *     meaningless outside this session, so the title is the only durable thing
+ *     a window row has.
+ *   - everything else — the row's name, which is the whole of what it is.
+ *
+ * `null` for a row with nothing worth copying, which is how the key falls back
+ * to the search field's own copy rather than putting a label on the clipboard.
+ */
+export function canonicalText(row: Result): string | null {
+  if (row.copyText) return row.copyText;
+  for (const kind of ["file", "app"] as const) {
+    if (row.kind === kind && row.key.startsWith(KEY_PREFIX[kind])) {
+      return row.key.slice(KEY_PREFIX[kind].length) || null;
+    }
+  }
+  return row.name || null;
 }
 
 export default accessibleName;

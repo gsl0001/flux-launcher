@@ -51,7 +51,7 @@ const OPACITY = { max: 1, step: 0.05 };
  */
 const DIM_NOTE: Record<string, string> = {
   glass: " Glass is thin enough that the dim carries the text, so it stops at 60%.",
-  minimal: " Minimal panels are thin enough that the dim carries the text, so it stops at 75%.",
+  minimal: " Minimal panels are thin enough that the dim carries the text, so it stops at 80%.",
   solid: "",
 };
 

@@ -741,6 +741,19 @@ earlier draft of this section bound `Shift+Enter` to it.
 temp filesystem; every cell tested, and a test asserts no binding invokes a
 close-window verb.
 
+*Implemented 2026-09-04, T16, with one cell open.* The three Explorer verbs —
+reveal, "open with…", a terminal in a folder — are `run_program` with an
+argument (`src/lib/sources/shell.ts`), which is what Explorer's own context menu
+runs, rather than a Rust command each. **`tool`, the web-search fallback,
+`Shift+Enter` — "search in a private window" — is not bound**: opening one means
+naming the user's browser *and* its own flag for a private window, and no
+command in this build can. The cell is absent rather than wired to something
+that opens an ordinary window, and the in-app help says so too (KB-12), so the
+page and the product still agree. `Ctrl+Enter` on that row copies the URL.
+The app row's `Shift+Enter` is "launch a new instance" for both its states; the
+"launch elevated" half of the not-running row needs a Rust verb and is not in
+this build either.
+
 **KB-9. The space bar rule.** Space is ambiguous — it is both a word separator
 and Quick Look. The resolution: **Space previews only when it cannot be part of
 the query.** Concretely, Space previews when the caret is at the end of the
@@ -785,6 +798,15 @@ first:
 *Acceptance:* a test drives all six layers in one session, asserting exactly one
 layer is removed per press and that the overlay survives the first five.
 
+*Implemented 2026-09-04, T16, and it found one.* `src/views/Overlay.escape.test.tsx`
+is that session. Layer 4 leaked: with clipboard capture off, entering the mode
+draws OB-7's consent question, whose "Turn on" button takes focus — so Esc there
+never reached the field's handler, walked past every layer, and hit App's window
+listener. The overlay closed instead of the mode. Peeling the mode is now a
+function with two callers, the field's handler and the panel's, which is the
+shape this defect keeps taking: one layer, one behaviour, however many places
+can hold focus while it is up.
+
 **KB-11.** No key in any state is bound to an irreversible destructive action
 without a confirm step, and no confirm step defaults its focus to the
 destructive button. There is exactly one carve-out: `Delete` on a single
@@ -802,6 +824,17 @@ none of them is discoverable only by reading this document.
 *Acceptance:* a test extracts the key list from the help component and diffs it
 against a fixture generated from this table; a key added to one and not the
 other fails the build.
+
+*Implemented 2026-09-04, T16, with the two halves the other way round.* There is
+one list — `src/lib/keys.json` — and the help page *renders* it rather than
+being extracted from. A help component that holds its own copy of the keys is a
+second source of truth by construction, and the acceptance's diff would then be
+between two copies either of which could be the stale one. The test
+(`SearchBar.keys.test.tsx`) diffs the fixture against the chords the handler
+registers (`SEARCH_BAR_CHORDS`, `CLIP_MODE_CHORDS`, exported beside
+`onKeyDown`), which is the comparison that catches a binding nobody documented.
+**The page is a group on Settings → About**, not an eleventh rail entry: ST-1 is
+a list of ten and adding to it would amend that requirement to save a click.
 
 ### 3.3 Screen-reader behaviour per key
 
@@ -1049,6 +1082,18 @@ tertiary on glass at dim 0.5 over a pure white wallpaper records ≥ 4.5:1 at th
 new floor, and a config containing `"opacity": 0.4` with `"surface": "glass"`
 renders at 0.60 without rewriting the file.
 
+*Amended 2026-09-04, T16.* **`minimal` takes a floor of 0.80**, where this row
+left it "at its current minimum". Enumerating the full matrix (AX-4's
+acceptance, now `src/lib/a11y/contrastMatrix.ts`) found the same failure one
+surface along: tertiary text on `minimal` at its shipped 0.75 floor over a pure
+white wallpaper measures **4.33:1**. It is the identical shape of defect and it
+takes the identical fix, for this row's own stated reason — a tertiary tier
+bright enough to clear it would have to out-shine secondary. At 0.80 it measures
+4.72:1. The glass corner this row was written for measures 5.08:1 at 0.60, not
+the 3.08:1 quoted above: the panel fill became near-opaque after that
+measurement was taken, which fixed most of the gap on its own, and the floor
+closes the rest. Every figure is in `docs/a11y/contrast-matrix.md`.
+
 **ST-14.** Appearance gains one control: **High contrast** (auto / always on),
 default auto, which follows the OS high-contrast setting (AX-6).
 *Acceptance:* toggling Windows high contrast repaints Flux within one showing.
@@ -1286,6 +1331,13 @@ on a hidden window.
 the show event; manual matrix item M-3 verifies the previous window regains
 focus on hide, including after an action that failed.
 
+*Implemented 2026-09-04, T16, and it was not true before.* Nothing moved focus
+on a showing at all — the field was focused only by the paths that *change* it
+(add-mode, the clipboard tiles, closing the actions menu), so a plain
+`Ctrl+Space` left focus wherever React had put it and the first character of a
+query went nowhere. It is a layout effect keyed on the showing, not on mount:
+the window is hidden and shown rather than created and destroyed.
+
 **AX-2. Focus containment.** While the overlay is up, Tab cycles within it and
 never reaches the desktop behind. The cycle order is: search input → selection
 chip (if present) → dropdown-bypass → pinned strip → the rest in visual order →
@@ -1299,6 +1351,13 @@ the existing assertive `role="alert"` strip for failures. Result counts are
 announced debounced at 250 ms so that fast typing does not produce a stream.
 *Acceptance:* typing `chrome` at 60 wpm produces at most two count
 announcements; the final one is correct.
+
+*Implemented 2026-09-04, T16, with one rule this row does not state.* **An
+outcome cancels a pending count.** A count scheduled a moment before the user
+pressed Enter or `Ctrl+C` lands 250 ms later, on top of "Copied." or "Switched
+to Notepad." — so the region's last word is a number about a list the user has
+already left. The debounce timer is cleared by every other announcement, which
+makes the outcome the thing that is heard.
 
 **AX-4. Contrast, all combinations.** Every text tier clears 4.5:1 (and every
 non-text UI indicator 3:1) across the full matrix of 3 surfaces × the dim range
@@ -1379,12 +1438,30 @@ enlarged or given an enlarged hit area.
 *Acceptance:* an automated sweep of the rendered DOM measuring every element
 with a click handler; zero below 24 px in either axis.
 
+*Implemented 2026-09-04, T16, in halves.* The sweep is
+`src/lib/a11y/sweep.ts`, and it finds the click handlers the only way that
+catches the shape this requirement is about — off React's props on the rendered
+node, so a `<div onClick>` is found rather than only the elements that were
+already controls. It asserts the *reachability* half: every one of them takes
+focus or names the key that does its job (`data-flux-key-equivalent`, which the
+result rows carry because focus never leaves the search field). **The 24 px
+measurement is not automated**: the suite runs in jsdom, which has no layout, so
+every box measures zero and a green sweep would mean nothing. Sizes stay a
+review item against the running app, recorded in `docs/KNOWN-ISSUES.md`.
+
 **AX-10. No colour-only meaning.** The selected row is marked by the reticle
 (structure) and a background wash, not by hue; telemetry states carry a label as
 well as a colour; a stale or refused row carries the word as well as the dimming
 (SI-75, WS-52).
 *Acceptance:* a greyscale render of each wireframe state remains unambiguous —
 manual review item, recorded with the screenshots.
+
+*Recorded 2026-09-04, T16, in `docs/a11y/greyscale-review.md`* — the states, the
+question each must answer with the hue taken out, and what answers it. One state
+failed: a stale row was dimming and nothing else, which is the colour-only case
+this requirement exists for and the first thing a greyscale render flattens. It
+carries the word `Gone` now, beside the dimming and beside `accessibleName`'s
+`, stale`.
 
 **AX-11.** Text scales to 200 % without loss of content or function; the overlay
 scrolls rather than clipping (the `short` viewport variant already does this).

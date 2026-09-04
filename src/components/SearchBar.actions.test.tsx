@@ -125,7 +125,7 @@ describe("KB-6, the actions menu", () => {
     const menu = await screen.findByRole("menu", { name: /^Actions/ });
     expect(menu).toBeTruthy();
     // The primary verb is always there, named as a verb.
-    expect(screen.getByRole("menuitem", { name: /Launch/ })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "Launch" })).toBeTruthy();
   });
 
   /** The chord is shown beside the verb, so opening the menu once teaches the

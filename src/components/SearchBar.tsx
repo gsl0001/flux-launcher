@@ -43,7 +43,7 @@ import { useRowCapture, type CaptureTarget } from "../lib/useRowCapture";
 import hide, { hideAndSettle } from "../lib/hide";
 import { previewTargetFor, spacePreviews, type PreviewTarget } from "../lib/preview";
 import RowActions, { actionsFor, type RowAction } from "./RowActions";
-import { accessibleName } from "../lib/resultName";
+import { accessibleName, canonicalText } from "../lib/resultName";
 import { FillPrompt, useFillPrompt } from "./FillPrompt";
 import { useMotion } from "../lib/MotionProvider";
 import { useNotify } from "../lib/notify";
@@ -139,6 +139,56 @@ const ROW_INSET = 2;
 /** How long the selection must sit still before the open preview follows it
  *  (QL-3, and QL-12's 150 ms budget for a move with the preview open). */
 const FOLLOW_MS = 60;
+
+/** AX-3: how long typing has to stop before the result count is announced.
+ *  A count per keystroke is a stream nobody can listen to. */
+export const COUNT_MS = 250;
+
+/**
+ * KB-12: the chords `onKeyDown` below registers, as data rather than as prose.
+ *
+ * `lib/keys.json` is what the in-app help page renders, and
+ * `SearchBar.keys.test.tsx` diffs these two lists against each other — so a key
+ * bound here and left out of the help, or promised by the help and never bound,
+ * fails the build. The lists are the *registration*: what each chord does is
+ * asserted by the behavioural tests beside that one, not by a string.
+ *
+ * `Space` is here on KB-9's terms — it is bound conditionally and types a space
+ * the rest of the time — and the browser's own editing keys are not, because
+ * this component binds nothing for them.
+ */
+export const SEARCH_BAR_CHORDS = [
+  "ArrowDown",
+  "ArrowUp",
+  "PageDown",
+  "PageUp",
+  "Home",
+  "End",
+  "ArrowRight",
+  "ArrowLeft",
+  "Enter",
+  "Shift+Enter",
+  "Ctrl+Enter",
+  "Ctrl+C",
+  "Ctrl+,",
+  "Space",
+  "Tab",
+  "Escape",
+  "Ctrl+ArrowUp",
+  "Ctrl+ArrowDown",
+  "Ctrl+Home",
+  "Ctrl+End",
+] as const;
+
+/** CL-17's table, which is a different state and therefore a different list:
+ *  three of these keys mean something else outside clipboard mode. */
+export const CLIP_MODE_CHORDS = [
+  "Ctrl+P",
+  "Delete",
+  "Ctrl+Shift+Delete",
+  "Backspace",
+  "Escape",
+] as const;
 
 /** Bumped per announcement, so deleting two rows in a row is announced twice.
  *  Identical text left in place is not a DOM change, and a live region that
@@ -470,6 +520,12 @@ export function SearchBar({
   // could fire, so the list never froze. See `useRankerWindows`.
   const rankedWindows = useRankerWindows(windows);
 
+  /** The live window list, for the one reader that must not be in a dependency
+   *  list: `clipEffects` is memoised, and this prop is a fresh array ten times a
+   *  second while a window is being dragged (see `useRankerWindows`). */
+  const windowsRef = useRef<WindowInfo[]>(windows ?? []);
+  windowsRef.current = windows ?? [];
+
   /**
    * KB-6's actions menu, or null. Keyed on the row it was opened for so a list
    * that re-ranks under it closes rather than pointing at whatever now sits at
@@ -601,10 +657,16 @@ export function SearchBar({
    * because a region inserted with its content is not announced at all.
    */
   const [announcement, setAnnouncement] = useState({ id: 0, text: "" });
-  const announce = useCallback(
-    (text: string) => setAnnouncement({ id: ++nextAnnouncementId, text }),
-    [],
-  );
+  /** AX-3's pending count, held so an outcome can outrank it — see below. */
+  const countTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const announce = useCallback((text: string) => {
+    // "Copied." and "Switched to Notepad." are answers to something the user
+    // just did; a result count is background. A count scheduled a moment before
+    // the action would otherwise land on top of the outcome 250 ms later and
+    // the user would hear the wrong one, so the outcome cancels it.
+    clearTimeout(countTimer.current);
+    setAnnouncement({ id: ++nextAnnouncementId, text });
+  }, []);
   useEffect(() => {
     if (!clipMode) return;
     let live = true;
@@ -661,12 +723,19 @@ export function SearchBar({
         // Step 1–2. Throwing here reaches `pick`, which keeps the overlay up
         // and names the failure.
         await clipboardWrite(row.id, plain);
+        // KB-15's `"Pasted into Notepad."`, said before the overlay goes for
+        // the same reason WS-50's is: a live region in a hidden window is not
+        // read. The app's name comes from the window list this component was
+        // already handed — `priorWindow` answers with a handle, and a handle is
+        // not something to read out.
+        const into = windowsRef.current.find((w) => w.hwnd === target);
         // Step 3's first half: WS-7's one documented exception (FR-2). The
         // overlay has to be gone before the paste target comes forward, or the
         // synthetic Ctrl+V lands in the overlay.
         await hideAndSettle();
         try {
           await pasteIntoPrior(target ?? 0);
+          announce(into?.exe_name ? `Pasted into ${into.exe_name}.` : "Pasted.");
         } catch (e) {
           // FR-4: there is no strip left to write to. Rust raised the tray
           // tooltip at the moment of the failure and queued the same sentence
@@ -865,6 +934,28 @@ export function SearchBar({
   const results = list.rows;
   const active = Math.max(0, selectedIndex(list));
 
+  /**
+   * AX-3: how many results there are, politely, 250 ms after typing stops.
+   *
+   * Debounced rather than announced per keystroke: at 60 wpm a per-keystroke
+   * count is five sentences a second, which a screen reader either queues or
+   * cuts off — and either way the user never hears the number that is true. The
+   * timer restarts when a slow source appends (SI-73), so what is announced is
+   * the settled count rather than the first partial one.
+   *
+   * Silent while a mode owns the region (KB-14) and silent on an empty query,
+   * where there is no search and so no count.
+   */
+  useEffect(() => {
+    if (clipMode || !query) return;
+    countTimer.current = setTimeout(
+      () => announce(`${results.length} result${results.length === 1 ? "" : "s"}`),
+      COUNT_MS,
+    );
+    const timer = countTimer.current;
+    return () => clearTimeout(timer);
+  }, [announce, clipMode, query, results.length]);
+
   // QL-2: while the preview is open the arrows keep moving the selection and
   // the preview follows it — the behaviour the Windows preview pane gets wrong.
   //
@@ -955,6 +1046,19 @@ export function SearchBar({
       );
       return;
     }
+    // WS-50: a switch that worked says which window it landed on, and says so
+    // *before* the overlay goes — the region has to be in the DOM for the
+    // sentence to be read. The two wordings are the two outcomes a user can
+    // feel: a window that was already on screen came forward, and one that was
+    // minimized had to be restored first. Both facts are on the row, which is
+    // why this reads the row rather than the switch chain's return value.
+    if (result.window) {
+      announce(
+        result.window.minimized
+          ? `Restored and switched to ${result.name}.`
+          : `Switched to ${result.name}.`,
+      );
+    }
     // Deliberately not awaited: a ranking hint is never worth delaying — or
     // failing — a launch that already succeeded.
     //
@@ -1010,6 +1114,24 @@ export function SearchBar({
     announce(`Clipboard history. ${items} item${items === 1 ? "" : "s"}.`);
   }, [announce, clipMode, clipStatus?.items]);
 
+  /**
+   * KB-6's copy, and KB-15's announcement of it.
+   *
+   * The overlay stays up — copying is not launching — so the outcome has
+   * somewhere to be said, and "Copied." is said once through the polite region
+   * rather than through the failure strip, which is assertive and is for
+   * failures. A clipboard that refuses is one.
+   */
+  const copyText = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      announce("Copied.");
+    } catch (e) {
+      console.error("flux: could not copy the row's text", e);
+      notify("That could not be copied.");
+    }
+  };
+
   /** `clip:<id>` back to the id the store knows the item by. */
   const clipIdOf = (row: Result) => row.key.slice(KEY_PREFIX.clip.length);
 
@@ -1036,6 +1158,21 @@ export function SearchBar({
     } catch (e) {
       notify(e instanceof Error && e.message ? e.message : "That item could not be pinned.");
     }
+  };
+
+  /**
+   * KB-10's layer 4, as a function rather than a line inside one key handler.
+   *
+   * The mode has two states that hold focus somewhere other than the field —
+   * OB-7's consent question, whose "Turn on" button takes focus on open, and
+   * the empty state beside it — and Esc pressed there used to walk past every
+   * layer to App's window listener and hide the overlay. Two callers, one
+   * behaviour, and the field gets the caret back because that is where the mode
+   * left it.
+   */
+  const leaveClipMode = () => {
+    onQueryChange(clipQuery ?? "");
+    inputRef.current?.focus();
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
@@ -1074,9 +1211,30 @@ export function SearchBar({
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
-        onQueryChange(clipQuery ?? "");
+        leaveClipMode();
         return;
       }
+    }
+    // KB-5: Settings, in this window, from any state of the field. Ahead of
+    // everything below because a comma is a printable character and every
+    // branch after this one would let it through to the query.
+    if (e.key === "," && e.ctrlKey && !e.shiftKey && !e.altKey) {
+      e.preventDefault();
+      onOpenSettings();
+      return;
+    }
+    // KB-6: the highlighted row's canonical text, and KB-15's one word to say
+    // it happened. Bare `Ctrl+C` — with a selection in the query the field's
+    // own copy is what the user is asking for, so this stands aside for it.
+    if ((e.key === "c" || e.key === "C") && e.ctrlKey && !e.shiftKey && !e.altKey) {
+      const input = e.currentTarget;
+      if (input.selectionStart !== input.selectionEnd) return;
+      const row = selectedRow(list);
+      const text = row && !row.hint ? canonicalText(row) : null;
+      if (!text) return;
+      e.preventDefault();
+      void copyText(text);
+      return;
     }
     // PA-27's timer start, first statement. It arms only for keys that can
     // change the value, so ↑/↓/Tab/Esc leave no pending sample for the next
@@ -1449,6 +1607,10 @@ export function SearchBar({
                 <button
                   type="button"
                   tabIndex={-1}
+                  // AX-9: out of the tab order by design — focus never leaves
+                  // the search field — so the sweep is told which key does this
+                  // instead of Tab. Enter, on the highlighted row.
+                  data-flux-key-equivalent="Enter"
                   // Both lines truncate, and for two files deep in the same tree
                   // the truncated part is the only part that tells them apart.
                   title={result.title ?? result.name}
@@ -1523,6 +1685,20 @@ export function SearchBar({
                       className="h-9 w-16 shrink-0 rounded border border-white/10 bg-black/40 object-contain"
                     />
                   )}
+                  {/* AX-10: dimming is a colour-only distinction, and this row
+                      has to survive a greyscale render and a user who cannot
+                      see the difference between 100% and 50% of the same grey.
+                      The word is what carries it. `aria-hidden` because
+                      `accessibleName` already ends the row with ", stale". */}
+                  {result.stale && (
+                    <span
+                      aria-hidden
+                      style={{ fontSize: "var(--text-badge)" }}
+                      className="shrink-0 rounded border border-white/20 px-1.5 py-0.5 text-[var(--text-secondary)]"
+                    >
+                      Gone
+                    </span>
+                  )}
                   {result.clip && <ClipBadges clip={result.clip} />}
                   {result.window?.groupSize !== undefined && (
                     <span
@@ -1555,6 +1731,10 @@ export function SearchBar({
                     tabIndex={-1}
                     aria-label={`Preview ${result.name}`}
                     data-flux-preview-affordance=""
+                    // AX-9: Space is this button's keyboard equivalent, under
+                    // KB-9's condition — which is the same condition that shows
+                    // the `␣ preview` hint in the field.
+                    data-flux-key-equivalent="Space"
                     onMouseDown={(e) => e.preventDefault()}
                     // QL-1: the click moves the selection onto this row before
                     // it opens the panel. Pointing the panel here while the
@@ -1634,6 +1814,15 @@ export function SearchBar({
       {clipMode && !open && (
         <div
           data-flux-clipboard-empty=""
+          // KB-10 layer 4 again, for the presses that land in here: the consent
+          // question takes focus when it opens, so Esc on it never reaches the
+          // field's handler and would otherwise hide the whole overlay.
+          onKeyDown={(e) => {
+            if (e.key !== "Escape") return;
+            e.preventDefault();
+            e.stopPropagation();
+            leaveClipMode();
+          }}
           className="absolute left-4 right-4 top-full z-20 mt-1 overflow-hidden rounded-xl border border-white/10 bg-[var(--popover)] px-4 py-3 shadow-2xl"
         >
           {captureOn === null ? (
