@@ -17,18 +17,8 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
   Look (f2c9e04 + 8c911b9; Pane/ClipPane `usePaneScroll` dedup landed after).
 - T6: DONE — spec-compliant and quality APPROVED (3a01bc6 + 27fffc3 non-blocking
   `SHOWING` flag + b5a9ef5 `begin_showing` seam tests).
-- T11 product surface: spec fixes merged (9c4019f); re-review rulings in spec
-  (6cbbc01); six code items merged (193d301: previewed bytes written, inventory
-  rows + real walk, KB-1 `Ctrl+Alt+Shift+[`/`]` halves fallback, AX-7 order,
-  OB-8 in the sheet layout). Spec re-check SPEC-COMPLIANT (rulings ea652aa).
-  Quality review → 12 items (clipboard_max_items never read; What's New
-  overwrites pins; wipe leaves stale config in memory; hotkey lock-order
-  inversion; ConfirmDialog focus return; KB-6 aria-activedescendant; dialog
-  owner/cancel; wipe report; capture counter; empty number field; high-contrast
-  flash; failure-path tests); fixes MERGED (b0a825f via 4f99d96; 902 vitest /
-  493 cargo). Re-review → 11/12 confirmed + 1 regression (App.tsx reset the
-  pre-painted high-contrast attribute while config loads) fixed 22a9f93;
-  final confirmation running (a575ae5). Worktree removed.
+- T11: DONE — spec-compliant (6cbbc01/ea652aa rulings) and quality APPROVED
+  (4f99d96 twelve fixes + 22a9f93). ALL TWELVE TASKS T1–T11 CLOSED.
 
 ## In progress
 Tree green at 22a9f93: 903 vitest / 493 cargo, clippy + fmt clean. T12 prep
@@ -42,10 +32,9 @@ install; ring lap check; FALLBACK_POLL_MS 4; dead prober strikes; tooltip clear
 running (README, KNOWN-ISSUES, CHANGELOG 0.2.0, MSI-only, 0.2.0 bump).
 
 ## Next steps
-1. T11 final confirmation → DONE.
-2. Merge T12-prep fixes → re-review (reviewer a666025).
-3. Merge T12 docs/PA-12/version → review → final whole-implementation review.
-4. Delete HANDOVER.md in the final commit.
+1. Merge T12-prep fixes → re-review (reviewer a666025).
+2. Merge T12 docs/PA-12/version → review → final whole-implementation review.
+3. Delete HANDOVER.md in the final commit.
 
 ## Verify
 `npm ci && npm run build && npx tsc --noEmit && npx vitest run --no-file-parallelism`
