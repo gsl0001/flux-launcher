@@ -499,6 +499,15 @@ export const runProgram = (path: string, args: string[]) =>
 
 export const openPath = (path: string) => invoke<void>("open_path", { path });
 
+/** KB-8's three Explorer verbs. Each is a command rather than a program name
+ *  and an argument list, because two of the three used to spell a path into a
+ *  command line that `cmd` or `rundll32` split again — see `shellverbs.rs`. */
+export const openTerminalAt = (dir: string) => invoke<void>("open_terminal_at", { dir });
+
+export const openWithDialog = (path: string) => invoke<void>("open_with_dialog", { path });
+
+export const revealInExplorer = (path: string) => invoke<void>("reveal_in_explorer", { path });
+
 export const getRecentFiles = (generation?: number) =>
   searchInvoke<RecentFile[]>("get_recent_files", generation);
 
