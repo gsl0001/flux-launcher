@@ -1,7 +1,6 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import { clearPriorWindow } from "./commands";
-import { clearPreviewGrants } from "./preview";
 
 /**
  * The name Rust emits on every show it performs (see `lib.rs`), reused here as a
@@ -57,12 +56,6 @@ const announce = (visible: boolean) => {
  */
 export const hide = () => {
   announce(false);
-  // PA-55: the asset protocol was opened for each previewed file, and a hidden
-  // overlay is the moment none of those can still be on screen — so the
-  // backend's dedup ledger is emptied here. It is a ledger clear, not a
-  // revocation: the grants are not withdrawable, and the next preview of the
-  // same file must still serve it.
-  void clearPreviewGrants();
   // FR-1: the recorded paste target belongs to one showing, and this is where
   // every showing ends. Leaving it behind would let a later path that reads it
   // without a showing of its own type into whatever window the user was in the

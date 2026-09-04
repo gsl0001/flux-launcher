@@ -4,16 +4,25 @@
 // for all of them: the panel never takes focus (QL-14) and it never renders a
 // blank pane (PS-16).
 
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import axe from "axe-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import QuickLook from "./QuickLook";
 import { MotionProvider } from "../lib/MotionProvider";
-import type { Preview, PreviewBody, PreviewTarget } from "../lib/preview";
+import { HIGHLIGHT_CAP, type Preview, type PreviewBody, type PreviewTarget } from "../lib/preview";
 import type { ClipContent } from "../lib/commands";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: async () => null }));
+
+/** The shell-launch path, which is the one thing a preview must not be able to
+ *  aim (QL-15). Spied on rather than stubbed out, so a test can say exactly
+ *  what reached it. */
+const openPath = vi.hoisted(() => vi.fn(async (_path: string) => {}));
+vi.mock("../lib/commands", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/commands")>()),
+  openPath,
+}));
 
 const meta = (over: Partial<Preview["meta"]> = {}): Preview["meta"] => ({
   path: "C:\\Users\\me\\notes.txt",
@@ -515,6 +524,106 @@ describe("the renderers the spec review added", () => {
     await screen.findByText("C:\\a\\two.txt");
     expect(seen).toHaveLength(2);
     expect(seen[1]).toBeGreaterThan(seen[0]);
+  });
+});
+
+/**
+ * The three rules the spec review's second pass added: what a link may reach,
+ * what a slice may cost to paint, and what a picture does when it will not
+ * decode.
+ */
+describe("what a preview is allowed to do", () => {
+  afterEach(() => openPath.mockClear());
+
+  /** QL-7 / QL-15: the opener runs its argument through the shell, so a link
+   *  out of a previewed document reaches it only if it is one of the three
+   *  schemes a document legitimately links out with. */
+  it("opens only http, https and mailto links", async () => {
+    show(
+      {
+        type: "markdown",
+        body: [
+          "[docs](https://example.com/docs)",
+          "[write](mailto:me@example.com)",
+          "[calc](C:/Windows/System32/calc.exe)",
+          "[payload](//10.0.0.5/share/payload.exe)",
+        ].join("\n\n"),
+        tail: null,
+        truncated_head: false,
+        truncated_tail: false,
+        omitted_bytes: 0,
+        total_bytes: 200,
+      },
+      { name: "readme.md", extension: "md" },
+    );
+    // The rendered branch, which is where an anchor exists at all.
+    await waitFor(() => expect(panel().querySelectorAll("a")).toHaveLength(4));
+    for (const anchor of panel().querySelectorAll("a")) fireEvent.click(anchor);
+
+    expect(openPath.mock.calls.map(([href]) => href)).toEqual([
+      "https://example.com/docs",
+      "mailto:me@example.com",
+    ]);
+  });
+
+  /** QL-11's head is a MiB, and highlighting it is one synchronous pass on the
+   *  thread the arrow keys are on. Past the cap the slice is plain text. */
+  it("stops highlighting past the cap", async () => {
+    const code = (body: string): PreviewBody => ({
+      type: "text",
+      body,
+      tail: null,
+      truncated_head: false,
+      truncated_tail: false,
+      omitted_bytes: 0,
+      total_bytes: body.length,
+      language_hint: "javascript",
+    });
+
+    const small = show(code("const a = 1;"), { name: "a.js", extension: "js" });
+    await waitFor(() => expect(panel().querySelector("pre.hljs")).toBeTruthy());
+    small.unmount();
+
+    show(code(`const a = 1;\n${"x".repeat(HIGHLIGHT_CAP)}`), { name: "big.js", extension: "js" });
+    await screen.findByText(/const a = 1;/);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(panel().querySelector("pre.hljs")).toBeNull();
+  });
+
+  /** The same cap over the Markdown parse, which is the same one pass. */
+  it("shows a markdown document past the cap as its source", async () => {
+    const doc = (body: string): PreviewBody => ({
+      type: "markdown",
+      body,
+      tail: null,
+      truncated_head: false,
+      truncated_tail: false,
+      omitted_bytes: 0,
+      total_bytes: body.length,
+    });
+
+    const small = show(doc("# Title"), { name: "a.md", extension: "md" });
+    await waitFor(() => expect(panel().querySelector(".flux-markdown")).toBeTruthy());
+    small.unmount();
+
+    show(doc(`# Title\n${"x".repeat(HIGHLIGHT_CAP)}`), { name: "big.md", extension: "md" });
+    // The source, `#` and all, rather than a heading.
+    await screen.findByText(/# Title/);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(panel().querySelector(".flux-markdown")).toBeNull();
+  });
+
+  /** PS-16: a picture the decoder rejects is a named refusal and the card,
+   *  never the browser's broken-image glyph. */
+  it("falls back to the card when an image will not decode", async () => {
+    show({ type: "image", url: "http://asset.localhost/a.png" }, { name: "a.png", extension: "png" });
+    fireEvent.error(await screen.findByAltText("a.png"));
+    expect(await screen.findByText(/could not decode this image/i)).toBeTruthy();
+    expect(panel().querySelector("[data-flux-quicklook-meta]")).toBeTruthy();
   });
 });
 

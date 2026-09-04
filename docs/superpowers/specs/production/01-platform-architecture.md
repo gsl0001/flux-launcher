@@ -1495,7 +1495,9 @@ rather than absorbing one. So:
 
 * **`forbid_file` is not called — not on eviction, not on hide.** Grants are
   allow-only.
-* **`revoke_all` becomes a ledger clear, and is named for what it does.** The
+* **`revoke_all` goes and nothing replaces it: the ledger is never cleared, on
+  hide or otherwise — it is per-process and bounded by the number of distinct
+  paths the session previewed.** The
   ledger's job is deduplication: without it every re-preview pushes another
   pattern onto Tauri's allowed list, which grows unboundedly and is walked on
   every `is_allowed`. The 64-entry cap goes with the revocation it existed for —

@@ -97,6 +97,16 @@ export const CURATED = [
 export const allRegistered = () => CURATED.every((name) => !!hljs.getLanguage(name));
 
 /**
+ * The most auto-detection is ever given.
+ *
+ * `highlightAuto` runs every registered grammar over the text and keeps the
+ * best score, so it costs 23 passes rather than one — affordable over the first
+ * few kilobytes, which is all it needs to tell Python from PowerShell, and not
+ * over a slice that has no hint because nobody named the file.
+ */
+export const AUTO_CAP = 8 * 1024;
+
+/**
  * Highlighted HTML for one slice of a file.
  *
  * The hint comes off the extension on the Rust side; auto-detection is the
@@ -104,12 +114,16 @@ export const allRegistered = () => CURATED.every((name) => !!hljs.getLanguage(na
  * grammar the chunk does not have. `ignoreIllegals` because a *slice* of a file
  * is routinely not a parseable whole (QL-11's head and tail both are), and the
  * alternative is throwing away the highlight of a 1 MiB head over one brace.
+ *
+ * Past `AUTO_CAP` an unhinted slice is escaped rather than detected, which
+ * renders as the plain text it already would have been.
  */
 export function highlight(code: string, language: string | null): string {
   try {
-    return language && hljs.getLanguage(language)
-      ? hljs.highlight(code, { language, ignoreIllegals: true }).value
-      : hljs.highlightAuto(code).value;
+    if (language && hljs.getLanguage(language)) {
+      return hljs.highlight(code, { language, ignoreIllegals: true }).value;
+    }
+    return code.length > AUTO_CAP ? escapeHtml(code) : hljs.highlightAuto(code).value;
   } catch {
     return escapeHtml(code);
   }

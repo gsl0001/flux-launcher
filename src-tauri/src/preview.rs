@@ -42,7 +42,10 @@
 //! which made every file previewed once un-previewable after the next hide. So
 //! nothing here forbids, and the ledger below is a deduplicator, not a security
 //! control: without it every re-preview would push another pattern onto Tauri's
-//! allowed list, which is walked on every `is_allowed`.
+//! allowed list, which is walked on every `is_allowed`. Nor is the ledger ever
+//! emptied — it is per-process and bounded by the number of distinct paths the
+//! session previewed, and emptying it would only re-`allow_file` paths that are
+//! already allowed.
 //!
 //! The residual is stated rather than hidden: a path granted for a preview stays
 //! servable over `http://asset.localhost` until Flux exits. Grant *lifetime* was
@@ -429,19 +432,50 @@ pub fn classify(ext: &str, header: &[u8], is_dir: bool) -> Class {
     }
 }
 
-/// Decodes a slice as UTF-8 or, with a BOM, as UTF-16 (QL-4).
+/// How a file's bytes are to be read, decided once from its first three bytes.
+///
+/// It has to be decided once and applied to every slice: only the head carries
+/// the BOM, so a tail read from the end of a UTF-16 file has nothing in it that
+/// says what it is, and decoding that slice as UTF-8 turns it into NUL-strewn
+/// mojibake (QL-11's tail on a UTF-16 log).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Encoding {
+    Utf8,
+    Utf16Le,
+    Utf16Be,
+}
+
+/// The encoding a file's head names, or UTF-8 when it names none.
+pub fn encoding_of(head: &[u8]) -> Encoding {
+    if head.starts_with(&[0xFF, 0xFE]) {
+        Encoding::Utf16Le
+    } else if head.starts_with(&[0xFE, 0xFF]) {
+        Encoding::Utf16Be
+    } else {
+        Encoding::Utf8
+    }
+}
+
+/// Decodes one slice in a known encoding, dropping a BOM if the slice opens
+/// with one.
 ///
 /// Lossy on purpose: a preview of a file with one bad byte is a preview with
 /// one replacement character in it, not a refusal.
-pub fn decode(bytes: &[u8]) -> String {
-    if let Some(rest) = bytes.strip_prefix(&[0xFF, 0xFE]) {
-        return decode_utf16(rest, u16::from_le_bytes);
+pub fn decode_with(encoding: Encoding, bytes: &[u8]) -> String {
+    match encoding {
+        Encoding::Utf16Le => decode_utf16(
+            bytes.strip_prefix(&[0xFF, 0xFE]).unwrap_or(bytes),
+            u16::from_le_bytes,
+        ),
+        Encoding::Utf16Be => decode_utf16(
+            bytes.strip_prefix(&[0xFE, 0xFF]).unwrap_or(bytes),
+            u16::from_be_bytes,
+        ),
+        Encoding::Utf8 => {
+            let body = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
+            String::from_utf8_lossy(body).into_owned()
+        }
     }
-    if let Some(rest) = bytes.strip_prefix(&[0xFE, 0xFF]) {
-        return decode_utf16(rest, u16::from_be_bytes);
-    }
-    let body = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
-    String::from_utf8_lossy(body).into_owned()
 }
 
 fn decode_utf16(bytes: &[u8], unit: fn([u8; 2]) -> u16) -> String {
@@ -476,8 +510,15 @@ fn encode_uri_component(s: &str) -> String {
 /// builds. Built here rather than on the frontend so the renderer never holds a
 /// path it could compose something else from — it holds a URL and nothing else.
 /// PA-53's CSP admits it under `img-src`/`media-src` as `http://asset.localhost`.
-pub fn asset_url(path: &str) -> String {
-    format!("http://asset.localhost/{}", encode_uri_component(path))
+///
+/// Takes the `Path` the grant was issued for rather than the metadata's string,
+/// so the URL the webview is handed and the path the scope was told about
+/// cannot come apart.
+pub fn asset_url(path: &Path) -> String {
+    format!(
+        "http://asset.localhost/{}",
+        encode_uri_component(&path.to_string_lossy())
+    )
 }
 
 /// The runtime asset-protocol scope, as the two calls this file makes of it.
@@ -506,11 +547,13 @@ impl AssetScope for tauri::scope::fs::Scope {
 /// protocol.
 ///
 /// This is a **deduplication ledger, not a security control**. Nothing is ever
-/// withdrawn from it — a granted path stays servable until the process exits —
-/// and its only job is to keep a re-preview from pushing a second copy of the
-/// same pattern onto Tauri's allowed list, which is walked on every
-/// `is_allowed`. It is therefore unbounded and unordered: a plain set of the
-/// paths already spoken for.
+/// withdrawn from it and it is never emptied — a granted path stays servable
+/// until the process exits, so forgetting one would only make the next preview
+/// re-`allow_file` a path that is already allowed — and its only job is to keep
+/// a re-preview from pushing a second copy of the same pattern onto Tauri's
+/// allowed list, which is walked on every `is_allowed`. It is therefore
+/// unbounded and unordered: a plain set of the paths already spoken for, one
+/// entry per distinct path this process has previewed.
 #[derive(Default)]
 pub struct PreviewGrants(Mutex<HashSet<PathBuf>>);
 
@@ -529,15 +572,6 @@ impl PreviewGrants {
             }
         }
         scope.is_allowed(path)
-    }
-
-    /// Forget which paths have been granted, so the next preview of one of them
-    /// says `allow_file` again — harmlessly, since it is already allowed.
-    ///
-    /// This revokes nothing (it cannot: see the module header); it only empties
-    /// the dedup ledger, which is what the overlay hiding is entitled to do.
-    pub fn clear(&self) {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).clear();
     }
 
     /// How many paths the ledger remembers, for a test.
@@ -584,7 +618,11 @@ pub fn validate_path(raw: &str) -> Result<PathBuf, String> {
     if raw.len() > 32_000 {
         return Err("path too long".into());
     }
-    if raw.starts_with("\\\\?\\") || raw.starts_with("\\\\.\\") || raw.starts_with("//?/") {
+    // Windows accepts either separator in a device-namespace prefix, so the
+    // prefix test is made against one spelling of the path rather than four.
+    let separators_normalised = raw.replace('/', "\\");
+    if separators_normalised.starts_with("\\\\?\\") || separators_normalised.starts_with("\\\\.\\")
+    {
         return Err("device namespace paths are not previewable".into());
     }
     if raw.contains('\0') {
@@ -670,31 +708,103 @@ fn attributes(md: &std::fs::Metadata) -> (bool, bool, bool) {
     }
 }
 
+/// Where one child sorts: directories first, then name, case-folded (QL-9).
+///
+/// `Ord` is the *display* order, so the greatest rank is the entry a capped
+/// listing drops first — which is what makes the heap below a bounded top-N.
+#[derive(PartialEq, Eq)]
+struct Rank {
+    is_dir: bool,
+    folded: String,
+}
+
+impl Ord for Rank {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        other
+            .is_dir
+            .cmp(&self.is_dir)
+            .then_with(|| self.folded.cmp(&other.folded))
+    }
+}
+
+impl PartialOrd for Rank {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+/// A child and its rank, ordered by the rank alone.
+struct Ranked {
+    rank: Rank,
+    entry: FolderEntry,
+}
+
+impl PartialEq for Ranked {
+    fn eq(&self, other: &Self) -> bool {
+        self.rank == other.rank
+    }
+}
+
+impl Eq for Ranked {}
+
+impl Ord for Ranked {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.rank.cmp(&other.rank)
+    }
+}
+
+impl PartialOrd for Ranked {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+/// The `FOLDER_CAP` children that sort first, and how many there were.
+///
+/// A heap of at most `FOLDER_CAP + 1` rather than a sorted `Vec` of everything:
+/// a folder with 300,000 children is an ordinary place for a preview to land,
+/// and collecting and sorting all of them to then throw away all but 200 is the
+/// work QL-9's cap exists to avoid. The iterator is walked once and nothing
+/// beyond the cap is held.
+fn top_entries(children: impl Iterator<Item = FolderEntry>) -> (Vec<FolderEntry>, usize) {
+    let mut kept: std::collections::BinaryHeap<Ranked> =
+        std::collections::BinaryHeap::with_capacity(FOLDER_CAP + 1);
+    let mut total = 0usize;
+    for entry in children {
+        total += 1;
+        kept.push(Ranked {
+            rank: Rank {
+                is_dir: entry.is_dir,
+                folded: entry.name.to_lowercase(),
+            },
+            entry,
+        });
+        if kept.len() > FOLDER_CAP {
+            kept.pop();
+        }
+    }
+    let entries = kept
+        .into_sorted_vec()
+        .into_iter()
+        .map(|ranked| ranked.entry)
+        .collect();
+    (entries, total)
+}
+
 /// Directories first, then files, each alphabetical, capped at `FOLDER_CAP`
 /// (QL-9). The total is the true count, not the capped one.
 pub fn folder_entries(dir: &Path) -> Result<(Vec<FolderEntry>, usize), String> {
     let read = std::fs::read_dir(dir).map_err(|e| e.to_string())?;
-    let mut entries: Vec<FolderEntry> = read
-        .flatten()
-        .map(|e| {
-            let md = e.metadata().ok();
-            let is_dir = md.as_ref().is_some_and(|m| m.is_dir());
-            FolderEntry {
-                name: e.file_name().to_string_lossy().into_owned(),
-                is_dir,
-                size_bytes: md.as_ref().filter(|_| !is_dir).map(|m| m.len()),
-                modified_ms: md.as_ref().and_then(|m| ms(m.modified())),
-            }
-        })
-        .collect();
-    let total = entries.len();
-    entries.sort_by(|a, b| {
-        b.is_dir
-            .cmp(&a.is_dir)
-            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
-    });
-    entries.truncate(FOLDER_CAP);
-    Ok((entries, total))
+    Ok(top_entries(read.flatten().map(|e| {
+        let md = e.metadata().ok();
+        let is_dir = md.as_ref().is_some_and(|m| m.is_dir());
+        FolderEntry {
+            name: e.file_name().to_string_lossy().into_owned(),
+            is_dir,
+            size_bytes: md.as_ref().filter(|_| !is_dir).map(|m| m.len()),
+            modified_ms: md.as_ref().and_then(|m| ms(m.modified())),
+        }
+    })))
 }
 
 /// What one capped read yields: the head, the tail when there is one, and how
@@ -706,6 +816,12 @@ type Slices = (Vec<u8>, Option<Vec<u8>>, u64);
 /// The whole point of QL-11: a 2 GB log costs two seeks and 1.25 MiB, so it
 /// opens as fast as a 2 KB one.
 /// `Ok(None)` when a newer selection arrived between the two seeks (QL-3).
+///
+/// `total` is what the metadata said, and it is only ever a hint: the file may
+/// have grown since it was measured — a log being written to is the ordinary
+/// case — so the cap is enforced by the reader, which stops at `TEXT_CAP + 1`
+/// bytes, and a file that turns out to be longer takes the head-and-tail path
+/// against the length it actually has.
 fn read_capped(
     path: &Path,
     total: u64,
@@ -713,10 +829,17 @@ fn read_capped(
 ) -> Result<Option<Slices>, String> {
     let mut file = std::fs::File::open(path).map_err(|e| e.to_string())?;
     if total <= TEXT_CAP {
-        let mut buf = Vec::with_capacity(total as usize);
-        file.read_to_end(&mut buf).map_err(|e| e.to_string())?;
-        return Ok(Some((buf, None, 0)));
+        let mut buf = Vec::new();
+        (&mut file)
+            .take(TEXT_CAP + 1)
+            .read_to_end(&mut buf)
+            .map_err(|e| e.to_string())?;
+        if buf.len() as u64 <= TEXT_CAP {
+            return Ok(Some((buf, None, 0)));
+        }
     }
+    let length = file.seek(SeekFrom::End(0)).map_err(|e| e.to_string())?;
+    file.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
     let mut head = vec![0u8; HEAD_CAP];
     file.read_exact(&mut head).map_err(|e| e.to_string())?;
     // The one place a preview can be abandoned mid-flight: the head is a MiB,
@@ -728,7 +851,7 @@ fn read_capped(
     file.seek(SeekFrom::End(-(TAIL_CAP as i64)))
         .map_err(|e| e.to_string())?;
     file.read_exact(&mut tail).map_err(|e| e.to_string())?;
-    let omitted = total - (HEAD_CAP + TAIL_CAP) as u64;
+    let omitted = length.saturating_sub((HEAD_CAP + TAIL_CAP) as u64);
     Ok(Some((head, Some(tail), omitted)))
 }
 
@@ -1011,6 +1134,21 @@ pub fn preview_path(
     generation: u64,
     thumbnail_timeout: Duration,
 ) -> Result<Option<Preview>, String> {
+    preview_path_with(state, scope, raw, generation, &|path| {
+        shell_thumbnail(path, thumbnail_timeout)
+    })
+}
+
+/// `preview_path` with QL-8's shell round trip injected, so a test can decide
+/// what the shell answers rather than depending on what this machine's
+/// thumbnail cache happens to hold.
+pub fn preview_path_with(
+    state: &PreviewState,
+    scope: &dyn AssetScope,
+    raw: &str,
+    generation: u64,
+    thumbnail: &dyn Fn(&Path) -> Option<String>,
+) -> Result<Option<Preview>, String> {
     state.generations.begin(generation);
     let path = validate_path(raw)?;
     let mut meta = meta_for(&path);
@@ -1036,7 +1174,7 @@ pub fn preview_path(
         &Render {
             grants: &state.grants,
             scope,
-            thumbnail_timeout,
+            thumbnail,
             cancelled: &cancelled,
         },
         &path,
@@ -1047,7 +1185,11 @@ pub fn preview_path(
         return Ok(None);
     };
     // QL-10's card is the only renderer that draws these, and both are a shell
-    // round trip, so nothing else pays for them.
+    // round trip, so nothing else pays for them — including the selection that
+    // has already moved on.
+    if state.generations.superseded(generation) {
+        return Ok(None);
+    }
     if matches!(body, PreviewBody::Unavailable { .. }) {
         meta.icon_data_url = shell_icon(&path);
         if matches!(meta.extension.as_str(), "exe" | "dll") {
@@ -1064,7 +1206,7 @@ pub fn preview_path(
 struct Render<'a> {
     grants: &'a PreviewGrants,
     scope: &'a dyn AssetScope,
-    thumbnail_timeout: Duration,
+    thumbnail: &'a dyn Fn(&Path) -> Option<String>,
     cancelled: &'a dyn Fn() -> bool,
 }
 
@@ -1096,26 +1238,28 @@ fn render(
         },
         Class::Image if meta.size_bytes <= IMAGE_CAP && within_pixels() && grant() => {
             PreviewBody::Image {
-                url: asset_url(&meta.path),
+                url: asset_url(path),
             }
         }
         Class::Pdf if grant() => PreviewBody::Pdf {
-            url: asset_url(&meta.path),
+            url: asset_url(path),
             thumbnail_data_url: cached_thumbnail(path),
         },
         Class::Video if grant() => PreviewBody::Media {
-            url: asset_url(&meta.path),
+            url: asset_url(path),
             kind: MediaKind::Video,
         },
         Class::Audio if grant() => PreviewBody::Media {
-            url: asset_url(&meta.path),
+            url: asset_url(path),
             kind: MediaKind::Audio,
         },
         Class::Text | Class::Markdown => match read_capped(path, meta.size_bytes, ctx.cancelled) {
             Ok(None) => return None,
             Ok(Some((head, tail, omitted))) => {
-                let body = decode(&head);
-                let tail = tail.as_deref().map(decode);
+                // One encoding for both slices: only the head carries the BOM.
+                let encoding = encoding_of(&head);
+                let body = decode_with(encoding, &head);
+                let tail = tail.as_deref().map(|bytes| decode_with(encoding, bytes));
                 if class == Class::Markdown {
                     PreviewBody::Markdown {
                         body,
@@ -1143,14 +1287,8 @@ fn render(
         },
         // QL-4: an archive is metadata only in v1 — straight to QL-10's card,
         // never to the shell, whose answer is a generic zip glyph.
-        Class::Archive => no_preview(&format!(
-            ".{} archives",
-            if meta.extension.is_empty() {
-                "these"
-            } else {
-                &meta.extension
-            }
-        )),
+        Class::Archive if meta.extension.is_empty() => no_preview("archives"),
+        Class::Archive => no_preview(&format!(".{} archives", meta.extension)),
         // Everything the webview must not decode goes to the shell, and a
         // thumbnail miss falls through to the metadata card (QL-8 → QL-10).
         Class::Image
@@ -1159,11 +1297,18 @@ fn render(
         | Class::Unknown
         | Class::Pdf
         | Class::Video
-        | Class::Audio => match shell_thumbnail(path, ctx.thumbnail_timeout) {
-            Some(png_data_url) => PreviewBody::Thumbnail { png_data_url },
-            None if meta.extension.is_empty() => no_preview("this file"),
-            None => no_preview(&format!(".{} files", meta.extension)),
-        },
+        | Class::Audio => {
+            // The one branch that can take seconds, so the selection is asked
+            // once more before it is entered (QL-3).
+            if (ctx.cancelled)() {
+                return None;
+            }
+            match (ctx.thumbnail)(path) {
+                Some(png_data_url) => PreviewBody::Thumbnail { png_data_url },
+                None if meta.extension.is_empty() => no_preview("this file"),
+                None => no_preview(&format!(".{} files", meta.extension)),
+            }
+        }
     })
 }
 
@@ -1192,17 +1337,6 @@ pub fn preview_file(
     )
 }
 
-/// Empty the dedup ledger when the overlay hides. Called from `hide.ts`, which
-/// is the one place a hide is initiated.
-///
-/// This does **not** revoke anything — PA-55 is allow-only, because Tauri's
-/// forbidden list is permanent. It only lets the ledger stop growing across a
-/// long-lived session; the grants themselves last until the process exits.
-#[tauri::command]
-pub fn clear_preview_grants(state: tauri::State<'_, PreviewState>) {
-    state.grants.clear();
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1213,14 +1347,24 @@ mod tests {
     #[derive(Default)]
     struct MemoryScope {
         allowed: Mutex<HashSet<PathBuf>>,
+        /// How many times the scope was told about a path, which is what the
+        /// dedup ledger exists to keep down.
+        allows: std::sync::atomic::AtomicUsize,
     }
 
     impl AssetScope for MemoryScope {
         fn allow(&self, path: &Path) {
+            self.allows.fetch_add(1, Ordering::SeqCst);
             self.allowed.lock().unwrap().insert(path.to_path_buf());
         }
         fn is_allowed(&self, path: &Path) -> bool {
             self.allowed.lock().unwrap().contains(path)
+        }
+    }
+
+    impl MemoryScope {
+        fn allows(&self) -> usize {
+            self.allows.load(Ordering::SeqCst)
         }
     }
 
@@ -1498,10 +1642,10 @@ mod tests {
     }
 
     /// PA-55: a path Flux was never asked to preview is not servable and a
-    /// previewed one is. The hide empties the dedup ledger and nothing more —
-    /// the grant itself is not withdrawn, because it cannot be.
+    /// previewed one is. The grant is never withdrawn — it cannot be — and the
+    /// ledger that deduplicates it is never emptied either.
     #[test]
-    fn a_grant_is_issued_per_preview_and_outlives_the_hide() {
+    fn a_grant_is_issued_once_per_path_and_lasts_the_process() {
         let dir = temp_dir("grants");
         let previewed = dir.join("holiday.png");
         let untouched = dir.join("id_rsa");
@@ -1518,16 +1662,10 @@ mod tests {
         assert!(grants.grant(&scope, &previewed));
         assert!(scope.is_allowed(&previewed));
         assert!(!scope.is_allowed(&untouched));
-        // Granting the same path twice is one ledger entry, not two.
+        // Granting the same path twice is one ledger entry and one `allow`.
         assert!(grants.grant(&scope, &previewed));
         assert_eq!(grants.remembered(), 1);
-
-        grants.clear();
-        assert_eq!(grants.remembered(), 0, "the hide empties the ledger");
-        assert!(
-            scope.is_allowed(&previewed),
-            "and nothing else: the grant is not revocable, so it stands"
-        );
+        assert_eq!(scope.allows(), 1);
         assert!(!scope.is_allowed(&untouched));
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1551,11 +1689,12 @@ mod tests {
         assert!(scope.is_allowed(&paths[0]), "the oldest is still servable");
     }
 
-    /// PA-55's regression test for the 2026-09-04 ruling: a file previewed,
-    /// hidden, and previewed again still renders *as itself* — not as the
-    /// thumbnail or metadata-card degradation `forbid_file` used to force.
+    /// PA-55's regression test for the 2026-09-04 ruling: a file previewed
+    /// twice — across a hide, which now touches nothing — still renders *as
+    /// itself* rather than as the thumbnail or metadata-card degradation
+    /// `forbid_file` used to force, and the scope is told about it once.
     #[test]
-    fn a_second_preview_after_a_hide_still_serves_the_file() {
+    fn a_re_preview_does_not_re_allow_the_same_path() {
         let dir = temp_dir("re-preview");
         let path = dir.join("holiday.png");
         std::fs::write(&path, b"\x89PNG\r\n\x1a\n").unwrap();
@@ -1582,10 +1721,8 @@ mod tests {
         );
         assert!(scope.is_allowed(&path));
 
-        // The overlay hides: the ledger is emptied, the grant is not.
-        state.grants.clear();
-        assert!(scope.is_allowed(&path), "the grant survives the hide");
-
+        // The overlay hides, which does nothing to the ledger, and the file is
+        // previewed again.
         let second = preview(2);
         assert!(
             matches!(second.body, PreviewBody::Image { .. }),
@@ -1593,6 +1730,12 @@ mod tests {
             second.body
         );
         assert!(scope.is_allowed(&path));
+        assert_eq!(
+            scope.allows(),
+            1,
+            "two previews of one path are one grant, not two patterns",
+        );
+        assert_eq!(state.grants.remembered(), 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1641,7 +1784,10 @@ mod tests {
         for unit in "hi".encode_utf16() {
             bytes.extend_from_slice(&unit.to_le_bytes());
         }
-        assert_eq!(decode(&bytes), "hi");
+        assert_eq!(encoding_of(&bytes), Encoding::Utf16Le);
+        assert_eq!(decode_with(Encoding::Utf16Le, &bytes), "hi");
+        // And a slice of the same file with no BOM of its own — QL-11's tail.
+        assert_eq!(decode_with(Encoding::Utf16Le, &bytes[2..]), "hi");
     }
 
     /// The trust boundary (see the module header): everything the webview must
@@ -1656,6 +1802,11 @@ mod tests {
         assert!(validate_path("C:\\Users\\..\\..\\Windows\\notes.txt").is_err());
         assert!(validate_path("\\\\.\\PhysicalDrive0").is_err());
         assert!(validate_path("\\\\?\\C:\\pagefile.sys").is_err());
+        // The same two namespaces spelled with forward slashes, which Windows
+        // accepts and the prefix test used to miss.
+        assert!(validate_path("//./PhysicalDrive0").is_err());
+        assert!(validate_path("\\\\./PhysicalDrive0").is_err());
+        assert!(validate_path("//?/C:\\pagefile.sys").is_err());
         assert!(validate_path("C:\\Users\\*.txt").is_err());
         assert!(validate_path("C:\\Users\\a\0b").is_err());
     }
@@ -1683,23 +1834,197 @@ mod tests {
     #[test]
     fn asset_urls_are_encoded_like_convert_file_src() {
         assert_eq!(
-            asset_url("C:\\my files\\a#b.png"),
+            asset_url(Path::new("C:\\my files\\a#b.png")),
             "http://asset.localhost/C%3A%5Cmy%20files%5Ca%23b.png"
         );
     }
 
     /// QL-10 is terminal: a path with no renderer still answers with a card.
+    /// The shell is injected, so the answer does not depend on what this
+    /// machine's thumbnail cache holds for a `.psd`.
     #[test]
     fn an_unknown_type_still_answers() {
         let dir = temp_dir("unknown");
         let path = dir.join("thing.psd");
         std::fs::write(&path, [0u8, 1, 2, 3]).unwrap();
-        let preview = preview_of(&path);
-        assert!(preview.meta.size_bytes == 4);
-        assert!(matches!(
+        let state = PreviewState::default();
+        let scope = MemoryScope::default();
+        let preview = preview_path_with(&state, &scope, &path.to_string_lossy(), 1, &|_| None)
+            .unwrap()
+            .expect("nothing supersedes a single read");
+        assert_eq!(preview.meta.size_bytes, 4);
+        let PreviewBody::Unavailable { reason } = preview.body else {
+            panic!("a shell with no thumbnail leaves QL-10's card");
+        };
+        assert_eq!(reason, "No preview for .psd files.");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The same routing with a shell that *does* answer: QL-8's thumbnail is
+    /// the preview, and the card is the fall-through rather than the rule.
+    #[test]
+    fn a_shell_thumbnail_is_preferred_to_the_card() {
+        let dir = temp_dir("thumb");
+        let path = dir.join("thing.psd");
+        std::fs::write(&path, [0u8, 1, 2, 3]).unwrap();
+        let state = PreviewState::default();
+        let scope = MemoryScope::default();
+        let preview = preview_path_with(&state, &scope, &path.to_string_lossy(), 1, &|_| {
+            Some("data:image/png;base64,SHELL".to_owned())
+        })
+        .unwrap()
+        .expect("nothing supersedes a single read");
+        assert_eq!(
             preview.body,
-            PreviewBody::Unavailable { .. } | PreviewBody::Thumbnail { .. }
-        ));
+            PreviewBody::Thumbnail {
+                png_data_url: "data:image/png;base64,SHELL".to_owned()
+            }
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// QL-11's cap is enforced by the reader, not by the metadata: a file that
+    /// grew since it was measured is still read head-and-tail rather than
+    /// whole. The stale size is simulated by handing `read_capped` a `total`
+    /// smaller than the file on disk, which is what a growing log looks like.
+    #[test]
+    fn a_file_larger_than_its_reported_size_is_still_capped() {
+        let dir = temp_dir("grew");
+        let path = dir.join("growing.log");
+        std::fs::write(&path, vec![b'a'; TEXT_CAP as usize + 1]).unwrap();
+
+        let (head, tail, omitted) = read_capped(&path, 5, &|| false).unwrap().unwrap();
+        assert_eq!(head.len(), HEAD_CAP, "the head is capped whatever it said");
+        assert_eq!(tail.expect("a tail").len(), TAIL_CAP);
+        assert_eq!(omitted, TEXT_CAP + 1 - (HEAD_CAP + TAIL_CAP) as u64);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// QL-11 again, from the other side: only the head carries the BOM, so the
+    /// tail of a UTF-16 file has to be decoded in the encoding the head named.
+    /// Decoded as UTF-8 it would come back interleaved with NULs.
+    #[test]
+    fn an_over_cap_utf16_file_decodes_both_slices_the_same_way() {
+        let dir = temp_dir("utf16");
+        let path = dir.join("wide.txt");
+        let mut bytes = vec![0xFF, 0xFE];
+        let unit = |ch: u8, count: usize| -> Vec<u8> { [ch, 0].repeat(count) };
+        bytes.extend(unit(b'a', HEAD_CAP / 2));
+        bytes.extend(unit(b'm', TEXT_CAP as usize / 2));
+        bytes.extend(unit(b'z', TAIL_CAP / 2));
+        std::fs::write(&path, &bytes).unwrap();
+
+        let PreviewBody::Text { body, tail, .. } = preview_of(&path).body else {
+            panic!("a .txt with a UTF-16 BOM is text");
+        };
+        assert!(body.starts_with('a') && !body.contains('\0'));
+        let tail = tail.expect("a tail");
+        assert!(tail.ends_with('z'), "the tail decoded as UTF-16LE");
+        assert!(
+            !tail.contains('\0'),
+            "a UTF-16 tail read as UTF-8 is NUL-strewn: {:?}",
+            &tail[..8.min(tail.len())],
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// QL-9's cap is applied while walking, not after: ten thousand children
+    /// cost one pass and a heap of two hundred.
+    #[test]
+    fn a_huge_folder_keeps_only_the_cap() {
+        let seen = std::cell::Cell::new(0usize);
+        let children = (0..10_000).map(|i| {
+            seen.set(seen.get() + 1);
+            FolderEntry {
+                name: format!("f{i:05}.txt"),
+                is_dir: i == 9_999,
+                size_bytes: Some(1),
+                modified_ms: None,
+            }
+        });
+        let (entries, total) = top_entries(children);
+        assert_eq!(seen.get(), 10_000, "the iterator is walked lazily, once");
+        assert_eq!(entries.len(), FOLDER_CAP);
+        assert_eq!(total, 10_000);
+        // Directories first, then the alphabetical head of the files.
+        assert!(entries[0].is_dir && entries[0].name == "f09999.txt");
+        assert_eq!(entries[1].name, "f00000.txt");
+        assert_eq!(entries[FOLDER_CAP - 1].name, "f00198.txt");
+    }
+
+    /// The two read paths' failure branches. Neither is an error the user can
+    /// provoke, and both end at PS-16's named refusal rather than a panic.
+    #[test]
+    fn an_unreadable_folder_and_an_unreadable_file_answer_with_errors() {
+        let missing = Path::new("C:\\flux-does-not-exist\\locked");
+        assert!(folder_entries(missing).is_err());
+        assert!(read_capped(&missing.join("x.txt"), 5, &|| false).is_err());
+
+        // A file where a directory was expected: `read_dir` refuses it the same
+        // way a permission-denied directory does.
+        let dir = temp_dir("notadir");
+        let file = dir.join("plain.txt");
+        std::fs::write(&file, b"x").unwrap();
+        assert!(folder_entries(&file).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// QL-4: an archive with no extension is still named in one whole phrase.
+    #[test]
+    fn an_extensionless_archive_names_itself_without_a_stray_dot() {
+        let dir = temp_dir("bare-archive");
+        let path = dir.join("bundle");
+        std::fs::write(&path, b"7z\xbc\xaf\x27\x1crest of it").unwrap();
+        let PreviewBody::Unavailable { reason } = preview_of(&path).body else {
+            panic!("an archive is metadata only in v1");
+        };
+        assert_eq!(reason, "No preview for archives.");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// QL-3 over the branch that can take seconds: nineteen superseded reads
+    /// never reach the shell at all.
+    #[test]
+    fn twenty_moves_leave_one_thumbnail_extraction() {
+        let dir = temp_dir("cancel-thumb");
+        let path = dir.join("art.psd");
+        std::fs::write(&path, [0u8, 1, 2, 3]).unwrap();
+
+        let state = Arc::new(PreviewState::default());
+        let start = Arc::new(std::sync::Barrier::new(20));
+        let extractions = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let raw = path.to_string_lossy().into_owned();
+        let done: Vec<_> = (1..=20u64)
+            .map(|generation| {
+                let state = Arc::clone(&state);
+                let start = Arc::clone(&start);
+                let extractions = Arc::clone(&extractions);
+                let raw = raw.clone();
+                std::thread::spawn(move || {
+                    state.generations.begin(generation);
+                    start.wait();
+                    let scope = MemoryScope::default();
+                    preview_path_with(&state, &scope, &raw, generation, &|_| {
+                        extractions.fetch_add(1, Ordering::SeqCst);
+                        std::thread::sleep(Duration::from_millis(20));
+                        Some("data:image/png;base64,SHELL".to_owned())
+                    })
+                    .unwrap()
+                    .is_some()
+                })
+            })
+            .collect();
+        let completed = done
+            .into_iter()
+            .map(|handle| handle.join().unwrap())
+            .filter(|painted| *painted)
+            .count();
+        assert_eq!(completed, 1);
+        assert_eq!(
+            extractions.load(Ordering::SeqCst),
+            1,
+            "a superseded read never enters the shell branch",
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

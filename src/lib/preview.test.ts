@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   clipPreviewBody,
+  externalHref,
   formatBytes,
   previewTargetFor,
   spacePreviews,
@@ -142,6 +143,34 @@ describe("what a clip previews as", () => {
   });
 });
 
+/**
+ * QL-7 / QL-15: a Markdown link is a string out of a previewed file, and the
+ * opener it would reach hands its argument to the shell. Only the schemes a
+ * document legitimately links out with may get that far.
+ */
+describe("which links Quick Look will open", () => {
+  it("admits the three schemes a document links out with", () => {
+    expect(externalHref("https://example.com/docs")).toBe("https://example.com/docs");
+    expect(externalHref("http://example.com/")).toBe("http://example.com/");
+    expect(externalHref("mailto:me@example.com")).toBe("mailto:me@example.com");
+  });
+
+  it("refuses anything that would reach the shell or the disk", () => {
+    // The two that used to launch a program on one click.
+    expect(externalHref("C:/Windows/System32/calc.exe")).toBeNull();
+    expect(externalHref("//10.0.0.5/share/payload.exe")).toBeNull();
+    expect(externalHref("\\\\10.0.0.5\\share\\payload.exe")).toBeNull();
+    expect(externalHref("file:///C:/Windows/System32/calc.exe")).toBeNull();
+    expect(externalHref("javascript:alert(1)")).toBeNull();
+    expect(externalHref("data:text/html,<script>alert(1)</script>")).toBeNull();
+    expect(externalHref("ms-settings:privacy")).toBeNull();
+    // A relative reference resolves against nothing, so it parses as nothing.
+    expect(externalHref("./sibling.md")).toBeNull();
+    expect(externalHref("#heading")).toBeNull();
+    expect(externalHref("")).toBeNull();
+  });
+});
+
 describe("the curated highlighter (QL-6)", () => {
   it("registers every language QL-6 names", async () => {
     const { CURATED, allRegistered, highlight } = await import("./previewHighlight");
@@ -151,6 +180,23 @@ describe("the curated highlighter (QL-6)", () => {
     // grammars rather than throwing or pulling one in.
     expect(highlight("SELECT 1", "sql")).toContain("hljs-keyword");
     expect(typeof highlight("plain words", "klingon")).toBe("string");
+  });
+
+  /** Auto-detection runs every grammar, so it is given a few kilobytes and no
+   *  more; past that the slice is escaped, which renders as the plain text it
+   *  would otherwise have been. */
+  it("never auto-detects more than a few kilobytes", async () => {
+    const { AUTO_CAP, highlight } = await import("./previewHighlight");
+    const small = "def f():\n    return 1\n".repeat(4);
+    expect(highlight(small, null)).toContain("hljs-");
+
+    const huge = `${"x".repeat(AUTO_CAP)}\n<b>&</b>`;
+    const out = highlight(huge, null);
+    expect(out).not.toContain("hljs-");
+    expect(out).toContain("&lt;b&gt;&amp;&lt;/b&gt;");
+
+    // A named grammar is still highlighted at any size: it is one pass.
+    expect(highlight(`${"a ".repeat(AUTO_CAP)}SELECT 1`, "sql")).toContain("hljs-keyword");
   });
 
   /** QL-7: raw HTML never enters the pipeline, so a `<script>` is text. */

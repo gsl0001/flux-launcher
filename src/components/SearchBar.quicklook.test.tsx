@@ -278,14 +278,14 @@ describe("QL-1's mouse affordance", () => {
     }
   });
 
-  /** Hidden until the row is hovered or something inside it takes focus — the
-   *  glyph is an affordance, not a permanent column of icons. */
-  it("is invisible until the row is hovered or focused", async () => {
+  /** One eye per file row, and each opens the row it sits on. Whether it is
+   *  *visible* is a hover state, which jsdom does not compute. */
+  it("gives every file row an eye that opens it", async () => {
     render(<Harness initialQuery="report" />);
     await rows();
-    const eye = screen.getByLabelText("Preview report.pdf");
-    expect(eye.className).toContain("opacity-0");
-    expect(eye.className).toContain("group-hover:opacity-100");
-    expect(eye.className).toContain("group-focus-within:opacity-100");
+    expect(screen.getAllByLabelText(/^Preview /)).toHaveLength(2);
+
+    fireEvent.click(screen.getByLabelText("Preview report.pdf"));
+    expect(previewed()).toBe("C:\\Users\\me\\Documents\\report.pdf");
   });
 });

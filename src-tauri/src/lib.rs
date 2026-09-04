@@ -869,7 +869,6 @@ pub fn run() {
             clipboard::clipboard_set_classes,
             clipboard::clipboard_status,
             preview::preview_file,
-            preview::clear_preview_grants,
             snippets::snippets_list,
             snippets::snippets_get,
             snippets::snippets_upsert,
