@@ -322,6 +322,11 @@ jobs:
       # The snapshot lives beside the directory rather than inside it:
       # `tauri-build` parses every `.json` under `capabilities/` as a capability
       # and would reject a file of hashes.
+      #
+      # Every file under the directory, at any depth, needs a row: the gate used
+      # to list the top level and keep only `*.json`, so a capability in a
+      # subdirectory or written as `.json5` or `.toml` — all of which
+      # `tauri-build` reads — passed it without being looked at.
       - name: Capability drift (PA-54)
         shell: bash
         env:
@@ -342,7 +347,27 @@ jobs:
             const path = "src-tauri/capabilities.snapshot.json";
             const snapshot = JSON.parse(fs.readFileSync(path, "utf8")).files;
             const dir = "src-tauri/capabilities";
-            const live = fs.readdirSync(dir).filter((f) => f.endsWith(".json"));
+            // Recursive, and every file counts. tauri-build reads .json,
+            // .json5 and .toml from anywhere under this directory, so a
+            // listing of the top level alone let a permission be added in a
+            // subdirectory without the gate ever seeing it; and a file of any
+            // other extension is still a change to the directory that decides
+            // what the webview may ask the backend for, so it needs a row too
+            // rather than being waved through as "not a capability".
+            //
+            // Rows are keyed on the path relative to `dir`, with forward
+            // slashes, so a key does not change with the checkout.
+            const walk = (rel) => {
+              const here = rel ? `${dir}/${rel}` : dir;
+              const out = [];
+              for (const entry of fs.readdirSync(here, { withFileTypes: true })) {
+                const child = rel ? `${rel}/${entry.name}` : entry.name;
+                if (entry.isDirectory()) out.push(...walk(child));
+                else out.push(child);
+              }
+              return out;
+            };
+            const live = walk("");
             const hash = (f) =>
               crypto
                 .createHash("sha256")
