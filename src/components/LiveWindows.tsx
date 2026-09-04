@@ -111,6 +111,10 @@ export function LiveWindows({ windows, onRefresh, live = false }: LiveWindowsPro
   // duplicate of a bounded cache inside a process that never exits, so this is
   // a bare "something changed, paint again" instead.
   const [, repaint] = useReducer((n: number) => n + 1, 0);
+  // Read through a ref: Overlay hands an inline arrow, and letting it into
+  // `capturePass`'s deps would re-run the pass effect on every keystroke.
+  const refresh = useRef(onRefresh);
+  refresh.current = onRefresh;
   // Which tiles are scrolled into view. State rather than a ref: a tile
   // arriving on screen must trigger a pass, not merely be eligible for the next.
   const [onScreen, setOnScreen] = useState<ReadonlySet<number>>(new Set());
@@ -170,7 +174,6 @@ export function LiveWindows({ windows, onRefresh, live = false }: LiveWindowsPro
     // the pass and acted on once, because a closed app can take several tiles
     // with it and one re-read answers all of them.
     let stale = false;
-    let landed = false;
     try {
       const worker = async () => {
         for (let hwnd = queue.shift(); hwnd !== undefined; hwnd = queue.shift()) {
@@ -184,7 +187,9 @@ export function LiveWindows({ windows, onRefresh, live = false }: LiveWindowsPro
             const shot = await captureWindow(hwnd, THUMB_WIDTH);
             if (shot && key) {
               rememberShot(key, shot);
-              landed = true;
+              // Painted as each shot lands, not once per pass: on a first
+              // showing with an empty cache the strip fills in tile by tile.
+              repaint();
             }
           } catch {
             // Ordinary while a window is closing, and the icon tile stands
@@ -198,9 +203,8 @@ export function LiveWindows({ windows, onRefresh, live = false }: LiveWindowsPro
     } finally {
       capturing.current = false;
     }
-    if (landed) repaint();
-    if (stale) onRefresh();
-  }, [keyed, onScreen, live, keys, onRefresh]);
+    if (stale) refresh.current();
+  }, [keyed, onScreen, live, keys]);
 
   // One pass when the overlay appears, and — only with the setting on — once a
   // second after that (PA-24, WS-27). A null interval is the still default: one

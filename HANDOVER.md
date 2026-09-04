@@ -20,7 +20,7 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
 - T9: SPEC-COMPLIANT; quality → 1 critical (set_default_endpoint has no COM
   apartment → every real switch fails) + 5; implementer a70d143 fixing (worktree).
   Must run `cargo test -- --ignored live_switch_and_restore` before merge.
-- T1: spec-compliant; quality → 5 items, implementer a3f83db fixing (worktree).
+- T1: DONE — spec-compliant and quality APPROVED (merged bfef4c6).
 - T4: spec clean; quality → 1 critical (glyph→icon path) + 7, implementer a5db755
   fixing (worktree).
 - T5: spec-compliant; quality → 2 critical + 7, implementer af819e1 fixing (worktree).
