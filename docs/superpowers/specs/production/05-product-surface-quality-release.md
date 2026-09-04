@@ -581,7 +581,7 @@ its reserved-combination list.
 | Act on the current selection | `Ctrl+Alt+A` | 04, SA-10 | rare | `Ctrl+Shift+A` |
 | Cycle default audio output | `Ctrl+Alt+O` | 04, AU-5 (`audio_cycle_hotkey`) | rare | `Ctrl+Shift+O` |
 | Capture text on screen (OCR) | **unbound** | 04, SA-5 (`ocr_hotkey`) | — | typed `sel ocr` is the default route |
-| Place window: halves (cycling, WS-30) | `Ctrl+Alt+←` / `→` | 03, WS-31 | Intel/AMD display-rotation hotkeys on some OEM drivers | `Ctrl+Shift+Alt+←` / `→` |
+| Place window: halves (cycling, WS-30) | `Ctrl+Alt+←` / `→` | 03, WS-31 | Intel/AMD display-rotation hotkeys on some OEM drivers | `Ctrl+Alt+Shift+[` / `]` |
 | Place window: maximize | `Ctrl+Alt+↑` | 03, WS-31 | as above | `Ctrl+Shift+Alt+↑` |
 | Place window: restore pre-placement state | `Ctrl+Alt+↓` | 03, WS-31 | as above | `Ctrl+Shift+Alt+↓` |
 | Place window: quarters, reading order | `Ctrl+Alt+1` … `4` | 03, WS-31 | — | — |
@@ -603,9 +603,39 @@ An earlier draft of this table showed a `;;` prefix; there is none, though
 nothing stops a user starting their own triggers with one.
 
 *Acceptance:* a fresh install registers exactly this set and nothing else; a test
-asserts no two rows share a combination and that no row, default or fallback,
-contains `Win`; `getHotkeyStatus()` reports each as bound or unbound and Settings
-shows the unbound ones inline.
+asserts that **no two rows share a combination — defaults and fallbacks in one
+namespace** — and that no row, default or fallback, contains `Win`;
+`getHotkeyStatus()` reports each as bound or unbound and Settings shows the
+unbound ones inline.
+
+*Amended 2026-09-04, T11 re-review — the halves fallback.* The halves row
+previously offered `Ctrl+Shift+Alt+←` / `→`, which is the same chord as the
+**Move window to previous / next monitor** default four rows below it: the
+modifier sets are identical and only the spelling order differed, so the two
+read as distinct in the table and are the same registration to Windows. That is
+a collision inside the registry this requirement claims to be complete, and it
+was found by the implementation, which recorded it in a `KNOWN` allow-list in
+the uniqueness test rather than fixing it. An allow-list in the test that
+enforces the rule is a way of turning the rule off, so the table is amended
+instead: the halves fallback is now `Ctrl+Alt+Shift+[` and `Ctrl+Alt+Shift+]`.
+Brackets rather than another arrow because the whole reason a halves fallback
+exists is that some OEM display-rotation drivers take `Ctrl+Alt+Arrow`, and a
+fallback that stays on the arrow cluster is one modifier away from the same
+family of conflicts. Maximize and restore keep `Ctrl+Shift+Alt+↑` / `↓`, which
+collide with nothing.
+
+The rejected alternative was to keep the chord and say the fallback is only ever
+registered after the primary was refused, with the monitor-move chord yielding
+to it. It is rejected because it makes the registry's uniqueness conditional on
+run-time history: two users with the same settings would have different keyboards
+depending on which OEM driver was installed, and the acceptance test could no
+longer be a statement about the table.
+
+*Implementation note.* The code must follow: `KB1_ROWS` in
+`src-tauri/src/lib.rs` still carries `Ctrl+Shift+Alt+Left` / `Right` as the
+halves fallbacks, and `the_only_fallback_that_shadows_a_default_is_the_recorded_one`
+must be replaced by a test asserting that **no** fallback equals any default,
+with no allow-list.
 
 **KB-2. `Ctrl+Space` stays the launcher default.** Recorded with its reasoning
 because it is the single most contested key in this product.
@@ -807,11 +837,29 @@ live through the single `update()` write queue. No page opens a modal except a
 destructive confirm.
 
 **ST-1.** The rail is exactly: **General, Search, Windows, Clipboard, Snippets,
-Appearance, Privacy, Advanced, About** — in that order. Pins and Workspaces
-become groups inside General rather than top-level pages, because nine top-level
-pages is already the ceiling for a rail that has to fit a 768 px-tall laptop.
+Commands, Appearance, Privacy, Diagnostics, About** — in that order. Pins and
+Workspaces become groups inside General rather than top-level pages.
 *Acceptance:* `SECTIONS` matches this list; the rail renders without scrolling
 at 1366×768 at 125% scaling.
+
+*Amended 2026-09-04, T11 re-review.* The list above replaces the earlier
+nine-page one (…Appearance, Privacy, **Advanced**, About), which the shipped
+rail had already diverged from in two deliberate ways. The amendment is here
+rather than only in the rail's own code comment, because ST-1 is a list and a
+comment cannot amend a specification:
+
+- **Commands** is a top-level page because it already was, before this section
+  was written. A `/command` is authored content the user owns, exactly like a
+  snippet, and folding it into General would put a list editor beside the
+  shortcut rows. The cap this requirement stated was never "nine" for its own
+  sake — it was "the rail must fit a 768 px-tall laptop at 125 % scaling", and
+  ten rows at 36 px plus padding is ~380 px. The tenth row does not breach the
+  constraint the cap existed to protect, so the constraint stays and the number
+  goes.
+- **Diagnostics** is the page §4.8 called Advanced, renamed. It carries §4.8's
+  read-outs *and* §4.7's three actions, and "Advanced" sends a user looking for
+  "why is Flux slow" past a word that reads as *here be dragons*. §4.8's heading
+  and ST-17 are to be read as describing the Diagnostics page.
 
 ### 4.1 General
 
@@ -999,10 +1047,25 @@ window titles, and no unredacted paths — PA-47's redaction (basenames at INFO,
 `%USERPROFILE%` substitution at every level, queries never logged at all) is the
 mechanism, and it is applied at the logging layer rather than re-implemented
 here. See PR-7.
-*Acceptance:* the preview and the written file are byte-identical; a fixture
-test asserts the export's schema is a closed set of counters, timings and
-PA-47-redacted log lines, and PA-51's own acceptance (no string matching
-`%USERNAME%`) applies to the bundle.
+*Acceptance:* the preview and the bundle's `diagnostics.md` member are
+byte-identical; a fixture test asserts the export's schema is a closed set of
+counters, timings and PA-47-redacted log lines, and PA-51's own acceptance (no
+string matching `%USERNAME%`) applies to the bundle.
+
+*Amended 2026-09-04, T11 re-review.* The acceptance said "the preview and the
+written file are byte-identical", which a zip cannot satisfy: PA-51's bundle is
+an archive carrying the report plus the retained log files and the last seven
+days of crash files, so the written file is never the report's bytes. What the
+requirement is protecting is that the user consents to *the thing that is
+written* — so the comparison is against the archive's `diagnostics.md` member,
+and the surrounding members are named on screen under the preview.
+
+*Implementation note.* This is a real property, not a restatement of what ships.
+`BundleExport` currently calls `copy_diagnostics` for the preview and
+`save_diagnostics_bundle` calls it **again** for the write, so the two reports
+are produced from two different readings of the clock, the counters and the log
+tail and will differ. The report shown must be the report written: the picked
+path and the previewed text both have to reach the writer.
 
 ### 4.8 Advanced
 
@@ -1017,6 +1080,17 @@ PA-47-redacted log lines, and PA-51's own acceptance (no string matching
 | Logs | last 200 lines, in-app | Open log folder |
 | Config | full path, schema version, last backup | Open folder, Re-run onboarding |
 | Reset | restore every setting to default | confirm |
+
+*Ruling, 2026-09-04, T11 re-review — what Reset does not touch.* Reset restores
+"every setting" and `onboarded` is not one: it is the first-run latch, and this
+table gives re-running setup its own control on the Config row two lines above.
+A Reset that also dropped the user into the wizard would make that control
+meaningless and would ambush anyone who pressed Reset to fix their shortcuts.
+`reset_config` therefore writes a fresh default config with the existing
+`onboarded` carried across, which is correct as implemented
+(`src-tauri/src/datastore.rs`). Reset likewise does not touch the clipboard
+store or the snippets — those are PR-3's button on the Privacy page, and the
+Reset card says so.
 
 **ST-18.** The performance readout is live and is the same instrumentation the
 landing page's numbers come from (QA-40). If Flux cannot substantiate a number
@@ -1117,10 +1191,24 @@ click.
 install with onboarding abandoned at step 3 likewise.
 
 **OB-8.** When capture is turned on, the first thing the user sees on the next
-overlay showing that includes a clipboard row is a one-time inline note: "Flux
-is keeping your clipboard. Ctrl+Alt+V opens it; Settings → Privacy deletes it."
-Shown once, dismissible, never again.
-*Acceptance:* the flag survives a restart; the note does not reappear.
+overlay showing is a one-time inline note: "Flux is keeping your clipboard.
+Ctrl+Alt+V opens it; Settings → Privacy deletes it." Shown once, dismissible,
+never again, **in either overlay layout**.
+*Acceptance:* the flag survives a restart; the note does not reappear; a user on
+the Command sheet layout sees it too.
+
+*Amended 2026-09-04, T11 re-review.* The original said "the next overlay showing
+**that includes a clipboard row**". That qualifier is dropped, because it makes
+the note conditional on the one thing the note exists to explain: CL-16 keeps
+clips out of the general pool entirely, so a clipboard row only appears after the
+user has already found `Ctrl+Alt+V` or `//`. Gating the note on a clipboard row
+means the user who most needs telling that the shortcut exists is exactly the
+user who never gets told. The note is owed by the act of turning capture on, and
+it is paid on the next showing.
+
+*Implementation note.* `ClipboardNote` is rendered by the workbench layout only
+(`src/views/Overlay.tsx`); the Command sheet must render it too, or a user on
+that layout never sees the note and the flag is never retired.
 
 ### 5.4 Imports
 
@@ -1214,9 +1302,21 @@ for a minimized window, `", 3 windows"` for a collapsed group, `", elevated"`
 for a restricted window (WS-10, SI-34), `", off-screen"` (SI-32), `", stale"`
 for a row whose target has disappeared (SI-75), and `", previewable"` where
 Space will preview. The
-badge is `aria-hidden` because its text is already in the name.
+badge is `aria-hidden` because its text is already in the name. **The order
+above is the order the suffixes are spoken in**, so two rows in the same state
+are always described the same way round.
 *Acceptance:* one fixture per kind, asserted against the computed accessible
-name.
+name, and one fixture carrying several suffixes at once, asserted against the
+order above.
+
+*Ruling, 2026-09-04, T11 re-review.* `accessibleName`
+(`src/lib/resultName.ts`) pushes `elevated` and `off-screen` *before* the group
+count, and its own comment claims that is what this row says. It is not: the
+list here runs minimized → group count → elevated → off-screen → stale →
+previewable, and the code is what changes. The order stays as written because a
+group count is a fact about the row and the other four are facts about a
+window, and reading the count first is what tells a listener whether the rest of
+the sentence is about one window or several.
 
 *Scheduling note, 2026-09-04 — the `", previewable"` suffix is deferred to the
 accessibility task (T11) with the rest of this row, and that is deliberate.* The
@@ -1302,7 +1402,9 @@ Sizes are indicative.
 | Config backups | `flux.config.json.bak`, `flux.config.json.v<n>.bak` | no | one corruption slot, one per schema (PA-40) | delete the files |
 | Launch history (frecency) | `%AppData%\com.flux.launcher\usage.json` | no | 500 entries, LRU | delete the file (search degrades to match-quality ranking and rebuilds) |
 | Layout profiles | `%AppData%\com.flux.launcher\layouts.json` (WS-48 — a separate file, not inside the config) | no | 16 profiles | Windows page |
-| App icon cache | `%LocalAppData%\Flux\cache\icons\` | no | 200 MB, 90 days | delete the folder (refills itself) |
+| App icon cache | `%AppData%\com.flux.launcher\icons\` | no | 200 MB, 90 days | delete the folder (refills itself) |
+| Widget notes and tasks | `%AppData%\com.flux.launcher\notes.json` | no (authored by the user) | until deleted | delete the file, or clear the card |
+| Your own settings-catalogue entries | `%AppData%\com.flux.launcher\settings-index.user.json` | no | until deleted | delete the file (the shipped catalogue is unaffected) |
 | Window thumbnails | `%LocalAppData%\Flux\cache\thumbs\` | no | 500 MB, 30 days | delete the folder |
 | Quick Look previews | `%LocalAppData%\Flux\cache\preview\` | no | 200 MB, 7 days | delete the folder |
 | Clipboard history | `%LocalAppData%\Flux\store\clipboard\` (`clip.db` + blobs, CL-10) | **yes** (DPAPI, user scope — PA-43) | CL-11 / CL-12 caps, Settings → Clipboard retention | Settings → Privacy → Delete everything, or Clipboard → Clear history |
@@ -1317,7 +1419,34 @@ Sizes are indicative.
 **PR-2.** The inventory in Settings → Privacy is generated from the same table
 as this document, with live paths and sizes.
 *Acceptance:* adding a store without adding a row fails a test that enumerates
-the data directory against the table.
+**the data roots this build actually writes to** against the table. A test that
+fabricates its own tree and then walks it asserts that the fixture agrees with
+the table, which is not the same statement and cannot catch a store nobody
+remembered to add to either.
+
+*Correction, 2026-09-04, T11 re-review — the table now matches the disk.* The
+inventory above was written ahead of the build and had drifted from it in three
+ways, all of which are corrected in place rather than left as "indicative":
+
+- **The icon cache is roaming, not local.** `apps.rs`, `recent.rs`,
+  `packaged.rs` and `windows_list.rs` all resolve it as
+  `app_data_dir()\icons`. The path in the table now says so.
+- **Two stores had no row at all** — `notes.json` (the desktop widget's notes
+  and tasks) and `settings-index.user.json` (SI-40's user additions to the
+  settings catalogue). Both are user-authored content in the roaming root, and
+  a Privacy page that claims to list everything may not omit them. Rows added.
+- **Six rows describe stores this build does not write yet**: layout profiles
+  (`layouts.json`, WS-48), Quick Look previews, the Windows Search fallback
+  cache, semantic vectors, the machine file index and the helper's logs. They
+  stay in the table as the commitment they are; the shipped inventory carries a
+  row for a store the moment that store exists, and not before — a row measuring
+  a path nothing writes to would report zero for ever and read as a broken
+  measurement.
+
+*Implementation note.* `INVENTORY` in `src-tauri/src/datastore.rs` carries nine
+rows and needs the two new ones; `every_path_on_disk_has_a_row` needs to walk
+the real roots (`app_data_dir()` and `diag::local_root()`) rather than a
+synthetic tree, tolerating a root that does not exist yet.
 
 **PR-3.** "Delete everything Flux has stored" removes every row above except
 the user's own exported diagnostics, and Flux keeps running on defaults.
