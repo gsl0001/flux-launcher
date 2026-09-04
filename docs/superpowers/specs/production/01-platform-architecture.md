@@ -414,7 +414,25 @@ installs per-machine to `%ProgramFiles%\Flux\`.
 *Acceptance:* `npm run tauri build` emits an `msi` and no `nsis` directory; a
 scripted install on a clean VM places `flux.exe` and `flux-indexer.exe` in
 `C:\Program Files\Flux\`, registers the `FluxIndexer` service, and creates no
-files under `%LocalAppData%\Programs`.
+files under `%LocalAppData%\Programs` or `%LocalAppData%\Flux\`.
+
+*Implementation note (2026-09-04, T11 re-review) — PA-12 is not yet done, and
+it collides with §6.2.* `src-tauri/tauri.conf.json` still carries
+`bundle.targets: "all"`, so the NSIS installer this decision removed is still
+produced. Its per-user default installs into `%LocalAppData%\<product>` —
+which is **the same folder §6.2 defines as the local data root**, so an
+NSIS-installed machine has `flux.exe` and `uninstall.exe` sitting beside
+`logs\`, `crashes\` and `store\`. That was found by 05's PR-2 walk, which now
+has to skip top-level `*.exe` at the local root to avoid reporting the
+application as an unclaimed data store.
+
+The ruling is that **neither location moves**: the install target stays
+`%ProgramFiles%\Flux\` per this requirement, and the local data root stays
+`%LocalAppData%\Flux\` per §6.2. The fix is to land PA-12 — set
+`bundle.targets` to `["msi"]` — after which the two never share a folder and
+PR-2's `*.exe` skip is deleted with the condition that created it. The
+acceptance above now names `%LocalAppData%\Flux\` as well, so a build that
+regresses to a per-user install fails it.
 
 ### 2.2 Code signing
 

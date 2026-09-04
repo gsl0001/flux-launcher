@@ -1060,12 +1060,17 @@ requirement is protecting is that the user consents to *the thing that is
 written* — so the comparison is against the archive's `diagnostics.md` member,
 and the surrounding members are named on screen under the preview.
 
-*Implementation note.* This is a real property, not a restatement of what ships.
-`BundleExport` currently calls `copy_diagnostics` for the preview and
-`save_diagnostics_bundle` calls it **again** for the write, so the two reports
-are produced from two different readings of the clock, the counters and the log
-tail and will differ. The report shown must be the report written: the picked
-path and the previewed text both have to reach the writer.
+*Implementation note, closed 2026-09-04.* `save_diagnostics_bundle` takes
+`(path, report)` and writes the string it was handed, so the previewed text is
+the archive's `diagnostics.md` byte for byte.
+
+The command dropped its `perf` argument in the process, and that is correct
+rather than a loss. PR-7 requires the export to carry latency histograms and
+memory samples, and it still does: the preview is `copy_diagnostics(perf)`, so
+the numbers are already inside the text before the writer ever sees it. A
+second `perf` argument on the writer would be an input that could disagree with
+the report it accompanies — which is the exact failure this amendment exists to
+close, reintroduced one field lower down.
 
 ### 4.8 Advanced
 
@@ -1403,7 +1408,7 @@ Sizes are indicative.
 | Launch history (frecency) | `%AppData%\com.flux.launcher\usage.json` | no | 500 entries, LRU | delete the file (search degrades to match-quality ranking and rebuilds) |
 | Layout profiles | `%AppData%\com.flux.launcher\layouts.json` (WS-48 — a separate file, not inside the config) | no | 16 profiles | Windows page |
 | App icon cache | `%AppData%\com.flux.launcher\icons\` | no | 200 MB, 90 days | delete the folder (refills itself) |
-| Widget notes and tasks | `%AppData%\com.flux.launcher\notes.json` | no (authored by the user) | until deleted | delete the file, or clear the card |
+| Widget notes and tasks | `%AppData%\com.flux.launcher\notes.json`, plus `notes.json.bak` (bytes that would not parse) and `notes.json.last` (a list that was emptied) | no (authored by the user) | until deleted | delete the files, or clear the card |
 | Your own settings-catalogue entries | `%AppData%\com.flux.launcher\settings-index.user.json` | no | until deleted | delete the file (the shipped catalogue is unaffected) |
 | Window thumbnails | `%LocalAppData%\Flux\cache\thumbs\` | no | 500 MB, 30 days | delete the folder |
 | Quick Look previews | `%LocalAppData%\Flux\cache\preview\` | no | 200 MB, 7 days | delete the folder |
@@ -1443,10 +1448,36 @@ ways, all of which are corrected in place rather than left as "indicative":
   a path nothing writes to would report zero for ever and read as a broken
   measurement.
 
-*Implementation note.* `INVENTORY` in `src-tauri/src/datastore.rs` carries nine
-rows and needs the two new ones; `every_path_on_disk_has_a_row` needs to walk
-the real roots (`app_data_dir()` and `diag::local_root()`) rather than a
-synthetic tree, tolerating a root that does not exist yet.
+*Implementation note, closed 2026-09-04.* `INVENTORY` now carries the two rows,
+and `every_path_on_disk_has_a_row` walks the real roots. Three things the walk
+had to settle, recorded because each is a decision rather than a detail:
+
+- **What a walk of a real root is allowed to skip.** Exactly two things, each
+  named in code with its reason rather than passed over silently: WebView2's
+  `EBWebView` folder, which the runtime writes beside Flux's stores because
+  Tauri points the webview at the app data directory and which PR-3 leaves
+  alone; and top-level `*.exe` at the local root, for the reason below.
+- **The config-backups row claims `flux.config.*`, not `flux.config.json.*`.**
+  A real profile turned out to hold `flux.config.backup-<date>.json`, which the
+  narrower prefix did not claim. Anything named from the config, beside the
+  config, is a copy of the config. `flux.config.json` itself is excepted by
+  `named_exactly`, so one file belongs to one row — otherwise the page counts
+  the config twice and the wipe deletes it as a backup of itself.
+- **A root that does not exist is not a failure.** A fresh machine has written
+  nothing and the table is still true of it. The cost is that the walk is
+  vacuous on clean CI, which is why the opposite direction —
+  `a_store_with_no_row_fails_the_walk` — is a second test over a fixture: that
+  one asserts the walk can still find an unclaimed store, which is the property
+  a real-root walk cannot demonstrate on a machine that is not already broken.
+
+*Ruling — the install directory does not move.* The `*.exe` skip exists because
+Tauri's NSIS target installs per-user into `%LocalAppData%\<product>`, which is
+this build's local **data** root, so a developer's machine has `flux.exe` and
+`uninstall.exe` sitting beside the stores. That is not a reason to move the data
+root or to give the binaries a row: an installed program is not data. It is a
+reason to land 01's PA-12, which removes the NSIS target and installs
+per-machine to `%ProgramFiles%\Flux\` — at which point the skip has nothing to
+skip and should go with it. See the implementation note added to PA-12.
 
 **PR-3.** "Delete everything Flux has stored" removes every row above except
 the user's own exported diagnostics, and Flux keeps running on defaults.
