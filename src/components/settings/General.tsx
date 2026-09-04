@@ -417,6 +417,13 @@ function AudioFavourites({ config, update }: SectionProps) {
       label="Audio favourites"
       placeholder={endpoints === null ? "Reading the devices…" : "Choose a device"}
       emptyNote="No favourites, so the shortcut cycles every output device."
+      optionsEmptyNote={
+        endpoints === null
+          ? undefined
+          : endpoints.length === 0
+            ? "No output device answered."
+            : "Every output device is already a favourite."
+      }
       items={chosen}
       options={(endpoints ?? [])
         .filter((e) => !chosen.includes(e.id))

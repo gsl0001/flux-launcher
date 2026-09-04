@@ -400,6 +400,44 @@ describe("General", () => {
   });
 
   /**
+   * The select says which of three things it is: still reading, nothing left to
+   * add, or pick one. The list's own empty note is about the favourites below
+   * it and says nothing useful in the field that adds one.
+   */
+  it("says the devices are still being read, then what is left to add", async () => {
+    let answer: (devices: unknown) => void = () => {};
+    answers.list_audio_devices = new Promise((resolve) => {
+      answer = resolve;
+    });
+    const update = vi.fn(async () => true);
+    render(<General config={config()} update={update} apps={[]} />);
+
+    const picker = (await screen.findByRole("combobox", {
+      name: "Add to Audio favourites",
+    })) as HTMLSelectElement;
+    expect(picker.options[0].textContent).toBe("Reading the devices…");
+
+    await act(async () => {
+      answer({
+        switching_available: true,
+        endpoints: [
+          {
+            id: "{headset}",
+            name: "Headset",
+            adapter: "",
+            direction: "render",
+            default_console: false,
+            default_multimedia: false,
+            default_communications: false,
+          },
+        ],
+      });
+    });
+    await waitFor(() => expect(picker.options.length).toBe(2));
+    expect(picker.options[0].textContent).toBe("Choose a device");
+  });
+
+  /**
    * AU-5: a favourite whose device is not plugged in reads as a device, not as
    * an id. `list_audio_devices` only answers with what is connected, so a
    * favourite chosen from a headset that is now unplugged has no name to draw,
