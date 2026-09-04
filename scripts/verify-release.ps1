@@ -283,10 +283,17 @@ if (Test-Path $matrix) {
         Where-Object { $_ -match '^\| \d+ \|' } |
         ForEach-Object {
             $cells = $_.Trim('|').Split('|')
-            "  [ ] {0,2}. {1} -> {2}" -f $cells[0].Trim(), $cells[1].Trim(), $cells[2].Trim()
+            $status = if ($cells.Count -ge 4) { $cells[3].Trim() } else { '' }
+            # The table's own fourth column, printed rather than flattened. Six
+            # of these fourteen rows are waiting on placement.rs, layouts.rs or
+            # signing, and printing them as empty checkboxes alongside the eight
+            # that can be run is what makes a person tick them anyway.
+            $box = if ($status -like 'N/A*') { 'N/A' } else { '   ' }
+            "  [{0}] {1,2}. {2} -> {3}" -f $box, $cells[0].Trim(), $cells[1].Trim(), $cells[2].Trim()
         }
     ""
-    "full table, including the rows that are N/A in 0.2: $matrix"
+    "an [N/A] row is not a row to tick: it needs something 0.2 does not have."
+    "full table, with the reason beside each one: $matrix"
 } else {
     "WS-60: docs\release\manual-matrix.md is missing; the manual matrix cannot be printed."
 }

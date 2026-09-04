@@ -1293,8 +1293,15 @@ pub(crate) mod tests {
     pub(crate) struct Harness {
         child: std::process::Child,
         stdin: std::process::ChildStdin,
-        stdout: std::io::BufReader<std::process::ChildStdout>,
+        lines: std::sync::mpsc::Receiver<String>,
     }
+
+    /// How long a harness command may take to answer before the row gives up.
+    /// Far longer than any of them takes and far shorter than the CI job's own
+    /// timeout: a harness whose message pump has stopped answers nothing ever,
+    /// and a blocking read of its stdout would hang the job until the runner
+    /// killed it with no output saying which command it died on.
+    const COMMAND_MS: u64 = 10_000;
 
     impl Harness {
         pub(crate) fn start() -> Self {
@@ -1314,24 +1321,49 @@ pub(crate) mod tests {
                 .spawn()
                 .expect("the harness starts");
             let stdin = child.stdin.take().expect("a piped stdin");
-            let stdout = std::io::BufReader::new(child.stdout.take().expect("a piped stdout"));
+            let stdout = child.stdout.take().expect("a piped stdout");
+            // Read on a thread of its own so `command` below can wait with a
+            // deadline. `read_line` has none, and the whole point of a harness
+            // that opens real windows is that a real window can stop pumping.
+            let (tx, lines) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                use std::io::BufRead;
+                for line in std::io::BufReader::new(stdout).lines() {
+                    let Ok(line) = line else { break };
+                    if tx.send(line).is_err() {
+                        break;
+                    }
+                }
+            });
             Self {
                 child,
                 stdin,
-                stdout,
+                lines,
             }
         }
 
         /// Sends one command and returns the line it answers with. A `note` is
         /// the harness talking about itself and is not an answer.
+        ///
+        /// Panics rather than blocking when nothing comes back inside
+        /// `COMMAND_MS`, naming the command that stalled: a wedged harness is a
+        /// failure with a cause, not a job that runs until the runner's clock
+        /// runs out.
         pub(crate) fn command(&mut self, line: &str) -> String {
-            use std::io::{BufRead, Write};
+            use std::io::Write;
+            use std::sync::mpsc::RecvTimeoutError;
             writeln!(self.stdin, "{line}").expect("the harness is listening");
             self.stdin.flush().expect("the harness is listening");
             loop {
-                let mut answer = String::new();
-                let read = self.stdout.read_line(&mut answer).expect("an answer");
-                assert!(read > 0, "the harness died answering `{line}`");
+                let answer = match self.lines.recv_timeout(Duration::from_millis(COMMAND_MS)) {
+                    Ok(answer) => answer,
+                    Err(RecvTimeoutError::Timeout) => {
+                        panic!("the harness did not answer `{line}` within {COMMAND_MS} ms")
+                    }
+                    Err(RecvTimeoutError::Disconnected) => {
+                        panic!("the harness died answering `{line}`")
+                    }
+                };
                 let answer = answer.trim().to_string();
                 if !answer.starts_with("note ") {
                     assert!(!answer.starts_with("error "), "`{line}` -> {answer}");

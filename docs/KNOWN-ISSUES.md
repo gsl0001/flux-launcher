@@ -264,8 +264,10 @@ negative as a release step, and the updater's origin is already on PA-52's
 allow-list (`netpolicy::UPDATER_ORIGIN`) so the network gate is ready for it.
 
 **PA-62 — the reproducibility gate covers the binary, not the installer.**
-CI's `reproducible` job builds `flux.exe` twice from the same commit with
-`SOURCE_DATE_EPOCH` set and compares SHA-256. `flux-testwin.exe` was compared
+CI's `reproducible` job builds `flux.exe` twice from the same commit and
+compares SHA-256. It used to export `SOURCE_DATE_EPOCH` as well; nothing in
+the toolchain reads it, and an export that looks like the reason two builds
+match is an invitation to delete the setting that is. `flux-testwin.exe` was compared
 too and is not any more: WS-57's harness is never bundled, so its bytes are
 not an artefact anyone receives, and gating them made the job slower without
 making a shipped file safer. Two of PA-62's three artefacts are outside the
@@ -288,6 +290,28 @@ cargo's own `trim-paths`, which would put it back without an environment
 variable, is unstable in the pinned 1.98 toolchain. So the binary is
 reproducible and not yet path-independent, and that is the residual.
 
+**PA-48 — a crash file from a shipped build carries addresses, not names.**
+The panic hook captures a backtrace with `Backtrace::force_capture` and writes
+it into `crash-<ms>.json`, and PA-48's acceptance asks for a *resolvable*
+backtrace. It is resolvable in a debug build, which is where
+`a_worker_panic_is_captured_and_the_process_survives` asserts it. It is not in
+the binary a user runs: `debug = 0` in `[profile.release]` is what PA-62's
+reproducibility gate needs — the PDB signature is a fresh GUID per link, so
+debug info makes two builds of one commit differ — and without it there is no
+PDB for the frames to be resolved against. The shipped crash file therefore
+names the module and the offset in it and stops there.
+
+The two requirements pull against each other and the profile is not being
+changed to settle it: reproducible bytes are checkable by anyone who receives
+them, and symbols are recoverable afterwards from a PDB kept beside the
+release. What is missing is that keeping one is not yet a step anywhere, which
+is why this is written down rather than quietly relied on. It lands with
+signing, when there is a release process to hang it on: build once, archive
+`flux.pdb` with the same hash the gate printed, and a crash file's addresses
+become names again. Until then a crash report from a user is a module and an
+offset, and a developer reproducing the panic locally is what turns it into a
+line.
+
 **WS-58 — the integration rows run on GitHub-hosted runners, for now.** The
 `integration` job needs an interactive desktop and runs on `windows-latest`,
 which provides one; the existing `#[ignore]`d live-desktop tests are the
@@ -299,8 +323,19 @@ accident in the ordinary test job.
 **WS-58 — six of its twelve rows have nothing to test yet.** Place, min-size
 window, hung window, monitor move, layout round-trip and layout with a gone
 window all exercise `placement.rs` and `layouts.rs`, which are Horizon 2. The
-harness already carries the flags they need (`--min-size`, `--hang-after`,
-`--at`), so those rows are a test to write and not a harness to build.
+harness already carries the flags they need (`--min-size`, `--at`, and the
+`move` command), so those rows are a test to write and not a harness to build.
+
+That claim is now checked rather than asserted. A flag no row drives is a flag
+nobody has ever run, and two of these did not work: `--min-size` recorded the
+minimum *after* `CreateWindowExW` had already asked the window for it, so the
+window came up at whatever size it was given. So every remaining flag and
+command has an integration row of its own about the harness — separate from
+the deferred product row, and enough to say the harness half is ready. The
+three that had neither a row nor a caller, `--hang-after`, `--no-taskbar` and
+`list`, are deleted; `--hang-after` in particular was the only reason the
+message pump could be stopped deliberately, and a hung window is WS-58's own
+deferred row rather than a harness feature waiting for one.
 
 **SI-94 — the elevated case cannot be produced by the harness.** `restricted`
 comes from `OpenProcess` being refused, and an unelevated harness cannot be

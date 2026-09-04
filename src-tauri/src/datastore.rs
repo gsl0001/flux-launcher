@@ -216,15 +216,23 @@ pub fn icon_cache_dir(app: &AppHandle) -> Option<PathBuf> {
     Some(new)
 }
 
+/// Written into the new directory once every file has been copied, and what
+/// "the move has already happened" means. The directory existing does not mean
+/// it: a copy that failed half-way leaves exactly the same thing behind, and
+/// reading that as a finished move strands whatever the failed half held.
+const ICON_MIGRATION_MARKER: &str = ".migrated";
+
 /// The body of the above, against two directories the caller names.
 ///
 /// A read-only old directory is the second acceptance case: the copy succeeds
 /// (reading is still allowed), the removal fails, and the app starts anyway
 /// with the new location populated — the old one is left where it is rather
 /// than retried on every launch, because a directory that cannot be removed
-/// this run cannot be removed next run either.
+/// this run cannot be removed next run either. The marker is what carries that
+/// "rather than retried" across launches, and it is written only when every
+/// file arrived: a half-copied cache is retried instead.
 fn migrate_icon_cache(old: &Path, new: &Path) {
-    if !old.is_dir() || new.is_dir() {
+    if !old.is_dir() || new.join(ICON_MIGRATION_MARKER).is_file() {
         return;
     }
     if let Err(e) = std::fs::create_dir_all(new) {
@@ -236,8 +244,13 @@ fn migrate_icon_cache(old: &Path, new: &Path) {
     };
     let mut copied = 0usize;
     let mut failed = 0usize;
+    let mut nested = 0usize;
     for entry in entries.flatten() {
         let from = entry.path();
+        if from.is_dir() {
+            nested += 1;
+            continue;
+        }
         if !from.is_file() {
             continue;
         }
@@ -250,7 +263,20 @@ fn migrate_icon_cache(old: &Path, new: &Path) {
         }
     }
     if failed > 0 {
-        tracing::warn!("flux: {failed} icon cache files could not be moved; leaving the old copy");
+        tracing::warn!(
+            "flux: {failed} icon cache files could not be moved; the old copy stays \
+             and the next launch tries again"
+        );
+        return;
+    }
+    if let Err(e) = std::fs::write(new.join(ICON_MIGRATION_MARKER), []) {
+        tracing::warn!("flux: the icon cache move could not be marked finished: {e}");
+    }
+    if nested > 0 {
+        tracing::warn!(
+            "flux: the old icon cache holds {nested} subdirectories the move does not \
+             copy, so it is left where it is rather than removed with them in it"
+        );
         return;
     }
     match std::fs::remove_dir_all(old) {
@@ -903,11 +929,16 @@ mod tests {
 
     /// The move is once, not once a launch: a cache the user has since emptied
     /// must not be refilled from an old directory that was left behind.
+    ///
+    /// "Once" is the marker, not the directory: the new location existing is
+    /// what a half-finished copy also looks like, and the test below is the
+    /// half-finished one.
     #[test]
     fn an_existing_new_cache_is_never_overwritten() {
         let (old, new) = icon_dirs("existing");
         std::fs::create_dir_all(&old).expect("a temporary old cache");
         std::fs::create_dir_all(&new).expect("a temporary new cache");
+        std::fs::write(new.join(ICON_MIGRATION_MARKER), []).expect("a finished migration");
         std::fs::write(old.join("1111111111111111.png"), b"old").expect("written");
 
         migrate_icon_cache(&old, &new);
@@ -917,6 +948,85 @@ mod tests {
             "the new location already existed, so nothing was moved into it"
         );
         assert!(old.is_dir(), "and the old one is not touched either");
+
+        let _ = std::fs::remove_dir_all(old.parent().and_then(|p| p.parent()).expect("a base"));
+    }
+
+    /// A copy that half failed is not a migration. Without the marker the new
+    /// directory merely existing was taken for a finished move, so whatever the
+    /// failed half held was never copied again and the old directory sat there
+    /// for the life of the install holding the only copy.
+    ///
+    /// The failure is produced the way the read-only case above is: a handle
+    /// opened with no sharing at all, so this process cannot even read the file
+    /// and `fs::copy` fails.
+    #[test]
+    fn a_half_copied_cache_is_migrated_again_on_the_next_launch() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let (old, new) = icon_dirs("partial");
+        std::fs::create_dir_all(&old).expect("a temporary old cache");
+        std::fs::write(old.join("2222222222222222.png"), b"copyable").expect("written");
+        let blocked = old.join("3333333333333333.png");
+        std::fs::write(&blocked, b"unreadable while held").expect("written");
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&blocked)
+            .expect("the file opens");
+
+        migrate_icon_cache(&old, &new);
+
+        assert!(
+            !new.join("3333333333333333.png").exists(),
+            "the blocked file could not be copied"
+        );
+        assert!(
+            !new.join(ICON_MIGRATION_MARKER).exists(),
+            "and a half-copied cache is not marked as migrated"
+        );
+        assert!(old.is_dir(), "so the only copy of it is still where it was");
+
+        drop(held);
+        migrate_icon_cache(&old, &new);
+
+        assert_eq!(
+            std::fs::read(new.join("3333333333333333.png")).expect("copied on the retry"),
+            b"unreadable while held"
+        );
+        assert!(new.join(ICON_MIGRATION_MARKER).is_file(), "and now marked");
+        assert!(!old.exists(), "the old directory goes with the retry");
+
+        let _ = std::fs::remove_dir_all(old.parent().and_then(|p| p.parent()).expect("a base"));
+    }
+
+    /// The copy loop takes files and skips directories, and the removal used to
+    /// take everything: a subdirectory under the old cache was deleted without
+    /// ever having been copied. Nothing Flux writes there puts one in, so this
+    /// is about whatever else ended up in that folder — and deleting a user's
+    /// data because it was in the way is not a migration.
+    #[test]
+    fn a_subdirectory_under_the_old_cache_is_not_deleted() {
+        let (old, new) = icon_dirs("nested");
+        std::fs::create_dir_all(old.join("keepme")).expect("a temporary old cache");
+        std::fs::write(old.join("4444444444444444.png"), b"an icon").expect("written");
+        std::fs::write(old.join("keepme").join("notes.txt"), b"not ours").expect("written");
+
+        migrate_icon_cache(&old, &new);
+
+        assert_eq!(
+            std::fs::read(old.join("keepme").join("notes.txt")).expect("still there"),
+            b"not ours",
+            "the subdirectory the copy skipped is the subdirectory the removal skips"
+        );
+        assert!(
+            new.join("4444444444444444.png").is_file(),
+            "the files beside it moved"
+        );
+        assert!(
+            new.join(ICON_MIGRATION_MARKER).is_file(),
+            "and the move is finished, so it is not attempted again"
+        );
 
         let _ = std::fs::remove_dir_all(old.parent().and_then(|p| p.parent()).expect("a base"));
     }

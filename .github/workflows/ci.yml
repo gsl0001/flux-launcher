@@ -300,17 +300,27 @@ jobs:
       #
       # The specs are excluded because that is where the reasoning is written
       # down; the point is that no code path reaches the API.
+      #
+      # `0x2001` as well as the name: the `windows` crate exports the constant,
+      # but `SystemParametersInfoW` takes a plain `u32` and the number written
+      # out reaches the same API without the grep seeing it. Comment lines are
+      # excluded for the converse reason — the name has to be sayable in the
+      # sentence explaining why it is never called, and this file, the specs and
+      # `docs/threat-model.md` all say it. `build.rs` is searched too: it is
+      # code that runs, and it was the one Rust file in the crate outside the
+      # search.
       - name: No focus-stealing defence (WS-49)
         shell: bash
         run: |
-          hits=$(grep -rn "SPI_SETFOREGROUNDLOCKTIMEOUT" src src-tauri/src scripts \
-                   2>/dev/null || true)
+          hits=$(grep -rnE "SPI_SETFOREGROUNDLOCKTIMEOUT|0x2001" \
+                   src src-tauri/src src-tauri/build.rs scripts 2>/dev/null \
+                 | grep -vE "^[^:]*:[0-9]+:[[:space:]]*(//|#|\*|<!--)" || true)
           if [ -n "$hits" ]; then
             echo "::error::WS-49: Flux never sets SPI_SETFOREGROUNDLOCKTIMEOUT."
             echo "$hits"
             exit 1
           fi
-          echo "WS-49: no source file names SPI_SETFOREGROUNDLOCKTIMEOUT."
+          echo "WS-49: no source file reaches SPI_SETFOREGROUNDLOCKTIMEOUT, by name or by number."
 
       # PA-54. The capability files are the whole of what the webview is allowed
       # to ask the backend for, and a permission added in passing is the kind of
@@ -322,6 +332,11 @@ jobs:
       # The snapshot lives beside the directory rather than inside it:
       # `tauri-build` parses every `.json` under `capabilities/` as a capability
       # and would reject a file of hashes.
+      #
+      # Every file under the directory, at any depth, needs a row: the gate used
+      # to list the top level and keep only `*.json`, so a capability in a
+      # subdirectory or written as `.json5` or `.toml` — all of which
+      # `tauri-build` reads — passed it without being looked at.
       - name: Capability drift (PA-54)
         shell: bash
         env:
@@ -342,7 +357,27 @@ jobs:
             const path = "src-tauri/capabilities.snapshot.json";
             const snapshot = JSON.parse(fs.readFileSync(path, "utf8")).files;
             const dir = "src-tauri/capabilities";
-            const live = fs.readdirSync(dir).filter((f) => f.endsWith(".json"));
+            // Recursive, and every file counts. tauri-build reads .json,
+            // .json5 and .toml from anywhere under this directory, so a
+            // listing of the top level alone let a permission be added in a
+            // subdirectory without the gate ever seeing it; and a file of any
+            // other extension is still a change to the directory that decides
+            // what the webview may ask the backend for, so it needs a row too
+            // rather than being waved through as "not a capability".
+            //
+            // Rows are keyed on the path relative to `dir`, with forward
+            // slashes, so a key does not change with the checkout.
+            const walk = (rel) => {
+              const here = rel ? `${dir}/${rel}` : dir;
+              const out = [];
+              for (const entry of fs.readdirSync(here, { withFileTypes: true })) {
+                const child = rel ? `${rel}/${entry.name}` : entry.name;
+                if (entry.isDirectory()) out.push(...walk(child));
+                else out.push(child);
+              }
+              return out;
+            };
+            const live = walk("");
             const hash = (f) =>
               crypto
                 .createHash("sha256")
@@ -606,6 +641,12 @@ jobs:
   # measuring the other's windows.
   integration:
     runs-on: windows-latest
+    # A row here drives real windows, and a real window can stop pumping
+    # messages. `Harness::command` has its own ten-second deadline so the
+    # failure names the command that stalled; this is the backstop for
+    # everything else on the way there, and is roughly three times the job's
+    # ordinary length.
+    timeout-minutes: 20
 
     steps:
       - uses: actions/checkout@v4
@@ -656,6 +697,25 @@ jobs:
           status=0
           cargo test --locked integration:: -- --test-threads=1 --nocapture \
             2>&1 | tee ../integration.log || status=$?
+
+          # A filter that selects nothing runs nothing and reports success, so
+          # a renamed module or a mistyped `integration::` would have left this
+          # job green having tested no window at all. The floor is the number of
+          # rows that exist; adding one means raising it, which is a line in the
+          # diff rather than a silent loss.
+          expected=13
+          passed=$(awk '/test result:/ {
+            for (i = 1; i < NF; i++) if ($(i + 1) == "passed;") total += $i
+          } END { print total + 0 }' ../integration.log)
+          if [ "$passed" -lt "$expected" ]; then
+            echo "::error::WS-58: $passed integration rows passed, expected at least"\
+          " $expected. A filter that matches nothing is a green job that tested"\
+          " nothing; if a row was deliberately removed, lower the floor in this step."
+            status=1
+          else
+            echo "WS-58: $passed integration rows passed (floor $expected)."
+          fi
+
           if grep -q 'skipped: no elevated window' ../integration.log; then
             echo "::warning::SI-94:"\
           " an_elevated_window_is_kept_and_marked_rather_than_dropped found no"\
@@ -666,8 +726,14 @@ jobs:
           exit "$status"
         working-directory: src-tauri
 
-  # PA-62. Two clean builds of the same commit, same pinned toolchain,
-  # `SOURCE_DATE_EPOCH` set, and the unsigned binaries compared by SHA-256.
+  # PA-62. Two clean builds of the same commit, same pinned toolchain, and the
+  # unsigned binaries compared by SHA-256.
+  #
+  # No `SOURCE_DATE_EPOCH`: it was exported here and nothing read it. Neither
+  # cargo nor rustc nor the MSVC linker consults it, and the timestamp it was
+  # meant to pin is pinned by `/Brepro` instead. An export that looks like the
+  # thing making the build reproducible, and is not, is worse than no export:
+  # it invites the real setting to be removed as redundant.
   #
   # The two settings that make it work are load-bearing and were found by
   # measuring rather than by reading: `/Brepro` (the MSVC linker writes a
@@ -699,6 +765,9 @@ jobs:
   # proves nothing about a fresh container.
   reproducible:
     runs-on: windows-latest
+    # Two release links of the crate with a cold dependency cache in front of
+    # them; well over that means something is stuck rather than slow.
+    timeout-minutes: 60
 
     steps:
       - uses: actions/checkout@v4
@@ -725,8 +794,6 @@ jobs:
         shell: bash
         working-directory: src-tauri
         run: |
-          export SOURCE_DATE_EPOCH=$(git log -1 --pretty=%ct)
-          echo "SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH"
           # Deliberately no RUSTFLAGS: see the comment above the job.
           if [ -n "${RUSTFLAGS:-}" ]; then
             echo "::error::PA-62: RUSTFLAGS is set ($RUSTFLAGS), which replaces"\
@@ -745,16 +812,12 @@ jobs:
           cargo clean --release -p flux
           cargo build --release --locked --bin flux
 
-          status=0
-          for exe in flux.exe; do
-            a=$(sha256sum "../first/$exe" | cut -d' ' -f1)
-            b=$(sha256sum "target/release/$exe" | cut -d' ' -f1)
-            echo "$exe: $a / $b"
-            if [ "$a" != "$b" ]; then
-              echo "::error::PA-62: $exe is not reproducible. An embedded"\
+          a=$(sha256sum ../first/flux.exe | cut -d' ' -f1)
+          b=$(sha256sum target/release/flux.exe | cut -d' ' -f1)
+          echo "flux.exe: $a / $b"
+          if [ "$a" != "$b" ]; then
+            echo "::error::PA-62: flux.exe is not reproducible. An embedded"\
           " absolute path or build timestamp is a bug to fix, not a reason to"\
           " relax the rule."
-              status=1
-            fi
-          done
-          exit $status
+            exit 1
+          fi
