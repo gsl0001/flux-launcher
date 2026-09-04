@@ -24,7 +24,8 @@
 // because this is where the rules belong, not where they happen to be read.
 #![allow(dead_code)]
 
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
@@ -237,20 +238,53 @@ fn join_labels(roles: &[Role]) -> String {
 // AU-2 — the capability probe
 // ---------------------------------------------------------------------------
 
-/// Whether `IPolicyConfig` answered when Flux asked, once, at startup.
+/// What the probe found, once, at startup.
 ///
 /// Cached because the answer is a property of the Windows build and cannot
 /// change while the process runs, and because the question costs a COM
-/// round-trip that must not sit on the show path.
-static AVAILABLE: OnceLock<bool> = OnceLock::new();
+/// round-trip that AU-2 keeps off the show path — `init` runs it from `setup`,
+/// so by the time the first query is typed the answer is already here.
+static PROBE: OnceLock<Probe> = OnceLock::new();
+
+/// The probe's result, kept whole rather than as a bool, because the *reason*
+/// is the thing AU-2 wants in Diagnostics: "a future breakage is diagnosable
+/// from a screenshot" needs the HRESULT text, not a red cross.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Probe {
+    pub available: bool,
+    /// `None` when the interface answered.
+    pub error: Option<String>,
+}
 
 /// The probe, with the COM call injected so both answers are testable.
 ///
 /// It creates the object and immediately drops it — the point is only whether
 /// the class is registered, and holding a reference to an undocumented object
 /// for the life of the process is a liability with no upside.
-pub fn probe_with(create: impl FnOnce() -> Result<(), String>) -> bool {
-    create().is_ok()
+pub fn probe_with(create: impl FnOnce() -> Result<(), String>) -> Probe {
+    match create() {
+        Ok(()) => Probe {
+            available: true,
+            error: None,
+        },
+        Err(error) => Probe {
+            available: false,
+            error: Some(error),
+        },
+    }
+}
+
+/// What Settings → Diagnostics renders for the audio half (AU-2). T11 draws it;
+/// this is the whole of what it needs.
+#[derive(Serialize, Debug, Clone, PartialEq, Eq)]
+pub struct AudioDiagnostics {
+    pub switching_available: bool,
+    /// The HRESULT message from the failed probe, when there was one.
+    pub probe_error: Option<String>,
+    /// The build the probe ran on. An `IPolicyConfig` that disappears will do
+    /// so at a particular build, and this is the number that identifies it.
+    pub windows_build: u32,
+    pub endpoint_count: usize,
 }
 
 /// AU-4: endpoints join the ranked pool only when they can actually do
@@ -503,7 +537,7 @@ mod live {
     const IPOLICY_CONFIG_IID: GUID = GUID::from_u128(0xf8679f50_850a_41cf_9c72_430f290290c8);
 
     /// AU-2's startup probe: create it once, release it, remember the answer.
-    pub fn probe() -> bool {
+    pub fn probe() -> Probe {
         let _com = ComGuard::new();
         super::probe_with(|| unsafe {
             let raw = create_policy_raw()?;
@@ -513,23 +547,166 @@ mod live {
             Ok(())
         })
     }
+
+    /// The build number, for Diagnostics.
+    ///
+    /// `RtlGetVersion` rather than `GetVersionExW`, which lies to a process
+    /// with no compatibility manifest and reports 6.2 forever — precisely the
+    /// number that would make a future `IPolicyConfig` breakage undiagnosable.
+    pub fn windows_build() -> u32 {
+        use windows::Wdk::System::SystemServices::RtlGetVersion;
+        use windows::Win32::System::SystemInformation::OSVERSIONINFOW;
+
+        let mut info = OSVERSIONINFOW {
+            dwOSVersionInfoSize: std::mem::size_of::<OSVERSIONINFOW>() as u32,
+            ..Default::default()
+        };
+        if unsafe { RtlGetVersion(&mut info) }.is_ok() {
+            info.dwBuildNumber
+        } else {
+            0
+        }
+    }
 }
 
 #[cfg(windows)]
-pub use live::{list_endpoints, RealPolicy};
+pub use live::{list_endpoints, windows_build, RealPolicy};
 
-/// Whether this build of Windows lets Flux change the default device (AU-2).
-/// Probed once and cached; surfaced in Diagnostics so a future breakage is
-/// diagnosable from a screenshot.
-pub fn switching_available() -> bool {
+/// The probe's answer, running it if `init` somehow did not.
+///
+/// AU-2 wants the COM round-trip off the show path, and `init` is what keeps it
+/// there. The lazy fallback stays because a command must never be the thing
+/// that discovers startup did not run — that would cost one keystroke, once,
+/// rather than failing.
+pub fn probe_result() -> &'static Probe {
     #[cfg(windows)]
     {
-        *AVAILABLE.get_or_init(live::probe)
+        PROBE.get_or_init(live::probe)
     }
     #[cfg(not(windows))]
     {
-        *AVAILABLE.get_or_init(|| false)
+        PROBE.get_or_init(|| Probe {
+            available: false,
+            error: Some("audio switching is a Windows feature".into()),
+        })
     }
+}
+
+/// Whether this build of Windows lets Flux change the default device (AU-2).
+pub fn switching_available() -> bool {
+    probe_result().available
+}
+
+// ---------------------------------------------------------------------------
+// Settings, seeded from the config at startup (AU-3, AU-5)
+// ---------------------------------------------------------------------------
+
+/// A `Mutex` read once per command rather than a `config::load` per command:
+/// switching devices sits behind a hotkey, and putting a JSON read between the
+/// keypress and the sound moving is a cost with nothing to show for it.
+static SETTINGS: Mutex<AudioSettings> = Mutex::new(AudioSettings::new());
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AudioSettings {
+    /// AU-3's `audio_keep_comms_device`.
+    pub keep_comms_device: bool,
+    /// AU-5's `audio_favourites`, in cycle order.
+    pub favourites: Vec<String>,
+}
+
+impl AudioSettings {
+    const fn new() -> Self {
+        AudioSettings {
+            keep_comms_device: false,
+            favourites: Vec::new(),
+        }
+    }
+}
+
+/// Takes the settings lock, stepping over poisoning — the same reasoning as
+/// `lib::lock_hotkeys`. There is no invariant here a panic could half-write,
+/// and refusing the data would leave audio switching broken for the session.
+fn settings() -> AudioSettings {
+    SETTINGS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone()
+}
+
+/// Called from `setup`, and again whenever Settings writes a new config.
+///
+/// Two jobs, both of which have to happen before the first showing: seed the
+/// AU-3/AU-5 settings, and run the AU-2 probe here rather than on whichever
+/// keystroke reaches it first.
+pub fn init(keep_comms_device: bool, favourites: Vec<String>) {
+    {
+        let mut guard = SETTINGS
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *guard = AudioSettings {
+            keep_comms_device,
+            favourites,
+        };
+    }
+
+    let probe = probe_result();
+    if !probe.available {
+        // Until T11 draws the Diagnostics page this is where the answer is
+        // legible. `audio_diagnostics` is the same fact, structured.
+        eprintln!(
+            "flux: build {} has no IPolicyConfig, so Flux cannot change the default audio device ({})",
+            build_number(),
+            probe.error.as_deref().unwrap_or("no reason given"),
+        );
+    }
+}
+
+/// The build number, or 0 off Windows.
+pub fn build_number() -> u32 {
+    #[cfg(windows)]
+    {
+        windows_build()
+    }
+    #[cfg(not(windows))]
+    {
+        0
+    }
+}
+
+// ---------------------------------------------------------------------------
+// AU-1's 5 s enumeration cache
+// ---------------------------------------------------------------------------
+
+/// The budget table: "cached for 5 s", because enumeration is a COM round-trip
+/// and the overlay asks for it on every showing.
+const ENDPOINT_CACHE_TTL: Duration = Duration::from_secs(5);
+
+static ENDPOINT_CACHE: Mutex<Option<(Instant, Vec<AudioEndpoint>)>> = Mutex::new(None);
+
+/// The endpoint list, enumerated at most once every five seconds.
+///
+/// A switch drops the cache rather than waiting the five out: the default-role
+/// flags it carries are exactly what a switch changes, and a stale "Currently
+/// default" on the row you just pressed is the one wrong answer a user is
+/// guaranteed to be looking at.
+pub fn cached_endpoints() -> Result<Vec<AudioEndpoint>, String> {
+    let mut guard = ENDPOINT_CACHE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some((at, endpoints)) = guard.as_ref() {
+        if at.elapsed() < ENDPOINT_CACHE_TTL {
+            return Ok(endpoints.clone());
+        }
+    }
+    let endpoints = list_endpoints()?;
+    *guard = Some((Instant::now(), endpoints.clone()));
+    Ok(endpoints)
+}
+
+pub fn invalidate_endpoint_cache() {
+    *ENDPOINT_CACHE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
 }
 
 // ---------------------------------------------------------------------------
@@ -540,14 +717,27 @@ pub fn switching_available() -> bool {
 #[tauri::command(async)]
 pub fn list_audio_devices() -> Result<AudioDevices, String> {
     Ok(AudioDevices {
-        endpoints: list_endpoints()?,
+        endpoints: cached_endpoints()?,
         switching_available: switching_available(),
     })
 }
 
-/// AU-2, AU-3. `roles` omitted means all three; the caller passes a shorter
-/// list for `audio_keep_comms_device` or for the "set as the communications
-/// device" command family.
+/// AU-2. What Settings → Diagnostics shows for the audio half.
+#[tauri::command(async)]
+pub fn audio_diagnostics() -> Result<AudioDiagnostics, String> {
+    let probe = probe_result();
+    Ok(AudioDiagnostics {
+        switching_available: probe.available,
+        probe_error: probe.error.clone(),
+        windows_build: build_number(),
+        // Counted rather than listed: Diagnostics is a screenshot somebody
+        // pastes into an issue, and device names are the user's hardware.
+        endpoint_count: cached_endpoints().map(|e| e.len()).unwrap_or(0),
+    })
+}
+
+/// AU-2, AU-3. `roles` omitted follows `audio_keep_comms_device`; the caller
+/// passes an explicit list for the "set as the communications device" family.
 #[tauri::command(async)]
 pub fn set_default_audio_device(
     id: String,
@@ -557,28 +747,34 @@ pub fn set_default_audio_device(
         return Ok(SwitchOutcome::unsupported());
     }
 
-    let endpoints = list_endpoints()?;
+    let endpoints = cached_endpoints()?;
     let Some(endpoint) = endpoints.into_iter().find(|e| e.id == id) else {
         // The failure table's first row: listed a moment ago, unplugged since.
+        // The cache is dropped first, so the list the user is looking at
+        // refreshes rather than repeating the same missing device.
+        invalidate_endpoint_cache();
         return Ok(SwitchOutcome::Gone {
             message: "That device is no longer connected.".into(),
             device: id,
         });
     };
 
-    let roles = roles.unwrap_or_else(|| Role::ALL.to_vec());
-    Ok(apply_roles(&RealPolicy, &endpoint.id, &endpoint.name, &roles))
+    let roles = roles.unwrap_or_else(|| roles_for(settings().keep_comms_device));
+    let outcome = apply_roles(&RealPolicy, &endpoint.id, &endpoint.name, &roles);
+    invalidate_endpoint_cache();
+    Ok(outcome)
 }
 
 /// What the cycle hotkey did. `None` when there was nothing to cycle to — a
-/// single-device machine fires no balloon (AU-5).
+/// single-device machine stays silent rather than announcing a change it did
+/// not make (AU-5).
 #[tauri::command(async)]
-pub fn cycle_output_device() -> Result<Option<SwitchOutcome>, String> {
+pub fn cycle_output_device(app: tauri::AppHandle) -> Result<Option<SwitchOutcome>, String> {
     if !switching_available() {
         return Ok(Some(SwitchOutcome::unsupported()));
     }
 
-    let endpoints = list_endpoints()?;
+    let endpoints = cached_endpoints()?;
     let render: Vec<&AudioEndpoint> = endpoints
         .iter()
         .filter(|e| e.direction == Direction::Render)
@@ -589,25 +785,49 @@ pub fn cycle_output_device() -> Result<Option<SwitchOutcome>, String> {
         .find(|e| e.default_console)
         .map(|e| e.id.as_str());
 
-    // `audio_favourites` lives in `FluxConfig`, which section 04 §8 adds and
-    // another task owns. Until it lands the cycle is enumeration order, which
-    // is exactly AU-5's documented no-favourites behaviour; `next_render_id`
-    // already takes the list, so wiring it is one line.
-    let favourites: Vec<String> = Vec::new();
-
-    let Some(next) = next_render_id(&ids, &favourites, current) else {
+    let Some(next) = next_render_id(&ids, &settings().favourites, current) else {
         return Ok(None);
     };
     let target = render
         .iter()
         .find(|e| e.id == next)
         .expect("next_render_id only ever returns an id it was given");
-    Ok(Some(apply_roles(
+    let outcome = apply_roles(
         &RealPolicy,
         &target.id,
         &target.name,
-        &Role::ALL,
-    )))
+        &roles_for(settings().keep_comms_device),
+    );
+    invalidate_endpoint_cache();
+
+    if let SwitchOutcome::Switched { device, .. } = &outcome {
+        announce(&app, device);
+    }
+    Ok(Some(outcome))
+}
+
+/// The name of the new device, where a user who is not looking at the overlay
+/// can see it (AU-5's "fires a tray balloon naming the new device").
+///
+/// Two surfaces, because neither is a balloon on its own. The tray tooltip is
+/// the durable half — hover the icon and it says which device is live. The
+/// `flux://notice` event is the transient half, and the frontend renders it
+/// through the same strip as every other notice; the overlay is not summoned,
+/// which is the point of the hotkey.
+///
+/// A real balloon needs `tauri-plugin-notification`, which is not installed,
+/// or the tray icon's own `NOTIFYICONDATA`, which Tauri owns and does not
+/// expose. `Shell_NotifyIconW` from here would mean adding a second tray icon
+/// for a second and taking it away again — a visible flicker in the tray for
+/// every switch, which is worse than no balloon.
+fn announce(app: &tauri::AppHandle, device: &str) {
+    use tauri::Emitter;
+
+    let message = format!("Output: {device}");
+    if let Some(tray) = app.tray_by_id(crate::TRAY_ID) {
+        let _ = tray.set_tooltip(Some(format!("Flux — {message}")));
+    }
+    let _ = app.emit("flux://notice", message);
 }
 
 #[cfg(test)]
@@ -720,8 +940,35 @@ mod tests {
 
     #[test]
     fn the_capability_probe_believes_the_com_call_both_ways() {
-        assert!(probe_with(|| Ok(())));
-        assert!(!probe_with(|| Err("class not registered".into())));
+        assert_eq!(
+            probe_with(|| Ok(())),
+            Probe {
+                available: true,
+                error: None
+            }
+        );
+        assert_eq!(
+            probe_with(|| Err("class not registered".into())),
+            Probe {
+                available: false,
+                // AU-2 wants a future breakage diagnosable from a screenshot,
+                // which means keeping the reason and not just the verdict.
+                error: Some("class not registered".into())
+            }
+        );
+    }
+
+    #[test]
+    fn init_seeds_the_settings_the_commands_read() {
+        // AU-3 and AU-5's config, read once rather than per command.
+        init(true, vec!["{fav}".into()]);
+        let read = settings();
+        assert!(read.keep_comms_device);
+        assert_eq!(read.favourites, vec!["{fav}".to_string()]);
+        assert_eq!(roles_for(read.keep_comms_device), vec![Role::Console, Role::Multimedia]);
+
+        init(false, Vec::new());
+        assert_eq!(roles_for(settings().keep_comms_device), Role::ALL.to_vec());
     }
 
     #[test]

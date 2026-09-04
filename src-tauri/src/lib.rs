@@ -33,6 +33,13 @@ use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut,
 /// no path that ends without a usable combo. It has to agree with
 /// `config::FluxConfig::default`, which `fallback_matches_the_config_default`
 /// pins.
+/// The tray icon's id.
+///
+/// Named rather than left to the generated default so that code outside `setup`
+/// can reach the icon: `audio_devices` puts the new output device in its
+/// tooltip after a cycle (AU-5), and `tray_by_id` is the only way there.
+pub const TRAY_ID: &str = "flux";
+
 fn fallback() -> Shortcut {
     Shortcut::new(Some(Modifiers::CONTROL), Code::Space)
 }
@@ -325,8 +332,10 @@ pub fn run() {
             audio_devices::list_audio_devices,
             audio_devices::set_default_audio_device,
             audio_devices::cycle_output_device,
+            audio_devices::audio_diagnostics,
             toggles::list_toggles,
             toggles::set_toggle,
+            toggles::toggles_diagnostics,
             windows_list::get_active_apps,
             windows_list::focus_window,
             thumbs::capture_window,
@@ -411,6 +420,17 @@ pub fn run() {
                 }
             }
 
+            // AU-2's capability probe and the AU-3, AU-5, QT-1 and QT-2
+            // settings, seeded before the first showing. The probe is a COM
+            // round-trip AU-2 keeps off the show path, which is the whole
+            // reason it happens here rather than on first use.
+            audio_devices::init(cfg.audio_keep_comms_device, cfg.audio_favourites.clone());
+            toggles::init(
+                cfg.quick_toggles_experimental,
+                cfg.dark_mode_apps_only,
+                cfg.quick_toggles.clone(),
+            );
+
             // The clipboard store opens either way; the listener itself is
             // installed only if the user has turned capture on (CL-9).
             if let Err(e) = clipboard::start(app.handle()) {
@@ -427,7 +447,7 @@ pub fn run() {
                 .ok_or("no default window icon")?
                 .clone();
 
-            TrayIconBuilder::new()
+            TrayIconBuilder::with_id(TRAY_ID)
                 .icon(icon)
                 .tooltip("Flux")
                 .menu(&menu)

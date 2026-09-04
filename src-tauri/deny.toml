@@ -1,0 +1,57 @@
+# `cargo deny` configuration (spec 05, PA-61).
+#
+# PA-61 gates the build on a dependency audit. This file exists so that gate has
+# something to read, and so the one deliberate duplicate in the tree is a
+# recorded decision rather than a finding somebody has to re-derive.
+
+[advisories]
+yanked = "deny"
+
+[licenses]
+# The tree is MIT/Apache-2.0 with the usual permissive stragglers. Anything
+# outside this list is a decision, not a default, and should fail until someone
+# makes it deliberately.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+    "MPL-2.0",
+    "CC0-1.0",
+    "BSL-1.0",
+]
+
+[bans]
+multiple-versions = "warn"
+
+# The one duplicate that is a decision rather than an accident.
+#
+# `com-policy-config` is how Flux changes the default audio device (spec 04,
+# AU-2): `IPolicyConfig` is undocumented, has no public API, and is what
+# Windows' own Sound page uses. The crate's bindings are generated against
+# `windows` 0.61 and Flux is on 0.62, and the two are semver-incompatible — its
+# `ERole` and `PCWSTR` are, to the type system, different types from ours.
+#
+# Rejected: pinning all of Flux back to 0.61 for one COM call, which would give
+# up 0.62 across a dozen modules for a four-line call site; and hand-declaring
+# the interface against 0.62, whose twelve-entry vtable order is the entire
+# contract and where getting one slot wrong is a wild call rather than a compile
+# error.
+#
+# Only the two features that call needs are enabled on the 0.61 copy
+# (`Win32_Media_Audio`, `Win32_System_Com`), and the `windows` crate is
+# feature-gated, so the duplicate compiles to a small fraction of a full build.
+# The MSI-size delta of the second copy is **unmeasured**; PA-61's size budget
+# should measure it before this is treated as settled.
+#
+# Revisit when `com-policy-config` publishes a 0.62-based release, at which
+# point this skip-tree should be deleted rather than bumped.
+skip-tree = [{ crate = "windows@0.61", reason = "com-policy-config 0.6 is built against windows 0.61; see AU-2" }]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
