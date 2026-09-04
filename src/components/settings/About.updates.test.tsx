@@ -6,27 +6,45 @@
 // stand in for. So it is tested where the user reads it.
 
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { About } from "./About";
 
-vi.mock("@tauri-apps/api/app", () => ({ getVersion: async () => "0.2.0" }));
+/** What `getVersion` answers, so a test can change it. The sentence names the
+ *  version it fetched, and a fixed mock could not tell that apart from the
+ *  number being written into the sentence by hand. */
+const app = vi.hoisted(() => ({ version: "0.2.0" }));
+
+vi.mock("@tauri-apps/api/app", () => ({ getVersion: async () => app.version }));
 vi.mock("@tauri-apps/api/path", () => ({
   appDataDir: async () => "C:\\Users\\me\\AppData\\Roaming\\flux\\",
   join: async (...parts: string[]) => parts.join(""),
 }));
 
+const sentence = (version: string) =>
+  `${version} does not check for updates. To see whether a newer version exists, ` +
+  "open the project's releases page and compare it with the version above.";
+
+beforeEach(() => {
+  app.version = "0.2.0";
+});
 afterEach(cleanup);
 
 describe("PR-9: no updater, said out loud", () => {
-  it("tells the reader there are no update checks and how to look manually", () => {
+  it("tells the reader there are no update checks and how to look manually", async () => {
     render(<About update={async () => true} />);
-    expect(
-      screen.getByText(
-        "Flux 0.2 does not check for updates. To see whether a newer version exists, " +
-          "open the project's releases page and compare it with the version above.",
-      ),
-    ).toBeTruthy();
+    expect(await screen.findByText(sentence("Flux 0.2.0"))).toBeTruthy();
+  });
+
+  it("names the version it fetched rather than one written into the sentence", async () => {
+    app.version = "0.3.1";
+    render(<About update={async () => true} />);
+    expect(await screen.findByText(sentence("Flux 0.3.1"))).toBeTruthy();
+  });
+
+  it("says it without a number until the version arrives", () => {
+    render(<About update={async () => true} />);
+    expect(screen.getByText(sentence("Flux"))).toBeTruthy();
   });
 
   it("puts the sentence in the About card, beneath the version it refers to", () => {

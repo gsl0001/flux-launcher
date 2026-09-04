@@ -158,11 +158,18 @@ export function About({ update }: AboutProps) {
         </dl>
         {/* PR-9. There is no updater to turn off, so the requirement's "says
             how to check for updates manually" has to be said somewhere the user
-            looks, and the version it refers to is the row above. */}
+            looks, and the version it refers to is the row above.
+
+            The number is the one `getVersion` just returned, not a literal: a
+            sentence that names 0.2 in a 0.3 build is a sentence the reader
+            stops believing, and nothing would have failed when it drifted.
+            Before the fetch answers — and outside a Tauri window, where it
+            never does — the name stands on its own rather than carrying a
+            blank. */}
         <p className="mt-4 text-xs text-[var(--text-secondary)]">
-          Flux 0.2 does not check for updates. To see whether a newer version
-          exists, open the project&apos;s releases page and compare it with the
-          version above.
+          {version ? `Flux ${version}` : "Flux"} does not check for updates. To
+          see whether a newer version exists, open the project&apos;s releases
+          page and compare it with the version above.
         </p>
       </Card>
 
