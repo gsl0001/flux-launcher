@@ -36,10 +36,8 @@ mod notices;
 mod paste;
 mod search_gen;
 
-use std::collections::HashMap;
 use std::sync::Mutex;
 
-use serde::{Deserialize, Serialize};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
@@ -78,43 +76,7 @@ fn fallback() -> Shortcut {
 ///
 /// `None` means no registration — the combo was lost to another app. It cannot
 /// fire, and it must not be released; rebinding later is a fresh registration.
-pub(crate) struct HotkeyState(Mutex<HashMap<HotkeySlot, Shortcut>>);
-
-/// The global shortcuts Flux registers — KB-1's table, one variant per row that
-/// has one.
-///
-/// A slot rather than a command per shortcut because KB-1 says every one of
-/// them is rebindable through the one pipeline, and a second copy of
-/// `set_hotkey`'s parse-release-register-or-put-back dance is exactly the thing
-/// that ends up subtly different from the first. This is not the orphaned slot
-/// enum Mission Control left behind: both of these are live, and adding T11's
-/// `AudioCycle` is one variant here plus one arm in the handler.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[serde(rename_all = "camelCase")]
-pub(crate) enum HotkeySlot {
-    /// Show/hide the overlay. `Ctrl+Space`.
-    Launcher,
-    /// Straight into clipboard mode. `Ctrl+Alt+V` (CL-15, KB-1).
-    Clipboard,
-}
-
-impl HotkeySlot {
-    /// The view a press asks for.
-    fn view(self) -> &'static str {
-        match self {
-            HotkeySlot::Launcher => VIEW_OVERLAY,
-            HotkeySlot::Clipboard => VIEW_CLIPBOARD,
-        }
-    }
-
-    /// The config field this slot's combo is saved in.
-    fn configured(self, cfg: &config::FluxConfig) -> String {
-        match self {
-            HotkeySlot::Launcher => cfg.hotkey.clone(),
-            HotkeySlot::Clipboard => cfg.clipboard_hotkey.clone(),
-        }
-    }
-}
+struct HotkeyState(Mutex<Option<Shortcut>>);
 
 /// Takes the hotkey lock, stepping over poisoning.
 ///
@@ -135,89 +97,8 @@ impl HotkeySlot {
 /// the plugin holds its own registry lock across the handler, and the main thread
 /// is the message pump. That is a reason not to do slow work under this lock, not
 /// a reason to avoid taking it.
-fn lock_hotkeys(
-    state: &Mutex<HashMap<HotkeySlot, Shortcut>>,
-) -> std::sync::MutexGuard<'_, HashMap<HotkeySlot, Shortcut>> {
+fn lock_hotkeys(state: &Mutex<Option<Shortcut>>) -> std::sync::MutexGuard<'_, Option<Shortcut>> {
     state.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-/// Which slot, if any, holds this chord.
-///
-/// A reverse lookup over two entries, so a linear scan is the whole
-/// implementation and a second map kept in step with the first would be two
-/// things to get wrong.
-fn slot_for(held: &HashMap<HotkeySlot, Shortcut>, shortcut: &Shortcut) -> Option<HotkeySlot> {
-    held.iter()
-        .find(|(_, combo)| *combo == shortcut)
-        .map(|(slot, _)| *slot)
-}
-
-/// Register a slot's combo, replacing whatever it held (KB-1).
-///
-/// The one registration path, shared by startup and by `set_hotkey`, so T11's
-/// `audio_cycle_hotkey` is a variant rather than a third copy of this dance:
-///
-/// - The new combo is parsed before the old one is released, so a malformed
-///   string costs nothing.
-/// - Re-registering the combo already in force is a no-op rather than an
-///   unregister/register round trip, which would hand it to whatever else wants
-///   it for the width of that gap. "In force" is checked against the plugin as
-///   well as this state: after a failed registration at startup the two
-///   disagree, and picking the same combo again should be a retry.
-/// - A failed registration puts the previous one back, because losing the race
-///   for a new combo must not also cost the user the old one.
-///
-/// Holding nothing for a slot means there is no registration to release and
-/// nothing to put back — the combo was lost to another app, so a rebind is a
-/// first registration rather than a swap.
-///
-/// Deliberately not `async`: `RegisterHotKey` binds the combo to the calling
-/// thread's message queue, so it has to run on the message-pumping main thread.
-fn bind_hotkey<R: tauri::Runtime>(
-    app: &tauri::AppHandle<R>,
-    held: &mut HashMap<HotkeySlot, Shortcut>,
-    slot: HotkeySlot,
-    hotkey: &str,
-) -> Result<(), String> {
-    let shortcut: Shortcut = hotkey
-        .parse()
-        .map_err(|e| format!("{hotkey} is not a valid shortcut: {e}"))?;
-
-    let shortcuts = app.global_shortcut();
-    if held.get(&slot) == Some(&shortcut) && shortcuts.is_registered(shortcut) {
-        return Ok(());
-    }
-
-    let previous = held.get(&slot).copied();
-    if let Some(previous) = previous {
-        // Recorded as held, so a failure here is the OS refusing to release a
-        // live registration — which leaves a hotkey nothing claims. Rare enough
-        // to be worth a line when it happens.
-        if let Err(e) = shortcuts.unregister(previous) {
-            tracing::warn!("flux: failed to release {previous} while rebinding the shortcut: {e}");
-        }
-    }
-
-    match shortcuts.register(shortcut) {
-        Ok(()) => {
-            held.insert(slot, shortcut);
-            Ok(())
-        }
-        Err(e) => {
-            held.remove(&slot);
-            if let Some(previous) = previous {
-                match shortcuts.register(previous) {
-                    Ok(()) => {
-                        held.insert(slot, previous);
-                    }
-                    Err(back) => tracing::warn!(
-                        "flux: failed to restore {previous} after a failed rebind; the shortcut is dead until it is rebound: {back}"
-                    ),
-                }
-            }
-            Err(format!("could not register {hotkey}: {e}"))
-        }
-    }
 }
 
 /// Announces a visibility change, payload `true` when the overlay is now on
@@ -276,9 +157,6 @@ fn move_to_cursor_monitor<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
 }
 
 fn show_overlay<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
-    // FR-1's record is `request_view`'s, taken before this runs: by the time
-    // the window is shown the foreground is Flux, so reading it here would
-    // record the overlay and every paste would land in it.
     move_to_cursor_monitor(window);
     if window.show().is_err() {
         return;
@@ -460,38 +338,231 @@ pub(crate) fn request_view_staged<R: tauri::Runtime>(
     }
 }
 
-/// Rebinds one of KB-1's global shortcuts, live.
+/// Rebinds the global shortcut, live.
 ///
-/// `slot` defaults to the launcher, so the pre-clipboard callers that pass only
-/// a combo keep working. The mechanics are `bind_hotkey`'s; what is left here is
-/// the lock and the command shape. A failure is reported and the caller reverts
-/// the config it was about to write, because a config that names a combo Flux
-/// does not hold is a Settings page that lies.
+/// The new shortcut is parsed before the old one is released, so a malformed
+/// string costs nothing. Past that point the old binding is gone, and losing the
+/// race for the new combo — Ctrl+Space alone is contended by IMEs and at least
+/// one chat client — would otherwise leave Flux with no hotkey at all; so a
+/// failed registration puts the previous one back and reports the failure, and
+/// the caller reverts the config it was about to write.
+///
+/// Re-registering the combo already in force is a no-op rather than an
+/// unregister/register round trip, which would hand the combo to whatever else
+/// wants it for the width of that gap. "In force" is checked against the plugin,
+/// not just this state: after a failed registration at startup the two disagree,
+/// and picking the same combo again should be a retry rather than a shrug.
+///
+/// Holding nothing means there is no registration to release and nothing to put
+/// back: the previous combo was lost to another app, so a rebind is a first
+/// registration rather than a swap.
+///
+/// Deliberately not `async`: `RegisterHotKey` binds the combo to the calling
+/// thread's message queue, so it has to run on the message-pumping main thread
+/// that Tauri gives a synchronous command.
 #[tauri::command]
 fn set_hotkey(
     app: AppHandle,
     current: State<'_, HotkeyState>,
     hotkey: String,
-    slot: Option<HotkeySlot>,
 ) -> Result<(), String> {
     let mut held = lock_hotkeys(&current.0);
-    bind_hotkey(
-        &app,
-        &mut held,
-        slot.unwrap_or(HotkeySlot::Launcher),
-        &hotkey,
-    )
+
+    let shortcut: Shortcut = hotkey
+        .parse()
+        .map_err(|e| format!("{hotkey} is not a valid shortcut: {e}"))?;
+
+    let shortcuts = app.global_shortcut();
+    if *held == Some(shortcut) && shortcuts.is_registered(shortcut) {
+        return Ok(());
+    }
+
+    let previous = *held;
+    if let Some(previous) = previous {
+        // Recorded as held, so a failure here is the OS refusing to release a
+        // live registration — which leaves a hotkey nothing claims. Rare enough
+        // to be worth a line when it happens.
+        if let Err(e) = shortcuts.unregister(previous) {
+            tracing::warn!("flux: failed to release {previous} while rebinding the shortcut: {e}");
+        }
+    }
+
+    match shortcuts.register(shortcut) {
+        Ok(()) => {
+            *held = Some(shortcut);
+            Ok(())
+        }
+        Err(e) => {
+            if let Some(previous) = previous {
+                if let Err(back) = shortcuts.register(previous) {
+                    // The combo is gone: the state has to say so, or the next
+                    // rebind would try to release a registration that no longer
+                    // exists.
+                    *held = None;
+                    tracing::warn!(
+                        "flux: failed to restore {previous} after a failed rebind; the shortcut is dead until it is rebound: {back}"
+                    );
+                }
+            }
+            Err(format!("could not register {hotkey}: {e}"))
+        }
+    }
 }
 
-/// Reports whether a slot's shortcut is live, for the note Settings shows
-/// beside one that owns nothing.
+/// Reports whether the shortcut is live, for the note Settings shows beside one
+/// that owns nothing.
 ///
 /// Reads the tracked state rather than asking the plugin, because the state is
 /// what the handler routes on: a chord the plugin considers registered but this
 /// state does not hold is one Flux would ignore anyway.
 #[tauri::command]
-fn get_hotkey_status(current: State<'_, HotkeyState>, slot: Option<HotkeySlot>) -> bool {
-    lock_hotkeys(&current.0).contains_key(&slot.unwrap_or(HotkeySlot::Launcher))
+fn get_hotkey_status(current: State<'_, HotkeyState>) -> bool {
+    lock_hotkeys(&current.0).is_some()
+}
+
+// ---------------------------------------------------------------------------
+// The rest of KB-1's registry: every global shortcut that is not the launcher.
+// ---------------------------------------------------------------------------
+
+/// The audio-cycle slot (04, AU-5; 05, KB-1's `Ctrl+Alt+O` row).
+pub const SLOT_AUDIO_CYCLE: &str = "audio_cycle";
+
+/// The clipboard-history slot (04, CL-15; 05, KB-1's `Ctrl+Alt+V` row).
+pub const SLOT_CLIPBOARD: &str = "clipboard";
+
+/// The launcher's own name in Settings' three-row list. It is not held here —
+/// `HotkeyState` owns it — but the name has to exist on both sides so that
+/// ST-2's "two Flux shortcuts may not be identical" can name the other setting.
+pub const SLOT_LAUNCHER: &str = "launcher";
+
+/// The named global shortcuts, beside the launcher's.
+///
+/// A second state rather than a widened `HotkeyState` on purpose. The launcher
+/// is the one shortcut whose loss costs the user the way into the app, so its
+/// registration path stays exactly as it was — parsed before the old one is
+/// released, restored on failure, reported by `get_hotkey_status`. Everything
+/// else is a feature shortcut: losing one costs that feature, and the map keeps
+/// the slot out of the map rather than holding a dead entry.
+///
+/// Keyed by slot rather than by combo, because Settings asks "what is the audio
+/// shortcut" and the handler asks "which slot owns this combo"; a map from slot
+/// answers the first directly and the second by a scan of at most a handful of
+/// entries, inside a lock held for the length of a comparison.
+struct NamedHotkeys(Mutex<std::collections::BTreeMap<String, Shortcut>>);
+
+fn lock_named(
+    state: &Mutex<std::collections::BTreeMap<String, Shortcut>>,
+) -> std::sync::MutexGuard<'_, std::collections::BTreeMap<String, Shortcut>> {
+    // Poison is stepped over for the same reason `lock_hotkeys` steps over it:
+    // refusing the data would leave every feature shortcut dead for the session
+    // with no way to rebind out of it.
+    state.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Which slot, if any, this combo belongs to.
+///
+/// Copied out of the map and the guard dropped before anything is dispatched —
+/// the plugin holds its registry lock across the whole handler call, so see the
+/// rules on `request_view`.
+fn slot_for(state: &NamedHotkeys, shortcut: &Shortcut) -> Option<String> {
+    lock_named(&state.0)
+        .iter()
+        .find(|(_, held)| *held == shortcut)
+        .map(|(slot, _)| slot.clone())
+}
+
+/// Registers `hotkey` for `slot`, live, releasing whatever that slot held.
+///
+/// The same shape as `set_hotkey` and for the same reasons — parse first, so a
+/// malformed string costs nothing; put the old combo back when the new one is
+/// refused, so a rebind that loses the race does not leave the feature with no
+/// key at all — over a map instead of a single value.
+///
+/// An empty `hotkey` unbinds the slot, which is how `ocr_hotkey`'s "unbound"
+/// default in KB-1 is expressed and how a user turns a feature shortcut off
+/// without picking a combo they will never press.
+///
+/// Deliberately not `async`, exactly as `set_hotkey` is not: `RegisterHotKey`
+/// binds the combo to the calling thread's message queue.
+#[tauri::command]
+fn set_named_hotkey(
+    app: AppHandle,
+    named: State<'_, NamedHotkeys>,
+    launcher: State<'_, HotkeyState>,
+    slot: String,
+    hotkey: String,
+) -> Result<(), String> {
+    if slot != SLOT_AUDIO_CYCLE && slot != SLOT_CLIPBOARD {
+        return Err(format!("{slot} is not a shortcut Flux registers"));
+    }
+
+    let shortcuts = app.global_shortcut();
+    let mut held = lock_named(&named.0);
+
+    if hotkey.trim().is_empty() {
+        if let Some(previous) = held.remove(&slot) {
+            if let Err(e) = shortcuts.unregister(previous) {
+                tracing::warn!("flux: failed to release {previous} while unbinding {slot}: {e}");
+            }
+        }
+        return Ok(());
+    }
+
+    let shortcut: Shortcut = hotkey
+        .parse()
+        .map_err(|e| format!("{hotkey} is not a valid shortcut: {e}"))?;
+
+    // ST-2: two Flux shortcuts may not be identical, and the refusal names the
+    // setting that already holds it. Checked against the launcher and against
+    // every other slot before anything is released, so a refused rebind leaves
+    // both shortcuts exactly as they were.
+    if *lock_hotkeys(&launcher.0) == Some(shortcut) {
+        return Err("The launcher shortcut already uses this combination.".into());
+    }
+    if held.iter().any(|(name, combo)| *name != slot && *combo == shortcut) {
+        return Err("Another Flux shortcut already uses this combination.".into());
+    }
+
+    if held.get(&slot) == Some(&shortcut) && shortcuts.is_registered(shortcut) {
+        return Ok(());
+    }
+
+    let previous = held.remove(&slot);
+    if let Some(previous) = previous {
+        if let Err(e) = shortcuts.unregister(previous) {
+            tracing::warn!("flux: failed to release {previous} while rebinding {slot}: {e}");
+        }
+    }
+
+    match shortcuts.register(shortcut) {
+        Ok(()) => {
+            held.insert(slot, shortcut);
+            Ok(())
+        }
+        Err(e) => {
+            if let Some(previous) = previous {
+                match shortcuts.register(previous) {
+                    Ok(()) => {
+                        held.insert(slot, previous);
+                    }
+                    Err(back) => tracing::warn!(
+                        "flux: failed to restore {previous} after a failed rebind of {slot}; it is dead until it is rebound: {back}"
+                    ),
+                }
+            }
+            Err(format!("could not register {hotkey}: {e}"))
+        }
+    }
+}
+
+/// Which named slots currently own a registration (KB-3, ST-3).
+///
+/// A slot missing from this list is unbound — either because the user cleared
+/// it or because another process holds the combination — and Settings says so
+/// inline rather than showing a shortcut that does nothing.
+#[tauri::command]
+fn named_hotkey_status(named: State<'_, NamedHotkeys>) -> Vec<String> {
+    lock_named(&named.0).keys().cloned().collect()
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -539,13 +610,43 @@ pub fn run() {
                     // but because the plugin holds its registry lock across this
                     // whole call and the main thread is the message pump. Short is
                     // the habit worth keeping; see `request_view`.
-                    let slot = slot_for(&lock_hotkeys(&state.0), shortcut);
+                    let held = *lock_hotkeys(&state.0);
                     // A chord Flux does not hold is ignored rather than assumed
                     // to be the launcher's.
-                    let Some(slot) = slot else {
+                    if held != Some(*shortcut) {
+                        // KB-1's other rows. Same two rules: the slot is read
+                        // out from under the lock and the work is handed to the
+                        // async runtime, so nothing here holds the plugin's
+                        // registry lock or the message pump.
+                        let Some(named) = app.try_state::<NamedHotkeys>() else {
+                            return;
+                        };
+                        match slot_for(&named, shortcut).as_deref() {
+                            Some(SLOT_AUDIO_CYCLE) => {
+                                // AU-5: the overlay is deliberately *not*
+                                // summoned. The tray tooltip and the
+                                // `flux://notice` event carry the new device
+                                // name, which is the whole point of the key.
+                                let app = app.clone();
+                                tauri::async_runtime::spawn(async move {
+                                    if let Err(e) = audio_devices::cycle_output_device(app).await {
+                                        tracing::warn!("flux: audio cycle hotkey failed: {e}");
+                                    }
+                                });
+                            }
+                            Some(SLOT_CLIPBOARD) => {
+                                // CL-15's key: the launcher, opened straight
+                                // into clipboard mode. A view of its own rather
+                                // than a flag, so that a second press toggles
+                                // it away instead of re-opening the launcher —
+                                // see `openView.ts`.
+                                request_view(app, VIEW_CLIPBOARD);
+                            }
+                            _ => {}
+                        }
                         return;
-                    };
-                    request_view(app, slot.view());
+                    }
+                    request_view(app, VIEW_OVERLAY);
                 })
                 .build(),
         )
@@ -601,8 +702,6 @@ pub fn run() {
             clipboard::clipboard_set_exclusions,
             clipboard::clipboard_set_retention,
             clipboard::clipboard_status,
-            paste::paste_into_prior,
-            paste::prior_window,
             preview::preview_file,
             snippets::snippets_list,
             snippets::snippets_get,
@@ -612,6 +711,8 @@ pub fn run() {
             snippets::snippets_export,
             expand::snippets_expand,
             expand::snippets_needs_fill,
+            paste::paste_into_prior,
+            paste::prior_window,
             expand::snippets_copy,
             expand::snippets_terminal_preset,
             expand::snippets_take_notice,
@@ -632,7 +733,9 @@ pub fn run() {
             search_gen::search_in_flight,
             set_current_view,
             set_hotkey,
-            get_hotkey_status
+            get_hotkey_status,
+            set_named_hotkey,
+            named_hotkey_status
         ])
         .setup(|app| {
             // PA-32, and first because that is the requirement: "the app index
@@ -661,17 +764,20 @@ pub fn run() {
             // in the gap finds the state rather than nothing: the plugin handler
             // gives up when `try_state` comes back None, and the OS can deliver
             // the combo the moment it is registered.
-            app.manage(HotkeyState(Mutex::new(HashMap::new())));
+            app.manage(HotkeyState(Mutex::new(None)));
 
-            // KB-1's table. The registration itself is PA-32's worker below;
-            // all that happens here is reading each slot's combo out of the
-            // config, which does not outlive `setup`.
-            let combos: Vec<(HotkeySlot, String)> = [HotkeySlot::Launcher, HotkeySlot::Clipboard]
-                .into_iter()
-                .map(|slot| (slot, slot.configured(&cfg)))
-                .collect();
-
-            // PA-32: the shortcuts are registered **after** the app index is in
+            // Ctrl+Space is contended on Windows (IMEs, other launchers). Losing
+            // that race must not take the app down; the tray stays as the way in,
+            // and Settings can rebind to something free.
+            let combo = cfg.hotkey.parse::<Shortcut>().unwrap_or_else(|e| {
+                let combo = fallback();
+                tracing::warn!(
+                    "flux: the saved shortcut {} is not a valid combo ({e}); using {combo}",
+                    cfg.hotkey
+                );
+                combo
+            });
+            // PA-32: the shortcut is registered **after** the app index is in
             // memory, or after 1.5 s, whichever comes first.
             //
             // Registering earlier is what produced the defect the requirement
@@ -686,7 +792,40 @@ pub fn run() {
             // avoid. `RegisterHotKey` binds the combo to the calling thread's
             // message queue, so the registration itself hops back to the main
             // thread.
-            register_when_warm(app.handle().clone(), combos);
+            register_when_warm(app.handle().clone(), combo);
+
+            // KB-1's other registered rows. Managed empty first, for the same
+            // reason `HotkeyState` is: the handler gives up when `try_state`
+            // answers None, and the OS can deliver a combo the instant it is
+            // registered.
+            app.manage(NamedHotkeys(Mutex::new(std::collections::BTreeMap::new())));
+
+            // AU-5's cycle key. An empty setting means the user unbound it, and
+            // a combo another process already holds is left unregistered and
+            // reported by `named_hotkey_status` — never registered silently
+            // dead (KB-2's acceptance).
+            for (slot, wanted) in [
+                (SLOT_CLIPBOARD, cfg.clipboard_hotkey.trim()),
+                (SLOT_AUDIO_CYCLE, cfg.audio_cycle_hotkey.trim()),
+            ] {
+                if wanted.is_empty() {
+                    continue;
+                }
+                match wanted.parse::<Shortcut>() {
+                    Ok(combo) => match app.global_shortcut().register(combo) {
+                        Ok(()) => {
+                            lock_named(&app.state::<NamedHotkeys>().0)
+                                .insert(slot.to_string(), combo);
+                        }
+                        Err(e) => tracing::warn!(
+                            "flux: failed to register the {slot} shortcut {combo}: {e}"
+                        ),
+                    },
+                    Err(e) => tracing::warn!(
+                        "flux: the saved {slot} shortcut {wanted} is not a valid combo ({e}); it is unbound"
+                    ),
+                }
+            }
 
             // The desktop layer comes up with the app when it is switched on, and
             // a failure is logged rather than fatal: a widget that will not open
@@ -806,65 +945,48 @@ const INDEX_WARM_DEADLINE: std::time::Duration = std::time::Duration::from_milli
 /// The tooltip while the index is still building (PA-32).
 const TRAY_STARTING: &str = "Flux — starting…";
 
-/// Waits for the warm index, then registers KB-1's shortcuts on the main
+/// Waits for the warm index, then registers the global shortcut on the main
 /// thread (PA-32).
-fn register_when_warm(app: AppHandle, combos: Vec<(HotkeySlot, String)>) {
+fn register_when_warm(app: AppHandle, combo: Shortcut) {
     // Cloned before the worker takes it, so the spawn-failure branch below
     // still has a handle to register with.
     let inline = app.clone();
-    let spare = combos.clone();
     let spawned = std::thread::Builder::new()
         .name("flux-hotkey-arm".into())
         .spawn(move || {
-            wait_then_arm(app, combos);
+            wait_then_arm(app, combo);
         })
         .is_ok();
 
     if !spawned {
-        // No worker means nothing would ever register the combos, which would
+        // No worker means nothing would ever register the combo, which would
         // leave the tray as the only way in. Take the blocking path instead:
         // a slower start beats a launcher with no hotkey.
         tracing::warn!("flux: could not start the hotkey worker; registering inline");
-        wait_then_arm(inline, spare);
+        wait_then_arm(inline, combo);
     }
 }
 
 /// The body of the hotkey worker, also run inline when no worker could start.
-///
-/// Every combo in KB-1's table is contended by something — `Ctrl+Space` by IMEs
-/// and other launchers, `Ctrl+Alt+V` rarely but not never — so a slot that
-/// loses its race must not stop the others registering, and must not take the
-/// app down.
-fn wait_then_arm(app: AppHandle, combos: Vec<(HotkeySlot, String)>) {
+fn wait_then_arm(app: AppHandle, combo: Shortcut) {
     let warm = apps::wait_for_warm(INDEX_WARM_DEADLINE);
     if !warm {
         tracing::warn!(
-            "flux: the app index is still building after {} ms; registering the shortcuts anyway",
+            "flux: the app index is still building after {} ms; registering the shortcut anyway",
             INDEX_WARM_DEADLINE.as_millis()
         );
     }
     // `RegisterHotKey` binds to the calling thread's message queue, so it has
     // to happen on the thread that pumps messages.
     let _ = app.clone().run_on_main_thread(move || {
-        if let Some(state) = app.try_state::<HotkeyState>() {
-            let mut held = lock_hotkeys(&state.0);
-            for (slot, combo) in &combos {
-                if let Err(e) = bind_hotkey(&app, &mut held, *slot, combo) {
-                    tracing::warn!("flux: {e}");
-                    // Only the launcher takes its fallback unasked: it is the
-                    // way into the app, and a Flux with no way in is not a
-                    // Flux. A clipboard shortcut that could not be registered
-                    // stays dead — `//` still reaches the mode, and Settings
-                    // says the combo is not live.
-                    if *slot == HotkeySlot::Launcher {
-                        let spare = fallback();
-                        if let Err(e) = bind_hotkey(&app, &mut held, *slot, &spare.to_string()) {
-                            tracing::warn!("flux: {e}");
-                        }
-                    }
+        match app.global_shortcut().register(combo) {
+            Ok(()) => {
+                if let Some(state) = app.try_state::<HotkeyState>() {
+                    *lock_hotkeys(&state.0) = Some(combo);
                 }
+                tracing::info!("flux: the shortcut is live");
             }
-            tracing::info!(live = held.len(), "flux: the shortcuts are live");
+            Err(e) => tracing::warn!("flux: failed to register the shortcut {combo}: {e}"),
         }
         // Either way the starting state is over: a hotkey Flux could not take
         // is a thing Settings fixes, not a thing to keep waiting on.
@@ -1003,70 +1125,66 @@ mod tests {
         assert_eq!(VIEW_CLIPBOARD, "clipboard");
     }
 
-    /// KB-1: `Ctrl+Alt+V` for clipboard history, and it is 05's table that owns
-    /// the number — 04's CL-15 follows it. Nothing but this holds the default
-    /// in step with the row.
+    /// KB-1's audio row: the default in the config is the combination the
+    /// registry table names, and it parses. A default that did not parse would
+    /// leave the shortcut silently unbound on every fresh install.
     #[test]
-    fn the_clipboard_default_is_kb_ones_row() {
-        assert_eq!(
-            chord(&config::FluxConfig::default().clipboard_hotkey),
-            chord("Ctrl+Alt+V")
-        );
+    fn the_audio_cycle_default_is_the_registry_row() {
+        let cfg = config::FluxConfig::default();
+        assert_eq!(cfg.audio_cycle_hotkey, "Ctrl+Alt+O");
+        assert_eq!(chord(&cfg.audio_cycle_hotkey), chord("Ctrl+Alt+O"));
     }
 
-    /// Each slot asks for its own view; a press of one must never open the
-    /// other's, which is the whole reason the handler routes on the slot rather
-    /// than assuming every chord it holds is the launcher's.
+    /// KB-1 forbids `Win` in any row, default or fallback, and forbids two rows
+    /// sharing a combination (WS-31, PA-37). The three shortcuts this build
+    /// actually registers are checked here rather than in a document.
     #[test]
-    fn each_slot_asks_for_its_own_view() {
-        assert_eq!(HotkeySlot::Launcher.view(), VIEW_OVERLAY);
-        assert_eq!(HotkeySlot::Clipboard.view(), VIEW_CLIPBOARD);
+    fn no_registered_default_shares_a_combo_or_uses_win() {
+        let cfg = config::FluxConfig::default();
+        let combos = [
+            cfg.hotkey.clone(),
+            cfg.clipboard_hotkey.clone(),
+            cfg.audio_cycle_hotkey.clone(),
+        ];
+        for combo in &combos {
+            assert!(
+                !combo.to_ascii_lowercase().contains("super")
+                    && !combo.to_ascii_lowercase().contains("win"),
+                "{combo} binds the Windows key, which WS-31 and PA-37 both forbid"
+            );
+        }
+        let parsed: Vec<Shortcut> = combos.iter().map(|c| chord(c)).collect();
+        for (i, a) in parsed.iter().enumerate() {
+            for b in parsed.iter().skip(i + 1) {
+                assert_ne!(a, b, "two registered shortcuts share a combination");
+            }
+        }
+        assert!(!fallback().to_string().to_ascii_lowercase().contains("super"));
     }
 
+    /// The slot name crosses the bridge into `commands.ts`; a rename on one
+    /// side alone would make every rebind fail with "is not a shortcut Flux
+    /// registers", which reads as a broken control rather than as a typo.
     #[test]
-    fn a_slot_reads_its_own_config_field() {
-        let cfg = config::FluxConfig {
-            hotkey: "Ctrl+Space".into(),
-            clipboard_hotkey: "Ctrl+Shift+V".into(),
-            ..config::FluxConfig::default()
-        };
-        assert_eq!(HotkeySlot::Launcher.configured(&cfg), "Ctrl+Space");
-        assert_eq!(HotkeySlot::Clipboard.configured(&cfg), "Ctrl+Shift+V");
+    fn slot_names_match_the_frontend() {
+        assert_eq!(SLOT_AUDIO_CYCLE, "audio_cycle");
+        assert_eq!(SLOT_CLIPBOARD, "clipboard");
+        assert_eq!(SLOT_LAUNCHER, "launcher");
     }
 
-    /// The reverse lookup the plugin handler routes on. A chord Flux holds for
-    /// no slot is ignored rather than assumed to be the launcher's, which is
-    /// what stops another app's registration opening the overlay.
+    /// `slot_for` is what the plugin handler routes on, and it runs under the
+    /// plugin's own registry lock — so it is a lookup, and this pins that it
+    /// answers by combination rather than by insertion order.
     #[test]
-    fn a_chord_is_matched_to_the_slot_that_holds_it() {
-        let mut held = HashMap::new();
-        held.insert(HotkeySlot::Launcher, chord("Ctrl+Space"));
-        held.insert(HotkeySlot::Clipboard, chord("Ctrl+Alt+V"));
+    fn slot_for_finds_the_slot_that_owns_a_combo() {
+        let mut map = std::collections::BTreeMap::new();
+        map.insert(SLOT_AUDIO_CYCLE.to_string(), chord("Ctrl+Alt+O"));
+        let state = NamedHotkeys(Mutex::new(map));
 
         assert_eq!(
-            slot_for(&held, &chord("Ctrl+Alt+V")),
-            Some(HotkeySlot::Clipboard)
+            slot_for(&state, &chord("Ctrl+Alt+O")).as_deref(),
+            Some(SLOT_AUDIO_CYCLE)
         );
-        assert_eq!(
-            slot_for(&held, &chord("Ctrl+Space")),
-            Some(HotkeySlot::Launcher)
-        );
-        assert_eq!(slot_for(&held, &chord("Ctrl+Alt+O")), None);
-        assert_eq!(slot_for(&HashMap::new(), &chord("Ctrl+Space")), None);
-    }
-
-    /// The slot names cross the bridge as `HotkeySlot` in
-    /// `src/lib/commands.ts`; a rename on one side alone turns every rebind
-    /// into a deserialisation failure.
-    #[test]
-    fn slot_names_match_the_frontend_union() {
-        assert_eq!(
-            serde_json::to_string(&HotkeySlot::Launcher).unwrap(),
-            "\"launcher\""
-        );
-        assert_eq!(
-            serde_json::to_string(&HotkeySlot::Clipboard).unwrap(),
-            "\"clipboard\""
-        );
+        assert_eq!(slot_for(&state, &chord("Ctrl+Space")), None);
     }
 }

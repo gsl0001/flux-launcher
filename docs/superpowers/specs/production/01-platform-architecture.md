@@ -513,14 +513,6 @@ every flagged engine in the same release cycle, before publication.
 *Acceptance:* the file exists, names at least the five engines above plus a
 Windows Defender submission link, and the release checklist references it.
 
-*Implementation note (2026-09-04, accepted deviation):* Flux installs **two** low-level
-hooks under this requirement, not one. The keyboard hook (`WH_KEYBOARD_LL`) is
-section 04's SN-5; the second is a click-only `WH_MOUSE_LL` whose procedure sets
-a single atomic and calls `CallNextHookEx`, which is SN-6's mouse reset. It
-reads no coordinates, no window, and no button beyond "a button went down", and
-it is installed and removed with the keyboard hook by the same SN-8 gate. Both
-carry the `av-exempt:` marker the CI step greps for.
-
 **PA-19.** Behaviours that are indistinguishable from malware to a heuristic and
 that Flux does not need are not implemented. Specifically: no low-level keyboard
 hook (`WH_KEYBOARD_LL`) for the global hotkey — `RegisterHotKey` only; no code
@@ -541,6 +533,14 @@ requirement.
 `CreateRemoteThread`, `WriteProcessMemory` and `VirtualAllocEx` in
 `src-tauri/` and fails the build on a hit that is not accompanied by an approved
 `// av-exempt:` justification comment.
+
+*Implementation note (2026-09-04, accepted deviation):* Flux installs **two** low-level
+hooks under this requirement, not one. The keyboard hook (`WH_KEYBOARD_LL`) is
+section 04's SN-5; the second is a click-only `WH_MOUSE_LL` whose procedure sets
+a single atomic and calls `CallNextHookEx`, which is SN-6's mouse reset. It
+reads no coordinates, no window, and no button beyond "a button went down", and
+it is installed and removed with the keyboard hook by the same SN-8 gate. Both
+carry the `av-exempt:` marker the CI step greps for.
 
 ### 2.6 Auto-update
 

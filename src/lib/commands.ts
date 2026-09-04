@@ -305,19 +305,7 @@ export const setConfig = (cfg: FluxConfig) => invoke<void>("set_config", { cfg }
  * already owned by another app — the old one is still in force in both cases,
  * so callers must leave the config field alone.
  */
-export const setHotkey = (hotkey: string, slot: HotkeySlot = "launcher") =>
-  invoke<void>("set_hotkey", { hotkey, slot });
-
-/**
- * The global shortcuts Flux registers, one per KB-1 row that has one.
- *
- * A slot rather than a command per shortcut because KB-1 says all of them are
- * rebindable through the one pipeline (`HotkeyCapture`), and a second copy of
- * `set_hotkey`'s parse-release-register-or-put-back dance is exactly the thing
- * that ends up subtly different from the first. Adding T11's `audio_cycle` is
- * one variant here and one arm in `lib.rs`.
- */
-export type HotkeySlot = "launcher" | "clipboard";
+export const setHotkey = (hotkey: string) => invoke<void>("set_hotkey", { hotkey });
 
 /**
  * Whether the shortcut is actually live, as opposed to what the config asks
@@ -325,8 +313,44 @@ export type HotkeySlot = "launcher" | "clipboard";
  * combo at startup — and only this says so; `get_config` reports the request,
  * not the outcome.
  */
-export const getHotkeyStatus = (slot: HotkeySlot = "launcher") =>
-  invoke<boolean>("get_hotkey_status", { slot });
+export const getHotkeyStatus = () => invoke<boolean>("get_hotkey_status");
+
+/**
+ * The slot names of the shortcuts that are not the launcher's (KB-1).
+ *
+ * `launcher` is here so ST-2's conflict message can name it; it is not a slot
+ * `setNamedHotkey` accepts, because `set_hotkey` owns that registration and its
+ * restore-on-failure path is the one thing standing between a lost race and an
+ * app with no way in. `SLOT_LAUNCHER` and `SLOT_AUDIO_CYCLE` in `lib.rs` are
+ * the other half of these literals, pinned by `slot_names_match_the_frontend`.
+ */
+export const HOTKEY_SLOT = {
+  launcher: "launcher",
+  clipboard: "clipboard",
+  audioCycle: "audio_cycle",
+} as const;
+
+export type HotkeySlot = (typeof HOTKEY_SLOT)[keyof typeof HOTKEY_SLOT];
+
+/**
+ * Rebinds one of KB-1's non-launcher shortcuts, live.
+ *
+ * Rejects, without writing anything, when the combo is malformed, already owned
+ * by another Flux shortcut (ST-2, and the message names which), or refused by
+ * Windows. An empty string unbinds the slot — KB-1's "unbound" state — rather
+ * than registering something the user will never press.
+ */
+export const setNamedHotkey = (slot: HotkeySlot, hotkey: string) =>
+  invoke<void>("set_named_hotkey", { slot, hotkey });
+
+/**
+ * Which named slots own a live registration right now (KB-3, ST-3).
+ *
+ * A slot absent from the list is unbound, which Settings shows inline with the
+ * KB-1 fallback beside it; a shortcut is never left looking bound when it is
+ * not.
+ */
+export const namedHotkeyStatus = () => invoke<string[]>("named_hotkey_status");
 
 // Apps and files -----------------------------------------------------------
 
@@ -816,16 +840,6 @@ export const pasteIntoPrior = (hwnd: number) => invoke<void>("paste_into_prior",
  */
 export const priorWindow = () => invoke<number | null>("prior_window");
 
-/**
- * The transient half of a background failure (FR-4, AU-6).
- *
- * Two channels feed one strip: `audio_devices.rs` and `clipboard.rs` emit
- * `flux://notice` and `clipboard://notice` respectively, and `inject.rs` queues
- * a post-hide failure onto the first of them for the *next* showing. The
- * frontend subscribes to both in one place — see `notify.tsx`.
- */
-export const NOTICE_EVENTS = ["flux://notice", "clipboard://notice"] as const;
-
 /** The clipboard store's own change signal, so an open clipboard view refreshes
  *  when a copy lands or an item is deleted from elsewhere. */
 export const CLIPBOARD_CHANGED_EVENT = "clipboard://changed";
@@ -986,6 +1000,28 @@ export const copyDiagnostics = (perf: PerfReport) =>
 
 /** PA-51's "Open log folder". */
 export const openLogFolder = () => invoke<void>("open_log_folder");
+
+/**
+ * PA-51's bundle: the diagnostics written to a file rather than the clipboard.
+ * Resolves with the full path it wrote. **It is written, never sent** (PR-7).
+ *
+ * Called through the same `invoke` as everything else, so a build whose backend
+ * does not carry the command rejects with Tauri's own "not allowed"/"not found"
+ * string — which the Diagnostics page shows verbatim beside the button rather
+ * than pretending the bundle was saved.
+ */
+export const saveDiagnosticsBundle = (perf: PerfReport) =>
+  invoke<string>("save_diagnostics_bundle", { perf });
+
+/**
+ * The one channel Rust announces a completed background action on (AU-5, FR-4).
+ *
+ * `clipboard://notice` is the clipboard half of the same idea. Both carry a
+ * plain string and neither summons the overlay: the point of the audio-cycle
+ * key is that it is instant, so it says what it did and leaves the user where
+ * they were.
+ */
+export const NOTICE_EVENTS = ["flux://notice", "clipboard://notice"] as const;
 
 /** PA-46's live log-level change: "info", "debug", "trace", or any
  *  `EnvFilter` directive. Takes effect without a restart. */

@@ -755,6 +755,14 @@ session disables expansion for the session and says so.
 watchdog reinstalls and the message is queued; a test asserting the
 three-strikes disable.
 
+*Implementation note (2026-09-04):* liveness compares `GetLastInputInfo` with the
+tick of the last event either of Flux's hooks saw; a gap over
+`LIVENESS_THRESHOLD_MS = 5 000` ms is a strike. Five seconds rather than one,
+because a false strike costs the user their snippets for the session after
+three, and no input source that bypasses both low-level hooks is known — if one
+appears (raw-HID or touch paths are the candidates), loosen the threshold before
+the strike count.
+
 **SN-8. Expansion is off until enabled, and the hook is not installed until
 then.** `snippets_expand_enabled: bool`, default `false`. The overlay path
 (SN-9) works with expansion disabled — that is the safe default, and it is a

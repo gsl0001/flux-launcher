@@ -48,6 +48,40 @@ export function resolveLayout(name: string | undefined): Layout {
   return (LAYOUTS as readonly string[]).includes(key) ? (key as Layout) : "workbench";
 }
 
+/**
+ * The dim floor each surface treatment imposes (ST-13, AX-4).
+ *
+ * Surface and dim are offered as independent axes but they multiply: the dim is
+ * the only other thing between the text and the desktop, so the thinnest
+ * substrates fail AA at the bottom of the dim range. Rather than removing
+ * either control, the surface raises the floor of the other one.
+ *
+ * `glass` at **0.60** is AX-4's one known failure — tertiary text on glass at
+ * dim 0.5 over a pure white wallpaper, measured at 3.08:1 — resolved here
+ * rather than by lifting `--text-tertiary`, which would have to out-shine
+ * `--text-secondary` to work.
+ */
+export const SURFACE_DIM_FLOOR: Record<Surface, number> = {
+  glass: 0.6,
+  solid: 0.5,
+  minimal: 0.75,
+};
+
+/**
+ * The dim actually painted, given what is stored and which surface is on.
+ *
+ * Clamped **on read**, exactly the way accent, surface, layout and motion
+ * resolve on read rather than validate on write (ST-13). A config holding
+ * `{"opacity": 0.4, "surface": "glass"}` therefore renders at 0.60 without the
+ * file being rewritten: a user who switches back to `solid` gets their 0.5
+ * back, which a write-side clamp would have thrown away.
+ */
+export function resolveOpacity(opacity: number | undefined, surface: string | undefined): number {
+  const floor = SURFACE_DIM_FLOOR[resolveSurface(surface)];
+  const value = typeof opacity === "number" && Number.isFinite(opacity) ? opacity : 1;
+  return Math.min(Math.max(value, floor), 1);
+}
+
 /** Human labels for the settings UI, so the picker and the tokens cannot drift. */
 export const ACCENT_LABELS: Record<Accent, string> = {
   amber: "Amber",

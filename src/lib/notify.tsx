@@ -90,18 +90,35 @@ let nextId = 0;
  * here because a user reads one strip.
  *
  * Registered inside the provider rather than in `App` so that a payload landing
- * before `App`'s tree is assembled still finds somewhere to go, and so there is
- * exactly one listener per channel — two would show every notice twice.
+ * before `App`'s tree is assembled still finds somewhere to go.
+ *
+ * Guarded to one subscription per *process*, not per provider: `listen`
+ * registers with Rust, so two providers — a second one mounted by a test, a
+ * widget window sharing the bundle — would each get every notice and the strip
+ * would flash twice for one event. A module flag rather than a ref for exactly
+ * that reason, and a `Symbol` rather than a boolean so the cleanup can tell
+ * "I own this" from "somebody else took it after I left".
+ *
+ * `listen` resolves with its unlisten function *after* the round trip, so the
+ * cleanup has to handle the promise settling after the effect has already been
+ * torn down — hence the `live` flag rather than an early return on the awaited
+ * value.
  *
  * A non-string payload is dropped rather than rendered: `String(payload)` on an
  * object puts `[object Object]` in front of the user, which is worse than the
  * silence it replaces.
  */
+let noticeListenerOwner: symbol | null = null;
+
 function useNotices(notify: (message: string) => void) {
   const latest = useRef(notify);
   latest.current = notify;
 
   useEffect(() => {
+    if (noticeListenerOwner !== null) return;
+    const owner = Symbol("flux notice listener");
+    noticeListenerOwner = owner;
+
     let live = true;
     const stops: (() => void)[] = [];
 
@@ -109,16 +126,17 @@ function useNotices(notify: (message: string) => void) {
       listen<unknown>(channel, ({ payload }) => {
         if (typeof payload !== "string" || !payload) return;
         latest.current(payload);
-      })
-        .then((unlisten) => {
-          if (live) stops.push(unlisten);
-          else unlisten();
-        })
-        .catch((e) => console.error("flux: notice listener failed", channel, e));
+      }).then(
+        (unlisten) => (live ? stops.push(unlisten) : unlisten()),
+        // Not routed to the strip: the strip is what this subscription feeds,
+        // so a failure to subscribe has no way to report itself through it.
+        (e) => console.error(`flux: could not subscribe to ${channel}`, e),
+      );
     }
 
     return () => {
       live = false;
+      if (noticeListenerOwner === owner) noticeListenerOwner = null;
       for (const stop of stops) stop();
     };
   }, []);

@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useRef,
   useState,
   type MouseEvent,
@@ -17,11 +18,15 @@ import useVisiblePoll from "../lib/useVisiblePoll";
 import { useRefresh } from "../lib/RefreshProvider";
 import {
   getAudioState,
+  listToggles,
   runAction,
+  setToggle,
   setVolume as setSystemVolume,
   toggleMicMute,
   type ActionId,
   type AudioState,
+  type ToggleInfo,
+  type ToggleOutcome,
 } from "../lib/commands";
 
 /**
@@ -35,6 +40,53 @@ import {
  */
 
 const AUDIO_POLL_MS = 2000;
+
+/**
+ * QT-1's read cadence: the tiles reflect an external change within 500 ms of
+ * the poll that finds it, and 2 s is the interval the audio poll above already
+ * established for "cheap enough to run while the overlay is up, and never once
+ * while it is down".
+ */
+const TOGGLE_POLL_MS = 2000;
+
+/**
+ * The glyph for each toggle, and the order the card falls back to.
+ *
+ * `quick_toggles` in the config is the draw order (QT-1). A toggle that list
+ * does not name still draws, after the ones it does — a config from a build
+ * that had fewer toggles must not make a new one invisible — and an id in the
+ * list that no toggle answers to finds no tile rather than being an error.
+ *
+ * A power plan's id is `power_plan:<guid>`, so its glyph is matched on the
+ * prefix; every scheme on the machine shares one.
+ */
+const TOGGLE_GLYPHS: Record<string, string> = {
+  wifi: "M12 19.5h.01M4.5 11a10.5 10.5 0 0 1 15 0M7.5 14a6.5 6.5 0 0 1 9 0",
+  bluetooth: "M8 7.5 16 16l-4 3.5v-15L16 8l-8 8.5",
+  dark_mode: "M20 14.7A8 8 0 0 1 9.3 4 8 8 0 1 0 20 14.7Z",
+  night_light: "M12 6.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11ZM12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2",
+  focus_assist: "M12 4.5a7.5 7.5 0 0 1 7.5 7.5v4l1.5 2.5H3l1.5-2.5v-4A7.5 7.5 0 0 1 12 4.5ZM10 20a2 2 0 0 0 4 0",
+  power_plan: "M12 3.5v8M7.8 6.4a7.5 7.5 0 1 0 8.4 0",
+};
+
+const glyphFor = (id: string): string =>
+  TOGGLE_GLYPHS[id] ?? TOGGLE_GLYPHS[id.split(":")[0]] ?? TOGGLE_GLYPHS.power_plan;
+
+/**
+ * Sorts the toggles into the order the card draws them (QT-1).
+ *
+ * Exported because the ordering rule is the whole of QT-1's "order is draw
+ * order" and it has two halves worth pinning: the named ones come first, in the
+ * order the config names them, and everything else keeps its backend order
+ * after them.
+ */
+export function orderToggles(toggles: ToggleInfo[], wanted: string[]): ToggleInfo[] {
+  const rank = new Map(wanted.map((id, i) => [id, i]));
+  const named = toggles
+    .filter((t) => rank.has(t.id))
+    .sort((a, b) => (rank.get(a.id) ?? 0) - (rank.get(b.id) ?? 0));
+  return [...named, ...toggles.filter((t) => !rank.has(t.id))];
+}
 
 /**
  * How long a write owns the value it wrote. The endpoint takes a moment to
@@ -112,13 +164,29 @@ const POWER_DESTRUCTIVE: QuickAction[] = [
 const MIC_D = "M12 4a2.5 2.5 0 0 1 2.5 2.5v5a2.5 2.5 0 0 1-5 0v-5A2.5 2.5 0 0 1 12 4ZM6 11a6 6 0 0 0 12 0M12 17v3";
 const VOLUME_D = "M4 9.5h3L11 6v12l-4-3.5H4zM15 9.6a3.5 3.5 0 0 1 0 4.8M17.6 7a7 7 0 0 1 0 10";
 
-export function QuickActions({ onOpenClipboard }: { onOpenClipboard: () => void }) {
+interface QuickActionsProps {
+  /**
+   * The draw order (QT-1). Optional so the card still renders standalone — in a
+   * test, or before the config has landed — with whatever order the backend
+   * gives, which is the same order the backend was seeded with.
+   */
+  quickToggles?: string[];
+  /** CL-21: the Clipboard tile swaps the view instead of sending Win+V.
+   *  Optional on the same terms — a standalone card has no view to swap. */
+  onOpenClipboard?: () => void;
+}
+
+export function QuickActions({ quickToggles, onOpenClipboard }: QuickActionsProps = {}) {
   const [audio, setAudio] = useState<AudioState | null>(null);
   /** Percent, and the value the slider actually shows; null until first read. */
   const [level, setLevel] = useState<number | null>(null);
   const [micUnavailable, setMicUnavailable] = useState(false);
   const [volumeOpen, setVolumeOpen] = useState(false);
   const [confirming, setConfirming] = useState<QuickAction | null>(null);
+  /** `null` until the first read answers; `[]` after one fails. */
+  const [toggles, setToggles] = useState<ToggleInfo[] | null>(null);
+  /** Toggles whose write owns their state for the settle window (QT-1). */
+  const toggleWrites = useRef(new Map<string, { on: boolean; at: number }>());
   const notify = useNotify();
   const volumeWrite = useRef(0);
   const micWrite = useRef(0);
@@ -153,6 +221,41 @@ export function QuickActions({ onOpenClipboard }: { onOpenClipboard: () => void 
 
   useVisiblePoll(poll, AUDIO_POLL_MS);
 
+  /**
+   * QT-1's toggle states: read on every showing and every 2 s while the overlay
+   * is up, and never once while it is down.
+   *
+   * A just-pressed tile keeps the state its write reported until the endpoint
+   * has caught up, exactly as the mic button does: a radio takes up to 1.5 s to
+   * settle, so a poll landing inside that window would flip the tile back to
+   * where it was and read as the press having failed.
+   */
+  const pollToggles = useCallback(async () => {
+    let next: ToggleInfo[];
+    try {
+      next = await listToggles();
+    } catch (e) {
+      // A background poll, so no strip — the tiles disappear on their own,
+      // which is the visible counterpart.
+      console.error("flux: toggle poll failed", e);
+      setToggles([]);
+      throw e; // stops the loop until the next showing
+    }
+    setToggles((prev) =>
+      next.map((row) => {
+        const pending = toggleWrites.current.get(row.id);
+        if (pending === undefined || Date.now() - pending.at > WRITE_SETTLE_MS) return row;
+        // Only the state is held back. Availability and its reason come from
+        // the fresh read, because those are the facts a pending write cannot
+        // have changed.
+        void prev;
+        return { ...row, on: pending.on };
+      }),
+    );
+  }, []);
+
+  useVisiblePoll(pollToggles, TOGGLE_POLL_MS);
+
   // A popover left open when the overlay was dismissed should not be hanging
   // there on the way back in. The retired mic button is reconsidered on the
   // same signal, so plugging a headset in only costs one showing.
@@ -174,10 +277,12 @@ export function QuickActions({ onOpenClipboard }: { onOpenClipboard: () => void 
   const run = useCallback(
     (action: QuickAction) => {
       const id = action.key;
-      if (id === "clipboard") {
+      if (id === "clipboard" && onOpenClipboard) {
         // CL-21: a view swap, not Win+V. See the note on `ToolsGrid` — the
         // 150 ms focus-handover guess this replaced is FR-2's headline
-        // example of the wrong shape.
+        // example of the wrong shape. Without a view to swap to — a standalone
+        // card in a test — the tile falls through to `runAction`, which is
+        // still `Action::WinChord(VK_V)` and still works.
         onOpenClipboard();
         return;
       }
@@ -229,6 +334,43 @@ export function QuickActions({ onOpenClipboard }: { onOpenClipboard: () => void 
       setMicUnavailable(true);
     }
   };
+
+  /**
+   * QT-4: toggles never confirm and always report.
+   *
+   * Every one of them is reversible in one click, so none opens a dialog; every
+   * failure is a strip naming the toggle and the reason Rust gave, because a
+   * tile that springs back with no explanation is indistinguishable from a
+   * click that never registered.
+   */
+  const flip = async (row: ToggleInfo) => {
+    const wanted = !(row.on ?? false);
+    toggleWrites.current.set(row.id, { on: wanted, at: Date.now() });
+    setToggles((prev) =>
+      prev ? prev.map((t) => (t.id === row.id ? { ...t, on: wanted } : t)) : prev,
+    );
+
+    let outcome: ToggleOutcome;
+    try {
+      outcome = await setToggle(row.id, wanted);
+    } catch (e) {
+      console.error("flux: toggle failed", row.id, e);
+      toggleWrites.current.delete(row.id);
+      notify(`${row.label} could not be changed.`);
+      void pollToggles().catch(() => {});
+      return;
+    }
+
+    if (outcome.status !== "ok") {
+      // The write did not take, so the optimistic state has to go with it —
+      // otherwise the tile sits on a lie for the length of the settle window.
+      toggleWrites.current.delete(row.id);
+      notify(outcome.message);
+    }
+    void pollToggles().catch(() => {});
+  };
+
+  const drawn = toggles ? orderToggles(toggles, quickToggles ?? []) : [];
 
   const micMuted = audio?.mic_muted ?? false;
   // Two different silences: nothing has been read yet (the first poll is in
@@ -328,6 +470,17 @@ export function QuickActions({ onOpenClipboard }: { onOpenClipboard: () => void 
         </>
       </div>
 
+      {/* QT-1's fourth group. Drawn as the same captioned tiles, but each shows
+          state rather than firing and forgetting — which is why they are below
+          the rule rather than mixed in with the actions above it. */}
+      {drawn.length > 0 && (
+        <div className="mt-1 grid grid-cols-4 gap-1 border-t border-white/10 pt-1">
+          {drawn.map((row) => (
+            <ToggleTile key={row.id} row={row} onFlip={() => void flip(row)} />
+          ))}
+        </div>
+      )}
+
       <AnimatePresence>
         {confirming && (
           <ConfirmDialog
@@ -350,6 +503,51 @@ export function QuickActions({ onOpenClipboard }: { onOpenClipboard: () => void 
   );
 }
 
+/**
+ * One quick toggle: a tile that shows a state rather than firing an action.
+ *
+ * QT-4's unavailable rule, done exactly the way the mic button already does it
+ * when there is no capture device: the reason goes in the `title` *and* in an
+ * `aria-describedby` target, so a pointer user hovers it and a screen-reader
+ * user is read it — a `title` alone is a fact only a mouse can reach.
+ *
+ * `on: null` means the state could not be read, and it is never drawn as "off":
+ * "off" is a claim the user might act on, and "unknown" is the truth.
+ */
+function ToggleTile({ row, onFlip }: { row: ToggleInfo; onFlip: () => void }) {
+  const reasonId = useId();
+  const unavailable = !row.available;
+  const on = row.on ?? false;
+
+  return (
+    <div className="relative flex">
+      <ActionTile
+        label={
+          unavailable
+            ? `${row.label} — unavailable`
+            : `${row.label}, ${row.on === null ? "state unknown" : on ? "on" : "off"}`
+        }
+        caption={row.label}
+        title={row.unavailable_reason ?? undefined}
+        describedBy={row.unavailable_reason ? reasonId : undefined}
+        d={glyphFor(row.id)}
+        // Drawn as well as greyed: a disabled tile whose glyph has only been
+        // dimmed reads as an icon that failed to load rather than as "off".
+        slashed={unavailable || (row.on !== null && !on)}
+        disabled={unavailable}
+        tone="normal"
+        pressed={unavailable ? undefined : row.on === null ? undefined : on}
+        onClick={onFlip}
+      />
+      {row.unavailable_reason && (
+        <span id={reasonId} className="sr-only">
+          {row.unavailable_reason}
+        </span>
+      )}
+    </div>
+  );
+}
+
 /** The hairline that says "the two on the right are a different kind of thing". */
 interface ActionTileProps {
   /** The full name, announced and shown on hover. */
@@ -361,6 +559,14 @@ interface ActionTileProps {
   slashed?: boolean;
   disabled?: boolean;
   expanded?: boolean;
+  /** Overrides the hover tooltip; the label is used when it is not given. QT-4
+   *  puts the unavailable reason here as well as in `describedBy`. */
+  title?: string;
+  /** Id of an element carrying the reason this control cannot be used (QT-4). */
+  describedBy?: string;
+  /** A toggle's state, for `aria-pressed`. Omitted on the fire-and-forget
+   *  tiles, which are buttons rather than toggles and must not claim to be. */
+  pressed?: boolean;
   /** `alert` is a state the control is *in*; `danger` is what it will do. */
   tone?: "normal" | "alert" | "danger";
   onClick: (e: MouseEvent<HTMLButtonElement>) => void;
@@ -374,6 +580,9 @@ function ActionTile({
   slashed = false,
   disabled = false,
   expanded,
+  title,
+  describedBy,
+  pressed,
   tone = "normal",
   onClick,
   ref,
@@ -382,9 +591,11 @@ function ActionTile({
     <button
       type="button"
       ref={ref}
-      title={label}
+      title={title ?? label}
       aria-label={label}
       aria-expanded={expanded}
+      aria-pressed={pressed}
+      aria-describedby={describedBy}
       disabled={disabled}
       onClick={onClick}
       // A disabled control still has to look like a control. The glyph used to

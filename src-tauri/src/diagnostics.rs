@@ -352,12 +352,9 @@ fn hotkey_line(app: &AppHandle, cfg: Option<&crate::config::FluxConfig>) -> Stri
     let combo = cfg
         .map(|c| c.hotkey.clone())
         .unwrap_or_else(|| "unknown".into());
-    // The launcher's slot specifically. KB-1's other shortcuts have their own
-    // rows in Settings; this line answers "my hotkey does nothing", and that
-    // sentence is always about `Ctrl+Space`.
     let registered = app
         .try_state::<crate::HotkeyState>()
-        .map(|state| crate::lock_hotkeys(&state.0).contains_key(&crate::HotkeySlot::Launcher));
+        .map(|state| crate::lock_hotkeys(&state.0).is_some());
     match registered {
         Some(true) => format!("{combo} (registered)"),
         Some(false) => format!("{combo} (NOT registered — another app holds it)"),

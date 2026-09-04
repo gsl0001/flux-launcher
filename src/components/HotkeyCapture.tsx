@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { chordFromEvent, formatHotkey } from "../lib/hotkey";
-import { setHotkey } from "../lib/commands";
+import { setHotkey, setNamedHotkey, type HotkeySlot } from "../lib/commands";
 
 /**
  * The rebind control: a button showing the current combo that, once armed,
@@ -46,6 +46,15 @@ interface HotkeyCaptureProps {
   hint: string;
   /** The combo in the config, in plugin format ("Ctrl+Space"). */
   hotkey: string;
+  /**
+   * Which of KB-1's rows this is. Omitted means the launcher, which keeps its
+   * own `set_hotkey` path — the one registration whose loss costs the user the
+   * way into the app, and the only one with a restore-on-failure guarantee.
+   *
+   * A slot routes through `set_named_hotkey`, which additionally refuses a
+   * combination another Flux shortcut already holds and names it (ST-2).
+   */
+  slot?: HotkeySlot;
   /** Persists the accepted combo; `false` means the write did not land. */
   onCommit: (hotkey: string) => Promise<boolean>;
   /**
@@ -65,6 +74,7 @@ export function HotkeyCapture({
   label,
   hint,
   hotkey,
+  slot,
   onCommit,
   onSettled,
 }: HotkeyCaptureProps) {
@@ -103,7 +113,7 @@ export function HotkeyCapture({
 
       setBusy(true);
       try {
-        await setHotkey(next);
+        await (slot ? setNamedHotkey(slot, next) : setHotkey(next));
       } catch (e) {
         // The old shortcut is still registered (Rust puts it back), so the
         // display is already correct — there is nothing to revert but the
@@ -145,7 +155,7 @@ export function HotkeyCapture({
             },
       );
     },
-    [label, hotkey, onCommit, onSettled],
+    [label, hotkey, slot, onCommit, onSettled],
   );
 
   useEffect(() => {

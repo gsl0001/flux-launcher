@@ -11,9 +11,13 @@ import { motion, useAnimationControls } from "framer-motion";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import Card from "./components/Card";
-import { resolveAccent, resolveSurface } from "./lib/appearance";
+import { resolveAccent, resolveOpacity, resolveSurface } from "./lib/appearance";
 import { MotionProvider, useMotion } from "./lib/MotionProvider";
 import Onboarding from "./views/Onboarding";
+import WhatsNew, {
+  markWhatsNewSeen,
+  shouldShowWhatsNew,
+} from "./components/onboarding/WhatsNew";
 import Overlay from "./views/Overlay";
 import Settings from "./views/Settings";
 import hide from "./lib/hide";
@@ -276,7 +280,25 @@ function App() {
   const finishOnboarding = useCallback(() => {
     setOnboarded(true);
     setView("overlay");
+    // A run that just finished has seen every new step, so the upgrade sheet
+    // would be a summary of what the user was reading a second ago.
+    markWhatsNewSeen();
   }, []);
+
+  /**
+   * OB-11: whether the upgrade sheet is still owed.
+   *
+   * Latched once, the moment the config first arrives, rather than read live —
+   * `shouldShowWhatsNew` reads `localStorage`, and marking it seen has to make
+   * the sheet go away on the same commit rather than on the next config change.
+   */
+  const [whatsNew, setWhatsNew] = useState(false);
+  const whatsNewChecked = useRef(false);
+  useEffect(() => {
+    if (whatsNewChecked.current || !config) return;
+    whatsNewChecked.current = true;
+    setWhatsNew(shouldShowWhatsNew(config));
+  }, [config]);
 
   // Esc puts Flux away everywhere except Settings, which is genuinely a sub-view
   // of the launcher — reached from inside it, and with a "Back" of its own — so
@@ -364,12 +386,14 @@ function App() {
   }, [config?.accent, config?.surface]);
 
   // Dim strength is the user's overlay opacity; until the config loads, the
-  // stylesheet default holds.
+  // stylesheet default holds. Resolved rather than read raw, because ST-13's
+  // per-surface floor is a read-side clamp: the stored value is left alone and
+  // what gets painted is the one that clears AA on that treatment.
   useEffect(() => {
-    const opacity = config?.opacity;
-    if (opacity === undefined) return;
-    document.documentElement.style.setProperty("--dim", String(opacity));
-  }, [config?.opacity]);
+    if (config?.opacity === undefined) return;
+    const dim = resolveOpacity(config.opacity, config.surface);
+    document.documentElement.style.setProperty("--dim", String(dim));
+  }, [config?.opacity, config?.surface]);
 
   return (
     // An absent or unknown preset falls back to `subtle` inside the provider,
@@ -400,6 +424,23 @@ function App() {
                 </Alerts>
                 {!onboarded ? (
                   <Onboarding config={config} onUpdate={update} onFinished={finishOnboarding} />
+                ) : whatsNew ? (
+                  // OB-11. In front of the overlay rather than beside it,
+                  // because it is a one-screen sheet an upgraded install sees
+                  // exactly once and then never again — and behind the
+                  // `onboarded` branch, so a fresh install never meets it.
+                  <WhatsNew
+                    config={config}
+                    onSetUp={() => {
+                      markWhatsNewSeen();
+                      setWhatsNew(false);
+                      setView("settings");
+                    }}
+                    onDismiss={() => {
+                      markWhatsNewSeen();
+                      setWhatsNew(false);
+                    }}
+                  />
                 ) : view === "settings" ? (
                   <Settings config={config} onUpdate={update} onBack={back} />
                 ) : (

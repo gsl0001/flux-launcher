@@ -8,15 +8,13 @@ import Card from "../Card";
 import MotionPreview from "./MotionPreview";
 import { AccentSwatches, MotionPicker, OptionButton } from "../AppearancePickers";
 import {
-  LAYOUTS,
-  LAYOUT_HINTS,
-  LAYOUT_LABELS,
   SURFACES,
+  SURFACE_DIM_FLOOR,
   SURFACE_HINTS,
   SURFACE_LABELS,
   resolveAccent,
-  resolveLayout,
   resolveMotionName,
+  resolveOpacity,
   resolveSurface,
 } from "../../lib/appearance";
 import type { FluxConfig } from "../../lib/commands";
@@ -35,20 +33,23 @@ import type { UseConfig } from "../../lib/useConfig";
  * the app is actually painting rather than nothing at all.
  */
 
-const OPACITY = { min: 0.5, max: 1, step: 0.05 };
+const OPACITY = { max: 1, step: 0.05 };
 
 /**
- * The dim floor while the panels are on the "minimal" treatment.
+ * Why each treatment's dim stops where it does.
  *
- * Surface and dim are offered as independent axes but they multiply: minimal is
- * the thinnest substrate and the dim is the only other thing between the text
- * and the desktop, so the worst corner of the grid — minimal at 0.5 over a white
- * wallpaper — failed AA everywhere at once. Rather than removing either control,
- * picking minimal raises the bottom of the other one. Glass and solid keep the
- * full range; the Rust loader clamps to `OPACITY.min` regardless, because a
- * hand-edited file never passes through this slider.
+ * The floors themselves live in `appearance.ts` beside the resolvers (ST-13):
+ * they are read-side clamps applied to what is *painted* rather than to what is
+ * stored, so the slider and the app have to agree about them and neither may
+ * keep its own copy. Glass stops at 60%, which is how AX-4's one failing cell —
+ * tertiary text on glass at dim 0.5 over a white wallpaper — is resolved;
+ * minimal stops at 75%; solid keeps the full range and needs no line.
  */
-const MINIMAL_OPACITY_MIN = 0.75;
+const DIM_NOTE: Record<string, string> = {
+  glass: " Glass is thin enough that the dim carries the text, so it stops at 60%.",
+  minimal: " Minimal panels are thin enough that the dim carries the text, so it stops at 75%.",
+  solid: "",
+};
 
 interface SectionProps {
   config: FluxConfig;
@@ -58,36 +59,20 @@ interface SectionProps {
 export function Appearance({ config, update }: SectionProps) {
   const accent = resolveAccent(config.accent);
   const surface = resolveSurface(config.surface);
-  const layout = resolveLayout(config.layout);
   const motionName = resolveMotionName(config.motion);
   const widgetTheme = resolveWidgetTheme(config.widget_theme);
 
-  const dimMin = surface === "minimal" ? MINIMAL_OPACITY_MIN : OPACITY.min;
+  // The floor for the treatment that is on, and the value actually painted.
   // A stored value below the floor would otherwise leave the thumb pinned at a
   // position that disagrees with the number beside it.
-  const dim = Math.max(config.opacity, dimMin);
+  const dimMin = SURFACE_DIM_FLOOR[surface];
+  const dim = resolveOpacity(config.opacity, surface);
 
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,17rem)] lg:items-start">
       <div className="flex min-w-0 flex-col gap-4">
         <Card title="Accent">
           <AccentSwatches value={accent} onChange={(id) => void update({ accent: id })} />
-        </Card>
-
-        <Card title="Layout">
-          {/* Two answers to one question — how much the overlay shows around
-              the field — so one picker rather than a switch per panel. */}
-          <div role="group" aria-label="Overlay layout" className="grid grid-cols-2 gap-2">
-            {LAYOUTS.map((id) => (
-              <OptionButton
-                key={id}
-                label={LAYOUT_LABELS[id]}
-                hint={LAYOUT_HINTS[id]}
-                active={layout === id}
-                onClick={() => void update({ layout: id })}
-              />
-            ))}
-          </div>
         </Card>
 
         {/* The desktop widgets are dressed separately from the overlay: they
@@ -124,14 +109,14 @@ export function Appearance({ config, update }: SectionProps) {
                 label={SURFACE_LABELS[id]}
                 hint={SURFACE_HINTS[id]}
                 active={surface === id}
-                // Picking minimal drags the dim up with it when it is below the
-                // floor, in the same write — otherwise the app would spend a
-                // frame in the combination the floor exists to prevent, and the
-                // saved config would still hold it.
+                // Picking a treatment drags the dim up with it when it is below
+                // that treatment's floor, in the same write — otherwise the app
+                // would spend a frame in the combination the floor exists to
+                // prevent, and the saved config would still hold it.
                 onClick={() =>
                   void update(
-                    id === "minimal" && config.opacity < MINIMAL_OPACITY_MIN
-                      ? { surface: id, opacity: MINIMAL_OPACITY_MIN }
+                    config.opacity < SURFACE_DIM_FLOOR[id]
+                      ? { surface: id, opacity: SURFACE_DIM_FLOOR[id] }
                       : { surface: id },
                   )
                 }
@@ -165,8 +150,7 @@ export function Appearance({ config, update }: SectionProps) {
           </div>
           <p className="mt-2 text-xs text-[var(--text-tertiary)]">
             How much of the desktop the overlay hides behind it.
-            {surface === "minimal" &&
-              " Minimal panels are thin enough that the dim carries the text, so it stops at 75%."}
+            {DIM_NOTE[surface]}
           </p>
         </Card>
       </div>

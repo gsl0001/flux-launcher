@@ -42,6 +42,8 @@ import { useWindowsChanged } from "../lib/useWindowList";
 import { useRowCapture, type CaptureTarget } from "../lib/useRowCapture";
 import hide, { hideAndSettle } from "../lib/hide";
 import { previewTargetFor, spacePreviews, type PreviewTarget } from "../lib/preview";
+import RowActions, { actionsFor, type RowAction } from "./RowActions";
+import { accessibleName } from "../lib/resultName";
 import { FillPrompt, useFillPrompt } from "./FillPrompt";
 import { useMotion } from "../lib/MotionProvider";
 import { useNotify } from "../lib/notify";
@@ -443,6 +445,22 @@ export function SearchBar({
    *  an expansion is an answer to one question, not a standing preference. */
   const [expandedGroups, setExpandedGroups] = useState<ReadonlySet<string>>(new Set());
   useEffect(() => setExpandedGroups(new Set()), [query]);
+
+  /**
+   * KB-6's actions menu, or null. Keyed on the row it was opened for so a list
+   * that re-ranks under it closes rather than pointing at whatever now sits at
+   * that index — the one way a menu could run the wrong verb.
+   */
+  const [menu, setMenu] = useState<{
+    key: string;
+    actions: RowAction[];
+    active: number;
+  } | null>(null);
+  useEffect(() => setMenu(null), [query]);
+  const closeMenu = useCallback(() => {
+    setMenu(null);
+    inputRef.current?.focus();
+  }, [inputRef]);
 
   const sources = useMemo<AnySource[]>(
     () => [
@@ -1079,8 +1097,14 @@ export function SearchBar({
     if (e.key === "Tab") {
       if (results.length === 0) return;
       setList(freeze);
-      // TODO(T11): KB-6 — open the highlighted row's action menu here. Until it
-      // exists, Tab still commits and then moves focus as it always did.
+      // KB-6: the highlighted row's actions menu. It only opens when the row
+      // has verbs to show — a hint row has none — and when it does not, Tab
+      // still commits and moves focus as it always did, which is what AX-2's
+      // cycle expects of it.
+      const verbs = actionsFor(results[active]);
+      if (verbs.length === 0) return;
+      e.preventDefault();
+      setMenu({ key: results[active].key, actions: verbs, active: 0 });
       return;
     }
     if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
@@ -1359,6 +1383,13 @@ export function SearchBar({
                   // Both lines truncate, and for two files deep in the same tree
                   // the truncated part is the only part that tells them apart.
                   title={result.title ?? result.name}
+                  // AX-7: `"{name}, {kind}, {detail}"` plus the state suffixes
+                  // that matter. Given explicitly rather than left to the text
+                  // content, because the content is two visual lines and a
+                  // badge — which reads as a run of words with no structure —
+                  // and because "previewable" and "stale" are facts the row
+                  // shows with dimming and a glyph rather than with words.
+                  aria-label={accessibleName(result, previewTargetFor(result) !== null)}
                   // mousedown would blur the input before the click lands, and
                   // the bar losing focus mid-launch reads as the overlay
                   // glitching.
@@ -1586,6 +1617,28 @@ export function SearchBar({
               );
             }}
             onCancel={() => setConfirmClear(false)}
+          />
+        )}
+      </AnimatePresence>
+
+      {/* KB-6's actions menu. Outside the list so it is not a child of a
+          `listbox` — a `menu` nested inside one is a tree no screen reader can
+          make sense of — and rendered only while the row it was opened for is
+          still the row at that key, so a re-rank closes it rather than
+          re-pointing it. */}
+      <AnimatePresence>
+        {menu && results.some((row) => row.key === menu.key) && (
+          <RowActions
+            key={menu.key}
+            actions={menu.actions}
+            active={menu.active}
+            subject={results.find((row) => row.key === menu.key)?.name}
+            onActive={(index) => setMenu((open) => (open ? { ...open, active: index } : open))}
+            onRun={(action) => {
+              setMenu(null);
+              void action.run();
+            }}
+            onClose={closeMenu}
           />
         )}
       </AnimatePresence>
