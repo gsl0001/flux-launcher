@@ -1192,6 +1192,8 @@ that listed a number anyway would be the defect this requirement exists to
 prevent. It is accepted on that ground and on no other — it is not a passing
 grade, it is an empty room.
 
+*Closed, 2026-09-05, T15 re-review.* Both halves are now code. The Performance card renders from `PERF_FIELDS` through `panelReadings`, so a field added to the list appears in the panel and cannot drift from it. The README scan covers the whole file: every `ms`/`MB`/`MiB`/`GiB`/`KiB` figure must be a registered claim or an allowlisted non-measurement carrying its reason, and an allowlist entry whose figure has left the README fails. The 450 ms poll timeout is allowlisted as reasoned above. The registry stays empty, which is still the correct state.
+
 Two halves of this acceptance are still open, and both are code, not prose.
 
 - *The readout is not generated from the fixture.* `PERF_FIELDS` in

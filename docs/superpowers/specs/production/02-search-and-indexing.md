@@ -791,10 +791,7 @@ time the source itself occupied the thread — the synchronous prologue of its
 number is the sum of the synchronous ones for one epoch, which is what a frame
 budget is a claim about.
 
-First readings, on the SI-85 corpus and a contended developer machine: the
-synchronous total is inside 16 ms, and the app, settings and snippet sources are
-each over their own row. Recorded in `docs/KNOWN-ISSUES.md`; the fixed CI runner
-is the arbiter.
+Readings, on the SI-85 corpus. The first, on a contended developer machine, put the synchronous total inside 16 ms with the app, settings and snippet sources each over their own row; a second machine put the total at 43.51 ms and five sources over. Both were readings of a pool that built a full row for every corpus item before asking whether it matched. With the scoring pass separated from the materialising one (T15), the same harness reports every source inside its row and the synchronous total at 3.03 ms quiet and 12.36 ms loaded. All four readings are tabulated in `docs/KNOWN-ISSUES.md`; the fixed CI runner is still the arbiter.
 
 *Owner ruling, 2026-09-04, T15 review — the budgets stand, and what a sample
 is.* Three questions were put to the owner by T15's harness. All three are
