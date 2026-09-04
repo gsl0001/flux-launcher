@@ -68,13 +68,15 @@ export const hide = () => {
   // without a showing of its own type into whatever window the user was in the
   // *last* time the overlay came up.
   //
-  // Safe against SN-9's expansion, and the ordering is why: `SearchBar`'s
-  // `pick` awaits `run()` — which is `snippets_expand`, which takes the record
-  // and clears it itself — before it calls this.
+  // This is why every injection path **reads the target before it hides**, in
+  // the same tick that initiates the hide, and passes the handle down rather
+  // than having Rust look it up afterwards: FR-2 step 1 is hide-first, so by
+  // the time focus is returned the record is already gone. See
+  // `clips.ts`'s paste effect and `snippets.ts`'s expand effect, which are the
+  // same four steps in the same order.
   //
   // Not awaited and never thrown from: a hide is a UI event handler, and a
-  // failed clear is a stale word in an atomic, not a reason to leave the
-  // overlay up.
+  // stale word in an atomic is not a reason to leave the overlay up.
   void clearPriorWindow().catch((e) => console.error("flux: could not clear the paste target", e));
   const settled = () => window.dispatchEvent(new Event(HIDE_SETTLED_EVENT));
   getCurrentWindow()
@@ -85,5 +87,29 @@ export const hide = () => {
       settled();
     });
 };
+
+/**
+ * `hide()`, awaited until the window has actually gone (FR-2 step 1).
+ *
+ * The paste path is the one caller that needs this. `hide()` announces the
+ * intent and returns immediately, which is right for every launch — nothing
+ * afterwards depends on the window being down — but a synthetic `Ctrl+V` sent
+ * while the overlay still holds the foreground lands in the overlay. So this
+ * waits for `HIDE_SETTLED_EVENT`, which fires whether the hide worked or not:
+ * a hide that failed is reported by the focus chain refusing to verify, which
+ * is a better error than a paste that silently went nowhere.
+ *
+ * Resolves at most once, and removes its listener on the way out — the mode is
+ * entered and left many times per showing.
+ */
+export const hideAndSettle = (): Promise<void> =>
+  new Promise((resolve) => {
+    const settled = () => {
+      window.removeEventListener(HIDE_SETTLED_EVENT, settled);
+      resolve();
+    };
+    window.addEventListener(HIDE_SETTLED_EVENT, settled);
+    hide();
+  });
 
 export default hide;

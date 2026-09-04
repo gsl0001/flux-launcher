@@ -39,9 +39,6 @@ import {
  * into a context first rather than adding a poll.
  */
 
-/** Matches ToolsGrid: Win+V follows the focused window, so Flux leaves first. */
-const CLIPBOARD_FOCUS_HANDOVER_MS = 150;
-
 const AUDIO_POLL_MS = 2000;
 
 /**
@@ -174,9 +171,12 @@ interface QuickActionsProps {
    * gives, which is the same order the backend was seeded with.
    */
   quickToggles?: string[];
+  /** CL-21: the Clipboard tile swaps the view instead of sending Win+V.
+   *  Optional on the same terms — a standalone card has no view to swap. */
+  onOpenClipboard?: () => void;
 }
 
-export function QuickActions({ quickToggles }: QuickActionsProps = {}) {
+export function QuickActions({ quickToggles, onOpenClipboard }: QuickActionsProps = {}) {
   const [audio, setAudio] = useState<AudioState | null>(null);
   /** Percent, and the value the slider actually shows; null until first read. */
   const [level, setLevel] = useState<number | null>(null);
@@ -277,14 +277,13 @@ export function QuickActions({ quickToggles }: QuickActionsProps = {}) {
   const run = useCallback(
     (action: QuickAction) => {
       const id = action.key;
-      if (id === "clipboard") {
-        hide();
-        setTimeout(() => {
-          // Nothing left on screen to report a failure on, so it is only logged
-          // — and popping the overlay back up to complain would be worse than
-          // the silence.
-          runAction(id).catch((e) => console.error("flux: clipboard history failed", e));
-        }, CLIPBOARD_FOCUS_HANDOVER_MS);
+      if (id === "clipboard" && onOpenClipboard) {
+        // CL-21: a view swap, not Win+V. See the note on `ToolsGrid` — the
+        // 150 ms focus-handover guess this replaced is FR-2's headline
+        // example of the wrong shape. Without a view to swap to — a standalone
+        // card in a test — the tile falls through to `runAction`, which is
+        // still `Action::WinChord(VK_V)` and still works.
+        onOpenClipboard();
         return;
       }
       runAction(id).then(hide, (e) => {

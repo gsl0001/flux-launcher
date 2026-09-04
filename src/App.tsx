@@ -29,6 +29,7 @@ import {
   type FluxView,
 } from "./lib/openView";
 import { NotifyProvider, NotifyStrip } from "./lib/notify";
+import { CLIPBOARD_PREFIX } from "./lib/customCommands";
 import {
   useIsShowing,
   useRecheckVisibility,
@@ -443,7 +444,19 @@ function App() {
                 ) : view === "settings" ? (
                   <Settings config={config} onUpdate={update} onBack={back} />
                 ) : (
-                  <Overlay config={config} onUpdate={update} onOpenSettings={openSettings} />
+                  // CL-15: `Ctrl+Alt+V` is the launcher, opened straight into
+                  // clipboard mode. It is a view of its own only so that a
+                  // second press toggles the overlay away rather than
+                  // re-opening it (see `openView.ts`); what it draws is the
+                  // launcher with its query seeded, because the whole point of
+                  // the mode is that it is "the same field, the same list, the
+                  // same keys" (05's wireframe (f)).
+                  <Overlay
+                    config={config}
+                    onUpdate={update}
+                    onOpenSettings={openSettings}
+                    initialQuery={view === "clipboard" ? CLIPBOARD_PREFIX : ""}
+                  />
                 )}
               </>
             )}

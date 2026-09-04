@@ -30,6 +30,10 @@ mod diag;
 mod diagnostics;
 mod netpolicy;
 mod perf;
+// The clipboard's caller of `inject`'s shared mechanism (CL-18), and the
+// post-hide failure channel every caller of it reports through (FR-4).
+mod notices;
+mod paste;
 mod search_gen;
 
 use std::sync::Mutex;
@@ -176,6 +180,12 @@ fn show_overlay<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
     if let Err(e) = window.emit_to("main", VISIBILITY_EVENT, payload) {
         tracing::warn!("flux: visibility emit failed: {e}");
     }
+
+    // FR-4: a failure that happened while the overlay was down surfaces on the
+    // next showing, aged so it reads as a past problem rather than a current
+    // one. After the visibility event, so the frontend's listener is live and
+    // the strip has somewhere to render.
+    notices::flush(&window.app_handle().clone());
 }
 
 /// Names the view a showing is for, so the tray's Settings item can open
@@ -191,6 +201,14 @@ pub const OPEN_VIEW_EVENT: &str = "flux:open-view";
 /// frontend's copy is `FluxView` in `src/lib/openView.ts`.
 pub const VIEW_OVERLAY: &str = "overlay";
 pub const VIEW_SETTINGS: &str = "settings";
+/// CL-15's `Ctrl+Alt+V`: the launcher, opened straight into clipboard mode.
+///
+/// A view of its own rather than a flag on the launcher, and the reason is the
+/// toggle: `resolveViewRequest` resolves each hotkey's second press by
+/// comparing the request against what is drawn, so a flag would compare equal
+/// to the launcher and re-open it instead of putting it away. What the frontend
+/// *draws* for it is still the launcher, with its query seeded.
+pub const VIEW_CLIPBOARD: &str = "clipboard";
 
 /// Asks for a view, showing the window first if it is down.
 ///
@@ -617,12 +635,12 @@ pub fn run() {
                                 });
                             }
                             Some(SLOT_CLIPBOARD) => {
-                                // CL-15's key. It shows the overlay, which is
-                                // where clipboard mode lives; entering the mode
-                                // itself belongs to the clipboard-mode work and
-                                // replaces this call rather than adding a
-                                // second registration for the same combo.
-                                request_view(app, VIEW_OVERLAY);
+                                // CL-15's key: the launcher, opened straight
+                                // into clipboard mode. A view of its own rather
+                                // than a flag, so that a second press toggles
+                                // it away instead of re-opening the launcher —
+                                // see `openView.ts`.
+                                request_view(app, VIEW_CLIPBOARD);
                             }
                             _ => {}
                         }
@@ -693,6 +711,9 @@ pub fn run() {
             snippets::snippets_import,
             snippets::snippets_export,
             expand::snippets_expand,
+            expand::snippets_needs_fill,
+            paste::paste_into_prior,
+            paste::prior_window,
             expand::snippets_copy,
             expand::snippets_terminal_preset,
             expand::snippets_take_notice,
@@ -1105,6 +1126,7 @@ mod tests {
         assert_eq!(OPEN_VIEW_EVENT, "flux:open-view");
         assert_eq!(VIEW_OVERLAY, "overlay");
         assert_eq!(VIEW_SETTINGS, "settings");
+        assert_eq!(VIEW_CLIPBOARD, "clipboard");
     }
 
     /// KB-1's audio row: the default in the config is the combination the

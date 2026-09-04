@@ -807,6 +807,43 @@ export const clipboardSetRetention = (
 
 export const clipboardStatus = () => invoke<ClipStatus>("clipboard_status");
 
+/**
+ * The back half of CL-18: return focus to the prior window and send Ctrl+V.
+ *
+ * Deliberately *not* one call with the clipboard write. CL-18 orders the steps
+ * write → hide → focus → paste, and the split is what makes its failure rule
+ * implementable: a write that fails happens while the overlay is still up, so
+ * it reaches the red strip and the user has lost nothing, while everything from
+ * the hide onwards has no surface left and reports through FR-4 instead.
+ *
+ * The caller's contract is therefore: `priorWindow`, `clipboardWrite`,
+ * `hideAndSettle`, then this. Hiding before taking the foreground is WS-7's one
+ * documented exception (FR-2) — Flux is relinquishing the foreground, not
+ * claiming it, and the overlay must be gone before the paste target comes
+ * forward. The handle is read *first* and passed in because `hide()` clears
+ * FR-1's record, so by this point there is nothing left to look up.
+ *
+ * Rejects with the sentence the user should read; Rust has already raised the
+ * tray tooltip and queued the same sentence for the next showing (FR-4), so a
+ * caller with nowhere left to report may log and move on.
+ */
+export const pasteIntoPrior = (hwnd: number) => invoke<void>("paste_into_prior", { hwnd });
+
+/**
+ * The window that had the foreground when the overlay was summoned (FR-1), or
+ * null when nothing was recorded — Flux was already in front, which is the
+ * second press of the hotkey.
+ *
+ * A bare handle, because both things the exe is wanted for — FR-4's "could not
+ * paste into Notepad" and SN-11's deny-list — re-derive it at the moment they
+ * need it, which is also the moment it is true.
+ */
+export const priorWindow = () => invoke<number | null>("prior_window");
+
+/** The clipboard store's own change signal, so an open clipboard view refreshes
+ *  when a copy lands or an item is deleted from elsewhere. */
+export const CLIPBOARD_CHANGED_EVENT = "clipboard://changed";
+
 // Audio devices and quick toggles ------------------------------------------
 //
 // Spec 04, AU-1 … AU-6 and QT-1 … QT-4; `audio_devices.rs` and `toggles.rs`.
@@ -1077,8 +1114,18 @@ export const snippetsImport = (text: string) =>
  * The overlay must already have hidden and awaited `HIDE_SETTLED_EVENT` before
  * calling this — FR-2 step 1 is the frontend's, because the awaited event is.
  */
-export const snippetsExpand = (id: string, fills?: Record<string, string>) =>
-  invoke<ExpandOutcome>("snippets_expand", { id, fills });
+export const snippetsExpand = (id: string, fills: Record<string, string>, hwnd: number) =>
+  invoke<ExpandOutcome>("snippets_expand", { id, fills, hwnd });
+
+/**
+ * Which named fills a snippet still wants, without injecting anything (SN-3).
+ *
+ * The fill loop runs *before* the overlay hides, because a prompt shown after
+ * it would be a prompt on a window that is no longer on screen — so the loop
+ * asks this, and `snippetsExpand` is called once, at the end, with the answers.
+ */
+export const snippetsNeedsFill = (id: string, fills: Record<string, string>) =>
+  invoke<string[]>("snippets_needs_fill", { id, fills });
 
 /** SN-9's `Ctrl+Enter`: the resolved body on the clipboard, nothing typed. */
 export const snippetsCopy = (id: string, fills?: Record<string, string>) =>

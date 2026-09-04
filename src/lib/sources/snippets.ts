@@ -1,10 +1,13 @@
 import {
+  priorWindow,
   snippetsCopy,
   snippetsExpand,
   snippetsList,
+  snippetsNeedsFill,
   type ExpandOutcome,
   type Snippet,
 } from "../commands";
+import { hideAndSettle } from "../hide";
 import { keyFor } from "../kinds";
 import type { ResultSource } from "./types";
 
@@ -64,16 +67,25 @@ export const TRIGGER_WEIGHT = 1;
  *  bridge, the same shape `ActionDeps` uses. */
 export interface SnippetDeps {
   list(): Promise<Snippet[]>;
-  expand(id: string, fills: Record<string, string>): Promise<ExpandOutcome>;
+  expand(id: string, fills: Record<string, string>, hwnd: number): Promise<ExpandOutcome>;
   copy(id: string, fills: Record<string, string>): Promise<ExpandOutcome>;
+  /** SN-3's remaining placeholders, asked before anything is injected. */
+  needsFill(id: string, fills: Record<string, string>): Promise<string[]>;
+  /** FR-1's record, read before the hide clears it. */
+  priorWindow(): Promise<number | null>;
+  /** FR-2 step 1, awaited to `HIDE_SETTLED_EVENT`. */
+  hide(): Promise<void>;
   /** Asked for one named fill (SN-3, SN-9). Resolving to `null` cancels. */
   promptFill?(name: string, snippet: Snippet): Promise<string | null>;
 }
 
 const REAL: SnippetDeps = {
   list: snippetsList,
-  expand: (id, fills) => snippetsExpand(id, fills),
+  expand: snippetsExpand,
   copy: (id, fills) => snippetsCopy(id, fills),
+  needsFill: snippetsNeedsFill,
+  priorWindow,
+  hide: hideAndSettle,
 };
 
 /**
@@ -124,6 +136,64 @@ async function runWithFills(
 }
 
 /**
+ * SN-3's fill loop, run **before** anything is injected.
+ *
+ * `null` means the user cancelled, which is not a failure. Asking is a
+ * question put to a person looking at the overlay, so it has to finish while
+ * the overlay is still on screen — which is why this is a separate pass over
+ * `needsFill` rather than a loop around `expand`.
+ */
+async function collectFills(
+  snippet: Snippet,
+  deps: SnippetDeps,
+): Promise<Record<string, string> | null> {
+  const fills: Record<string, string> = {};
+  // Bounded rather than `while (true)`: a backend that kept asking for the same
+  // name would otherwise spin forever behind a modal the user cannot dismiss.
+  // A body needing more than this many distinct fills is not a snippet.
+  for (let round = 0; round <= 32; round++) {
+    const names = await deps.needsFill(snippet.id, fills);
+    if (names.length === 0) return fills;
+    const next = names.find((name) => !(name in fills));
+    if (next === undefined) {
+      throw new Error(`${snippetTitle(snippet)} is still missing a value.`);
+    }
+    if (!deps.promptFill) {
+      throw new Error(
+        `${snippetTitle(snippet)} needs a value for {${next}}; open it in Settings to fill it in.`,
+      );
+    }
+    const value = await deps.promptFill(next, snippet);
+    // Cancelling is not a failure — the user changed their mind.
+    if (value === null) return null;
+    fills[next] = value;
+  }
+  throw new Error(`${snippetTitle(snippet)} asked for too many values.`);
+}
+
+/**
+ * SN-9's Enter, in FR-2's order: fills, read the target, hide, inject.
+ *
+ * Reading the target before the hide is the load-bearing part. `hide()` clears
+ * FR-1's record — that is what stops a later path typing into the window of a
+ * showing that ended minutes ago — so the handle has to be in hand first. The
+ * clipboard's paste is the same four steps in the same order; see
+ * `clips.ts`.
+ *
+ * Everything after the hide has no surface left to report on, so Rust raises it
+ * through the tray and the queued strip (FR-4) rather than relying on the
+ * rejection that reaches a dead overlay.
+ */
+async function expandIntoPrior(snippet: Snippet, deps: SnippetDeps): Promise<void> {
+  const fills = await collectFills(snippet, deps);
+  if (fills === null) return;
+  const target = await deps.priorWindow();
+  await deps.hide();
+  const outcome = await deps.expand(snippet.id, fills, target ?? 0);
+  if (outcome.outcome === "excluded") throw new Error(outcome.reason);
+}
+
+/**
  * The source itself.
  *
  * `deps` is optional so the shipped registration is one line and the tests get
@@ -158,17 +228,28 @@ export function snippetSource(
       // SI-16 into SI-70: typing the trigger in full is as precise as typing
       // the name in full, so it collapses the list the same way.
       exact: snippet.trigger ? [snippet.trigger] : undefined,
-      primary: () => runWithFills(snippet, resolved, resolved.expand),
+      primary: () => expandIntoPrior(snippet, resolved),
       // KB-8 / SI-17: Ctrl+Enter copies the expansion. Shift+Enter — "edit in
       // Flux Settings" — is T11's, and is deliberately absent rather than
       // stubbed: an alternate that does nothing is worse than none.
       alternates: {
         ctrl: {
           label: "Copy expansion",
-          run: () => runWithFills(snippet, resolved, resolved.copy),
+          run: async () => {
+            await runWithFills(snippet, resolved, resolved.copy);
+            // The row is `keepOpen`, because Enter hides on its own schedule
+            // (FR-2 step 1 is inside `expandIntoPrior`). So this verb closes
+            // the overlay itself rather than leaving it up on a copy that has
+            // already happened.
+            await resolved.hide();
+          },
         },
       },
-      meta: { glyph: "snippet" },
+      // `keepOpen` because both verbs put the overlay away themselves: the
+      // expansion has to hide *before* it takes the foreground back (FR-2), and
+      // the copy hides after its write lands. A second hide from the pool would
+      // announce a visibility change for a window that is already down.
+      meta: { glyph: "snippet", keepOpen: true },
     }),
   };
 }

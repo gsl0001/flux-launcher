@@ -28,16 +28,56 @@ const snippet = (over: Partial<Snippet> = {}): Snippet => ({
 
 const expanded: ExpandOutcome = { outcome: "expanded", chars: 17 };
 
-/** A source whose two verbs are spies and whose list is fixed. */
+/**
+ * A source whose verbs are spies and whose list is fixed.
+ *
+ * `needsFill`, `priorWindow` and `hide` are FR-2's ordering made injectable:
+ * the fill loop asks the first while the overlay is up, then the handle is read
+ * and the overlay hides, and only then does anything inject. `order` records
+ * that sequence so a test can assert it rather than assert each call alone.
+ */
 const build = (
   items: Snippet[],
   over: Partial<Parameters<typeof snippetSource>[1]> = {},
 ) => {
-  const expand = vi.fn(async (): Promise<ExpandOutcome> => expanded);
-  const copy = vi.fn(async (): Promise<ExpandOutcome> => ({ outcome: "copied" }));
-  const source = snippetSource(items, { expand, copy, ...over });
-  return { source, expand, copy };
+  const order: string[] = [];
+  const expand = vi.fn(async (): Promise<ExpandOutcome> => {
+    order.push("expand");
+    return expanded;
+  });
+  const copy = vi.fn(async (): Promise<ExpandOutcome> => {
+    order.push("copy");
+    return { outcome: "copied" };
+  });
+  const hide = vi.fn(async () => {
+    order.push("hide");
+  });
+  const priorWindow = vi.fn(async () => {
+    order.push("priorWindow");
+    return 0x1234;
+  });
+  const needsFill = vi.fn(async () => {
+    order.push("needsFill");
+    return [] as string[];
+  });
+  const source = snippetSource(items, {
+    expand,
+    copy,
+    hide,
+    priorWindow,
+    needsFill,
+    ...over,
+  });
+  return { source, expand, copy, hide, priorWindow, needsFill, order };
 };
+
+/** The three ordering deps, for a test that only cares about the fill loop. */
+const plumbing = (needsFill: (id: string, fills: Record<string, string>) => Promise<string[]>) => ({
+  needsFill,
+  priorWindow: async () => 0x1234,
+  hide: async () => {},
+  expand: async (): Promise<ExpandOutcome> => expanded,
+});
 
 describe("the snippet source (SI-16, SI-17)", () => {
   it("keys rows in the snip: namespace, on the id and not the name", () => {
@@ -117,11 +157,35 @@ describe("the snippet source (SI-16, SI-17)", () => {
     const { source, expand, copy } = build([]);
     const row = source.toResult(snippet());
     await row.primary();
-    expect(expand).toHaveBeenCalledWith("sn-1", {});
+    // The handle is passed down rather than looked up in Rust, because by then
+    // `hide()` has cleared it (FR-1).
+    expect(expand).toHaveBeenCalledWith("sn-1", {}, 0x1234);
     expect(copy).not.toHaveBeenCalled();
 
     await row.alternates?.ctrl?.run();
     expect(copy).toHaveBeenCalledWith("sn-1", {});
+  });
+
+  /**
+   * FR-2's order, and the reason the handle is a parameter: read the target,
+   * hide, *then* inject. A hide that ran after the injection would mean the
+   * synthetic keystrokes went into the overlay; a read that ran after the hide
+   * would find the record already cleared.
+   */
+  it("reads the target, hides, and only then injects", async () => {
+    const { source, order } = build([]);
+    await source.toResult(snippet()).primary();
+    expect(order).toEqual(["needsFill", "priorWindow", "hide", "expand"]);
+  });
+
+  /** Both verbs put the overlay away themselves, so the pool must not do it a
+   *  second time for a window that is already down. */
+  it("keeps the pool from hiding on its behalf", async () => {
+    const { source, hide } = build([]);
+    const row = source.toResult(snippet());
+    expect(row.meta?.keepOpen).toBe(true);
+    await row.alternates?.ctrl?.run();
+    expect(hide).toHaveBeenCalledOnce();
   });
 
   it("has no Shift+Enter verb until the editor exists", () => {
@@ -138,17 +202,20 @@ describe("the snippet source (SI-16, SI-17)", () => {
 
   // --- SN-3 and SN-9, the named fills --------------------------------------
 
+  /**
+   * The loop runs against `needsFill`, not against `expand`, because the
+   * question is put to a person looking at the overlay and the overlay is still
+   * up at this point. Nothing is injected until it has finished.
+   */
   it("prompts for named fills in order of first appearance and calls again", async () => {
     const seen: string[] = [];
-    let round = 0;
-    const expand = vi.fn(async (_id: string, fills: Record<string, string>) => {
-      round++;
-      const names = ["first", "last"].filter((n) => !(n in fills));
-      return (names.length
-        ? { outcome: "needsFill", names }
-        : { outcome: "expanded", chars: 4 }) as ExpandOutcome;
-    });
+    let rounds = 0;
+    const expand = vi.fn(async (): Promise<ExpandOutcome> => expanded);
     const source = snippetSource([], {
+      ...plumbing(async (_id, fills) => {
+        rounds++;
+        return ["first", "last"].filter((n) => !(n in fills));
+      }),
       expand,
       promptFill: async (name) => {
         seen.push(name);
@@ -158,31 +225,32 @@ describe("the snippet source (SI-16, SI-17)", () => {
 
     await source.toResult(snippet()).primary();
     expect(seen).toEqual(["first", "last"]);
-    expect(round).toBe(3);
-    expect(expand).toHaveBeenLastCalledWith("sn-1", { first: "FIRST", last: "LAST" });
+    expect(rounds).toBe(3);
+    expect(expand).toHaveBeenLastCalledWith("sn-1", { first: "FIRST", last: "LAST" }, 0x1234);
   });
 
   it("treats a cancelled prompt as a no-op rather than a failure", async () => {
-    const expand = vi.fn(async (): Promise<ExpandOutcome> => ({
-      outcome: "needsFill",
-      names: ["first"],
-    }));
-    const source = snippetSource([], { expand, promptFill: async () => null });
+    const expand = vi.fn(async (): Promise<ExpandOutcome> => expanded);
+    const source = snippetSource([], {
+      ...plumbing(async () => ["first"]),
+      expand,
+      promptFill: async () => null,
+    });
     await expect(source.toResult(snippet()).primary()).resolves.toBeUndefined();
-    expect(expand).toHaveBeenCalledTimes(1);
+    // Cancelled before anything was injected — and before the overlay hid,
+    // which is what makes cancelling leave the user where they were.
+    expect(expand).not.toHaveBeenCalled();
   });
 
   it("says what it needs when there is nowhere to ask", async () => {
-    const source = snippetSource([], {
-      expand: async () => ({ outcome: "needsFill", names: ["first"] }),
-    });
+    const source = snippetSource([], plumbing(async () => ["first"]));
     await expect(source.toResult(snippet()).primary()).rejects.toThrow("{first}");
   });
 
   it("gives up rather than looping on a backend that keeps asking", async () => {
     let asked = 0;
     const source = snippetSource([], {
-      expand: async () => ({ outcome: "needsFill", names: [`n${asked++}`] }),
+      ...plumbing(async () => [`n${asked++}`]),
       promptFill: async () => "x",
     });
     await expect(source.toResult(snippet()).primary()).rejects.toThrow("too many values");

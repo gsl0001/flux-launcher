@@ -17,7 +17,11 @@ import type { AppEntry, CustomCommand, RecentFile, Usage } from "../lib/commands
 import type { PreviewTarget } from "../lib/preview";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: async () => null }));
-vi.mock("../lib/hide", () => ({ default: () => {} }));
+vi.mock("../lib/hide", () => ({
+  default: () => {},
+  hideAndSettle: async () => {},
+  HIDE_SETTLED_EVENT: "flux:hide-settled",
+}));
 vi.mock("../lib/notify", () => ({ useNotify: () => () => {} }));
 vi.mock("../lib/RefreshProvider", () => ({ useRefresh: () => 0 }));
 

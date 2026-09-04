@@ -8,6 +8,7 @@ import {
   POOL_CANDIDATES,
   QueryAborted,
   weigh,
+  type Result,
 } from "./buildResults";
 import { score as matchScore } from "./fuzzy";
 import { boost } from "./frecency";
@@ -55,6 +56,7 @@ interface BuildOver {
   extra?: AnySource[];
   launchApp?: (path: string) => void | Promise<void>;
   openPath?: (path: string) => void | Promise<void>;
+  clipFallback?: (query: string) => Promise<Result | null>;
 }
 
 /** Everything the seam needs, with the sources empty unless a test fills them. */
@@ -71,6 +73,7 @@ const build = ({
   extra = [],
   launchApp = () => {},
   openPath = () => {},
+  clipFallback,
 }: BuildOver = {}) =>
   buildResults({
     query,
@@ -83,6 +86,7 @@ const build = ({
     expanded,
     fileFilter,
     openPath,
+    clipFallback,
   });
 
 describe("buildResults", () => {
@@ -132,6 +136,65 @@ describe("buildResults", () => {
 
     const something = await build({ query: "note", apps: [app("Notepad")] });
     expect(something.map((r) => r.key)).not.toContain("web");
+  });
+
+  /**
+   * CL-16. Clipboard entries never join the pool; what joins it is one row,
+   * on the same shown-only-when-empty rule the web fallback follows and
+   * ranked exactly where the web fallback ranks — above it, because a match in
+   * your own history is a better answer than a search engine.
+   */
+  describe("the pool's single clipboard row (CL-16)", () => {
+    const clipRow = () => ({
+      key: "clip-search",
+      kind: "tool" as const,
+      name: 'Search clipboard history for "zzzqqq" — 2 matches',
+      detail: "Clipboard",
+      icon: null,
+      keepOpen: true,
+      run: () => {},
+    });
+
+    it("appears above the web row, and only when nothing else matched", async () => {
+      const clipFallback = vi.fn(async () => clipRow());
+
+      const nothing = await build({ query: "zzzqqq", clipFallback });
+      expect(nothing.map((r) => r.key)).toEqual(["clip-search", "web"]);
+
+      const something = await build({ query: "note", apps: [app("Notepad")], clipFallback });
+      expect(something.map((r) => r.key)).not.toContain("clip-search");
+      // Asked once, for the empty query only: an ordinary keystroke must not
+      // pay a round trip to the clipboard store.
+      expect(clipFallback).toHaveBeenCalledOnce();
+    });
+
+    /** SI-13: with capture off the source is not registered at all, so there
+     *  is no resolver to ask and the pool is unchanged. */
+    it("is absent when there is nothing to offer", async () => {
+      const empty = await build({ query: "zzzqqq", clipFallback: async () => null });
+      expect(empty.map((r) => r.key)).toEqual(["web"]);
+      const off = await build({ query: "zzzqqq" });
+      expect(off.map((r) => r.key)).toEqual(["web"]);
+    });
+
+    /** A clipboard store that will not answer must not also cost the user the
+     *  web row, which is the fallback that was there before this one. */
+    it("keeps the web row when the clipboard store fails", async () => {
+      const results = await build({
+        query: "zzzqqq",
+        clipFallback: async () => {
+          throw new Error("store is locked");
+        },
+      });
+      expect(results.map((r) => r.key)).toEqual(["web"]);
+    });
+
+    it("is not offered while the index is still being read", async () => {
+      const clipFallback = vi.fn(async () => clipRow());
+      const results = await build({ query: "chrome", indexing: true, clipFallback });
+      expect(results.map((r) => r.key)).toEqual(["indexing"]);
+      expect(clipFallback).not.toHaveBeenCalled();
+    });
   });
 
   it("says it is still indexing rather than offering the web mid-scan", async () => {

@@ -60,23 +60,33 @@ describe("the field", () => {
   });
 });
 
-describe("the prompt drives runWithFills (SN-9)", () => {
-  /** The backend's half: it asks for what it has not been given, in order. */
+describe("the prompt drives the fill loop (SN-9)", () => {
+  /**
+   * The backend's half: it says what it has not been given, in order.
+   *
+   * The loop asks `needsFill` rather than `expand` — the question is put to a
+   * person looking at the overlay, so it has to be answered before FR-2's hide.
+   */
   const backend = (seen: Array<Record<string, string>>) =>
-    async (_id: string, fills: Record<string, string>): Promise<ExpandOutcome> => {
+    async (_id: string, fills: Record<string, string>): Promise<string[]> => {
       seen.push({ ...fills });
-      const missing = ["name", "city"].filter((n) => !(n in fills));
-      return missing.length
-        ? { outcome: "needsFill", names: missing }
-        : { outcome: "expanded", chars: 20 };
+      return ["name", "city"].filter((n) => !(n in fills));
     };
+
+  /** The rest of FR-2's order, which these two tests do not vary. */
+  const plumbing = {
+    priorWindow: async () => 0x1234,
+    hide: async () => {},
+    expand: async (): Promise<ExpandOutcome> => ({ outcome: "expanded", chars: 20 }),
+  };
 
   it("answers each question in turn and expands once nothing is missing", async () => {
     const seen: Array<Record<string, string>> = [];
     const { result } = renderHook(() => useFillPrompt());
 
     const source = snippetSource([snippet], {
-      expand: backend(seen),
+      ...plumbing,
+      needsFill: backend(seen),
       promptFill: (name, s) => result.current.promptFill(name, s),
     });
     const row = source.toResult(snippet);
@@ -106,7 +116,8 @@ describe("the prompt drives runWithFills (SN-9)", () => {
     const { result } = renderHook(() => useFillPrompt());
 
     const source = snippetSource([snippet], {
-      expand: backend(seen),
+      ...plumbing,
+      needsFill: backend(seen),
       promptFill: (name, s) => result.current.promptFill(name, s),
     });
 

@@ -260,17 +260,61 @@ fn exclusion_config(app: &AppHandle) -> (Vec<String>, bool) {
     }
 }
 
+/// Which named fills a snippet still wants, without injecting anything (SN-3).
+///
+/// Split out of `snippets_expand` so the fill loop can run *before* the
+/// overlay hides. FR-2's order is read the target → hide → return focus →
+/// inject, and a loop that prompted the user after the hide would be prompting
+/// through a window that is no longer on screen. Pure: it resolves the body and
+/// reports what is missing, and touches neither the clipboard nor the
+/// foreground.
+#[tauri::command(async)]
+pub fn snippets_needs_fill(
+    app: AppHandle,
+    id: String,
+    fills: Option<std::collections::BTreeMap<String, String>>,
+) -> Result<Vec<String>, String> {
+    let snippet = snippets::all(&app)?
+        .into_iter()
+        .find(|s| s.id == id)
+        .ok_or("that snippet no longer exists")?;
+    Ok(resolve(&snippet, fills.unwrap_or_default()).needs_fill)
+}
+
 /// SN-9's overlay path.
 ///
 /// The overlay has already hidden and awaited `HIDE_SETTLED_EVENT` before
 /// calling this — FR-2 step 1 is the frontend's, because the awaited event is —
 /// so this begins at FR-2 step 2.
+///
+/// `hwnd` is FR-1's record, read by the caller *before* it hid: `hide()` clears
+/// the record, so by the time this runs there is nothing left to look up. Every
+/// injection path in the product passes it down the same way — see
+/// `paste::paste_into_prior`.
 #[tauri::command(async)]
 pub fn snippets_expand(
     app: AppHandle,
     id: String,
     fills: Option<std::collections::BTreeMap<String, String>>,
+    hwnd: isize,
 ) -> Result<ExpandOutcome, String> {
+    // FR-4: this whole path runs after the overlay is down, so a rejection
+    // reaches a webview nobody can see. The tray and the next showing's strip
+    // are the surfaces that are left, and `notices` owns both.
+    let outcome = expand_now(&app, id, fills, hwnd);
+    if let Err(ref message) = outcome {
+        crate::notices::raise(&app, message.clone());
+    }
+    outcome
+}
+
+fn expand_now(
+    app: &AppHandle,
+    id: String,
+    fills: Option<std::collections::BTreeMap<String, String>>,
+    hwnd: isize,
+) -> Result<ExpandOutcome, String> {
+    let app = app.clone();
     let snippet = snippets::all(&app)?
         .into_iter()
         .find(|s| s.id == id)
@@ -283,7 +327,9 @@ pub fn snippets_expand(
         });
     }
 
-    let hwnd = inject::prior().ok_or("Flux does not know which window to paste into")?;
+    if hwnd == 0 {
+        return Err("Flux does not know which window to paste into".into());
+    }
     inject::return_to_prior(hwnd)?;
     std::thread::sleep(std::time::Duration::from_millis(inject::SETTLE_MS));
 
@@ -318,8 +364,9 @@ pub fn snippets_expand(
         deliver(&mut sender, &resolved, 0, clipboard_is_saveable())?;
         snippets::record_use(&app, &id);
         queue_warnings(&resolved);
-        // FR-1: the record belongs to one showing, and this showing is over.
-        inject::clear_prior();
+        // FR-1's clear is `hide()`'s, and `hide()` has already run: this path
+        // begins after the overlay is down. Clearing again here would be a
+        // second owner of one guarantee.
         Ok(ExpandOutcome::Expanded {
             chars: resolved.text.chars().count(),
         })

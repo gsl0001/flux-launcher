@@ -346,6 +346,15 @@ impl Win32 for Live {
 /// A window that was closed and reopened, or an Explorer window whose handle
 /// changed, is the same window as far as the user is concerned, so it is
 /// focused silently. No match is the one case that reaches the red strip.
+/// The one sentence a user reads when the window they asked for is not there.
+///
+/// Shared with `inject.rs`, which reaches the same state by a different route
+/// (FR-2 step 2) — two spellings of this would be two different bugs reported.
+/// `switch`'s own `Err` keeps the handle in it, because that one is both a
+/// diagnostic and WS-13's re-resolution trigger; what a *user* is told is a
+/// sentence about their window, not about a number they have never seen.
+pub const WINDOW_GONE: &str = "the window you were in has closed";
+
 /// Switch, and re-resolve a stale handle once by identity (WS-13).
 ///
 /// Written against two injected functions rather than against `Live` and
@@ -370,7 +379,10 @@ pub fn switch_resolving<W: Win32>(
         .filter(|key| !key.is_empty())
         .and_then(resolve);
     match replacement {
-        None => Err(gone),
+        None => {
+            tracing::warn!("flux: {gone}");
+            Err(WINDOW_GONE.into())
+        }
         Some(hwnd) => switch(&make(), hwnd),
     }
 }
