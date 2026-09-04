@@ -1,6 +1,6 @@
 import { percentile } from "../perf.ts";
 import type { ResultKind } from "../kinds.ts";
-import { SOURCE_BUDGET_MS, SYNC_BUDGET_MS } from "./sources.ts";
+import { SOURCE_BUDGET_MS, SYNC_BUDGET_MS, sourceBudgetMs } from "./sources.ts";
 
 /**
  * `perf-report.json`: the one fixture ST-18, QA-2, QA-3 and QA-40 all name.
@@ -21,6 +21,19 @@ import { SOURCE_BUDGET_MS, SYNC_BUDGET_MS } from "./sources.ts";
  * `summarise` and `percentile` are the second half of PA-31's "one
  * implementation, not two": the panel and the harness take their percentiles
  * from the same function over the same ring.
+ *
+ * *Which of the two files is committed, and why it is the JSON.* Until T15's
+ * review both were meant to be: `docs/perf-report.md` was tracked and
+ * `perf-report.json` was ignored, which is the wrong way round. The markdown is
+ * derived, and this file's `renderPerfMarkdown` is its only author, so a tracked
+ * copy of it beside an untracked source is a rendering of numbers nobody can
+ * see, and `npm run perf:report` could not be checked for drift because the
+ * input was gone. The JSON is now tracked and the markdown is regenerated from
+ * it, which makes `npm run perf:report` a no-op diff whenever the JSON has not
+ * changed and makes a changed number reviewable as a number. Both are attached
+ * to the release (QA-2); a locally-run report says `"runner": "local"` on its
+ * face, and RL-1 already forbids publishing what a fixed runner did not
+ * measure.
  */
 
 /**
@@ -47,9 +60,33 @@ export interface PerfField {
    *  default is "not measured"; a field that is absent for a reason worth
    *  naming — 0.2 ships no helper and no file index — says so instead. */
   absent?: string;
+  /**
+   * Appended to the label in Settings, where the number the panel can supply is
+   * not quite the number the field names.
+   *
+   * One field needs it. PA-29's working set is an *idle* sample and the panel
+   * reads the tree live, with the overlay open and a settings page rendered, so
+   * the row would otherwise be a live figure wearing an idle budget. The
+   * generated report does not carry the note, because the report's number is
+   * `verify-release.ps1`'s and that one is idle.
+   */
+  panelNote?: string;
 }
 
-/** Every field a report may carry. The names are the JSON keys. */
+/**
+ * Every field a report may carry. The names are the JSON keys.
+ *
+ * *What is deliberately not on this list.* WS-59's switch chain was, as
+ * `switch_chain_p99`, with a 450 ms budget and a sample count. It is neither: a
+ * fake desktop grants the foreground at a fixed step and the fake clock is
+ * advanced by the polls between, so every "sample" is the same constant and the
+ * p99 of five hundred of them is that constant with a percentile's name on it.
+ * A field like that cannot regress, and dressing it as a measurement made the
+ * report's own claim, "the numbers here were measured", false about one row.
+ * The model is now asserted where it lives, in `src-tauri/src/perf/bench.rs`,
+ * against `VERIFY_POLLS` and `VERIFY_INTERVAL_MS`: change either and the test
+ * fails, which is the regression the budget row was pretending to be.
+ */
 const FIELDS = [
   {
     name: "keystroke_p50",
@@ -90,14 +127,6 @@ const FIELDS = [
     unit: "ms",
     budget: 25,
     requirement: "WS-20",
-    measuredBy: "rust-bench",
-  },
-  {
-    name: "switch_chain_p99",
-    label: "Switch chain, modelled waiting, p99",
-    unit: "ms",
-    budget: 450,
-    requirement: "WS-59",
     measuredBy: "rust-bench",
   },
   {
@@ -153,6 +182,7 @@ const FIELDS = [
     budget: 150 * 1024 * 1024,
     requirement: "PA-29",
     measuredBy: "verify-release",
+    panelNote: "live, not the idle sample PA-29 budgets",
   },
   {
     name: "helper_working_set_bytes",
@@ -203,11 +233,24 @@ export function perfField(name: PerfFieldName): PerfField {
   return field;
 }
 
-/** One measurement. `samples` is how many readings the value was taken over,
- *  so a p99 of one sample cannot be mistaken for a p99 of five hundred. */
+/**
+ * One measurement. `samples` is how many readings the value was taken over, so
+ * a p99 of one sample cannot be mistaken for a p99 of five hundred.
+ *
+ * `at` and `commit` are per field rather than per file because the file has
+ * four authors and they do not run together: the `perf` job writes two of them
+ * minutes apart, `verify-release.ps1` writes three of them on a release
+ * machine, and a merged report carrying one top-level `generated_at` says every
+ * number in it is as new as the newest. Both are optional so that a report
+ * written before T15 still parses; every writer stamps them.
+ */
 export interface Measurement {
   value: number;
   samples: number;
+  /** ISO 8601, when this field was written. */
+  at?: string;
+  /** The commit the writer was standing on, where it knew one. */
+  commit?: string;
 }
 
 /** SI-88's per-source row, as it appears in the file. */
@@ -216,7 +259,13 @@ export interface SourceMeasurement {
   p50?: number;
   p99?: number;
   samples: number;
+  /** What the writer held it to. Reported, never trusted: `breaches` takes the
+   *  ceiling from `SOURCE_BUDGET_MS` (see there). */
   budgetMs: number;
+  /** SI-84's "in-process, pure", which is what chose the budget. */
+  synchronous?: boolean;
+  at?: string;
+  commit?: string;
 }
 
 export interface PerfReportFile {
@@ -260,12 +309,30 @@ export function withinBudget(name: PerfFieldName, value: number | undefined): bo
   return value <= budget;
 }
 
-/** Every budget breach in a report, as the CI gate reports them (SI-95). */
+/**
+ * Every budget breach in a report, as the CI gate reports them (SI-95).
+ *
+ * Two things are deliberately not taken from the file. The ceilings are this
+ * module's, not the row's `budgetMs`: the report is written by whatever ran, so
+ * a benchmark stamping its own ceiling and then being checked against it is a
+ * gate marking its own homework: a stale writer, or an edited file, would pass
+ * on a budget nothing in the spec agreed to. And an unrecognised key is a
+ * breach report rather than a thrown `perf: no such field`, because the gate
+ * reads JSON that TypeScript never saw: a renamed field used to end a CI job
+ * with a stack trace instead of a line saying which key it was.
+ */
 export function breaches(report: PerfReportFile): string[] {
   const out: string[] = [];
-  for (const [name, measurement] of Object.entries(report.fields) as Array<
+  const known = new Set<string>(PERF_FIELDS.map((f) => f.name));
+  for (const [name, measurement] of Object.entries(report.fields ?? {}) as Array<
     [PerfFieldName, Measurement]
   >) {
+    if (!known.has(name)) {
+      out.push(
+        `perf-report.json carries a field this build does not know: ${name}. Add it to PERF_FIELDS, or stop writing it.`,
+      );
+      continue;
+    }
     const field = perfField(name);
     // A field with no ceiling is a reading, not a gate: it is reported and
     // never breached (see `process_stats_p99`).
@@ -276,9 +343,17 @@ export function breaches(report: PerfReportFile): string[] {
     }
   }
   for (const source of report.sources ?? []) {
-    if (source.p99 !== undefined && source.p99 > source.budgetMs) {
+    const budget = SOURCE_BUDGET_MS[source.kind] as number | undefined;
+    if (budget === undefined) {
       out.push(
-        `SI-84: the ${source.kind} source's p99 is ${source.p99.toFixed(2)} ms, over its ${source.budgetMs} ms budget`,
+        `perf-report.json carries a source kind this build does not know: ${source.kind}.`,
+      );
+      continue;
+    }
+    const ceiling = sourceBudgetMs(source.kind, source.synchronous === true);
+    if (source.p99 !== undefined && source.p99 > ceiling) {
+      out.push(
+        `SI-84: the ${source.kind} source's p99 is ${source.p99.toFixed(2)} ms, over its ${ceiling} ms budget`,
       );
     }
   }
@@ -311,15 +386,18 @@ export interface PanelReading {
  * That is what makes adding a field here show up in Diagnostics, and what stops
  * the card and the report describing two different sets of budgets.
  */
-export function panelReadings(measured: Partial<Record<PerfFieldName, number>>): PanelReading[] {
+export function panelReadings(
+  measured: Partial<Record<PerfFieldName, number | undefined>>,
+): PanelReading[] {
   return PERF_FIELDS.map((field) => {
     const value = measured[field.name];
+    const budget =
+      field.budget === undefined ? "" : ` (budget ${format(field.budget, field.unit)})`;
+    // The note is about the number, so it is drawn only where there is one.
+    const note = value !== undefined && field.panelNote ? ` — ${field.panelNote}` : "";
     return {
       name: field.name,
-      label:
-        field.budget === undefined
-          ? field.label
-          : `${field.label} (budget ${format(field.budget, field.unit)})`,
+      label: `${field.label}${budget}${note}`,
       value: value === undefined ? (field.absent ?? "not measured") : format(value, field.unit),
       absent: value === undefined,
     };
@@ -410,7 +488,17 @@ export function renderPerfMarkdown(report: PerfReportFile): string {
         `| ${source.kind} | ${ms(source.p50)} | ${ms(source.p99)} | ${source.budgetMs.toFixed(2)} ms | ${source.samples} |`,
       );
     }
-    lines.push("", `The synchronous sources are held to ${SYNC_BUDGET_MS} ms in total (SI-85).`);
+    lines.push(
+      "",
+      `The synchronous sources are held to ${SYNC_BUDGET_MS} ms in total (SI-85).`,
+      "",
+      "Two rows measure a source whose round trip the harness supplies. The",
+      "settings catalogue is fetched with a Tauri `invoke` and the clipboard",
+      "history with a store read; the benchmark answers both from an in-memory",
+      "array of the right size, so what is measured is the scoring, which is the",
+      "part SI-85 puts on the keystroke path, and not the IPC, which a headless",
+      "run has nothing to measure. Both numbers are therefore a floor.",
+    );
   }
 
   const missing = PERF_FIELDS.filter((f) => report.fields[f.name] === undefined);
@@ -436,4 +524,4 @@ function ms(value: number | undefined): string {
 
 /** The per-source budgets, re-exported so a consumer of the report does not
  *  have to know that they live one module over. */
-export { SOURCE_BUDGET_MS, SYNC_BUDGET_MS };
+export { SOURCE_BUDGET_MS, SYNC_BUDGET_MS, sourceBudgetMs };
