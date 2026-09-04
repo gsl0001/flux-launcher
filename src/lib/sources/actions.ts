@@ -151,6 +151,98 @@ export function commsAlternate(
 }
 
 /**
+ * How long an enumeration stands before `load` asks for a fresh one (SI-19).
+ *
+ * SI-19's rule is "enumerated on overlay show, cached for the lifetime of the
+ * showing", and `warm()` is what a showing calls. This is the backstop for a
+ * showing that stays up: a card left open for an hour should not still be
+ * offering the headphones that were unplugged fifty minutes ago. Past it,
+ * `load` still answers from the cache and refreshes behind the keystroke.
+ */
+export const ACTION_CACHE_MS = 30_000;
+
+/** The last enumeration, and when it was taken. */
+interface Snapshot {
+  items: ActionItem[];
+  at: number;
+}
+
+/**
+ * Module-level, not per-source, because `createActionSource` is called afresh
+ * on every render of the pool (see `defaultSources`) and a cache that lived on
+ * the source object would be thrown away with it every keystroke.
+ */
+let snapshot: Snapshot | null = null;
+let inFlight: Promise<ActionItem[]> | null = null;
+
+/** For the tests, which must not inherit each other's enumerations. */
+export function resetActionCache(): void {
+  snapshot = null;
+  inFlight = null;
+}
+
+/** What `load` used to do inline: two COM round-trips behind the bridge. */
+async function enumerate(deps: ActionDeps): Promise<ActionItem[]> {
+  const [devices, toggles] = await Promise.all([
+    deps.listAudioDevices(),
+    deps.listToggles(),
+  ]);
+
+  // AU-2: with no `IPolicyConfig` the endpoint rows do not enter the pool at
+  // all. A row that cannot do the thing it names is worse than no row;
+  // `/audio` still lists the devices and sends the user to Settings.
+  const endpoints: ActionItem[] = devices.switching_available
+    ? devices.endpoints.map((endpoint) => ({ sort: "endpoint" as const, endpoint }))
+    : [];
+
+  // QT-4 draws an unavailable toggle as a disabled tile with its reason. A
+  // ranked row has no such affordance — it would look ordinary and then fail —
+  // so an unavailable toggle stays out of the pool and lives only on the Quick
+  // Actions card.
+  const available: ActionItem[] = toggles
+    .filter((toggle) => toggle.available)
+    .map((toggle) => ({ sort: "toggle" as const, toggle }));
+
+  return [...endpoints, ...available];
+}
+
+/**
+ * Takes a fresh enumeration, or joins the one already running.
+ *
+ * One in flight at a time: a showing that warms while a background refresh is
+ * still out would otherwise start a second pair of COM calls for the same
+ * answer.
+ */
+function refresh(deps: ActionDeps): Promise<ActionItem[]> {
+  inFlight ??= enumerate(deps)
+    .then((items) => {
+      snapshot = { items, at: Date.now() };
+      return items;
+    })
+    .finally(() => {
+      inFlight = null;
+    });
+  return inFlight;
+}
+
+/**
+ * SI-87's prefetch for this source, and SI-19's "on show, not on keystroke".
+ *
+ * Exported as well as being the source's `warm` so the show path can call it
+ * without building a pool first.
+ */
+export function warmActions(deps: ActionDeps = REAL): Promise<void> {
+  return refresh(deps).then(
+    () => undefined,
+    (e) => {
+      // A sound card that would not answer is not a reason to fail the
+      // showing. `load` will serve whatever it last had, or nothing.
+      console.error("flux: could not warm the action source", e);
+    },
+  );
+}
+
+/**
  * Builds the source. `deps` exists for the tests; production calls this with
  * nothing.
  *
@@ -168,36 +260,32 @@ export function createActionSource(
     kind: "action",
     minQueryLength: MIN_QUERY_LENGTH,
 
+    warm: () => warmActions(deps),
+
+    /**
+     * SI-19 and SI-85: the answer is whatever the last enumeration found, and
+     * this returns it without awaiting anything.
+     *
+     * It used to `await` both COM round-trips on every keystroke. They are
+     * single-digit milliseconds each, which is precisely the trap — they are
+     * fast enough that nobody noticed them costing the 2 ms budget on a quiet
+     * machine, and slow enough to blow it whenever the audio stack is busy.
+     * SI-85 is a hard sum and no COM call may sit on the keystroke path.
+     *
+     * A cold cache paints without this source and starts filling it, which is
+     * the deadline behaviour SI-84 describes: a source that is not ready is
+     * left out of this epoch, not waited for.
+     */
     async load(signal) {
-      const [devices, toggles] = await Promise.all([
-        deps.listAudioDevices(),
-        deps.listToggles(),
-      ]);
-      // Both calls are COM round-trips behind the bridge and neither is
-      // cancellable mid-flight, so the abort is honoured where it can be: by
-      // dropping the answer rather than letting a superseded epoch's rows into
-      // the pool (SI-76).
+      const stale = !snapshot || Date.now() - snapshot.at >= ACTION_CACHE_MS;
+      if (stale) {
+        // Deliberately not awaited: the next epoch gets the fresh answer.
+        void warmActions(deps);
+      }
+      // The abort is honoured where it can be — by dropping the answer rather
+      // than letting a superseded epoch's rows into the pool (SI-76).
       if (signal?.aborted) return [];
-
-      // AU-2: with no `IPolicyConfig` the endpoint rows do not enter the pool
-      // at all. A row that cannot do the thing it names is worse than no row;
-      // `/audio` still lists the devices and sends the user to Settings.
-      const endpoints: ActionItem[] = devices.switching_available
-        ? devices.endpoints.map((endpoint) => ({
-            sort: "endpoint" as const,
-            endpoint,
-          }))
-        : [];
-
-      // QT-4 draws an unavailable toggle as a disabled tile with its reason. A
-      // ranked row has no such affordance — it would look ordinary and then
-      // fail — so an unavailable toggle stays out of the pool and lives only on
-      // the Quick Actions card.
-      const available: ActionItem[] = toggles
-        .filter((toggle) => toggle.available)
-        .map((toggle) => ({ sort: "toggle" as const, toggle }));
-
-      return [...endpoints, ...available];
+      return snapshot?.items ?? [];
     },
 
     toResult(item): ResultRowSpec {

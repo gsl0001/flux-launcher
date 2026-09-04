@@ -110,6 +110,17 @@ fn copied_but_not_switched(reason: &str) -> String {
 fn refusal(exe: &str, pid: u32) -> Option<String> {
     let own = inject::own_integrity().unwrap_or(inject::RID_MEDIUM);
     let target = inject::process_integrity(pid).unwrap_or(inject::RID_MEDIUM);
+    refusal_for(exe, target, own)
+}
+
+/// FR-5's decision once both integrity levels are known.
+///
+/// Split from the process queries so the whole rule — whether to refuse at all,
+/// which of the two sentences, and that the sentence names the executable's
+/// base rather than a full path the user did not type — is a pure function with
+/// a test, which is what FR-5's acceptance asks for.
+#[cfg(windows)]
+fn refusal_for(exe: &str, target: u32, own: u32) -> Option<String> {
     if !inject::injection_blocked(target, own) {
         return None;
     }
@@ -193,6 +204,66 @@ mod tests {
             inject::RID_MEDIUM,
             inject::RID_HIGH
         ));
+    }
+
+    /// A low-integrity process — a sandboxed browser tab host. Not a constant
+    /// in `inject` because nothing shipping compares against it; the rule there
+    /// is "strictly greater", not a ladder of named rungs.
+    #[cfg(windows)]
+    const RID_LOW: u32 = 0x1000;
+
+    /// FR-5's acceptance, over the function that actually decides: the whole
+    /// rule, with the process queries lifted out.
+    #[cfg(windows)]
+    #[test]
+    fn the_refusal_picks_its_sentence_and_names_the_exe_by_its_base() {
+        // Sideways and downwards are allowed, so there is nothing to refuse.
+        assert_eq!(
+            refusal_for(
+                "C:\\Windows\\notepad.exe",
+                inject::RID_MEDIUM,
+                inject::RID_MEDIUM
+            ),
+            None
+        );
+        assert_eq!(
+            refusal_for("C:\\Windows\\notepad.exe", RID_LOW, inject::RID_MEDIUM),
+            None
+        );
+
+        // Upwards into an elevated process is FR-5's own sentence, and it names
+        // `taskmgr.exe` rather than the path the user never typed.
+        assert_eq!(
+            refusal_for(
+                "C:\\Windows\\System32\\taskmgr.exe",
+                inject::RID_HIGH,
+                inject::RID_MEDIUM
+            ),
+            Some(
+                "Windows blocks Flux from typing into taskmgr.exe because it runs as administrator"
+                    .into()
+            )
+        );
+
+        // Blocked, but not by elevation: the honest generic message rather than
+        // a claim about administrator rights that is not true.
+        assert_eq!(
+            refusal_for("thing.exe", inject::RID_MEDIUM, RID_LOW),
+            Some(inject::BLOCKED.to_string())
+        );
+    }
+
+    /// FR-5's manual half, which needs a real elevated window and so cannot be
+    /// a `cargo test` one. Recorded in `docs/KNOWN-ISSUES.md` as a residual.
+    ///
+    /// By hand: run Task Manager as administrator and focus it, summon Flux,
+    /// type `//`, and press Enter on any clip. The strip must read "Windows
+    /// blocks Flux from typing into taskmgr.exe because it runs as
+    /// administrator" — not a `SendInput` error, and not silence.
+    #[test]
+    #[ignore = "manual: needs an elevated Task Manager in the foreground"]
+    fn an_elevated_target_is_refused_by_name() {
+        panic!("run by hand: focus an elevated Task Manager, then paste from clipboard mode");
     }
 
     /// The desktop test FR-3 asks for: with Notepad focused, summon Flux, type

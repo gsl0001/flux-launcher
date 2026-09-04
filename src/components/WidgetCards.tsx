@@ -1799,7 +1799,13 @@ export function WeatherCard({ place, expanded }: CardProps & { place: string }) 
       <Widget className="gap-2 px-6 py-5">
         <Heading>Weather</Heading>
         <Quiet>Set a location in Settings.</Quiet>
-
+        {/* PR-8's third kind of network request, disclosed where it is turned
+            on rather than only on the Privacy page. Until a place is set this
+            card makes no request at all, which is what the sentence says. */}
+        <Quiet>
+          Flux then asks Open-Meteo where that place is and what the weather there is. It is the
+          only thing this card sends anywhere, and clearing the place stops it.
+        </Quiet>
       </Widget>
     );
   }

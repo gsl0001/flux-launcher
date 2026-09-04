@@ -1010,6 +1010,20 @@ never overwrites without asking.
 *Acceptance:* an Espanso fixture and a Flux-JSON fixture import with the
 reported counts and mapping report; a file of the wrong shape is refused with a
 named reason and writes nothing; no `.alfredsnippets` or Raycast importer exists
+
+*Implementation note, 2026-09-04, T13 final review — the export half.* The
+import had its tests and the export had none, and what it did was create an
+object URL, click a synthetic link and call `revokeObjectURL` in the same tick.
+The revoke races the WebView's own fetch of the blob: the file arrived, or
+silently did not, depending on how that build scheduled the two — and nothing
+about either outcome was observable from a test, which is part of why it
+survived. It goes through the picker now, in the two halves `pick_bundle_path`
+and `save_diagnostics_bundle` already use: `pick_snippets_export_path` returns
+`null` for a cancelled dialog, which is an answer rather than a failure, and
+`write_snippets_export` writes the store's own serialisation so the JSON never
+crosses the bridge and back. Three tests: the path the picker returned is the
+path the writer was handed, a cancelled picker writes nothing and says nothing,
+and a failed write names Rust's reason.
 in the build.
 
 *Rejected alternative — importing clipboard history from Ditto/CopyQ.*
@@ -1391,9 +1405,12 @@ Verbatim, in Settings → Privacy and on the site:
 > how you use it to anyone — including us. There is no telemetry, and there is
 > no setting to turn telemetry on, because none was built.
 >
-> Flux makes exactly two kinds of network request. It checks for updates, and
-> only if you leave update checks on. And when you press Enter on a "search the
-> web" result, it opens that search in your browser — because you asked it to.
+> Flux makes three kinds of network request, and you ask for two of them
+> yourself. It checks for updates, and only if you leave update checks on. When
+> you press Enter on a "search the web" result, it opens that search in your
+> browser — because you asked it to. And while the weather card is on and you
+> have set a place, Flux asks Open-Meteo where that place is and what the
+> weather there is; turn the card off or clear the place and it stops.
 >
 > What Flux keeps, it keeps in one folder on this machine, and you can look
 > inside it, export it, or delete all of it from this page.
@@ -1406,6 +1423,22 @@ corresponding requirement below. A clause that cannot be tested is removed from
 the statement rather than kept as marketing.
 *Acceptance:* each sentence maps to a requirement id in a table checked in
 alongside the copy.
+
+*Implementation note, 2026-09-04, T13 final review.* The table is
+`docs/PRIVACY-CLAUSES.md` and `Privacy.clauses.test.ts` asserts that every
+sentence of `PRIVACY_STATEMENT` — the shipped copy, exported from
+`src/components/settings/Privacy.tsx` — appears in it. The two can no longer
+drift in either direction: a sentence edited in the page and not in the table
+fails, and so does a row in the table that names no requirement.
+
+*Amended 2026-09-04, T13 final review — the third kind of request.* The
+statement said Flux makes "exactly two kinds of network request" while the
+weather card had, since before that sentence was written, been asking
+`geocoding-api.open-meteo.com` for a place and `api.open-meteo.com` for its
+forecast (`WidgetCards.tsx`, `WeatherCard`). PR-1 says a clause that cannot be
+tested is removed rather than kept as marketing; this one could be tested, and
+it failed. The statement now says three, names the weather card as the third,
+and says what turns it off. PR-8 below is amended to match.
 
 ### 7.2 Data inventory
 
@@ -1557,13 +1590,31 @@ path that has survived PA-47's basename-and-`%USERPROFILE%` redaction.
 distinctive path and query strings and asserts none appear in the export.
 
 **PR-8.** The only outbound connections a shipping build makes are (a) the
-updater, to the update endpoint, only when update checks are on, and (b) the
+updater, to the update endpoint, only when update checks are on, (b) the
 browser launch for a web-search result the user pressed Enter on — which is an
-`open` call, not a socket Flux holds. There is no analytics endpoint, no crash
-reporter upload, and no model API.
+`open` call, not a socket Flux holds — and (c) the weather card's place lookup
+and forecast, only while that card is on and a place is set. There is no
+analytics endpoint, no crash reporter upload, and no model API.
 *Acceptance:* a release build runs for 24 hours of scripted use under a network
-monitor with update checks off; zero outbound connections are recorded. This is
-a **release gate**, run per release.
+monitor, with update checks off and no weather place set; zero outbound
+connections are recorded. This is a **release gate**, run per release.
+
+*Amended 2026-09-04, T13 final review — the weather card was always there.*
+(c) is not a new capability; it is a capability this requirement had failed to
+name since the card shipped. The fix is in three places, and the third is what
+stops it happening again: the statement in §7.1 says three kinds,
+`netpolicy::OUTBOUND` is the list the product surface reads its clauses from
+rather than restating them, and the two hosts are on the PA-52 allow-list with
+a test asserting that every host any row names is. The acceptance gains "no
+weather place set", because a card the user has configured is a request the
+user asked for and a monitor run with it on would be measuring the wrong thing.
+
+*Owner ruling, 2026-09-04.* Opt-in and user-initiated is what makes this
+admissible under PR-4's "Flux does not claim a protection it does not have".
+The card is off in the shipped default (`widget_cards` is clock and meters),
+`weather_place` is empty, and the card renders "Set a location in Settings"
+and the sentence naming Open-Meteo until one is set. A request nobody asked
+for would not have been admissible at any wording.
 
 **PR-9.** Update checks can be turned off, and turning them off is a supported
 configuration — Flux keeps working, and says how to check for updates manually.

@@ -11,7 +11,9 @@ import {
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import * as perf from "./perf";
+import { warmSources } from "./buildResults";
 import { HIDE_SETTLED_EVENT, VISIBILITY_EVENT } from "./hide";
+import { createActionSource } from "./sources/actions";
 
 /**
  * What Rust puts on `flux:visibility`.
@@ -140,6 +142,11 @@ export function RefreshProvider({ children }: { children: ReactNode }) {
       // armed one would be closed by the next showing's first paint and land in
       // the ring as a keystroke that took as long as the user was away.
       if (!next) perf.hidden();
+      // SI-87 and SI-19: the sources that need a round trip take it now,
+      // while the overlay is drawing, rather than under the first keystroke.
+      // The array is every source that declares a `warm`; the rest of the
+      // pool is built in the view, from data it already holds.
+      if (next) void warmSources([createActionSource()]);
       // Every showing is a fresh invocation of Flux, so it bumps the key; a
       // hide changes visibility alone and refetches nothing.
       setState((prev) => ({

@@ -6,8 +6,13 @@ Control Panel applets by name, previews a file on the space bar, and keeps a
 clipboard history and a set of snippets on the machine. It runs from the system
 tray as one full-screen overlay that is shown and hidden rather than opened and
 closed, and it can put a layer of widgets on the desktop underneath everything
-else. There is no account, no subscription and no telemetry; the only network
-call the build can make is a web search the user picked. This is 0.2.0,
+else. There is no account, no subscription and no telemetry. The build makes
+three kinds of network request and you ask for two of them yourself: the
+update check, which you can turn off; the browser opening a web search you
+pressed Enter on; and, only while the weather card is on and a place is set,
+Open-Meteo for that place and its forecast. `docs/PRIVACY-CLAUSES.md` maps
+every sentence of the shipped privacy statement to the requirement behind it.
+This is 0.2.0,
 Horizon 1 of `docs/superpowers/specs/production/`. The elevated file indexer,
 keyboard window placement and layout restore, and the signed `uiAccess` build
 are Horizon 2; selection actions and OCR are Horizon 3.

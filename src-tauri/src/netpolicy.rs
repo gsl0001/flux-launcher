@@ -41,6 +41,55 @@ pub const ALLOWED_HOSTS: &[&str] = &[
     "localhost:1420",
 ];
 
+/// One kind of outbound request PR-8 permits, in the words the Privacy page
+/// uses to state it.
+///
+/// PR-8 said "exactly two" and the Privacy statement repeated it, while the
+/// weather card had been asking Open-Meteo for a place and a forecast since
+/// before either sentence was written. The list is the fix: the surface reads
+/// its clauses from here, so a fourth kind cannot be added without the page
+/// that promises there are only three changing with it.
+pub struct Outbound {
+    /// Stable id, so the frontend can key prose to a row without matching text.
+    pub id: &'static str,
+    /// What the request is.
+    pub what: &'static str,
+    /// The condition under which it happens at all.
+    pub when: &'static str,
+    /// The hosts it reaches. Every one is on `ALLOWED_HOSTS`, asserted below.
+    pub hosts: &'static [&'static str],
+    /// Whether the user asked for this one in the moment it happened. The
+    /// updater is the only row that is not, which is why it is the only one
+    /// with a switch.
+    pub user_initiated: bool,
+}
+
+/// Every kind of outbound request a shipping build makes (PR-8, as amended
+/// 2026-09-04).
+pub const OUTBOUND: &[Outbound] = &[
+    Outbound {
+        id: "updater",
+        what: "Checks whether there is a new version of Flux",
+        when: "Only while update checks are on, which you can turn off",
+        hosts: &["github.com"],
+        user_initiated: false,
+    },
+    Outbound {
+        id: "web_search",
+        what: "Opens a web search in your browser",
+        when: "Only when you press Enter on a \"search the web\" result",
+        hosts: &["www.google.com"],
+        user_initiated: true,
+    },
+    Outbound {
+        id: "weather",
+        what: "Asks Open-Meteo where your place is and what the weather there is",
+        when: "Only while the weather card is on and you have set a place",
+        hosts: &["geocoding-api.open-meteo.com", "api.open-meteo.com"],
+        user_initiated: true,
+    },
+];
+
 /// Where update checks look, named here so the product surface can state it.
 ///
 /// ST-15 requires Settings → Privacy to carry "a single line stating the
@@ -89,6 +138,36 @@ mod tests {
             ALLOWED_HOSTS.contains(&host),
             "{host} is shown in Settings but is not on the PA-52 allow-list"
         );
+    }
+
+    /// The same rule as the updater origin, over every row: a request the
+    /// product surface describes must be one the network gate already permits.
+    #[test]
+    fn every_outbound_row_names_only_allowed_hosts() {
+        assert!(!OUTBOUND.is_empty());
+        for row in OUTBOUND {
+            assert!(!row.hosts.is_empty(), "{} names no host", row.id);
+            for host in row.hosts {
+                assert!(
+                    ALLOWED_HOSTS.contains(host),
+                    "PR-8: {} names {host}, which is not on the PA-52 allow-list",
+                    row.id
+                );
+            }
+        }
+    }
+
+    /// PR-9: the one request the user did not ask for in the moment is the one
+    /// with a switch. If a second such row is ever added, this fails and the
+    /// Privacy statement has to be rewritten before it can ship.
+    #[test]
+    fn only_the_updater_is_not_user_initiated() {
+        let unattended: Vec<&str> = OUTBOUND
+            .iter()
+            .filter(|row| !row.user_initiated)
+            .map(|row| row.id)
+            .collect();
+        assert_eq!(unattended, vec!["updater"]);
     }
 
     fn repo_root() -> PathBuf {

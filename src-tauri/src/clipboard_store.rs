@@ -551,8 +551,9 @@ pub struct Store {
     pub counters: Counters,
     /// Set when the index on disk is behind memory; PA-43's debounce writes it.
     dirty: bool,
-    /// Set when the store had to be recreated, so the UI can say so once.
-    pub recovered_from_corruption: bool,
+    /// Set when the store had to be recreated, so the UI can say so once —
+    /// and which of the two ways it was, because they get different sentences.
+    pub recovered: Option<Recovery>,
     /// Test hook: fail `write_blob` once this many files have been spilled for
     /// the current item, so the half-written-insert path can be exercised.
     #[cfg(test)]
@@ -602,6 +603,21 @@ impl Drop for SpillGuard {
     }
 }
 
+/// Why `open` started from an empty index.
+///
+/// Two failures, two sentences. CL-14's is about a file that went bad and says
+/// a copy was kept, because one was and it may still be worth something.
+/// §2.5's DPAPI row is about a profile carried to another machine, where the
+/// bytes are unreadable for ever — telling that user a copy has been kept would
+/// be offering them a file nothing can open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Recovery {
+    /// The index unsealed and would not parse (CL-14).
+    Unreadable,
+    /// DPAPI would not unseal it at all (§2.5).
+    Undecryptable,
+}
+
 impl Store {
     /// Opens the store at `dir`, creating it when it is not there.
     ///
@@ -611,7 +627,7 @@ impl Store {
     pub fn open(dir: &Path, budget_bytes: u64, max_age_days: Option<u32>) -> Store {
         let _ = std::fs::create_dir_all(dir.join(BLOB_DIR));
         let path = dir.join(INDEX_FILE);
-        let mut recovered = false;
+        let mut recovered = None;
 
         let index = match std::fs::read(&path) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Index {
@@ -625,19 +641,35 @@ impl Store {
                     items: Vec::new(),
                 }
             }
-            Ok(sealed) => match unseal(&sealed).and_then(|plain| {
-                serde_json::from_slice::<Index>(&plain).map_err(|e| e.to_string())
-            }) {
-                Ok(index) => index,
+            // The two failures are told apart because the user is told apart
+            // things: bytes that unseal and will not parse are a corrupt file
+            // and a copy is worth keeping (CL-14), while bytes DPAPI will not
+            // unseal at all are a profile that moved between machines, and
+            // nothing that was kept can ever be read again (§2.5's DPAPI row).
+            Ok(sealed) => match unseal(&sealed) {
                 Err(e) => {
-                    tracing::warn!("flux: the clipboard store is unreadable ({e}); keeping a copy");
+                    tracing::warn!("flux: the clipboard store will not decrypt ({e}); clearing it");
                     back_up(&path);
-                    recovered = true;
+                    recovered = Some(Recovery::Undecryptable);
                     Index {
                         schema: SCHEMA,
                         items: Vec::new(),
                     }
                 }
+                Ok(plain) => match serde_json::from_slice::<Index>(&plain) {
+                    Ok(index) => index,
+                    Err(e) => {
+                        tracing::warn!(
+                            "flux: the clipboard store is unreadable ({e}); keeping a copy"
+                        );
+                        back_up(&path);
+                        recovered = Some(Recovery::Unreadable);
+                        Index {
+                            schema: SCHEMA,
+                            items: Vec::new(),
+                        }
+                    }
+                },
             },
         };
 
@@ -649,11 +681,11 @@ impl Store {
             max_items: MAX_ITEMS,
             counters: Counters::default(),
             dirty: false,
-            recovered_from_corruption: recovered,
+            recovered,
             #[cfg(test)]
             fail_blob_after: None,
         };
-        if recovered {
+        if recovered.is_some() {
             store.sweep_orphan_blobs();
         }
         // Once, at open, rather than once per row per keystroke. A blob that
@@ -1532,6 +1564,61 @@ impl Default for Flusher {
     }
 }
 
+/// The hourly age prune's stop signal (CL-12).
+///
+/// The same shape as `Flusher`, for the same reason: a thread parked in
+/// `thread::sleep` cannot be told anything, so the wait is a condvar wait that
+/// a stop cuts short. Without one the prune thread outlived `shutdown()` — it
+/// could wake up an hour later into a store the exit handler had already
+/// written and written it again, and on a quit it simply never ended.
+pub struct Pruner {
+    stopping: Mutex<bool>,
+    wake: Condvar,
+}
+
+/// What woke the pruner.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Prune {
+    /// The interval has passed: prune.
+    Due,
+    /// The app is shutting down: stop looping and prune nothing.
+    Stopping,
+}
+
+impl Pruner {
+    pub fn new() -> Self {
+        Pruner {
+            stopping: Mutex::new(false),
+            wake: Condvar::new(),
+        }
+    }
+
+    pub fn stop(&self) {
+        *self.stopping.lock().unwrap_or_else(|e| e.into_inner()) = true;
+        self.wake.notify_all();
+    }
+
+    /// Parks for `interval`, or until stopped — whichever comes first.
+    pub fn wait(&self, interval: std::time::Duration) -> Prune {
+        let stopping = self.stopping.lock().unwrap_or_else(|e| e.into_inner());
+        let (stopping, _) = self
+            .wake
+            .wait_timeout_while(stopping, interval, |s| !*s)
+            .unwrap_or_else(|e| e.into_inner());
+        if *stopping {
+            Prune::Stopping
+        } else {
+            Prune::Due
+        }
+    }
+}
+
+impl Default for Pruner {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 // ---------------------------------------------------------------------------
 
 #[cfg(test)]
@@ -2175,8 +2262,32 @@ mod tests {
 
         let recovered = Store::open(&dir, DEFAULT_BUDGET_BYTES, None);
         assert!(recovered.is_empty());
-        assert!(recovered.recovered_from_corruption);
+        // Truncated sealed bytes do not unseal at all on Windows, which is
+        // §2.5's DPAPI row; off-Windows `unseal` is a passthrough, so the same
+        // bytes reach `serde_json` and fail there instead. Both are recoveries
+        // and each gets its own sentence.
+        assert_eq!(
+            recovered.recovered,
+            Some(if cfg!(windows) {
+                Recovery::Undecryptable
+            } else {
+                Recovery::Unreadable
+            })
+        );
         assert!(dir.join("clip.db.bak").exists(), "the bytes are kept");
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// CL-14's own half: bytes that decrypt and will not parse.
+    #[test]
+    fn an_index_that_decrypts_but_will_not_parse_is_the_other_recovery() {
+        let dir = temp("unparseable");
+        let _ = std::fs::create_dir_all(&dir);
+        std::fs::write(dir.join(INDEX_FILE), seal(b"{not json").unwrap()).unwrap();
+
+        let recovered = Store::open(&dir, DEFAULT_BUDGET_BYTES, None);
+        assert!(recovered.is_empty());
+        assert_eq!(recovered.recovered, Some(Recovery::Unreadable));
         std::fs::remove_dir_all(dir).ok();
     }
 
@@ -2358,5 +2469,39 @@ mod tests {
             "no blob files are left"
         );
         std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// The prune thread must end when the app does. An hour-long sleep cannot
+    /// be interrupted; this wait can, and `shutdown` depends on it.
+    #[test]
+    fn a_stopped_pruner_wakes_out_of_its_interval_at_once() {
+        let pruner = std::sync::Arc::new(Pruner::new());
+        let stopper = pruner.clone();
+        let started = std::time::Instant::now();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            stopper.stop();
+        });
+        assert_eq!(
+            pruner.wait(std::time::Duration::from_secs(3_600)),
+            Prune::Stopping
+        );
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(30),
+            "the wait sat out the whole hour"
+        );
+        // And it stays stopped: a loop that called `wait` again would spin
+        // rather than park, so the caller has to return on `Stopping`.
+        assert_eq!(
+            pruner.wait(std::time::Duration::from_secs(3_600)),
+            Prune::Stopping
+        );
+    }
+
+    /// An interval that passes with no stop is a prune, not a shutdown.
+    #[test]
+    fn an_elapsed_interval_is_due() {
+        let pruner = Pruner::new();
+        assert_eq!(pruner.wait(std::time::Duration::from_millis(5)), Prune::Due);
     }
 }

@@ -336,6 +336,12 @@ export function clipFallbackRow(query: string, matches: number, enter: () => voi
     detail: "Clipboard",
     icon: null,
     keepOpen: true,
+    // SI-7's rule, for a key that is not a thing: `clip-search` names a mode,
+    // not something that can be launched, and every time this row was taken it
+    // wrote a `clip-search` entry into `usage.json` and then boosted itself
+    // with it. A null frecency key means nothing is inherited and — because
+    // `usageKeyOf` is what `record_launch` is given — nothing is written.
+    frecency: { key: null },
     run: () => enter(),
   };
 }

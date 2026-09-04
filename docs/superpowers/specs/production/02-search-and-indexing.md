@@ -103,18 +103,25 @@ export interface ResultSource<T> {
   /** Below this many characters the source is not asked at all (SI-15, SI-61). */
   minQueryLength?: number;
 
-  /** Called once at tray start; resolves when the source can answer (SI-87).
-   *  Optional and not yet implemented — see the note below. */
+  /** Called before the first query of a showing; resolves when the source can
+   *  answer (SI-87). Optional. */
   warm?(): Promise<void>;
-  /** Deadline after which late rows for a given epoch are discarded (SI-84).
-   *  Optional and not yet implemented — see the note below. */
+  /** Deadline after which this source is left out of the epoch (SI-84).
+   *  Optional. */
   deadlineMs?: number;
 }
 ```
 
 `ParsedQuery` is not a parameter: the pool matches the query against the `searchText` fields a row declares, taking the best weighted field, which is what SI-16 and SI-23 ask for. Filter tokens (SI-55–SI-57) are parsed once by the pool and reach sources as their effect on the candidate set and on the quota lift (SI-68), not as an argument each source re-interprets.
 
-`warm()` and `deadlineMs` are **optional members, not yet implemented**. Until they are, SI-87's warm-before-the-first-hotkey obligation and SI-84's per-source deadline are unmet, and both remain requirements: the source that first needs either — the file index (SI-45–SI-59) and content search (SI-60–SI-63) need both — adds it here and to the pool that calls it. Nothing in the shape above prevents that: a member added to this interface is additive for every existing source, because both are optional.
+`warm()` and `deadlineMs` are **optional members**, and both are honoured.
+
+*Amended 2026-09-04, T13 final review.* This paragraph used to say "not yet implemented", and it said so beside a `load()` on the action source that awaited two COM round-trips on every keystroke — which is exactly what SI-19 and SI-85 forbid, sitting in the pool because the two members that would have fixed it were documentation rather than behaviour. Both now have callers:
+
+- `warmSources(sources)` in `buildResults.ts` invokes `warm()` on every source that declares one, and `RefreshProvider` calls it the moment a showing is announced. A source that omits it is skipped, so this stays additive.
+- `buildResults` races each `load()` against the source's `deadlineMs`. Past it, the pool composes and paints **without** that source rather than holding every other row behind it; the source's own answer is not cancelled — the abort signal is what does that — it is simply not waited for. A source with no deadline is awaited, which is right for one that answers from memory, and is not wrapped in a timer at all.
+
+The file index (SI-45–SI-59) and content search (SI-60–SI-63) still need both when they land, and now find the call sites already there.
 
 *Acceptance:* `buildResults` takes `sources: ResultSource[]`; the existing apps/recents/tools/commands paths are expressed as `ResultSource` values with no behaviour change, proven by `ranking.fixture.test.ts` keeping its four pinned expectations and changing only its call shape. A source registered in `src/lib/sources/index.ts` is asked with an `AbortSignal` that is aborted on the next epoch, and a test asserts a superseded epoch's source stops rather than finishing (SI-76). A test observes the `limit` argument each source is given rather than asserting the constant, which is what makes SI-69's "asked for at most 50" a claim about the query.
 
@@ -249,6 +256,8 @@ badge; that is presentation T11 owns, and the data is in the row either way.
 *Frecency.* Ordinary, keyed on the GUID-bearing key.
 
 **SI-19.** Action providers are enumerated **on overlay show**, not on keystroke, and cached for the lifetime of the showing. `IMMDeviceEnumerator` and display enumeration both take single-digit milliseconds but they are COM round-trips, and no COM call may sit on the keystroke path (SI-85).
+
+*Implementation note, 2026-09-04, T13 final review.* This was specified and not built: `createActionSource().load()` awaited `listAudioDevices()` and `listToggles()` per epoch, which is per keystroke. What ships now is the shape SI-19 describes — a module-level snapshot (module-level, not per-source, because `defaultSources` builds a fresh source object every render), filled by `warm()` on show and served by `load()` without awaiting anything. A cold cache paints without the action rows and starts filling itself, which is SI-84's deadline behaviour reached the other way round. `ACTION_CACHE_MS` is a 30-second backstop for a showing left open: SI-19's "lifetime of the showing" is right for a showing measured in seconds, and a card left up for an hour should not still be offering headphones that were unplugged fifty minutes ago.
 *Acceptance:* an instrumented build records zero COM calls between a keystroke and its paint.
 
 ---

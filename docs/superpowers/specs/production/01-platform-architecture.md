@@ -1060,6 +1060,32 @@ does not switch modes and does not minimize the sample; with the setting on, the
 overlay shows. Borderless-fullscreen is asserted to be unaffected in both
 configurations.
 
+*Implementation note, 2026-09-04, T13 final review — what shipped.* The guard
+is in `request_view_staged`, before `show_overlay` and before FR-1's record of
+the prior window, so a held-back showing changes no other state.
+`show_verdict` is the decision as a pure function of the notification state, so
+the two held states and the five ordinary ones are asserted on every platform;
+a query that fails shows, because a guard that cannot read the state must not
+become a launcher that will not open.
+
+Two deviations, both deliberate:
+
+- **The tray icon does not flash.** Neither Tauri 2.11's `TrayIcon` nor the
+  `tray-icon` crate under it exposes a flash or a balloon, which is the same
+  ceiling AU-5 and PA-49 already recorded. The message goes to `notices::raise`
+  instead: the tray tooltip now, and the red strip on the next showing that
+  succeeds. It is raised **once per full-screen session** rather than once per
+  keypress — a user leaning on the hotkey inside a game would otherwise queue
+  the same sentence and meet it hours later — and the flag clears the first
+  time the state comes back ordinary.
+- **"Show over full-screen games" is not in this build.** The setting needs a
+  config field and a row on Settings → General, both of which are outside this
+  change. It is recorded in `docs/KNOWN-ISSUES.md` as a residual: the guard is
+  always on in 0.2, and the case it costs is a user who *wants* the overlay
+  over an exclusive-fullscreen D3D app. Borderless-fullscreen, which is what
+  most modern games actually use, reports neither state and is unaffected, so
+  that user is rarer than the setting's existence suggests.
+
 **PA-39. The tray is always a way in.** Every hotkey failure mode above leaves
 the tray icon functional, with Open and Settings, exactly as
 `TrayIconBuilder` provides today. There is no state in which Flux is running and

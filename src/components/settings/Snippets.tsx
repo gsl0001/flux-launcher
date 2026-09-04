@@ -7,11 +7,12 @@ import { BUTTON_CLASS, EditableList, FIELD_CLASS, SwitchRow } from "./controls";
 import { useNotify } from "../../lib/notify";
 import {
   snippetsDelete,
-  snippetsExport,
+  pickSnippetsExportPath,
   snippetsImport,
   snippetsList,
   snippetsTerminalPreset,
   snippetsUpsert,
+  writeSnippetsExport,
   type FluxConfig,
   type Snippet,
 } from "../../lib/commands";
@@ -132,6 +133,10 @@ export function Snippets({ config, update }: SnippetsProps) {
   const [deleting, setDeleting] = useState<Snippet | null>(null);
   const [importReport, setImportReport] = useState<string | null>(null);
   const file = useRef<HTMLInputElement>(null);
+  /** The same latch `BundleExport` uses: a double press must not open two
+   *  pickers over one another. Readable in the tick the click happens in,
+   *  which state is not. */
+  const exporting = useRef(false);
 
   const reload = useCallback(async () => {
     try {
@@ -228,20 +233,35 @@ export function Snippets({ config, update }: SnippetsProps) {
     }
   };
 
-  /** Export downloads through a blob rather than a save dialog: there is no
-   *  dialog plugin in this build, and a link is a real, cancellable save. */
+  /**
+   * ST-12's export: a save dialog and a Rust write, the same shape the
+   * diagnostics bundle uses.
+   *
+   * It was a blob URL, a synthetic link click and a `revokeObjectURL` in the
+   * same tick — which races the WebView's own fetch of the blob, so the file
+   * arrived or silently did not depending on scheduling. A picker is also the
+   * honest shape: the user says where their snippets go.
+   *
+   * A cancelled picker writes nothing and says nothing, because cancelling is
+   * an answer rather than a failure.
+   */
   const exportAll = async () => {
+    if (exporting.current) return;
+    exporting.current = true;
     try {
-      const json = await snippetsExport();
-      const url = URL.createObjectURL(new Blob([json], { type: "application/json" }));
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = "flux-snippets.json";
-      link.click();
-      URL.revokeObjectURL(url);
+      const path = await pickSnippetsExportPath();
+      if (!path) return;
+      const written = await writeSnippetsExport(path);
+      setImportReport(`Snippets written to ${written}`);
     } catch (e) {
       console.error("flux: could not export the snippets", e);
-      notify("The snippets could not be exported.");
+      notify(
+        typeof e === "string"
+          ? `The snippets could not be exported — ${e}`
+          : "The snippets could not be exported.",
+      );
+    } finally {
+      exporting.current = false;
     }
   };
 

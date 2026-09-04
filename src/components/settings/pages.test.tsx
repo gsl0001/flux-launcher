@@ -148,7 +148,23 @@ beforeEach(() => {
   };
   answers.network_policy = {
     updater_origin: "https://github.com",
-    hosts: ["github.com", "www.google.com"],
+    hosts: ["github.com", "www.google.com", "api.open-meteo.com"],
+    outbound: [
+      {
+        id: "updater",
+        what: "Checks whether there is a new version of Flux",
+        when: "Only while update checks are on, which you can turn off",
+        hosts: ["github.com"],
+        user_initiated: false,
+      },
+      {
+        id: "weather",
+        what: "Asks Open-Meteo where your place is and what the weather there is",
+        when: "Only while the weather card is on and you have set a place",
+        hosts: ["api.open-meteo.com"],
+        user_initiated: true,
+      },
+    ],
   };
   answers.data_inventory = INVENTORY_ANSWER;
   answers.wipe_all_data = {
@@ -423,6 +439,64 @@ describe("Snippets", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
     expect(update).toHaveBeenCalledWith({ snippets_exclude: ["windowsterminal.exe"] });
+  });
+
+  /**
+   * ST-12's export, through a picker and a Rust write.
+   *
+   * It was a blob URL revoked in the tick it was created, which races the
+   * WebView's own fetch of the blob: the file arrived or silently did not,
+   * depending on scheduling. Nothing about that was observable from a test,
+   * which is part of why it survived.
+   */
+  it("writes the export to the path the picker returned", async () => {
+    answers.pick_snippets_export_path = "C:\\Users\\me\\Desktop\\flux-snippets.json";
+    answers.write_snippets_export = "C:\\Users\\me\\Desktop\\flux-snippets.json";
+    render(<Snippets config={config()} update={vi.fn(async () => true)} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Export…" }));
+
+    await waitFor(() =>
+      expect(calls.some((c) => c.cmd === "write_snippets_export")).toBe(true),
+    );
+    expect(calls.find((c) => c.cmd === "write_snippets_export")!.args).toEqual({
+      path: "C:\\Users\\me\\Desktop\\flux-snippets.json",
+    });
+    expect(
+      await screen.findByText(
+        "Snippets written to C:\\Users\\me\\Desktop\\flux-snippets.json",
+      ),
+    ).toBeTruthy();
+    expect(notified).not.toHaveBeenCalled();
+  });
+
+  /** A cancelled picker is an answer: nothing is written and nothing is said. */
+  it("writes nothing when the picker is cancelled", async () => {
+    answers.pick_snippets_export_path = null;
+    render(<Snippets config={config()} update={vi.fn(async () => true)} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Export…" }));
+
+    await waitFor(() =>
+      expect(calls.some((c) => c.cmd === "pick_snippets_export_path")).toBe(true),
+    );
+    expect(calls.some((c) => c.cmd === "write_snippets_export")).toBe(false);
+    expect(notified).not.toHaveBeenCalled();
+  });
+
+  /** A write that failed says so, with Rust's reason in it. */
+  it("names the reason when the write fails", async () => {
+    answers.pick_snippets_export_path = "D:\\gone\\flux-snippets.json";
+    rejections.write_snippets_export = "could not write D:\\gone\\flux-snippets.json: not found";
+    render(<Snippets config={config()} update={vi.fn(async () => true)} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Export…" }));
+
+    await waitFor(() =>
+      expect(notified).toHaveBeenCalledWith(
+        "The snippets could not be exported — could not write D:\\gone\\flux-snippets.json: not found",
+      ),
+    );
   });
 });
 

@@ -490,15 +490,38 @@ pub fn network_policy() -> NetworkPolicy {
             .iter()
             .map(|h| h.to_string())
             .collect(),
+        outbound: crate::netpolicy::OUTBOUND
+            .iter()
+            .map(|row| OutboundKind {
+                id: row.id.to_string(),
+                what: row.what.to_string(),
+                when: row.when.to_string(),
+                hosts: row.hosts.iter().map(|h| h.to_string()).collect(),
+                user_initiated: row.user_initiated,
+            })
+            .collect(),
     }
 }
 
 #[derive(Serialize, Clone, Debug)]
 pub struct NetworkPolicy {
-    /// PR-8's one scheduled outbound call, by origin.
+    /// PR-8's one unattended outbound call, by origin.
     pub updater_origin: String,
     /// Every host the PA-52 gate allows this build's source to name.
     pub hosts: Vec<String>,
+    /// PR-8's kinds of outbound request, so the Privacy page can list them
+    /// rather than restate them in prose that can go out of date.
+    pub outbound: Vec<OutboundKind>,
+}
+
+/// One `netpolicy::Outbound` row, as the frontend sees it.
+#[derive(Serialize, Clone, Debug)]
+pub struct OutboundKind {
+    pub id: String,
+    pub what: String,
+    pub when: String,
+    pub hosts: Vec<String>,
+    pub user_initiated: bool,
 }
 
 #[cfg(test)]
@@ -690,6 +713,25 @@ mod tests {
         assert_eq!(policy.hosts.len(), crate::netpolicy::ALLOWED_HOSTS.len());
         assert!(policy.hosts.iter().any(|h| h == "github.com"));
         assert_eq!(policy.updater_origin, "https://github.com");
+    }
+
+    /// PR-8 as amended: three kinds, and the weather one is there — the clause
+    /// that used to say "exactly two" was false for as long as the card shipped.
+    #[test]
+    fn the_network_line_lists_every_kind_of_outbound_request() {
+        let policy = network_policy();
+        let ids: Vec<&str> = policy.outbound.iter().map(|k| k.id.as_str()).collect();
+        assert_eq!(ids, vec!["updater", "web_search", "weather"]);
+        let weather = policy
+            .outbound
+            .iter()
+            .find(|k| k.id == "weather")
+            .expect("the weather row");
+        assert!(
+            weather.user_initiated,
+            "the card is off until you turn it on"
+        );
+        assert_eq!(weather.hosts.len(), 2, "a place lookup and a forecast");
     }
 
     #[test]
