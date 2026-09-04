@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-04T14:30Z · branch: feat/production-h1 · last commit: b00b9df_
+_Updated: 2026-09-04T15:10Z · branch: feat/production-h1 · last commit: 593bf55_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -15,14 +15,13 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
   (53bcbdd); action source registered + golden row (fe533e4)
 
 ## In progress
-- T2: SPEC-COMPLIANT; quality → 1 critical (Promise.all drops the epoch on one
-  failing source) + 5; implementer ab67cbd fixing on the MAIN tree.
+- T2: quality fixes committed (37b74b5, "once painted, committed" ruling
+  accepted); quality re-review running (ae92f44).
 - T9: SPEC-COMPLIANT; quality → 1 critical (set_default_endpoint has no COM
   apartment → every real switch fails) + 5; implementer a70d143 fixing (worktree).
   Must run `cargo test -- --ignored live_switch_and_restore` before merge.
 - T1: DONE — spec-compliant and quality APPROVED (merged bfef4c6).
-- T4: quality fixes done on worktree branch (1679b1c) — MERGE BLOCKED until T2
-  commits (both touch kinds.ts/settings.ts); quality re-review running (a830853).
+- T4: quality fixes merged; quality re-review running (a830853).
 - T5: quality fixes merged (b00b9df, 212 cargo); quality re-review running (a6b4474).
 - Implementing in worktrees pinned to the branch: T3 windows (a2679f3), T10 platform
   (a114ec7), T8 Quick Look (aeba323), T7 snippets (a62e52a). Expect SearchBar.tsx
