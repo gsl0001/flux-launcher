@@ -66,30 +66,56 @@ export interface Tokens {
 }
 
 /**
- * The declarations of one block, by selector substring.
+ * The declarations of one block, by exact selector.
  *
- * A three-line regex parser rather than a CSS library: the blocks this needs
- * are flat lists of custom properties, and the alternative is a dependency for
- * one file. Anything it cannot find is a missing token, which the reader below
- * turns into a thrown error rather than a default.
+ * A small parser rather than a CSS library: the blocks this needs are flat
+ * lists of custom properties, and the alternative is a dependency for one file.
+ * But it is the *shipped* palette this measures, so every way it could quietly
+ * measure something else is an error rather than a default:
+ *
+ *   - the selector is anchored to its own opening brace, so `:root` finds the
+ *     bare block and never `:root[data-surface="glass"]`, and a selector that
+ *     is a prefix of a longer one cannot borrow the longer one's declarations;
+ *   - the block ends at the *matching* brace, so a nested rule cannot cut the
+ *     body short at its own;
+ *   - a block that parses to nothing throws. That is the one the `??` below
+ *     depends on: an accent that declares properties and simply does not
+ *     override this role falls back to `:root`, which is right, and an accent
+ *     block nobody could read falls back to `:root` for every role, which is a
+ *     whole matrix measured against the wrong palette and passing.
  */
-function block(css: string, selector: string): Record<string, string> {
-  const at = css.indexOf(selector);
-  if (at < 0) throw new Error(`theme.css has no ${selector} block`);
-  const open = css.indexOf("{", at);
-  const close = css.indexOf("}", open);
-  const body = css.slice(open + 1, close);
+export function block(css: string, selector: string): Record<string, string> {
+  const anchored = new RegExp(`${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\{`);
+  const at = anchored.exec(css);
+  if (!at) throw new Error(`theme.css has no ${selector} block`);
+  const open = at.index + at[0].length - 1;
+  let depth = 0;
+  let close = -1;
+  for (let i = open; i < css.length; i += 1) {
+    if (css[i] === "{") depth += 1;
+    else if (css[i] === "}") {
+      depth -= 1;
+      if (depth === 0) {
+        close = i;
+        break;
+      }
+    }
+  }
+  if (close < 0) throw new Error(`theme.css: the ${selector} block is never closed`);
   const out: Record<string, string> = {};
-  for (const line of body.split(";")) {
+  for (const line of css.slice(open + 1, close).split(";")) {
     const match = /(--[a-z-]+)\s*:\s*([^;]+)/i.exec(line);
     if (match) out[match[1]] = match[2].trim();
+  }
+  if (Object.keys(out).length === 0) {
+    throw new Error(`theme.css: the ${selector} block declares no custom properties`);
   }
   return out;
 }
 
 export function readTokens(css = readFileSync(THEME, "utf8")): Tokens {
   return {
-    root: block(css, ":root {"),
+    root: block(css, ":root"),
     accents: Object.fromEntries(
       ACCENTS.map((accent) => [accent, block(css, `:root[data-accent="${accent}"]`)]),
     ),
@@ -161,6 +187,7 @@ export function buildMatrix(tokens = readTokens()): Cell[] {
   for (const accent of ACCENTS) {
     for (const role of ROLES) {
       const ink = tokens.accents[accent][role.token] ?? tokens.root[role.token];
+      if (!ink) throw new Error(`theme.css has no ${role.token}`);
       const ratio = round2(contrastRatio(parseColor(ink), popover));
       cells.push({
         surface: "popover",

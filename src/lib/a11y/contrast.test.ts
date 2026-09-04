@@ -6,6 +6,7 @@ import { BARS, composite, contrastRatio, parseColor, round2 } from "./contrast";
 import {
   ROLES,
   WALLPAPERS,
+  block,
   buildMatrix,
   dimsFor,
   matrixMarkdown,
@@ -34,6 +35,34 @@ describe("contrast arithmetic", () => {
     expect(parseColor("rgb(20 21 25 / 0.92)").a).toBeCloseTo(0.92);
     expect(parseColor("rgba(20, 21, 25, 0.92)").a).toBeCloseTo(0.92);
     expect(() => parseColor("var(--nope)")).toThrow();
+  });
+});
+
+describe("reading the shipped palette out of theme.css", () => {
+  it("anchors a selector to its own block", () => {
+    const css = `
+      :root[data-accent="violet"] { --accent-text: #a78bfa; }
+      :root { --text-primary: #ffffff; }
+    `;
+    // Unanchored, `:root` found the accent block first and the matrix was
+    // measured against one accent's overrides as if they were the defaults.
+    expect(block(css, ":root")).toEqual({ "--text-primary": "#ffffff" });
+    expect(block(css, ':root[data-accent="violet"]')).toEqual({ "--accent-text": "#a78bfa" });
+  });
+
+  it("ends a block at its matching brace, not at the first one inside it", () => {
+    const css = `:root { --a: 1; @media (min-width: 1px) { --ignored: 2; } --b: 3; }`;
+    expect(block(css, ":root")).toMatchObject({ "--a": "1", "--b": "3" });
+  });
+
+  it("throws on a block it could not read rather than reporting an empty one", () => {
+    // The difference the `??` in `buildMatrix` turns on: an accent with no
+    // override for a role falls back to `:root`, which is right; an accent
+    // block nobody could parse falls back for *every* role, which measures the
+    // wrong palette and passes.
+    expect(() => block(":root { color: red }", ":root")).toThrow(/no custom properties/);
+    expect(() => block(":root { --a: 1;", ":root")).toThrow(/never closed/);
+    expect(() => block(":root { --a: 1 }", ":hover")).toThrow(/has no :hover/);
   });
 });
 
