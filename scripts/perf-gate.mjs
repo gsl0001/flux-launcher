@@ -33,6 +33,10 @@
 // is the committed `perf-report.json`, which is right for `--local` and wrong
 // inside the `perf` job, where `perf:promote` has already overwritten it, so
 // the job saves the previous file first and names it with `--baseline <path>`.
+//
+// Two reports measured on different runners are not compared at all: a latency
+// from one machine is not a baseline for another, and the mismatch is printed
+// as one `::warning::` naming both. The ceilings above are unaffected.
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -93,7 +97,7 @@ const baselinePath = given
 // compare against, and refusing to run would make the first promote impossible.
 // A named one that is not there is the opposite case: SI-95's regression half
 // is then not running and it was asked for, so a typo must not read as a pass.
-let rose = [];
+let rose = { failures: [], warnings: [] };
 let baselineText = null;
 if (baselinePath === fileURLToPath(path)) {
   console.log(`no regression baseline: ${name} is both the candidate and the baseline`);
@@ -114,7 +118,12 @@ if (baselinePath === fileURLToPath(path)) {
 }
 if (baselineText !== null) {
   rose = regressions(report, JSON.parse(baselineText));
-  for (const line of rose) console.log(`::error::SI-95 regression against ${baselineName}: ${line}`);
+  // A warning is not a failure and is not printed as one: the only warning
+  // `regressions` raises is a runner mismatch, which skips the comparison
+  // rather than losing it.
+  for (const line of rose.warnings) console.log(`::warning::${line}`);
+  for (const line of rose.failures)
+    console.log(`::error::SI-95 regression against ${baselineName}: ${line}`);
 }
 
 const measured = (field) => report.fields?.[field.name] !== undefined;
@@ -163,7 +172,7 @@ for (const field of missing.filter((f) => !produced.includes(f.measuredBy))) {
 }
 
 const emptyRows = (report.sources ?? []).filter((source) => !(source.samples > 0));
-if (found.length > 0 || owed.length > 0 || sourcesOwed || emptyRows.length > 0 || rose.length > 0)
+if (found.length > 0 || owed.length > 0 || sourcesOwed || emptyRows.length > 0 || rose.failures.length > 0)
   process.exit(1);
 console.log(
   `every measured budget is inside its ceiling and none doubled against the baseline (${PERF_FIELDS.length - missing.length} of ${PERF_FIELDS.length} fields measured${

@@ -583,7 +583,17 @@ jobs:
       # that running one on a laptop leaves no modified files behind. This is
       # the one step that makes those numbers the tracked report and the
       # markdown generated from it, and everything below reads what it wrote.
-      - name: Promote this run's measurements (QA-2, QA-40)
+      #
+      # *On the first hosted run, expect a runner mismatch and no comparison.*
+      # The committed `perf-report.json` was measured on a developer machine and
+      # says `"runner": "local"` on its face; this run says `windows-latest`.
+      # A latency from one machine is not a baseline for another, so both the
+      # promote and the gate below skip the SI-95 doubling comparison and print
+      # one `::warning::` naming the two runners. That is expected, not a
+      # failure: the ceilings still apply, and this promote is what establishes
+      # the hosted baseline. From the next hosted run on, both reports carry the
+      # same runner and the comparison runs.
+      - name: Promote this run's measurements, establishing the hosted baseline (QA-2, QA-40)
         run: npm run perf:promote
 
       # The gate itself. It re-reads the written file rather than trusting the
@@ -602,8 +612,11 @@ jobs:
       # regression*, not a ceiling breach, and the sources sit one to two orders
       # of magnitude inside their budgets, so every measured field and
       # per-source p99 is compared against the previously promoted numbers as
-      # well, and a rise of 2x or more where the baseline is above the 0.5 ms
-      # noise floor fails the build.
+      # well, and a rise of 2x or more where the baseline is above the 0.25 ms
+      # noise floor fails the build. `sync_sources_p99` is a sum of seven
+      # sources and carries all seven spreads, so it is held to 3x instead. Two
+      # reports from different runners are not compared at all; see the promote
+      # step above.
       - name: Fail on a budget breach, a regression or an absent measurement (SI-95, RL-1)
         run: npm run perf:gate -- --measured-by=vitest-bench,rust-bench --baseline perf-baseline.json
 

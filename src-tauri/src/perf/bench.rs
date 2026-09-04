@@ -43,6 +43,17 @@ const WARMUP: usize = 50;
 /// WS-20's desktop: "a full enumeration on a 400-window desktop".
 const DESKTOP_WINDOWS: usize = 400;
 
+/// How many measured rounds the reported numbers are the median of (T19).
+///
+/// One round was the whole measurement, and a round taken while the runner was
+/// busy with something else is a number SI-95's regression gate cannot tell
+/// from a code change. Taking each round's percentile and then the median of
+/// those throws away the bad round without treating the best one as the truth
+/// the way a minimum would. It applies to WS-20's enumeration and PA-29's
+/// reading; `switch_samples` needs none, because every run of it against the
+/// fake clock produces the same constant.
+const ROUNDS: usize = 3;
+
 /// Nearest-rank, exactly as `percentile` in `src/lib/perf.ts`. An interpolated
 /// p99 reports a duration that no iteration actually took.
 fn percentile(samples: &mut [f64], p: f64) -> f64 {
@@ -52,6 +63,36 @@ fn percentile(samples: &mut [f64], p: f64) -> f64 {
     }
     let rank = ((p / 100.0) * samples.len() as f64).ceil() as usize;
     samples[rank.clamp(1, samples.len()) - 1]
+}
+
+/// The middle value, for an odd `ROUNDS`.
+fn median(values: &mut [f64]) -> f64 {
+    values.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    values.get(values.len() / 2).copied().unwrap_or(0.0)
+}
+
+/// `ROUNDS` rounds of one measurement, reduced to the median p50, the median
+/// p99 and the median sample count.
+///
+/// Each round's percentile is taken first and the median is of those, rather
+/// than the percentile of every round's samples pooled: pooling would hide a
+/// bad round inside a bigger population instead of discarding it, which is the
+/// whole point of taking three.
+fn median_of_rounds(mut take: impl FnMut() -> Vec<f64>) -> (f64, f64, usize) {
+    let mut p50s = Vec::with_capacity(ROUNDS);
+    let mut p99s = Vec::with_capacity(ROUNDS);
+    let mut counts = Vec::with_capacity(ROUNDS);
+    for _ in 0..ROUNDS {
+        let mut samples = take();
+        counts.push(samples.len() as f64);
+        p50s.push(percentile(&mut samples, 50.0));
+        p99s.push(percentile(&mut samples, 99.0));
+    }
+    (
+        median(&mut p50s),
+        median(&mut p99s),
+        median(&mut counts) as usize,
+    )
 }
 
 /// A synthetic desktop of 400 windows, of which most are kept.
@@ -385,23 +426,18 @@ fn flux_bench() {
     // A corpus where nothing survives measures the reject path only.
     assert!(kept > DESKTOP_WINDOWS / 4, "only {kept} of 400 kept");
 
-    let mut enumeration = enumeration_samples(&desktop);
+    let (enum_p50, enum_p99, enum_samples) = median_of_rounds(|| enumeration_samples(&desktop));
+    let (stats_p50, stats_p99, stats_samples) = median_of_rounds(process_stats_samples);
     let mut switching = switch_samples();
-    let mut stats = process_stats_samples();
-
-    let enum_p99 = percentile(&mut enumeration, 99.0);
     let switch_p99 = percentile(&mut switching, 99.0);
-    let stats_p99 = percentile(&mut stats, 99.0);
 
-    println!("WS-20 enumeration, {DESKTOP_WINDOWS} windows, {kept} kept: p50 {:.4} ms, p99 {enum_p99:.4} ms, {} samples", percentile(&mut enumeration, 50.0), enumeration.len());
+    println!("WS-20 enumeration, {DESKTOP_WINDOWS} windows, {kept} kept: p50 {enum_p50:.4} ms, p99 {enum_p99:.4} ms, {enum_samples} samples, median of {ROUNDS} rounds");
     println!(
         "WS-59 switch_chain_modelled_ms: {switch_p99:.4} ms of modelled waiting, over {} runs of the chain",
         switching.len()
     );
     println!(
-        "PA-29 process_stats: p50 {:.4} ms, p99 {stats_p99:.4} ms, {} samples",
-        percentile(&mut stats, 50.0),
-        stats.len()
+        "PA-29 process_stats: p50 {stats_p50:.4} ms, p99 {stats_p99:.4} ms, {stats_samples} samples, median of {ROUNDS} rounds"
     );
 
     // `switch_chain_modelled_ms` is deliberately not among them. Every run of
@@ -412,8 +448,8 @@ fn flux_bench() {
     // by `the_switch_chain_bench_matches_its_two_constants` below, which is
     // where a change to `VERIFY_POLLS` or the step order actually shows up.
     merge_report(&[
-        ("window_enumeration_p99", enum_p99, enumeration.len()),
-        ("process_stats_p99", stats_p99, stats.len()),
+        ("window_enumeration_p99", enum_p99, enum_samples),
+        ("process_stats_p99", stats_p99, stats_samples),
     ]);
 
     assert!(
