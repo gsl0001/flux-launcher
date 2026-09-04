@@ -26,8 +26,10 @@ mod windows_list;
 // Section 01's platform work, appended rather than filed alphabetically: the
 // list above is being edited by several people at once, and a line added at the
 // end is a line nobody has to merge.
+mod datastore;
 mod diag;
 mod diagnostics;
+mod savedialog;
 mod netpolicy;
 mod perf;
 mod search_gen;
@@ -346,6 +348,7 @@ pub(crate) fn request_view_staged<R: tauri::Runtime>(
 fn set_hotkey(
     app: AppHandle,
     current: State<'_, HotkeyState>,
+    named: State<'_, NamedHotkeys>,
     hotkey: String,
 ) -> Result<(), String> {
     let mut held = lock_hotkeys(&current.0);
@@ -353,6 +356,19 @@ fn set_hotkey(
     let shortcut: Shortcut = hotkey
         .parse()
         .map_err(|e| format!("{hotkey} is not a valid shortcut: {e}"))?;
+
+    // ST-2, on the launcher row too. The named slots checked the launcher from
+    // the moment they existed; this direction did not, so binding the launcher
+    // to a combination Clipboard history already held took it silently — one
+    // registration refused by Windows, and two Settings rows claiming the same
+    // keys. Checked before anything is released, so a refused rebind leaves
+    // both shortcuts exactly as they were.
+    if let Some((owner, _)) = lock_named(&named.0)
+        .iter()
+        .find(|(_, combo)| **combo == shortcut)
+    {
+        return Err(conflict_message(owner));
+    }
 
     let shortcuts = app.global_shortcut();
     if *held == Some(shortcut) && shortcuts.is_registered(shortcut) {
@@ -416,6 +432,69 @@ pub const SLOT_CLIPBOARD: &str = "clipboard";
 /// `HotkeyState` owns it — but the name has to exist on both sides so that
 /// ST-2's "two Flux shortcuts may not be identical" can name the other setting.
 pub const SLOT_LAUNCHER: &str = "launcher";
+
+/// What each slot is called on the Settings page that holds it.
+///
+/// ST-2's refusal has to name *the setting*, not the slot id — "clipboard
+/// already uses this shortcut" reads as a fact about the operating system,
+/// while "Clipboard history already uses this shortcut" points at the row
+/// three lines up that the user can change.
+pub fn slot_label(slot: &str) -> &'static str {
+    match slot {
+        SLOT_CLIPBOARD => "Clipboard history",
+        SLOT_AUDIO_CYCLE => "Cycle audio output",
+        SLOT_LAUNCHER => "The launcher shortcut",
+        // Unreachable through the command, which rejects unknown slots before
+        // this is asked — but a refusal is the wrong place to panic.
+        _ => "Another Flux shortcut",
+    }
+}
+
+/// ST-2's wording, in one place so both capture paths refuse identically.
+pub fn conflict_message(owner: &str) -> String {
+    format!("{} already uses this shortcut.", slot_label(owner))
+}
+
+/// One row of KB-1's registry: the action, its default and the fallback KB-3
+/// offers when another process holds the default.
+pub struct HotkeyRow {
+    pub action: &'static str,
+    /// The shipped default, or `""` for a row KB-1 ships unbound.
+    pub default: &'static str,
+    /// The one-click alternative, or `""` where KB-1 offers none.
+    pub fallback: &'static str,
+}
+
+/// KB-1, as a table rather than as a claim.
+///
+/// "This table is the complete registry of every global shortcut Flux
+/// registers", and its acceptance is a test — so the table has to exist
+/// somewhere a test can read it. The rows a *later* horizon registers (the
+/// placement chords, WS-31) are here because KB-1 is the registry for all of
+/// them and the uniqueness rule has to hold across the finished set, not only
+/// across what happens to be wired up today.
+pub const KB1_ROWS: &[HotkeyRow] = &[
+    HotkeyRow { action: "Show/hide the overlay", default: "Ctrl+Space", fallback: "Alt+Space" },
+    HotkeyRow { action: "Clipboard history", default: "Ctrl+Alt+V", fallback: "Ctrl+Shift+V" },
+    HotkeyRow { action: "Quick Look on the selection", default: "Ctrl+Alt+Space", fallback: "Ctrl+Shift+Space" },
+    HotkeyRow { action: "Act on the selection", default: "Ctrl+Alt+A", fallback: "Ctrl+Shift+A" },
+    HotkeyRow { action: "Cycle default audio output", default: "Ctrl+Alt+O", fallback: "Ctrl+Shift+O" },
+    // SA-5 ships unbound: `sel ocr` is the default route.
+    HotkeyRow { action: "Capture text on screen (OCR)", default: "", fallback: "" },
+    HotkeyRow { action: "Place window: left half", default: "Ctrl+Alt+Left", fallback: "Ctrl+Shift+Alt+Left" },
+    HotkeyRow { action: "Place window: right half", default: "Ctrl+Alt+Right", fallback: "Ctrl+Shift+Alt+Right" },
+    HotkeyRow { action: "Place window: maximize", default: "Ctrl+Alt+Up", fallback: "Ctrl+Shift+Alt+Up" },
+    HotkeyRow { action: "Place window: restore", default: "Ctrl+Alt+Down", fallback: "Ctrl+Shift+Alt+Down" },
+    HotkeyRow { action: "Place window: top-left quarter", default: "Ctrl+Alt+1", fallback: "" },
+    HotkeyRow { action: "Place window: top-right quarter", default: "Ctrl+Alt+2", fallback: "" },
+    HotkeyRow { action: "Place window: bottom-left quarter", default: "Ctrl+Alt+3", fallback: "" },
+    HotkeyRow { action: "Place window: bottom-right quarter", default: "Ctrl+Alt+4", fallback: "" },
+    HotkeyRow { action: "Place window: centre", default: "Ctrl+Alt+5", fallback: "" },
+    HotkeyRow { action: "Place window: fill the work area", default: "Ctrl+Alt+6", fallback: "" },
+    HotkeyRow { action: "Move window to the previous monitor", default: "Ctrl+Alt+Shift+Left", fallback: "" },
+    HotkeyRow { action: "Move window to the next monitor", default: "Ctrl+Alt+Shift+Right", fallback: "" },
+    HotkeyRow { action: "Restore this topology's layout", default: "Ctrl+Alt+Shift+R", fallback: "" },
+];
 
 /// The named global shortcuts, beside the launcher's.
 ///
@@ -499,10 +578,13 @@ fn set_named_hotkey(
     // every other slot before anything is released, so a refused rebind leaves
     // both shortcuts exactly as they were.
     if *lock_hotkeys(&launcher.0) == Some(shortcut) {
-        return Err("The launcher shortcut already uses this combination.".into());
+        return Err(conflict_message(SLOT_LAUNCHER));
     }
-    if held.iter().any(|(name, combo)| *name != slot && *combo == shortcut) {
-        return Err("Another Flux shortcut already uses this combination.".into());
+    if let Some((owner, _)) = held
+        .iter()
+        .find(|(name, combo)| **name != slot && **combo == shortcut)
+    {
+        return Err(conflict_message(owner));
     }
 
     if held.get(&slot) == Some(&shortcut) && shortcuts.is_registered(shortcut) {
@@ -683,6 +765,7 @@ pub fn run() {
             clipboard::clipboard_set_capture,
             clipboard::clipboard_set_exclusions,
             clipboard::clipboard_set_retention,
+            clipboard::clipboard_set_classes,
             clipboard::clipboard_status,
             preview::preview_file,
             snippets::snippets_list,
@@ -708,6 +791,14 @@ pub fn run() {
             diagnostics::set_log_level,
             diagnostics::crash_notice,
             diagnostics::acknowledge_crash,
+            diagnostics::pick_bundle_path,
+            diagnostics::log_tail,
+            diagnostics::capture_diagnostics,
+            datastore::data_inventory,
+            datastore::open_data_folder,
+            datastore::wipe_all_data,
+            datastore::reset_config,
+            datastore::network_policy,
             search_gen::set_search_generation,
             search_gen::search_in_flight,
             set_current_view,
@@ -1082,6 +1173,133 @@ mod tests {
 
     fn chord(s: &str) -> Shortcut {
         s.parse().expect("test chord should parse")
+    }
+
+    /// A chord in a form two spellings of the same keys agree on, so
+    /// `Ctrl+Shift+Alt+Left` and `Ctrl+Alt+Shift+Left` compare equal.
+    fn canonical(combo: &str) -> String {
+        let mut parts: Vec<&str> = combo.split('+').collect();
+        let last = parts.pop().unwrap_or_default().to_string();
+        parts.sort_unstable();
+        format!("{}+{last}", parts.join("+"))
+    }
+
+    /// KB-1's acceptance, first half: the set Flux registers has no duplicate.
+    ///
+    /// Over the defaults, which is what "registers" means — a fallback is
+    /// offered, and only after the default was refused.
+    #[test]
+    fn no_two_kb1_rows_share_a_default_combination() {
+        let mut seen: std::collections::BTreeMap<String, &str> = std::collections::BTreeMap::new();
+        for row in KB1_ROWS {
+            if row.default.is_empty() {
+                continue;
+            }
+            let key = canonical(row.default);
+            if let Some(other) = seen.insert(key, row.action) {
+                panic!("KB-1: {} and {} both default to {}", other, row.action, row.default);
+            }
+        }
+    }
+
+    /// KB-1's acceptance, second half, and the paragraph under the table: "No
+    /// `Win+…` combination is ever registered, as a default or as a fallback".
+    #[test]
+    fn no_kb1_row_names_the_windows_key() {
+        for row in KB1_ROWS {
+            for combo in [row.default, row.fallback] {
+                assert!(
+                    !combo
+                        .split('+')
+                        .any(|k| k.eq_ignore_ascii_case("win") || k.eq_ignore_ascii_case("super")),
+                    "KB-1 forbids Win in any row; {} offers {combo}",
+                    row.action
+                );
+            }
+        }
+    }
+
+    /// The one overlap the table actually contains, named rather than found by
+    /// a reader later: the halves' fallback is the monitor-move default. It is
+    /// recorded here so that a *new* overlap fails this test instead of joining
+    /// it silently.
+    #[test]
+    fn the_only_fallback_that_shadows_a_default_is_the_recorded_one() {
+        const KNOWN: &[&str] = &["Ctrl+Shift+Alt+Left", "Ctrl+Shift+Alt+Right"];
+        let defaults: Vec<String> = KB1_ROWS
+            .iter()
+            .filter(|r| !r.default.is_empty())
+            .map(|r| canonical(r.default))
+            .collect();
+        for row in KB1_ROWS {
+            if row.fallback.is_empty() || !defaults.contains(&canonical(row.fallback)) {
+                continue;
+            }
+            assert!(
+                KNOWN.contains(&row.fallback),
+                "{} falls back to {}, which is another row's default",
+                row.action,
+                row.fallback
+            );
+        }
+    }
+
+    /// KB-1 and the shipped defaults are the same three combinations. A table
+    /// that documented one thing while the config wrote another would make the
+    /// two tests above assertions about a document rather than about Flux.
+    #[test]
+    fn the_config_defaults_are_the_kb1_rows() {
+        let cfg = config::FluxConfig::default();
+        let row = |action: &str| {
+            KB1_ROWS
+                .iter()
+                .find(|r| r.action == action)
+                .expect("the action is in KB-1")
+                .default
+        };
+        assert_eq!(cfg.hotkey, row("Show/hide the overlay"));
+        assert_eq!(cfg.clipboard_hotkey, row("Clipboard history"));
+        assert_eq!(cfg.audio_cycle_hotkey, row("Cycle default audio output"));
+    }
+
+    /// ST-2: the refusal names the *setting* that already holds the chord.
+    #[test]
+    fn a_slot_conflict_is_refused_by_name() {
+        assert_eq!(
+            conflict_message(SLOT_CLIPBOARD),
+            "Clipboard history already uses this shortcut."
+        );
+        assert_eq!(
+            conflict_message(SLOT_AUDIO_CYCLE),
+            "Cycle audio output already uses this shortcut."
+        );
+        assert_eq!(
+            conflict_message(SLOT_LAUNCHER),
+            "The launcher shortcut already uses this shortcut."
+        );
+    }
+
+    /// ST-2 on the launcher row, which is the direction that was missing: the
+    /// lookup `set_hotkey` performs finds the named slot holding the chord.
+    #[test]
+    fn the_launcher_row_sees_a_named_slot_holding_its_chord() {
+        let mut held: std::collections::BTreeMap<String, Shortcut> =
+            std::collections::BTreeMap::new();
+        held.insert(SLOT_CLIPBOARD.to_string(), chord("Ctrl+Alt+V"));
+        held.insert(SLOT_AUDIO_CYCLE.to_string(), chord("Ctrl+Alt+O"));
+
+        let wanted = chord("Ctrl+Alt+V");
+        let owner = held
+            .iter()
+            .find(|(_, combo)| **combo == wanted)
+            .map(|(name, _)| name.clone());
+        assert_eq!(
+            owner.as_deref().map(conflict_message),
+            Some("Clipboard history already uses this shortcut.".to_string())
+        );
+
+        let free = chord("Ctrl+Space");
+        assert!(held.iter().all(|(_, combo)| *combo != free));
     }
 
     /// The fallback is built rather than parsed, so nothing but this test keeps

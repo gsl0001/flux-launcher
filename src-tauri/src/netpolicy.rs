@@ -41,6 +41,16 @@ pub const ALLOWED_HOSTS: &[&str] = &[
     "localhost:1420",
 ];
 
+/// Where update checks look, named here so the product surface can state it.
+///
+/// ST-15 requires Settings → Privacy to carry "a single line stating the
+/// network policy with the updater's URL", and PR-8 makes the updater one of
+/// only two outbound calls a shipping build makes. Releases are published as
+/// GitHub release assets (PA-30), so this names the `github.com` entry above
+/// rather than adding a host — a second origin here would be a second thing to
+/// keep in step with the allow-list.
+pub const UPDATER_ORIGIN: &str = "https://github.com";
+
 /// HTTP and WebSocket clients that must not enter the dependency tree.
 ///
 /// PA-52 names these five. When the updater lands (§2.6) it brings its own
@@ -66,6 +76,20 @@ pub const KNOWN_CLIENT_OWNERS: &[&str] = &["reqwest", "hyper"];
 mod tests {
     use super::*;
     use std::path::{Path, PathBuf};
+
+    /// ST-15: the line Settings shows names an origin that is actually allowed.
+    /// A URL in the product surface that the allow-list does not carry would be
+    /// a promise the network gate never checked.
+    #[test]
+    fn the_updater_origin_is_on_the_allow_list() {
+        let host = UPDATER_ORIGIN
+            .strip_prefix("https://")
+            .expect("the updater origin is https");
+        assert!(
+            ALLOWED_HOSTS.contains(&host),
+            "{host} is shown in Settings but is not on the PA-52 allow-list"
+        );
+    }
 
     fn repo_root() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR"))

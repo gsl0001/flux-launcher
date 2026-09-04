@@ -214,7 +214,7 @@ pub enum Decision {
 
 /// One format per class, first available in the class's preference order.
 /// `CF_BITMAP` is not in any class and can never be selected.
-pub fn choose_formats(available: &[u32], ids: &FormatIds) -> FetchPlan {
+pub fn choose_formats(available: &[u32], ids: &FormatIds, cfg: &CaptureConfig) -> FetchPlan {
     let has = |f: u32| available.contains(&f);
     FetchPlan {
         text: has(CF_UNICODETEXT).then_some(CF_UNICODETEXT),
@@ -225,8 +225,12 @@ pub fn choose_formats(available: &[u32], ids: &FormatIds) -> FetchPlan {
         } else {
             None
         },
-        files: has(CF_HDROP).then_some(CF_HDROP),
-        image: if has(CF_DIBV5) {
+        // The switches are applied here rather than after the fetch, so a class
+        // the user turned off is never read into process memory at all.
+        files: (cfg.store_files && has(CF_HDROP)).then_some(CF_HDROP),
+        image: if !cfg.store_images {
+            None
+        } else if has(CF_DIBV5) {
             Some(CF_DIBV5)
         } else if has(CF_DIB) {
             Some(CF_DIB)
@@ -268,9 +272,27 @@ pub fn source_excluded(exe_path: &str, exclude: &[String]) -> bool {
 }
 
 /// What the user's configuration contributes to a capture.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct CaptureConfig {
     pub exclude: Vec<String>,
+    /// 05, §4.4's "Store images" switch. Off means the plan never names a
+    /// bitmap format, so PR-6's rule holds for it too: a class Flux will not
+    /// keep is a class Flux does not fetch.
+    pub store_images: bool,
+    /// The same switch for file lists (`CF_HDROP`).
+    pub store_files: bool,
+}
+
+impl Default for CaptureConfig {
+    /// Both classes on, matching `FluxConfig`'s defaults — a hand-built config
+    /// in a test must not quietly capture less than the shipped one.
+    fn default() -> Self {
+        Self {
+            exclude: Vec::new(),
+            store_images: true,
+            store_files: true,
+        }
+    }
 }
 
 /// Reads one marker DWORD and folds every ambiguity into "excluded".
@@ -288,6 +310,7 @@ pub fn decide(
     f: &mut dyn ClipboardFacade,
     ids: &FormatIds,
     formats: &[u32],
+    cfg: &CaptureConfig,
 ) -> Decision {
     // 3 and 4 are presence-only: the format being on the clipboard at all is
     // the exclusion, and reading it would be both pointless and a fetch.
@@ -306,7 +329,7 @@ pub fn decide(
         return Decision::Drop(DropReason::CanUploadDenied);
     }
 
-    let plan = choose_formats(formats, ids);
+    let plan = choose_formats(formats, ids, cfg);
     if plan.is_empty() {
         return Decision::Drop(DropReason::NoStorableFormat);
     }
@@ -417,7 +440,7 @@ pub fn capture_with(
     let opened_at = clock.now_ms();
     let formats = f.formats();
 
-    let decision = decide(f, ids, &formats);
+    let decision = decide(f, ids, &formats, cfg);
     let plan = match decision {
         Decision::Drop(reason) => {
             f.close();
@@ -1400,6 +1423,14 @@ static APP: OnceLock<AppHandle> = OnceLock::new();
 static STORE: OnceLock<Mutex<Store>> = OnceLock::new();
 static FLUSHER: OnceLock<Arc<store::Flusher>> = OnceLock::new();
 static EXCLUDE: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// 05, §4.4's two class switches, read on the listener thread.
+///
+/// Atomics beside `EXCLUDE` rather than a second config read per copy: the
+/// listener runs inside `WM_CLIPBOARDUPDATE`, which holds the desktop's
+/// clipboard lock, and PR-6's bound on that hold is not the place to open a
+/// file. Seeded at start-up and rewritten by the Settings command.
+static STORE_IMAGES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+static STORE_FILES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 static IDS: Mutex<Option<FormatIds>> = Mutex::new(None);
 /// CL-6, as a range rather than a single number.
 ///
@@ -1466,6 +1497,8 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
     let _ = STORE.set(Mutex::new(opened));
 
     *EXCLUDE.lock().unwrap_or_else(|e| e.into_inner()) = cfg.clipboard_exclude.clone();
+    STORE_IMAGES.store(cfg.clipboard_store_images, Ordering::SeqCst);
+    STORE_FILES.store(cfg.clipboard_store_files, Ordering::SeqCst);
 
     let flusher = Arc::new(store::Flusher::new());
     let _ = FLUSHER.set(flusher.clone());
@@ -1570,6 +1603,8 @@ fn on_clipboard_update(hwnd: isize) {
     };
     let cfg = CaptureConfig {
         exclude: EXCLUDE.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+        store_images: STORE_IMAGES.load(Ordering::SeqCst),
+        store_files: STORE_FILES.load(Ordering::SeqCst),
     };
     let expected = SelfWrite {
         after: SELF_SEQ_FROM.load(Ordering::SeqCst),
@@ -1796,12 +1831,20 @@ pub fn clipboard_set_retention(
     budget_bytes: Option<u64>,
     max_age_days: Option<u32>,
     clear_max_age: Option<bool>,
+    max_items: Option<usize>,
 ) -> Result<(), String> {
     let clear = clear_max_age.unwrap_or(false);
     let mut resolved = None;
     update_config(&app, |cfg| {
         if let Some(b) = budget_bytes {
             cfg.clipboard_budget_bytes = b;
+        }
+        // ST-4 §4.4: clamped rather than refused, and clamped to the same pair
+        // `sanitize` uses so a value typed here and a value hand-edited into
+        // the file end up at the same place.
+        if let Some(n) = max_items {
+            cfg.clipboard_max_items =
+                n.clamp(crate::config::CLIPBOARD_MIN_ITEMS, store::MAX_ITEMS);
         }
         cfg.clipboard_max_age_days =
             resolve_max_age(cfg.clipboard_max_age_days, max_age_days, clear);
@@ -1814,6 +1857,39 @@ pub fn clipboard_set_retention(
         s.set_max_age_days(resolved);
         s.flush()
     })?
+}
+
+/// 05, §4.4's "Store images" and "Store file lists" switches.
+///
+/// Its own command rather than a plain config write, for the reason every
+/// control on that page has one: the listener holds its own copy so it does not
+/// read the config inside the clipboard lock, and a config write alone would
+/// leave that copy saying the opposite until the next start-up.
+#[tauri::command(async)]
+pub fn clipboard_set_classes(
+    app: AppHandle,
+    store_images: Option<bool>,
+    store_files: Option<bool>,
+) -> Result<(), String> {
+    update_config(&app, |cfg| {
+        if let Some(v) = store_images {
+            cfg.clipboard_store_images = v;
+        }
+        if let Some(v) = store_files {
+            cfg.clipboard_store_files = v;
+        }
+        STORE_IMAGES.store(cfg.clipboard_store_images, Ordering::SeqCst);
+        STORE_FILES.store(cfg.clipboard_store_files, Ordering::SeqCst);
+    })
+}
+
+/// PR-3's half of the wipe: the store closes itself before the folder goes.
+///
+/// A named function rather than `clipboard_set_capture(false, true)` because a
+/// wipe must not also turn capture off — PR-3 leaves Flux running on defaults,
+/// and the default that matters here is whatever the user chose.
+pub fn clipboard_destroy() -> Result<(), String> {
+    with_store(|s| s.destroy())
 }
 
 /// CL-18 steps 1 and 2, and CL-19's plain-text variant: put an item back on the
@@ -2390,6 +2466,7 @@ mod tests {
         fake.owner = Some("C:\\Program Files\\Bitwarden\\Bitwarden.exe".into());
         let cfg = CaptureConfig {
             exclude: vec!["bitwarden.exe".into()],
+            ..CaptureConfig::default()
         };
         let ran = run(fake, clock, cfg, None);
         assert_eq!(
@@ -2398,6 +2475,25 @@ mod tests {
         );
         assert!(ran.payload_calls.is_empty());
         assert_eq!(ran.format_calls, 0, "step 2 drops before enumeration");
+    }
+
+    /// 05, §4.4: a class the user switched off is never even fetched.
+    #[test]
+    fn the_class_switches_keep_a_format_out_of_the_plan() {
+        let both_off = CaptureConfig {
+            store_images: false,
+            store_files: false,
+            ..CaptureConfig::default()
+        };
+        let available = [CF_UNICODETEXT, CF_DIBV5, CF_HDROP];
+        let on = choose_formats(&available, &ids(), &CaptureConfig::default());
+        assert_eq!(on.image, Some(CF_DIBV5));
+        assert_eq!(on.files, Some(CF_HDROP));
+
+        let off = choose_formats(&available, &ids(), &both_off);
+        assert_eq!(off.image, None, "images off means no bitmap is fetched");
+        assert_eq!(off.files, None, "file lists off means no CF_HDROP is fetched");
+        assert_eq!(off.text, Some(CF_UNICODETEXT), "text is not governed by either");
     }
 
     #[test]
@@ -2417,6 +2513,7 @@ mod tests {
         fake.owner = None;
         let cfg = CaptureConfig {
             exclude: vec!["bitwarden.exe".into()],
+            ..CaptureConfig::default()
         };
         let ran = run(fake, clock, cfg, None);
         assert!(
@@ -2429,13 +2526,13 @@ mod tests {
 
     #[test]
     fn dibv5_wins_over_dib_and_cf_bitmap_is_never_chosen() {
-        let plan = choose_formats(&[CF_BITMAP, CF_DIB, CF_DIBV5], &ids());
+        let plan = choose_formats(&[CF_BITMAP, CF_DIB, CF_DIBV5], &ids(), &CaptureConfig::default());
         assert_eq!(plan.image, Some(CF_DIBV5));
 
-        let plan = choose_formats(&[CF_BITMAP, CF_DIB], &ids());
+        let plan = choose_formats(&[CF_BITMAP, CF_DIB], &ids(), &CaptureConfig::default());
         assert_eq!(plan.image, Some(CF_DIB));
 
-        let plan = choose_formats(&[CF_BITMAP], &ids());
+        let plan = choose_formats(&[CF_BITMAP], &ids(), &CaptureConfig::default());
         assert_eq!(plan.image, None, "CF_BITMAP is not a storable class");
         assert!(plan.is_empty());
     }
@@ -2443,11 +2540,11 @@ mod tests {
     #[test]
     fn html_wins_over_rtf() {
         assert_eq!(
-            choose_formats(&[ID_RTF, ID_HTML], &ids()).rich,
+            choose_formats(&[ID_RTF, ID_HTML], &ids(), &CaptureConfig::default()).rich,
             Some((RichKind::Html, ID_HTML))
         );
         assert_eq!(
-            choose_formats(&[ID_RTF], &ids()).rich,
+            choose_formats(&[ID_RTF], &ids(), &CaptureConfig::default()).rich,
             Some((RichKind::Rtf, ID_RTF))
         );
     }

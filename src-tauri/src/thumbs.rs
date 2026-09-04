@@ -25,7 +25,7 @@
 use base64::Engine;
 use image::codecs::jpeg::JpegEncoder;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicIsize, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicIsize, AtomicU32, AtomicU8, Ordering};
 use std::time::{Duration, Instant};
 
 use windows::core::Interface;
@@ -98,6 +98,23 @@ const CACHE_REWRITE_AFTER: Duration = Duration::from_secs(10);
 /// every_way_out_of_a_capture` on this desk, and `wgc_closes_every_session`
 /// against real windows.
 static OPEN_SESSIONS: AtomicIsize = AtomicIsize::new(0);
+
+/// Windows that produced no picture at all this session (ST-17's Capture row).
+///
+/// Process-wide and never reset: "this session" is the run, which is what the
+/// read-out says and what a user comparing it against a bug report means.
+static CAPTURE_FAILURES: AtomicU32 = AtomicU32::new(0);
+
+/// ST-17: how many windows the ladder gave up on.
+pub fn capture_failures() -> u32 {
+    CAPTURE_FAILURES.load(Ordering::Relaxed)
+}
+
+/// ST-17: whether this machine has Windows.Graphics.Capture, asked the same way
+/// the ladder asks it — one probe, cached, no second answer to keep in step.
+pub fn wgc_available() -> bool {
+    wgc_supported()
+}
 
 /// Holds a capture session open for exactly the scope it was made in, and
 /// closes it on every way out of that scope — a return, a `?`, or a panic.
@@ -227,6 +244,11 @@ fn run_ladder(
         return Some(cached);
     }
 
+    // ST-17's Capture row counts these. Incremented where the ladder gives up
+    // rather than per refused tier: a window that fell through to a cached
+    // still is not a capture failure, and counting tiers would report one for
+    // every machine without WGC.
+    CAPTURE_FAILURES.fetch_add(1, Ordering::Relaxed);
     tracing::warn!("flux: no thumbnail for {hwnd:#x}: every tier came up empty");
     None
 }
