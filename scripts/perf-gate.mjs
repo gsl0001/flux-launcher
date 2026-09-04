@@ -34,6 +34,8 @@
 // inside the `perf` job, where `perf:promote` has already overwritten it, so
 // the job saves the previous file first and names it with `--baseline <path>`.
 import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { PERF_FIELDS, breaches, regressions } from "../src/lib/perf/report.ts";
 import { LOCAL_REPORT, TRACKED_REPORT } from "../src/lib/perf/benchOutput.ts";
@@ -68,19 +70,50 @@ const report = JSON.parse(readFileSync(path, "utf8"));
 const found = breaches(report);
 for (const line of found) console.log(`::error::${line}`);
 
-const baselineArg = process.argv.slice(2).indexOf("--baseline");
-const baselineName = baselineArg >= 0 ? process.argv.slice(2)[baselineArg + 1] : TRACKED_REPORT;
-const baselinePath = new URL(`../${baselineName}`, import.meta.url);
-// No baseline is not a failure. A fresh checkout, or a gate run before the
-// first report was ever promoted, has nothing to compare against, and refusing
-// to run would make the first promote impossible.
+const args = process.argv.slice(2);
+const baselineArg = args.indexOf("--baseline");
+const given = baselineArg >= 0 ? args[baselineArg + 1] : undefined;
+// `--baseline` with nothing after it, or with the next flag after it, names no
+// file rather than asking for the default: the `perf` job writes the path from
+// a shell variable, and an empty one arrives looking exactly like this.
+if (baselineArg >= 0 && (given === undefined || given.startsWith("--"))) {
+  console.error("::error::perf-gate: --baseline was given without a path.");
+  process.exit(1);
+}
+// A path from the command line is the caller's, resolved against the directory
+// the caller ran in; the default is this repo's tracked report, wherever the
+// script was run from.
+const baselineName = given ?? TRACKED_REPORT;
+const baselinePath = given
+  ? resolve(given)
+  : fileURLToPath(new URL(`../${TRACKED_REPORT}`, import.meta.url));
+
+// No baseline is not a failure *when nobody asked for one*. A fresh checkout,
+// or a gate run before the first report was ever promoted, has nothing to
+// compare against, and refusing to run would make the first promote impossible.
+// A named one that is not there is the opposite case: SI-95's regression half
+// is then not running and it was asked for, so a typo must not read as a pass.
 let rose = [];
-if (baselineName === name) {
+let baselineText = null;
+if (baselinePath === fileURLToPath(path)) {
   console.log(`no regression baseline: ${name} is both the candidate and the baseline`);
-} else if (!existsSync(baselinePath)) {
-  console.log(`no regression baseline: ${baselineName} is not there, so nothing has a previous value`);
 } else {
-  rose = regressions(report, JSON.parse(readFileSync(baselinePath, "utf8")));
+  try {
+    baselineText = readFileSync(baselinePath, "utf8");
+  } catch (e) {
+    if (given !== undefined) {
+      console.error(
+        `::error::perf-gate: the baseline ${baselinePath} could not be read (${e.code ?? e.message}); the SI-95 regression check did not run.`,
+      );
+      process.exit(1);
+    }
+    console.log(
+      `no regression baseline: ${baselineName} is not there, so nothing has a previous value`,
+    );
+  }
+}
+if (baselineText !== null) {
+  rose = regressions(report, JSON.parse(baselineText));
   for (const line of rose) console.log(`::error::SI-95 regression against ${baselineName}: ${line}`);
 }
 
