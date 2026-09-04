@@ -106,8 +106,8 @@ beforeEach(() => {
   notified.mockClear();
   for (const key of Object.keys(answers)) delete answers[key];
   for (const key of Object.keys(rejections)) delete rejections[key];
-  answers.get_hotkey_status = true;
-  answers.named_hotkey_status = ["clipboard", "audio_cycle"];
+  answers.get_hotkey_status = { state: 'registered' };
+  answers.named_hotkey_status = { clipboard: { state: 'registered' }, audio_cycle: { state: 'registered' } };
   answers.get_settings_index = [{ id: "a" }, { id: "b" }];
   answers.clipboard_status = {
     enabled: false,
@@ -235,7 +235,15 @@ describe("General", () => {
 
   /** KB-3: an unbound shortcut says so and offers the KB-1 fallback. */
   it("offers the fallback when a shortcut is not registered", async () => {
-    answers.named_hotkey_status = ["clipboard"]; // audio cycle lost the race
+    // Audio cycle lost the race to another app (PA-35's `taken`).
+    answers.named_hotkey_status = {
+      clipboard: { state: 'registered' },
+      audio_cycle: {
+        state: 'taken',
+        reason:
+          'Another app already owns this shortcut. Flux cannot take it while that app is running.',
+      },
+    };
     render(<General config={config()} update={vi.fn(async () => true)} apps={[]} />);
 
     expect(

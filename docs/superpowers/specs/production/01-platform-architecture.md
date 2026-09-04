@@ -1036,6 +1036,57 @@ unreachable.
 deliberately held by a harness process, and must still open the overlay from the
 tray menu.
 
+*Implementation note (2026-09-04, T14) - PA-35 to PA-39 landed.* Five things
+this section did not settle, settled by building it.
+
+**A fourth state, `Unbound`.** PA-35 names three failures and ST-3 asks for
+three states, but the states are not the same three: a shortcut the user
+cleared is not a shortcut Flux could not take, and reporting the first as the
+second accuses another app of stealing a field the user emptied themselves. So
+`Registration` in `src-tauri/src/hotkeys.rs` carries `Registered`, `Unbound`,
+`Invalid`, `Taken` and `Reserved`, and Settings shows the cleared row as
+switched off rather than as broken. The launcher has no `Unbound`: clearing it
+would leave the tray as the only way in, so an empty chord is refused there the
+way a malformed one is.
+
+**Where the reserved list lives, twice.** `RESERVED_CHORDS` in
+`src-tauri/src/hotkeys.rs` holds the shell's combinations that carry no `Win`
+(`Ctrl+Alt+Delete`, `Ctrl+Shift+Escape`); every `Win` chord is refused by rule
+rather than by list, because WS-31 forbids the whole family as a default and as
+a fallback. The list is mirrored in `src/lib/commands.ts` as `isReservedChord`,
+and the duplication is the requirement: PA-37 wants the warning **before** the
+user commits, and a round trip to Rust to be told the chord is refused *is* the
+commit. Rust refuses it as well, so a frontend that drifts costs a worse message
+rather than a bad registration.
+
+**`Taken` cannot name the app, and does not try.** The plugin flattens every
+registration failure to a string, so there is no `ERROR_HOTKEY_ALREADY_REGISTERED`
+to match on from Rust - and 5.1's first bullet says there is no API to ask who
+owns a combination even if there were. A chord that has parsed and passed the
+reserved list can only be refused because somebody else has it, so `refusal`
+answers `Taken` and the raw message goes to the log. The message names no app.
+
+**PA-36's retry runs while `HotkeyState` holds `None`, and only then.** A rebind
+that fails puts the previous combination back (the existing restore path), and a
+launcher that still answers a keypress has nothing to retry - so the worker is
+armed from the two states that leave the launcher holding nothing: a refused
+registration at startup, and a failed rebind whose restore also failed. One
+worker at a time, forty attempts thirty seconds apart, stopped from
+`RunEvent::Exit` and sleeping in 250 ms slices so a quit does not wait out an
+interval. The attempt itself hops to the main thread; the schedule is a pure
+`Retry` state machine, which is what the cadence tests drive.
+
+**How the live acceptance is run.** `scripts/hold-hotkey.ps1` registers a chord
+through `RegisterHotKey` and holds it until a key is pressed, and
+`scripts/verify-tray.ps1 -HoldHotkey` drives the whole sequence: hold the chord,
+start Flux, assert the tray still offers Open and Settings (PA-39), release, and
+assert the chord is reclaimed inside 35 seconds (PA-36). The two assertions read
+the JSONL log under `%LocalAppData%\Flux\logs` rather than calling
+`get_hotkey_status`, which is a Tauri command with no channel a script can
+reach; the lines they match are written by the same path the command reports
+from. The Rust half of that acceptance is an `#[ignore]` test in `hotkeys.rs`
+that pins the budget the live run is graded against.
+
 ---
 
 ## 6. Configuration & data
