@@ -26,7 +26,10 @@ allow = [
 ]
 
 [bans]
-multiple-versions = "warn"
+# Denied rather than warned: the tree has exactly one deliberate duplicate and
+# it is exempted below, so a second one is news and should stop the build
+# rather than scroll past in a log nobody reads.
+multiple-versions = "deny"
 
 # The one duplicate that is a decision rather than an accident.
 #

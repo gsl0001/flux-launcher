@@ -242,6 +242,7 @@ function CommandSheet({
   pins,
   onOpenSettings,
   searchInput,
+  keepCommsDevice,
 }: {
   apps: AppEntry[];
   commands: CustomCommand[];
@@ -256,6 +257,8 @@ function CommandSheet({
   pins: string[];
   onOpenSettings: () => void;
   searchInput: RefObject<HTMLInputElement | null>;
+  /** AU-3, on its way to the action source. */
+  keepCommsDevice: boolean;
 }) {
   const { section } = useMotion();
 
@@ -283,6 +286,7 @@ function CommandSheet({
           onPin={onPin}
           onOpenSettings={onOpenSettings}
           inputRef={searchInput}
+          keepCommsDevice={keepCommsDevice}
         />
       </motion.div>
 
@@ -494,6 +498,7 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
           pins={config.pins}
           onOpenSettings={onOpenSettings}
           searchInput={searchInput}
+          keepCommsDevice={config.audio_keep_comms_device}
         />
       </div>
     );
@@ -586,6 +591,7 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
                 onPin={pin}
                 onOpenSettings={onOpenSettings}
                 inputRef={searchInput}
+                keepCommsDevice={config.audio_keep_comms_device}
               />
             </motion.div>
 
