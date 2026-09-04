@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-05T02:00:00Z · branch: feat/production-h1 · last commit: 78d646a_
+_Updated: 2026-09-05T02:00:00Z · branch: feat/production-h1 · last commit: 3d4d186_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -103,7 +103,10 @@ every CI job green locally except the perf promote step, which fails on
 runner noise because the committed baseline is stamped runner=local. T19
 (a0dd065) damps SI-95 (like-for-like runner comparison, median-of-three
 benches, 3× aggregate factor, 0.25 ms floor), WS-59 median-of-five, CHANGELOG
-for the T18 controls, --no-taskbar correction, favourites reorder.
+for the T18 controls, --no-taskbar correction, favourites reorder — MERGED
+(3d4d186; 1114 vitest / 574 cargo / 13 rows; switch median 30 ms of five);
+reviewer confirmation running (ad7e1e3). Memory notes written:
+agent-worktrees-branch-from-master, perf-baselines-are-per-runner.
 T16 spec review → 4 code items + 8 amendments (A–H) MERGED (ebad40e via
 c5925df + 07a8ff0) → SPEC-COMPLIANT; quality review → 12 items (Critical:
 `openTerminalAt` builds a cmd line so a folder named `x&calc` runs calc;
@@ -131,7 +134,7 @@ order-dependent; hand to the second whole-implementation review.
 Reviewers are now told NOT to edit spec files; amendments come to me.
 
 ## Next steps
-1. Merge T19 → reviewer confirmation → final commit deleting HANDOVER.md.
+1. Reviewer confirmation → final commit deleting HANDOVER.md.
 
 ## Verify
 `npm ci && npm run build && npx tsc --noEmit && npx vitest run --no-file-parallelism`
