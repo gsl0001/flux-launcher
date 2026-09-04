@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-04T22:40Z · branch: feat/production-h1 · last commit: be24454_
+_Updated: 2026-09-05T00:10Z · branch: feat/production-h1 · last commit: c8b74d9_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -37,9 +37,12 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
 - T6 clipboard mode (a977678) additionally owns FR-2's CLIPBOARD_FOCUS_HANDOVER_MS
   call-site migration and FR-4's post-hide notice channel (tooltip + aged queued
   strip + single notice listener); T7 adopts it after merge.
-- T8 Quick Look MERGED (593 vitest / 357 cargo on its base); spec review running
-  (a6dc910) with rulings pending on PA-55 asset scope `$HOME/**`, PA-53 frame-src
-  for the PDF iframe, QL-6/QL-7 bundle budgets, KB-7 vs QL-14 keys.
+- T8 Quick Look MERGED; spec review → 11 items, led by PA-55 (`$HOME/**` asset
+  scope rejected → runtime per-file `allow_file` grants, 64 LRU, revoke on hide)
+  and PA-53 amended (frame-src + media-src for asset origin). Fresh implementer
+  ac9889a fixing in a new worktree (the original T8 worktree was removed).
+- T3 spec fixes MERGED (c8b74d9): per-event window map measured at 0.07% of a
+  core vs 10.5% for dirty-bit re-enumeration; re-review running (a85b8a1).
 - T11 Settings/onboarding/Diagnostics: implementer started in a worktree pinned to
   the current tip (all backends merged; T6's hotkey helper adopted at merge).
 
