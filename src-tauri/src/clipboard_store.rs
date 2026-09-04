@@ -150,12 +150,28 @@ pub struct ClipItem {
     pub rich: Option<RichPayload>,
     pub files: Option<Vec<String>>,
     pub image: Option<ImagePayload>,
-    /// The CL-4 deadline or a CL-11 cap fired: the row badges "truncated" and
-    /// paste is refused.
-    pub truncated: bool,
+    /// A CL-11 size cap fired and part of the payload was thrown away. The row
+    /// badges "truncated" and paste is **refused** — what Flux holds is not
+    /// what was copied, and pasting it would be a quiet corruption.
+    ///
+    /// `alias = "truncated"` reads rows written before the two flags were
+    /// separated: an old row could have meant either, and the cap is the
+    /// conservative reading of the pair.
+    #[serde(default, alias = "truncated")]
+    pub truncated_by_cap: bool,
+    /// The CL-4 clipboard deadline fired and a later class was skipped. The
+    /// row badges "partial" and paste is **allowed**: every class that is here
+    /// is complete and is exactly what was copied (§2.5).
+    #[serde(default)]
+    pub truncated_by_deadline: bool,
 }
 
 impl ClipItem {
+    /// Whether the row wears a badge at all, for either reason.
+    pub fn truncated(&self) -> bool {
+        self.truncated_by_cap || self.truncated_by_deadline
+    }
+
     /// What this item costs the budget. Blob files and inline bytes both count;
     /// the index row's own overhead does not, because it is noise next to a
     /// payload and guessing at it would only make the number less honest.
@@ -209,8 +225,9 @@ pub struct Captured {
     pub image_source_bytes: u64,
     pub source_exe: Option<String>,
     pub source_title: Option<String>,
-    /// The CL-4 deadline fired while fetching.
-    pub truncated: bool,
+    /// The CL-4 deadline fired while fetching and a later class was skipped.
+    /// The classes that did arrive are whole.
+    pub truncated_by_deadline: bool,
 }
 
 impl Captured {
@@ -608,17 +625,22 @@ impl Store {
         }
 
         let id = new_ulid(now);
-        let mut truncated = cap.truncated;
+        let mut capped_off = false;
+        // Blob file names carry an ordinal, not a class: the ordinals are
+        // handed out in the order blobs are actually written, so a listing of
+        // the directory says how many payloads an item spilled and nothing
+        // whatever about what they were (CL-10).
+        let mut ordinal = 0u32;
 
         let (text, text_blob, text_bytes) = match &cap.text {
             None => (None, None, 0),
             Some(t) => {
                 let (capped, cut) = truncate_utf8(t, MAX_TEXT_BYTES);
-                truncated |= cut;
+                capped_off |= cut;
                 let bytes = capped.len() as u64;
                 if capped.len() > BLOB_SPILL_BYTES {
                     let (preview, _) = truncate_utf8(&capped, BLOB_SPILL_BYTES);
-                    let blob = self.write_blob(&id, "text", capped.as_bytes())?;
+                    let blob = self.write_blob(&id, &mut ordinal, capped.as_bytes())?;
                     (Some(preview), Some(blob), bytes)
                 } else {
                     (Some(capped), None, bytes)
@@ -630,13 +652,13 @@ impl Store {
             None => None,
             Some((kind, bytes)) => {
                 let bytes = if bytes.len() > MAX_TEXT_BYTES {
-                    truncated = true;
+                    capped_off = true;
                     bytes[..MAX_TEXT_BYTES].to_vec()
                 } else {
                     bytes
                 };
                 let len = bytes.len() as u64;
-                let blob = self.write_blob(&id, "rich", &bytes)?;
+                let blob = self.write_blob(&id, &mut ordinal, &bytes)?;
                 Some(RichPayload {
                     kind,
                     blob,
@@ -647,7 +669,7 @@ impl Store {
 
         let files = cap.files.map(|mut f| {
             if f.len() > MAX_FILES {
-                truncated = true;
+                capped_off = true;
                 f.truncate(MAX_FILES);
             }
             f
@@ -666,11 +688,11 @@ impl Store {
                     let over = cap.image_source_bytes > MAX_IMAGE_BYTES as u64
                         || png.len() > MAX_IMAGE_BYTES;
                     let (blob, bytes) = if over {
-                        truncated = true;
+                        capped_off = true;
                         (None, 0)
                     } else {
                         let len = png.len() as u64;
-                        (Some(self.write_blob(&id, "image", &png)?), len)
+                        (Some(self.write_blob(&id, &mut ordinal, &png)?), len)
                     };
                     Some(ImagePayload {
                         blob,
@@ -700,7 +722,8 @@ impl Store {
             rich,
             files,
             image,
-            truncated,
+            truncated_by_cap: capped_off,
+            truncated_by_deadline: cap.truncated_by_deadline,
         };
 
         self.index.items.push(item);
@@ -782,11 +805,16 @@ impl Store {
             .all(|name| self.dir.join(BLOB_DIR).join(name).exists())
     }
 
-    fn write_blob(&self, id: &str, class: &str, bytes: &[u8]) -> Result<BlobRef, String> {
+    /// Writes one payload, inline when it is small and as its own sealed file
+    /// when it is not. `ordinal` counts the files this item has spilled so
+    /// far and is bumped only when a file is actually written — which is what
+    /// keeps the name free of any hint about the class (CL-10).
+    fn write_blob(&self, id: &str, ordinal: &mut u32, bytes: &[u8]) -> Result<BlobRef, String> {
         if bytes.len() <= BLOB_SPILL_BYTES {
             return Ok(BlobRef::Inline(seal(bytes)?));
         }
-        let name = format!("{id}-{class}.bin");
+        let name = format!("{id}-{ordinal}.bin");
+        *ordinal += 1;
         let sealed = seal(bytes)?;
         let dir = self.dir.join(BLOB_DIR);
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -961,7 +989,14 @@ pub struct ClipRow {
     pub width: Option<u32>,
     pub height: Option<u32>,
     pub bytes: u64,
+    /// Either badge fired, for callers that only draw one.
     pub truncated: bool,
+    /// A size cap threw part of the payload away: badge "truncated", refuse
+    /// paste (CL-11).
+    pub truncated_by_cap: bool,
+    /// The capture deadline skipped a class: badge "partial", paste is still
+    /// allowed, because what is here is whole (CL-4, §2.5).
+    pub truncated_by_deadline: bool,
     /// A blob went missing or will not unseal: the row reads "content
     /// unavailable" and paste is refused (CL-14).
     pub unavailable: bool,
@@ -1021,7 +1056,9 @@ pub fn row(store: &Store, item: &ClipItem) -> ClipRow {
         width: item.image.as_ref().map(|i| i.width),
         height: item.image.as_ref().map(|i| i.height),
         bytes: item.bytes(),
-        truncated: item.truncated,
+        truncated: item.truncated(),
+        truncated_by_cap: item.truncated_by_cap,
+        truncated_by_deadline: item.truncated_by_deadline,
         unavailable: !store.is_available(item),
     }
 }
@@ -1081,6 +1118,8 @@ pub struct ClipContent {
     /// CL-11's cap and only the thumbnail was kept.
     pub image: Option<String>,
     pub truncated: bool,
+    pub truncated_by_cap: bool,
+    pub truncated_by_deadline: bool,
     pub unavailable: bool,
 }
 
@@ -1089,7 +1128,9 @@ pub fn content(store: &Store, id: &str) -> Result<ClipContent, String> {
     let mut out = ClipContent {
         id: item.id.clone(),
         files: item.files.clone(),
-        truncated: item.truncated,
+        truncated: item.truncated(),
+        truncated_by_cap: item.truncated_by_cap,
+        truncated_by_deadline: item.truncated_by_deadline,
         ..Default::default()
     };
 
@@ -1265,9 +1306,127 @@ mod tests {
         let id = s.insert(text(&"x".repeat(9 * 1024 * 1024)), 1).unwrap();
         let item = s.get(&id).unwrap();
         assert_eq!(item.text_bytes, MAX_TEXT_BYTES as u64);
-        assert!(item.truncated);
+        assert!(item.truncated_by_cap, "a size cap fired");
+        assert!(!item.truncated_by_deadline, "the clock had nothing to do with it");
         let full = content(&s, &id).unwrap().text.unwrap();
         assert_eq!(full.len(), MAX_TEXT_BYTES);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// §2.5: a deadline-partial row is badged and still usable, where a
+    /// size-capped one is badged and refused. The two must not share a flag —
+    /// they did, and every partial row was unpasteable because of it.
+    #[test]
+    fn the_deadline_badge_and_the_cap_badge_are_different_things() {
+        let (dir, mut s) = store("badges");
+
+        let partial = s
+            .insert(
+                Captured {
+                    text: Some("all of this arrived".into()),
+                    truncated_by_deadline: true,
+                    ..Default::default()
+                },
+                1,
+            )
+            .unwrap();
+        let capped = s
+            .insert(text(&"x".repeat(MAX_TEXT_BYTES + 1_000)), 2)
+            .unwrap();
+
+        let partial_item = s.get(&partial).unwrap();
+        assert!(partial_item.truncated_by_deadline);
+        assert!(!partial_item.truncated_by_cap, "nothing was thrown away");
+        assert!(partial_item.truncated(), "it still wears a badge");
+
+        let capped_item = s.get(&capped).unwrap();
+        assert!(capped_item.truncated_by_cap);
+        assert!(!capped_item.truncated_by_deadline);
+
+        // The shape the paste path reads, which is what decides the refusal.
+        assert!(
+            !content(&s, &partial).unwrap().truncated_by_cap,
+            "a partial item pastes"
+        );
+        assert!(
+            content(&s, &capped).unwrap().truncated_by_cap,
+            "a capped one does not"
+        );
+
+        let rows = search(&s, "", 10);
+        let partial_row = rows.iter().find(|r| r.id == partial).unwrap();
+        assert!(partial_row.truncated_by_deadline && !partial_row.truncated_by_cap);
+        assert!(partial_row.truncated, "and both kinds still badge the row");
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// CL-10: the directory listing leaks nothing. The names used to end in
+    /// the payload class, which told anyone with a file manager what each item
+    /// held.
+    #[test]
+    fn blob_names_say_nothing_about_what_is_in_them() {
+        let dir = temp("opaque");
+        let mut s = Store::open(&dir, DEFAULT_BUDGET_BYTES, None);
+        let big = "y".repeat(BLOB_SPILL_BYTES + 10);
+        s.insert(text(&big), 1).unwrap();
+        s.insert(
+            Captured {
+                rich: Some((RichKind::Html, big.clone().into_bytes())),
+                ..Default::default()
+            },
+            2,
+        )
+        .unwrap();
+
+        let names: Vec<String> = std::fs::read_dir(dir.join(BLOB_DIR))
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .collect();
+        assert_eq!(names.len(), 2);
+        for name in &names {
+            for class in ["text", "rich", "image", "file"] {
+                assert!(
+                    !name.contains(class),
+                    "the file name {name} gives away the payload class"
+                );
+            }
+            let stem = name.strip_suffix(".bin").expect("a .bin file");
+            let (id, ordinal) = stem.rsplit_once('-').expect("an id and an ordinal");
+            assert_eq!(id.len(), 26, "the name is the item's own id");
+            assert_eq!(ordinal, "0", "one spilled payload each, so both are the first");
+        }
+        // The class is still known — it is in the sealed index, where it is
+        // nobody else's business.
+        let with_rich = s.items().iter().find(|i| i.rich.is_some()).unwrap();
+        assert_eq!(with_rich.rich.as_ref().unwrap().kind, RichKind::Html);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn two_spilled_payloads_on_one_item_get_consecutive_ordinals() {
+        let dir = temp("ordinals");
+        let mut s = Store::open(&dir, DEFAULT_BUDGET_BYTES, None);
+        let big = "z".repeat(BLOB_SPILL_BYTES + 10);
+        let id = s
+            .insert(
+                Captured {
+                    text: Some(big.clone()),
+                    rich: Some((RichKind::Rtf, big.into_bytes())),
+                    ..Default::default()
+                },
+                1,
+            )
+            .unwrap();
+        let item = s.get(&id).unwrap();
+        let BlobRef::File(first) = item.text_blob.clone().unwrap() else {
+            panic!("expected a spilled text blob");
+        };
+        let BlobRef::File(second) = item.rich.as_ref().unwrap().blob.clone() else {
+            panic!("expected a spilled rich blob");
+        };
+        assert_eq!(first, format!("{id}-0.bin"));
+        assert_eq!(second, format!("{id}-1.bin"));
         std::fs::remove_dir_all(dir).ok();
     }
 
@@ -1306,7 +1465,7 @@ mod tests {
         assert!(image.blob.is_none(), "the full-size image is not kept");
         assert!(!image.thumb.is_empty(), "the thumbnail is");
         assert_eq!((image.width, image.height), (300, 200));
-        assert!(item.truncated, "and the row is badged");
+        assert!(item.truncated_by_cap, "and the row is badged");
         std::fs::remove_dir_all(dir).ok();
     }
 
@@ -1339,7 +1498,7 @@ mod tests {
             .unwrap();
         let item = s.get(&id).unwrap();
         assert_eq!(item.files.as_ref().unwrap().len(), MAX_FILES);
-        assert!(item.truncated);
+        assert!(item.truncated_by_cap);
         std::fs::remove_dir_all(dir).ok();
     }
 

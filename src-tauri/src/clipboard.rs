@@ -236,6 +236,19 @@ pub fn choose_formats(available: &[u32], ids: &FormatIds) -> FetchPlan {
     }
 }
 
+/// Reads a marker's four bytes, and refuses anything that is not exactly four.
+///
+/// Split out of the facade so the length rule — the half of CL-5 that only
+/// exists where the bytes do — is testable without a clipboard. Longer is as
+/// wrong as shorter: a block of some other size is not the DWORD the marker
+/// contract describes, and an app that cannot say a clean yes has said no.
+pub fn marker_from_bytes(bytes: &[u8]) -> Result<u32, String> {
+    if bytes.len() != 4 {
+        return Err(format!("the marker is {} bytes, not a DWORD", bytes.len()));
+    }
+    Ok(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+}
+
 /// CL-8's matcher: exe base names, case-insensitive, no paths, no globs. An
 /// empty owner path matches nothing.
 pub fn source_excluded(exe_path: &str, exclude: &[String]) -> bool {
@@ -363,16 +376,18 @@ pub fn capture_with(
     });
     let source_title = f.owner_title();
 
-    // The lock. Contention is another app's business, not the user's, so five
-    // retries and then silence.
+    // The lock: one attempt, then five retries on CL-4's backoff, then
+    // silence. Contention is another app's business, not the user's, and the
+    // last failure is not followed by a sleep nobody is waiting out.
     let mut opened = false;
-    for (attempt, delay) in OPEN_BACKOFF_MS.iter().enumerate() {
+    for delay in OPEN_BACKOFF_MS.iter().map(Some).chain(std::iter::once(None)) {
         if f.open().is_ok() {
             opened = true;
             break;
         }
-        if attempt < OPEN_BACKOFF_MS.len() {
-            clock.sleep_ms(*delay);
+        match delay {
+            Some(ms) => clock.sleep_ms(*ms),
+            None => break,
         }
     }
     if !opened {
@@ -440,7 +455,7 @@ pub fn capture_with(
     stats.hold_ms = clock.now_ms().saturating_sub(opened_at);
     stats.over_target = stats.hold_ms > HOLD_TARGET_MS;
     stats.over_ceiling = stats.hold_ms > HOLD_CEILING_MS;
-    cap.truncated = stats.deadline_hit;
+    cap.truncated_by_deadline = stats.deadline_hit;
 
     // Past this line the lock is closed and the desktop is free again.
     if let Some(bytes) = raw_text {
@@ -718,11 +733,7 @@ mod win {
         }
 
         fn marker_dword(&mut self, format: u32) -> Result<u32, String> {
-            let bytes = unsafe { self.bytes(format)? };
-            if bytes.len() < 4 {
-                return Err("the marker is not a DWORD".into());
-            }
-            Ok(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+            super::marker_from_bytes(&unsafe { self.bytes(format)? })
         }
 
         fn payload(&mut self, format: u32) -> Result<Vec<u8>, String> {
@@ -1245,7 +1256,10 @@ pub fn clipboard_write(id: String, plain_text: Option<bool>) -> Result<(), Strin
     if content.unavailable {
         return Err("content unavailable".into());
     }
-    if content.truncated {
+    // Only the size-cap case refuses. A deadline-partial item is badged
+    // "partial" and pastes fine: every class it holds is whole, and the ones
+    // that were skipped were never stored to begin with (CL-4, §2.5).
+    if content.truncated_by_cap {
         return Err("this clipboard entry was too large to keep in full".into());
     }
 
@@ -1554,6 +1568,20 @@ mod tests {
                     DropReason::CanIncludeDenied,
                 ),
                 (
+                    "CanInclude is eight bytes long",
+                    mk()
+                        .with_formats([text.clone(), vec![ID_INCLUDE]].concat())
+                        .with_marker(ID_INCLUDE, marker_from_bytes(&[1, 0, 0, 0, 1, 0, 0, 0])),
+                    DropReason::CanIncludeDenied,
+                ),
+                (
+                    "CanInclude is two bytes long",
+                    mk()
+                        .with_formats([text.clone(), vec![ID_INCLUDE]].concat())
+                        .with_marker(ID_INCLUDE, marker_from_bytes(&[1, 0])),
+                    DropReason::CanIncludeDenied,
+                ),
+                (
                     "CanInclude absent but CanUpload = 0",
                     mk()
                         .with_formats([text.clone(), vec![ID_UPLOAD]].concat())
@@ -1608,6 +1636,30 @@ mod tests {
             let (result, _, calls, _) = run(fake, clock, CaptureConfig::default(), None);
             assert_eq!(dropped(&result), DropReason::CanIncludeDenied, "{value:?}");
             assert!(calls.is_empty());
+        }
+    }
+
+    /// CL-5 excludes on "a size that is not 4" — in both directions. A block
+    /// longer than a DWORD was the bug this test exists for: it used to be
+    /// read as its first four bytes and accepted.
+    #[test]
+    fn a_marker_of_any_length_but_four_is_a_read_failure() {
+        assert_eq!(marker_from_bytes(&[1, 0, 0, 0]), Ok(1), "a real yes still reads");
+        assert_eq!(marker_from_bytes(&[0, 0, 0, 0]), Ok(0));
+        for wrong in [
+            vec![],
+            vec![1],
+            vec![1, 0],
+            vec![1, 0, 0],
+            vec![1, 0, 0, 0, 0],
+            vec![1, 0, 0, 0, 1, 0, 0, 0],
+        ] {
+            let read = marker_from_bytes(&wrong);
+            assert!(
+                read.is_err(),
+                "{} bytes should not read as a DWORD, got {read:?}",
+                wrong.len()
+            );
         }
     }
 
@@ -1780,7 +1832,7 @@ mod tests {
             CaptureResult::Stored(cap) => {
                 assert!(cap.text.is_some(), "what arrived first is kept");
                 assert!(cap.rich.is_none());
-                assert!(cap.truncated, "and the row is badged");
+                assert!(cap.truncated_by_deadline, "and the row is badged partial");
             }
             CaptureResult::Dropped(r) => panic!("the deadline dropped the item: {r:?}"),
         }
@@ -1806,12 +1858,29 @@ mod tests {
         let (result, _) =
             capture_with(&mut fake, clock.as_ref(), &ids(), &CaptureConfig::default(), None);
         assert_eq!(dropped(&result), DropReason::LockUnavailable);
-        assert_eq!(*fake.opens.borrow(), OPEN_BACKOFF_MS.len() as u32);
+        assert_eq!(
+            *fake.opens.borrow(),
+            OPEN_BACKOFF_MS.len() as u32 + 1,
+            "one attempt and then five retries, not five attempts"
+        );
         assert_eq!(
             clock.now_ms(),
             OPEN_BACKOFF_MS.iter().sum::<u64>(),
-            "the backoff is 10/20/40/80/160"
+            "10/20/40/80/160, and nothing waited out after the last failure"
         );
+    }
+
+    /// The sixth attempt is a real attempt: a clipboard that frees up only
+    /// after the whole backoff is still captured, and nothing sleeps after it.
+    #[test]
+    fn the_last_attempt_of_the_ladder_still_counts() {
+        let clock = Arc::new(FakeClock::new());
+        let mut fake = FakeClipboard::new(clock.clone());
+        fake.fail_opens = OPEN_BACKOFF_MS.len() as u32;
+        let (result, _) =
+            capture_with(&mut fake, clock.as_ref(), &ids(), &CaptureConfig::default(), None);
+        assert!(matches!(result, CaptureResult::Stored(_)));
+        assert_eq!(*fake.opens.borrow(), OPEN_BACKOFF_MS.len() as u32 + 1);
     }
 
     #[test]

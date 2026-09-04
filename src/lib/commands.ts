@@ -459,8 +459,14 @@ export interface ClipRow {
   width: number | null;
   height: number | null;
   bytes: number;
-  /** A size cap or the capture deadline fired: badge the row, refuse paste. */
+  /** Either badge fired, for a caller that only draws one. */
   truncated: boolean;
+  /** A size cap threw part of the payload away: badge "truncated", and paste
+   *  is refused — what Flux holds is not what was copied. */
+  truncated_by_cap: boolean;
+  /** The capture deadline skipped a later class: badge "partial". Paste is
+   *  still allowed, because every class that is here is whole. */
+  truncated_by_deadline: boolean;
   /** A payload went missing or will not decrypt: the row reads "content
    *  unavailable" and paste is refused. */
   unavailable: boolean;
@@ -478,6 +484,9 @@ export interface ClipContent {
    *  was kept. */
   image: string | null;
   truncated: boolean;
+  /** Paste is refused for this one; `clipboardWrite` rejects it. */
+  truncated_by_cap: boolean;
+  truncated_by_deadline: boolean;
   unavailable: boolean;
 }
 
