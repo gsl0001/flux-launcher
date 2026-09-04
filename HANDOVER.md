@@ -28,11 +28,12 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
   flash; failure-path tests); implementer a5e4443 fixing in a worktree.
 
 ## In progress
-Tree green at b5a9ef5: 887 vitest / 486 cargo (three consecutive clean runs),
-clippy + fmt clean. Waiting on: T11 quality fixes (a5e4443) and the T12
-prep implementer (abf6456: keyhook ring slot / HOOK_THREAD order / POLL_MS,
-prober strikes notice, T3 minors, WidgetWindow flake root cause, RECONCILIATION
-PA-55 rows) in a worktree.
+Tree green at e6fbc2d: 887 vitest / 489 cargo, clippy + fmt clean. T12 prep
+MERGED (6290b69: ring reserves a slot, HOOK_THREAD stored after install,
+POLL_MS 100 ms, prober strikes → notice, anyone_watching per tick, flatten
+wire-shape test, WidgetWindow flake root-caused 22 s → 2 s, RECONCILIATION
+PA-55 rows). Waiting on: T11 quality fixes (a5e4443) and the T12-prep quality
+review (a666025).
 
 ## Next steps
 1. Merge T11 quality fixes → re-review (same reviewer a575ae5).
