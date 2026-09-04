@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-05T00:15:00Z · branch: feat/production-h1 · last commit: 47fd9c0_
+_Updated: 2026-09-05T02:00:00Z · branch: feat/production-h1 · last commit: 47fd9c0_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -21,22 +21,22 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
   (4f99d96 twelve fixes + 22a9f93). ALL TWELVE TASKS T1–T11 CLOSED.
 
 ## In progress
-Tree green at b53dd7e: 903 vitest / 497 cargo, clippy + fmt clean, no
-worktrees, version 0.2.0. T12 prep MERGED (6290b69) + its five review items
-(5aed644, 5553b15 STOP_REQUESTED) + three follow-ups (stop flag under the
-handle lock, owner-checked tooltip clear + IDLE_TOOLTIP, bounded pop retry
-→ None, post under lock, audio owner) — quality APPROVED (b53dd7e). T12 docs MERGED (c11da56 README /
-docs/KNOWN-ISSUES.md / CHANGELOG 0.2.0 / Overlay re-indent; 9af777e PA-12
-MSI-only + 0.2.0 bump); the real-root walk tolerates the two executables a
-pre-0.2 NSIS install left in %LocalAppData%\Flux (an exe is never a store);
-docs review → 10 text corrections (seven onboarding steps, spec/KNOWN-ISSUES
-passages still saying the exe skip was deleted, SN-9 entry, widget layer in
-README, 0.1.0 changelog section) MERGED (551b857 via 57f7bed); re-check → 9/10
-PASS + widget size wording fixed (47fd9c0) — docs APPROVED. Final whole-implementation review running (ad7e1e3).
+Final whole-implementation review (ad7e1e3) → NOT READY: CI parity all green
+(903 vitest / 497 cargo, clippy, fmt, every ci.yml grep), but the coverage table
+(`docs/superpowers/plans/2026-09-05-horizon-1-coverage.md`) found 56 Horizon-1
+requirements the twelve-task plan never owned, plus 8 seam findings (Critical:
+the Privacy page's "exactly two kinds of network request" is false — the weather
+card calls open-meteo). WAVE 3 dispatched, five worktrees on disjoint files (see
+the plan's Wave 3 table): T13 seams+privacy (abe5a27), T14 hotkey §5 (ae22655),
+T15 perf harness (ad5de86), T16 a11y+keyboard (a7a2e6b), T17 testwin harness +
+CI gates + PA leftovers (a120dd3). Stale worktree branches deleted.
 
 ## Next steps
-1. Final review verdict (ad7e1e3) → fix loop → re-review.
-2. Delete HANDOVER.md in the final commit.
+1. As each wave-3 task lands: merge (unions; T15/T17 both add ci.yml jobs, T13/
+   T14 both touch lib.rs in different regions) → spec review → fix loop →
+   quality review → fix loop; remove the worktree.
+2. Second whole-implementation review (resume ad7e1e3) → fix loop.
+3. Delete HANDOVER.md in the final commit.
 
 ## Verify
 `npm ci && npm run build && npx tsc --noEmit && npx vitest run --no-file-parallelism`

@@ -49,3 +49,21 @@ git worktree; the controller merges them. Waves are sequential.
 - Committed with a message naming the requirement IDs.
 - Spec review: no missing requirement, nothing built outside the task.
 - Quality review: approved.
+
+## Wave 3 (2026-09-05) — coverage gaps found by the final review
+
+The final whole-implementation review (coverage table:
+`2026-09-05-horizon-1-coverage.md`) found 56 Horizon-1 requirements no wave-1/2
+task owned, plus eight seam findings. Wave 3 covers them, five worktrees on
+disjoint files:
+
+| Task | Owns | Requirements |
+|---|---|---|
+| T13 seams + privacy truth | Privacy.tsx, WidgetCards weather, Snippets export, clipboard.rs, notices.rs, show path, actions source | PR-8/PR-1 (weather is a third request kind), clipboard corruption notice via raise, crash tooltip owner, prune-thread stop, snippets export via save dialog, clip-search key, on_navigation guard, PA-38, SI-19/SI-87 warm(), CL-21/FR-5 remainders |
+| T14 hotkey robustness | lib.rs hotkey region / hotkeys.rs, General.tsx, verify-tray.ps1 | PA-35, PA-36, PA-37, PA-39, ST-3 |
+| T15 performance harness | perf.ts/perf.rs, fixtures, benches, ci.yml `perf` job, Diagnostics Performance card, perf-report.json | PA-27, PA-28, PA-29, PA-31, SI-84, SI-85, SI-88, SI-89, SI-90, SI-95, WS-20, WS-59, ST-18, RL-1 |
+| T16 accessibility + keyboard | SearchBar.tsx, Overlay.tsx, About.tsx, theme contrast, widget arrow keys, keys.json | AX-1…AX-10, ST-13, KB-5, KB-6, KB-8, KB-10, KB-12, KB-13, KB-15, SI-12, WS-50 |
+| T17 harness + CI gates + PA leftovers | flux-testwin bin, integration tests, ci.yml `integration`/`capabilities`/`reproducible`, diag.rs, datastore icon migration, threat model | WS-57, WS-58, WS-23, WS-49, WS-60, SI-94, PA-42, PA-48, PA-54, PA-62, PR-4, PR-7, PR-9 |
+
+Each task then goes through the same spec-compliance and code-quality review
+loops as waves 1 and 2, followed by a second whole-implementation review.
