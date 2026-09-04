@@ -676,36 +676,13 @@ const TRAY_STARTING: &str = "Flux — starting…";
 /// Waits for the warm index, then registers the global shortcut on the main
 /// thread (PA-32).
 fn register_when_warm(app: AppHandle, combo: Shortcut) {
+    // Cloned before the worker takes it, so the spawn-failure branch below
+    // still has a handle to register with.
+    let inline = app.clone();
     let spawned = std::thread::Builder::new()
         .name("flux-hotkey-arm".into())
         .spawn(move || {
-            let warm = apps::wait_for_warm(INDEX_WARM_DEADLINE);
-            if !warm {
-                tracing::warn!(
-                    "flux: the app index is still building after {} ms; registering the shortcut anyway",
-                    INDEX_WARM_DEADLINE.as_millis()
-                );
-            }
-            // `RegisterHotKey` binds to the calling thread's message queue, so
-            // it has to happen on the thread that pumps messages.
-            let _ = app.clone().run_on_main_thread(move || {
-                match app.global_shortcut().register(combo) {
-                    Ok(()) => {
-                        if let Some(state) = app.try_state::<HotkeyState>() {
-                            *lock_hotkeys(&state.0) = Some(combo);
-                        }
-                        tracing::info!("flux: the shortcut is live");
-                    }
-                    Err(e) => {
-                        tracing::warn!("flux: failed to register the shortcut {combo}: {e}")
-                    }
-                }
-                // Either way the starting state is over: a hotkey Flux could not
-                // take is a thing Settings fixes, not a thing to keep waiting on.
-                if let Some(tray) = app.tray_by_id(TRAY_ID) {
-                    let _ = tray.set_tooltip(Some("Flux"));
-                }
-            });
+            wait_then_arm(app, combo);
         })
         .is_ok();
 
@@ -714,8 +691,37 @@ fn register_when_warm(app: AppHandle, combo: Shortcut) {
         // leave the tray as the only way in. Take the blocking path instead:
         // a slower start beats a launcher with no hotkey.
         tracing::warn!("flux: could not start the hotkey worker; registering inline");
-        apps::wait_for_warm(INDEX_WARM_DEADLINE);
+        wait_then_arm(inline, combo);
     }
+}
+
+/// The body of the hotkey worker, also run inline when no worker could start.
+fn wait_then_arm(app: AppHandle, combo: Shortcut) {
+    let warm = apps::wait_for_warm(INDEX_WARM_DEADLINE);
+    if !warm {
+        tracing::warn!(
+            "flux: the app index is still building after {} ms; registering the shortcut anyway",
+            INDEX_WARM_DEADLINE.as_millis()
+        );
+    }
+    // `RegisterHotKey` binds to the calling thread's message queue, so it has
+    // to happen on the thread that pumps messages.
+    let _ = app.clone().run_on_main_thread(move || {
+        match app.global_shortcut().register(combo) {
+            Ok(()) => {
+                if let Some(state) = app.try_state::<HotkeyState>() {
+                    *lock_hotkeys(&state.0) = Some(combo);
+                }
+                tracing::info!("flux: the shortcut is live");
+            }
+            Err(e) => tracing::warn!("flux: failed to register the shortcut {combo}: {e}"),
+        }
+        // Either way the starting state is over: a hotkey Flux could not take
+        // is a thing Settings fixes, not a thing to keep waiting on.
+        if let Some(tray) = app.tray_by_id(TRAY_ID) {
+            let _ = tray.set_tooltip(Some("Flux"));
+        }
+    });
 }
 
 /// True from `ExitRequested` onwards, so PA-49's recovery does not fight a quit.
