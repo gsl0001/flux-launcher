@@ -796,6 +796,50 @@ synchronous total is inside 16 ms, and the app, settings and snippet sources are
 each over their own row. Recorded in `docs/KNOWN-ISSUES.md`; the fixed CI runner
 is the arbiter.
 
+*Owner ruling, 2026-09-04, T15 review — the budgets stand, and what a sample
+is.* Three questions were put to the owner by T15's harness. All three are
+answered here rather than in the implementation note above, because two of them
+change what this table means.
+
+**1. The breaches do not re-rule the budgets.** T15 recorded app 6.82 ms,
+settings 4.59 ms and snippets 3.80 ms against 4 / 4 / 2, with SI-85's total
+inside 16 ms. Re-measured at review on a second developer machine and a later
+tree, the same harness reported app **19.54** ms (p50 8.29), settings **10.50**,
+snippets **6.68**, windows **5.61**, clips **17.36**, and SI-85's synchronous
+total **43.51 ms against 16** — SI-85 itself breached, which the first reading
+did not show. Two readings that disagree by three times are not two budgets
+being wrong; they are one number that has never been taken on a fixed runner,
+and RL-1's discipline — no number without a measurement that stands still — is
+the same discipline that forbids relaxing a ceiling to fit one. The budgets are
+therefore unchanged, and the sources get faster.
+
+What the readings say about *why* is the useful part, and it is not corpus
+size. The pool builds a complete row for every corpus item — `toResult` per
+item, with its closures, its `dirname` and its formatted tooltip — and only
+then asks whether the item matched, and then scores the surviving lead field a
+second time. At 5,000 apps that is 5,000 row objects and 15,000 closures per
+keystroke to keep at most `POOL_CANDIDATES` of them. That is an implementation
+that would breach these budgets on any machine, and a budget raised to
+accommodate it would be a budget describing the defect.
+
+**2. The per-source budgets are ceilings, not a partition of SI-85.** The
+"in-process, pure" rows sum to 22 ms and SI-85's frame is 16, which is
+deliberate: not every source is asked on every epoch, and this table exists to
+catch one source going rogue, not to divide a frame. A source inside its own row
+while SI-85's total is over is still a failure, and the reverse is also true.
+
+**3. A per-source sample is thread occupancy, not wall clock from the
+keystroke.** The sentence above this table — "measured from the keystroke that
+starts the epoch" — is amended, because taken literally it makes every source in
+a single-threaded pool report the epoch's duration and this table say nothing.
+The rule is: for the rows marked "in-process, pure", the sample is the time the
+source itself occupied the thread, and SI-85's number is the sum of those for
+one epoch. For the rows that leave the process, the Budget and Deadline columns
+stay wall clock from dispatch, because a deadline is a claim about waiting.
+PA-27 remains the wall-clock measurement of the keystroke, and it is the one
+that would catch a synchronous source that blocked by waiting rather than by
+working.
+
 **SI-86.** *Cancellation.* SI-76, restated as a performance requirement: no source may hold CPU or an IPC slot for a superseded epoch. Every async source is cancellable and cancellation is observable in tests.
 *Acceptance:* covered by the test in SI-76.
 

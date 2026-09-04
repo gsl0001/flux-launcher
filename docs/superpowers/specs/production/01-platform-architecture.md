@@ -875,6 +875,46 @@ and never as a published number.
   installed have no harness yet. They are listed as unmeasured in
   `docs/KNOWN-ISSUES.md` and no claim may be made from them.
 
+*Owner ruling, 2026-09-04, T15 review — the scaled corpus, and what the
+keystroke sample contains.*
+
+**The 250,000 files may be built, not committed.** `FILE_SCALE = 50` over a
+committed 5,000-record seed is accepted as this acceptance's corpus. The
+benchmark searches a quarter of a million distinct records in memory, which is
+what the clause asks for; committing them would be a 35 MB blob and would buy
+nothing the multiplier does not. The residual is named rather than waved past:
+the variety of *names* is the seed's five thousand, so a query that matches one
+name matches fifty rows, and the corpus therefore exercises the scan honestly
+and the ranking tail optimistically. Any future claim about ranking quality at
+scale needs a wider seed; a claim about scan cost does not.
+
+**The file corpus is deliberately outside PA-27's sample, and that is correct.**
+The harness stops the keystroke timer at the first partial the pool paints — the
+synchronous sources' list — and records the file source's cost in SI-84's `file`
+ring instead. This reads like a dodge and is not: SI-84 puts the index behind
+helper IPC at 25 ms with a 120 ms deadline and SI-73–75 append its rows to a
+list already on screen, so a harness that scored 250,000 rows inside the
+keystroke sample would be measuring an architecture Flux does not have. The
+clause's "against an index of 250,000 files" is honoured as *with an index of
+that size present and being searched*, which is the user-visible claim. Recorded
+here so the next reader does not re-litigate it.
+
+*Owner ruling, 2026-09-04, T15 review — the Rust benchmark's shape, and the
+hole the gate still has.* `src-tauri/src/perf/bench.rs` as a `#[cfg(test)]`
+benchmark gated on `FLUX_BENCH=1`, rather than a `[[bench]]` or a `src/bin/`
+target, is accepted: `lib.rs` declares its modules privately, so a separate
+crate cannot reach `keep_window` or `switch` without widening the crate's public
+surface for the harness's convenience, which is the wrong way round.
+But the gating has a failure mode the harness does not yet close. `flux_bench`
+*passes* when `FLUX_BENCH` is unset, and `scripts/perf-gate.mjs` only prints an
+absent field before exiting zero. So a `perf` job that lost the environment
+variable, or a renamed benchmark file, is green having measured nothing — which
+is exactly the "a budget with no measurement is recorded as unmeasured, never as
+a pass" rule failing open. RL-1's rule is hereby made mechanical: the gate takes
+the set of fields the running job claims to produce and **fails on an absent
+one**, and only the fields no CI job can produce (PA-28's two and PA-29's memory
+figure) are permitted to be missing.
+
 **PA-30. Bundle size.** The MSI's byte size, asserted exactly in CI. Installed
 footprint is the sum of file sizes under `%ProgramFiles%\Flux\` after install.
 *Acceptance:* CI fails on either ceiling. The frontend bundle is additionally

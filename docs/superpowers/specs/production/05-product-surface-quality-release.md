@@ -1174,6 +1174,33 @@ here, it may not appear on the site.
 *Acceptance:* the readout's fields and the site's claims are generated from one
 fixture; a mismatch fails CI.
 
+*Owner ruling, 2026-09-04, T15 review — an empty claims registry is the right
+answer and not yet a checked one.* `PUBLISHED_CLAIMS` being empty is correct:
+no fixed-runner measurement exists, so nothing may be published, and a registry
+that listed a number anyway would be the defect this requirement exists to
+prevent. It is accepted on that ground and on no other — it is not a passing
+grade, it is an empty room.
+
+Two halves of this acceptance are still open, and both are code, not prose.
+
+- *The readout is not generated from the fixture.* `PERF_FIELDS` in
+  `src/lib/perf/report.ts` is the fixture ST-18 names, and Settings →
+  Diagnostics does not read it: its Performance card is eight hand-written rows
+  with their own labels, and its own comment calls them "ST-16's eight
+  readings". "The readout's fields and the site's claims are generated from one
+  fixture" is met on the site's side and not on the readout's. The card renders
+  from `PERF_FIELDS`, or the two lists drift and nothing fails.
+- *The README is only checked inside a generated block.* The test scans between
+  two comment delimiters, so a number written into ordinary prose is invisible
+  to it and the "no claim in the README" half can never fail. The README does
+  carry one figure today — "a 450 ms ceiling" in the window-switching section.
+  That one is **not** a performance claim and needs no registration: it is the
+  WS-6 poll timeout the code enforces, a statement of what Flux does rather than
+  of how fast it was measured to be. But the test cannot tell the difference,
+  and that is the problem. The scan covers the whole file, and every `ms`/`MB`
+  figure in it is either a registered claim or an allowlisted non-measurement
+  with the reason written beside it.
+
 ---
 
 ## 5. Onboarding & first run
