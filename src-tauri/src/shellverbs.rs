@@ -56,7 +56,9 @@ pub struct TerminalPlan {
 /// A share rather than a drive: `\\server\share\…`. The extended-length form of
 /// a local path, `\\?\C:\…`, starts the same way and is not one of these.
 fn is_unc(dir: &str) -> bool {
-    dir.starts_with(r"\\") && !dir.starts_with(r"\\?\")
+    // `\\?\UNC\server\share` is the extended-length spelling of a share;
+    // every other `\\?\` path is local.
+    dir.starts_with(r"\\?\UNC\") || (dir.starts_with(r"\\") && !dir.starts_with(r"\\?\"))
 }
 
 /// Windows Terminal if it is installed; on a share, PowerShell; `cmd.exe`
@@ -286,6 +288,11 @@ mod tests {
         assert_eq!(
             terminal_launch_plan(r"\\?\C:\dir", false).program,
             "cmd.exe"
+        );
+        // ...but the extended-length spelling of a share is still a share.
+        assert_eq!(
+            terminal_launch_plan(r"\\?\UNC\server\share\f", false).program,
+            "powershell.exe"
         );
     }
 

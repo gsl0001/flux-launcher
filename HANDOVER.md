@@ -65,7 +65,7 @@ chord-does-something test, a11y docs generator + CI check; 1063 vitest / 555
 cargo); re-review → 3 Important regressions (StrictMode-dead nudges, flaky
 chord oracle, portal-blind sweep) + transcripts must move → fixes MERGED
 (fe39bb4; 1078 vitest / 573 cargo; transcripts now drift-checked, 10/10 green
-loop); re-verification running (ab59186).
+loop) -> APPROVED. T16: DONE (residual extended-length UNC spelling fixed inline).
 T15 spec review → rulings dd5c4c2 (SI-84 budgets STAND; root cause: toResult on
 every corpus item; 10 items incl. gate fails open); fixes MERGED (b709881:
 `fields()` accessor, score-before-materialise, incremental narrowing, gate fails
