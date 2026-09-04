@@ -31,7 +31,26 @@ vi.mock("@tauri-apps/api/event", () => ({
   },
 }));
 
-vi.mock("./RefreshProvider", () => ({ useRefresh: () => 0 }));
+/**
+ * The real hook's shape rather than a constant: a showing is what clears the
+ * strip, and what this file pins is what happens when a showing and a notice
+ * arrive together. `flux:visibility`, dispatched by the test, stands in for the
+ * event Rust emits immediately before it flushes the notice queue.
+ */
+vi.mock("./RefreshProvider", async () => {
+  const { useEffect, useState } = await import("react");
+  return {
+    useRefresh: () => {
+      const [key, setKey] = useState(0);
+      useEffect(() => {
+        const bump = () => setKey((n) => n + 1);
+        window.addEventListener("flux:visibility", bump);
+        return () => window.removeEventListener("flux:visibility", bump);
+      }, []);
+      return key;
+    },
+  };
+});
 
 /** The snippet store's one-message queue, as the bridge would answer it. */
 const queued = vi.hoisted(() => ({
@@ -66,6 +85,13 @@ const emit = async (channel: string, payload: unknown) => {
     for (const handler of events.handlers.get(channel) ?? []) handler({ payload });
   });
 };
+
+/** Every pending frame, timer and exit animation, so what is on screen after
+ *  this is what the user would be looking at. */
+const settled = () =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
 
 beforeEach(() => {
   events.handlers.clear();
@@ -117,6 +143,45 @@ describe("the notice channel (FR-4)", () => {
     await waitFor(() => expect(events.handlers.size).toBe(NOTICE_EVENTS.length));
     view.unmount();
     expect(events.unlistened).toBe(NOTICE_EVENTS.length);
+  });
+
+  /**
+   * `show_overlay` emits the visibility event and flushes the notice queue back
+   * to back, so both land in one React batch — and the clear keyed on the
+   * showing used to wipe the message that showing existed to deliver.
+   */
+  it("keeps a notice that arrives with the showing that carries it", async () => {
+    show();
+    await waitFor(() => expect(events.handlers.size).toBe(NOTICE_EVENTS.length));
+
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent("flux:visibility", { detail: true }));
+      for (const handler of events.handlers.get("flux://notice") ?? []) {
+        handler({ payload: "2 minutes ago — could not paste into Notepad" });
+      }
+    });
+    // Past any exit animation the strip would be playing if it had been
+    // cleared: still on screen is the assertion, so it has to be still on
+    // screen once everything has settled.
+    await settled();
+
+    expect(screen.getByRole("alert").textContent).toContain("could not paste into Notepad");
+  });
+
+  /** The other half, unchanged: a failure belongs to the showing it happened
+   *  in, and the *next* showing is not still complaining about it. */
+  it("clears a notice from the showing before", async () => {
+    show();
+    await waitFor(() => expect(events.handlers.size).toBe(NOTICE_EVENTS.length));
+
+    await emit("flux://notice", "could not paste into Notepad");
+    expect(screen.getByRole("alert")).toBeTruthy();
+
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent("flux:visibility", { detail: true }));
+    });
+    await settled();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   /** Half of a contract with `notices.rs`, whose own test pins the same

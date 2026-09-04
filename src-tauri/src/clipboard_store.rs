@@ -69,6 +69,15 @@ pub const MAX_FILES: usize = 1024;
 pub const THUMB_EDGE: u32 = 256;
 const THUMB_QUALITY: u8 = 75;
 
+/// The most text one Quick Look preview reads back (CL-17, QL-3). A pane shows
+/// a few hundred characters and the payload cap is 8 MiB, so the preview fetch
+/// is shaped like the pane rather than like the paste.
+pub const MAX_PREVIEW_TEXT_BYTES: usize = 16 * 1024;
+/// The largest full-size image a preview will base64 for want of a thumbnail.
+/// Every image captured since CL-11 has one; this is the floor under the rows
+/// that do not, and a 64 MiB PNG is not one of them.
+pub const MAX_PREVIEW_IMAGE_BYTES: u64 = 2 * 1024 * 1024;
+
 /// CL-11 / CL-12: the byte budget, and the range Settings may set it to.
 pub const DEFAULT_BUDGET_BYTES: u64 = 1024 * 1024 * 1024;
 pub const MIN_BUDGET_BYTES: u64 = 128 * 1024 * 1024;
@@ -1318,6 +1327,101 @@ pub fn content(store: &mut Store, id: &str) -> Result<ClipContent, String> {
     Ok(out)
 }
 
+/// What Quick Look reads: the shape of the *pane*, not the shape of the payload
+/// (CL-17, QL-3).
+///
+/// `content` is the paste path's read — the whole text up to 8 MiB, the rich
+/// blob nothing on screen consumes, a 64 MiB PNG as base64 — and pointing a
+/// preview at it made every move through the list drag all of that across the
+/// bridge. This is the same item with the panel's limits on it: text to 16 KiB,
+/// no rich, and the stored thumbnail in place of the full image.
+#[derive(Serialize, Clone, Debug, Default)]
+pub struct ClipPreview {
+    pub id: String,
+    pub text: Option<String>,
+    /// The 16 KiB preview cap cut the text. Distinct from `truncated_by_cap`,
+    /// which is about what the *store* holds: this one is only about what the
+    /// pane was sent, and it does not refuse a paste.
+    pub text_truncated: bool,
+    pub files: Option<Vec<String>>,
+    /// A `data:` URL — the stored JPEG thumbnail, or the full PNG for a row
+    /// captured before there were thumbnails and small enough to send.
+    pub image: Option<String>,
+    /// There is an image and neither of those was available: the pane says so
+    /// rather than painting nothing.
+    pub image_too_large: bool,
+    pub truncated: bool,
+    pub truncated_by_cap: bool,
+    pub truncated_by_deadline: bool,
+    pub unavailable: bool,
+}
+
+/// `content`, at preview size. Mutable for the same reason: a payload that will
+/// not come back is recorded here rather than rediscovered by every later
+/// listing (CL-14).
+pub fn preview(store: &mut Store, id: &str) -> Result<ClipPreview, String> {
+    let item = store.get(id).ok_or("that clipboard entry is gone")?.clone();
+    let item = &item;
+    let mut out = ClipPreview {
+        id: item.id.clone(),
+        files: item.files.clone(),
+        truncated: item.truncated(),
+        truncated_by_cap: item.truncated_by_cap,
+        truncated_by_deadline: item.truncated_by_deadline,
+        // A row already known to be missing its blobs is a refusal without
+        // reading anything: the pane draws CL-14's sentence either way.
+        unavailable: !item.available,
+        ..Default::default()
+    };
+
+    // The inline copy first: it is capped at `BLOB_SPILL_BYTES`, which is under
+    // the preview cap, so the spilled blob is read only for a row that has no
+    // inline text at all.
+    let text = match (&item.text, &item.text_blob) {
+        (Some(t), _) => Some(t.clone()),
+        (None, Some(blob)) => match store.read_blob(blob) {
+            Ok(bytes) => Some(String::from_utf8_lossy(&bytes).into_owned()),
+            Err(_) => {
+                out.unavailable = true;
+                None
+            }
+        },
+        (None, None) => None,
+    };
+    if let Some(text) = text {
+        let (capped, cut) = truncate_utf8(&text, MAX_PREVIEW_TEXT_BYTES);
+        out.text = Some(capped);
+        out.text_truncated = cut;
+    }
+
+    if let Some(img) = &item.image {
+        if !img.thumb.is_empty() {
+            out.image = Some(format!(
+                "data:image/jpeg;base64,{}",
+                base64::engine::general_purpose::STANDARD.encode(&img.thumb)
+            ));
+        } else {
+            match &img.blob {
+                Some(blob) if img.bytes <= MAX_PREVIEW_IMAGE_BYTES => match store.read_blob(blob) {
+                    Ok(bytes) => {
+                        out.image = Some(format!(
+                            "data:image/png;base64,{}",
+                            base64::engine::general_purpose::STANDARD.encode(&bytes)
+                        ))
+                    }
+                    Err(_) => out.unavailable = true,
+                },
+                _ => out.image_too_large = true,
+            }
+        }
+    }
+
+    if out.unavailable {
+        store.mark_unavailable(id);
+    }
+    Ok(out)
+}
+
 // ---------------------------------------------------------------------------
 // The debounced writer (PA-43)
 // ---------------------------------------------------------------------------
@@ -1661,6 +1765,115 @@ mod tests {
         assert!(!image.thumb.is_empty(), "the thumbnail is");
         assert_eq!((image.width, image.height), (300, 200));
         assert!(item.truncated_by_cap, "and the row is badged");
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    // The preview read (CL-17, QL-3) ---------------------------------------
+
+    /// The pane asks for a pane's worth. An 8 MiB clip used to cross the bridge
+    /// whole on every arrow key press.
+    #[test]
+    fn a_preview_stops_at_the_preview_cap_and_says_so() {
+        let (dir, mut s) = store("previewcap");
+        let id = s.insert(text(&"x".repeat(MAX_TEXT_BYTES)), 1).unwrap();
+
+        let p = preview(&mut s, &id).unwrap();
+        assert_eq!(p.text.as_ref().unwrap().len(), MAX_PREVIEW_TEXT_BYTES);
+        assert!(p.text_truncated, "and the pane is told it was cut");
+        // The paste path is untouched: it still reads the whole payload.
+        assert_eq!(
+            content(&mut s, &id).unwrap().text.unwrap().len(),
+            MAX_TEXT_BYTES
+        );
+
+        let short = s.insert(text("small"), 2).unwrap();
+        assert!(!preview(&mut s, &short).unwrap().text_truncated);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// CL-14: a payload that will not come back is a refusal, and the preview
+    /// reads that off the row rather than re-discovering it — the inline copy
+    /// it would otherwise draw is not what pasting this row would produce.
+    #[test]
+    fn a_preview_of_an_unavailable_item_refuses() {
+        let dir = temp("previewgone");
+        let mut s = Store::open(&dir, DEFAULT_BUDGET_BYTES, None);
+        let id = s
+            .insert(text(&"q".repeat(BLOB_SPILL_BYTES + 10)), 1)
+            .unwrap();
+        s.flush().unwrap();
+        let BlobRef::File(name) = s.get(&id).unwrap().text_blob.clone().unwrap() else {
+            panic!("expected a spilled blob");
+        };
+        std::fs::remove_file(dir.join(BLOB_DIR).join(&name)).unwrap();
+
+        // `open`'s one pass is what notices, as it does for the list.
+        let mut s = Store::open(&dir, DEFAULT_BUDGET_BYTES, None);
+        let refused = preview(&mut s, &id).unwrap();
+        assert!(refused.unavailable);
+        assert!(preview(&mut s, "nothing").is_err());
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// And the reason the preview does not read that blob at all: the inline
+    /// copy the row already carries is `BLOB_SPILL_BYTES` long, which is more
+    /// than the preview cap, so reading megabytes back to cut them to 16 KiB
+    /// would be pure waste.
+    const _: () = assert!(BLOB_SPILL_BYTES > MAX_PREVIEW_TEXT_BYTES);
+
+    #[test]
+    fn a_preview_reads_the_inline_copy_rather_than_the_blob() {
+        let (dir, mut s) = store("previewinline");
+        let id = s
+            .insert(text(&"q".repeat(BLOB_SPILL_BYTES + 10)), 1)
+            .unwrap();
+        assert!(s.get(&id).unwrap().text_blob.is_some());
+
+        let p = preview(&mut s, &id).unwrap();
+        assert_eq!(p.text.unwrap().len(), MAX_PREVIEW_TEXT_BYTES);
+        assert!(p.text_truncated && !p.unavailable);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// The thumbnail is the preview, even for a row whose full-size PNG is
+    /// still on disk: it is 256 px of JPEG against megabytes of base64.
+    #[test]
+    fn a_preview_of_an_image_is_the_thumbnail() {
+        let (dir, mut s) = store("previewimage");
+        let img = image::RgbImage::from_fn(300, 200, |x, _| image::Rgb([x as u8, 20, 90]));
+        let mut png = Vec::new();
+        image::DynamicImage::ImageRgb8(img)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        let id = s
+            .insert(
+                Captured {
+                    image_png: Some(png),
+                    image_source_bytes: 1_000,
+                    ..Default::default()
+                },
+                1,
+            )
+            .unwrap();
+
+        let p = preview(&mut s, &id).unwrap();
+        assert!(p.image.unwrap().starts_with("data:image/jpeg;base64,"));
+        assert!(!p.image_too_large);
+
+        // A row from before there were thumbnails: the full PNG stands in for
+        // one while it is small, and is named rather than sent when it is not.
+        let image = s.index.items[0].image.as_mut().unwrap();
+        image.thumb.clear();
+        assert!(preview(&mut s, &id)
+            .unwrap()
+            .image
+            .unwrap()
+            .starts_with("data:image/png;base64,"));
+
+        let image = s.index.items[0].image.as_mut().unwrap();
+        image.bytes = MAX_PREVIEW_IMAGE_BYTES + 1;
+        let p = preview(&mut s, &id).unwrap();
+        assert!(p.image.is_none() && p.image_too_large);
         std::fs::remove_dir_all(dir).ok();
     }
 

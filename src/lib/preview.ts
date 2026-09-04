@@ -93,8 +93,8 @@ export interface PreviewTarget {
  * the path is taken off the key rather than off a new field, because the key is
  * what the source already committed to and every file source writes into the
  * same namespace. `clip:` names a payload the clipboard store holds (CL-17),
- * which is read through `clipboard_get` — the same fetch paste uses — rather
- * than through a second path into the blob store.
+ * which is read through `clipboard_preview` — the store's own read, at the size
+ * of a pane — rather than through a second path into the blob store.
  *
  * This is the whole of the frontend's side of the trust boundary: it never
  * composes a path, it only carries one that a source produced. `preview.rs`
@@ -152,6 +152,7 @@ export function clipPreviewBody(
     text: string | null;
     files: string[] | null;
     image: string | null;
+    image_too_large?: boolean;
     unavailable: boolean;
   },
   thumbnail?: string | null,
@@ -167,9 +168,15 @@ export function clipPreviewBody(
     return url ? { type: "link", url } : { type: "text", text: content.text };
   }
   // CL-11: past the 64 MiB cap only the thumbnail was kept, and it is still a
-  // truer preview than a refusal.
+  // truer preview than a refusal. The row's own thumbnail is the fallback for a
+  // preview fetch that could not carry one.
   const image = content.image ?? thumbnail ?? null;
   if (image) return { type: "image", url: image };
+  // An image the preview read would not send, with no thumbnail to stand in for
+  // it: PS-16 wants the pane to say which it is rather than paint nothing.
+  if (content.image_too_large) {
+    return { type: "unavailable", reason: "too large to preview" };
+  }
   return { type: "unavailable", reason: "content unavailable" };
 }
 

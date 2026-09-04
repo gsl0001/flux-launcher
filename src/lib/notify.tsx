@@ -146,10 +146,35 @@ export function NotifyProvider({ children }: { children: ReactNode }) {
   const [note, setNote] = useState<Note | null>(null);
   const refreshKey = useRefresh();
 
+  /**
+   * The last note this tree actually painted, which is how the clear below
+   * tells a note that predates this showing from one that arrived *with* it.
+   *
+   * `show_overlay` emits the visibility event and flushes the notice queue
+   * back to back (FR-4), so a queued failure and the showing it belongs to land
+   * in one React batch: one render carrying both the new `refreshKey` and the
+   * new note. A clear that only looked at `refreshKey` wiped the very message
+   * the showing was flushed to deliver, every time. A note this ref has never
+   * seen is by definition new in this commit, so it survives.
+   */
+  const painted = useRef<number | null>(null);
+
   // A failure belongs to the showing it happened in. Coming back to the overlay
   // to find it still complaining about a launch from two hotkey presses ago
   // would read as a current problem rather than a past one.
-  useEffect(() => setNote(null), [refreshKey]);
+  useEffect(() => {
+    // Read now, not inside the updater: React runs an updater during the next
+    // render, by which time the effect below has already recorded this commit.
+    const before = painted.current;
+    setNote((current) => (current && current.id === before ? null : current));
+  }, [refreshKey]);
+
+  // Declared after the clear and with no dependency list, so it records what
+  // the commit the clear just examined was showing — never what the clear left
+  // behind, which is a later commit of its own.
+  useEffect(() => {
+    painted.current = note?.id ?? null;
+  });
 
   // Stable identities, so `useNotify()` is safe in an effect's dependency list:
   // the context object is rebuilt whenever a message arrives, and a `notify`

@@ -272,8 +272,23 @@ fn set_current_view(view: String) {
 /// overlay hid, by which time the window may be gone (see `inject::prior_title`).
 #[cfg(windows)]
 fn prior_foreground_window() -> (isize, String) {
+    use windows::Win32::System::Threading::GetCurrentProcessId;
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+
     // SAFETY: no arguments, and a null return is handled as "no window".
-    let hwnd = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
+    let hwnd = unsafe { GetForegroundWindow() };
+    // SAFETY: `pid` outlives the call; a handle that has died since the read
+    // above leaves it zero, which is nobody's process.
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+    // The title read is a `WM_GETTEXT` the owning thread has to answer, and one
+    // of Flux's own windows in front — a widget, or the overlay on its way down
+    // — would have this showing waiting on a thread that may itself be waiting
+    // on this one. Nothing needs the title of a Flux window anyway: FR-2 step 4
+    // names the window it could not switch *back* to.
+    if pid == unsafe { GetCurrentProcessId() } {
+        return (hwnd.0 as isize, String::new());
+    }
     (hwnd.0 as isize, windows_list::title_for(hwnd.0 as isize))
 }
 
@@ -317,7 +332,16 @@ pub(crate) fn request_view_staged<R: tauri::Runtime>(
     stage: Option<Stage>,
 ) {
     // PA-49: every request Rust makes is what a rebuilt window is restored to.
-    remember_view(view);
+    //
+    // The guard is held to the end of the call rather than dropped here,
+    // because it is also this function's check-then-act lock. "Is it visible?
+    // then record the foreground window and show it" is three steps, and two
+    // requests arriving together — the hotkey and the tray item, on different
+    // threads — would both read the window as hidden, and the second would
+    // record Flux's own window as the paste target (FR-1). One request at a
+    // time through here makes the read and the show one decision.
+    let mut view_record = LAST_VIEW.lock().unwrap_or_else(|e| e.into_inner());
+    *view_record = Some(view.to_string());
     let Some(window) = app.get_webview_window("main") else {
         return;
     };
@@ -859,6 +883,7 @@ pub fn run() {
             widgets::open_widget_settings,
             clipboard::clipboard_list,
             clipboard::clipboard_get,
+            clipboard::clipboard_preview,
             clipboard::clipboard_pin,
             clipboard::clipboard_delete,
             clipboard::clipboard_clear,

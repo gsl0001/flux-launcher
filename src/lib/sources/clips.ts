@@ -44,7 +44,11 @@ export const CLIP_FALLBACK_KEY = "clip-search";
 /** Text, whitespace-collapsed to one line and capped — SI-14's row title. */
 export function oneLine(text: string, cap = TITLE_CAP): string {
   const flat = text.replace(/\s+/gu, " ").trim();
-  return flat.length > cap ? `${flat.slice(0, cap - 1)}…` : flat;
+  // Counted and cut in code points, not UTF-16 units: `slice` on a string that
+  // happens to have an emoji at the cap leaves half a surrogate pair behind,
+  // and half a surrogate pair renders as the replacement character.
+  const points = [...flat];
+  return points.length > cap ? `${points.slice(0, cap - 1).join("")}…` : flat;
 }
 
 /**

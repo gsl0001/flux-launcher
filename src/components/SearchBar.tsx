@@ -140,6 +140,11 @@ const ROW_INSET = 2;
  *  (QL-3, and QL-12's 150 ms budget for a move with the preview open). */
 const FOLLOW_MS = 60;
 
+/** Bumped per announcement, so deleting two rows in a row is announced twice.
+ *  Identical text left in place is not a DOM change, and a live region that
+ *  does not change says nothing (the same reason `notify.tsx` ids its notes). */
+let nextAnnouncementId = 0;
+
 const CORNERS = [
   { key: "tl", top: 0, left: 0, borderTopWidth: STROKE, borderLeftWidth: STROKE },
   { key: "tr", top: 0, right: 0, borderTopWidth: STROKE, borderRightWidth: STROKE },
@@ -595,7 +600,11 @@ export function SearchBar({
    * acceptance is explicit that it must be present *before* the text arrives,
    * because a region inserted with its content is not announced at all.
    */
-  const [announcement, setAnnouncement] = useState("");
+  const [announcement, setAnnouncement] = useState({ id: 0, text: "" });
+  const announce = useCallback(
+    (text: string) => setAnnouncement({ id: ++nextAnnouncementId, text }),
+    [],
+  );
   useEffect(() => {
     if (!clipMode) return;
     let live = true;
@@ -994,12 +1003,12 @@ export function SearchBar({
   // KB-14: a mode change is announced, and the input's label changes with it.
   useEffect(() => {
     if (!clipMode) {
-      setAnnouncement("");
+      announce("");
       return;
     }
     const items = clipStatus?.items ?? 0;
-    setAnnouncement(`Clipboard history. ${items} item${items === 1 ? "" : "s"}.`);
-  }, [clipMode, clipStatus?.items]);
+    announce(`Clipboard history. ${items} item${items === 1 ? "" : "s"}.`);
+  }, [announce, clipMode, clipStatus?.items]);
 
   /** `clip:<id>` back to the id the store knows the item by. */
   const clipIdOf = (row: Result) => row.key.slice(KEY_PREFIX.clip.length);
@@ -1010,7 +1019,7 @@ export function SearchBar({
     try {
       await clipboardDelete(clipIdOf(row));
       setClipRevision((n) => n + 1);
-      setAnnouncement("Deleted.");
+      announce("Deleted.");
     } catch (e) {
       notify(e instanceof Error && e.message ? e.message : "That item could not be deleted.");
     }
@@ -1023,7 +1032,7 @@ export function SearchBar({
     try {
       await clipboardPin(clipIdOf(row), pinned);
       setClipRevision((n) => n + 1);
-      setAnnouncement(pinned ? "Pinned." : "Unpinned.");
+      announce(pinned ? "Pinned." : "Unpinned.");
     } catch (e) {
       notify(e instanceof Error && e.message ? e.message : "That item could not be pinned.");
     }
@@ -1296,9 +1305,12 @@ export function SearchBar({
       )}
       {/* KB-14: present in the DOM before the mode changes, never inserted
           with its text — a live region created together with its content is
-          not announced at all. */}
+          not announced at all. The region stays; the *child* is keyed on the
+          announcement, so deleting two rows in a row replaces a node rather
+          than rewriting one with the same text, which is not a change and so
+          is not announced. */}
       <span aria-live="polite" role="status" className="sr-only">
-        {announcement}
+        <span key={announcement.id}>{announcement.text}</span>
       </span>
       <div className="relative">
       <svg
@@ -1713,7 +1725,7 @@ export function SearchBar({
                 () => {
                   setClipRevision((n) => n + 1);
                   readClipStatus();
-                  setAnnouncement("Clipboard history cleared.");
+                  announce("Clipboard history cleared.");
                 },
                 (e) =>
                   notify(

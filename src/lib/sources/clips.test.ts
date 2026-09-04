@@ -58,6 +58,18 @@ describe("the clipboard row (SI-14)", () => {
     expect(oneLine("x".repeat(200)).endsWith("…")).toBe(true);
   });
 
+  /** A cut in UTF-16 units leaves half a surrogate pair, which draws as the
+   *  replacement character — one row of a copied message ending in "�". */
+  it("cuts on characters rather than through one", () => {
+    const cut = oneLine(`${"x".repeat(9)}🙂 and more`, 10);
+    expect(cut).toBe("xxxxxxxxx…");
+    expect(cut).not.toContain("�");
+    expect([...oneLine("🙂".repeat(200))]).toHaveLength(120);
+    expect(oneLine("🙂".repeat(200))).not.toContain("�");
+    // Under the cap, an emoji costs one character rather than two.
+    expect(oneLine("🙂🙂🙂", 3)).toBe("🙂🙂🙂");
+  });
+
   it("titles an image by its dimensions and a file list by its count", () => {
     expect(clipTitle(clip())).toBe("const code = require('./code')");
     expect(
