@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-04T18:15:00Z · branch: feat/production-h1 · last commit: b5a9ef5_
+_Updated: 2026-09-04T19:00:00Z · branch: feat/production-h1 · last commit: e6fbc2d_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -36,16 +36,10 @@ PA-55 rows) in a worktree.
 
 ## Next steps
 1. Merge T11 quality fixes → re-review (same reviewer a575ae5).
-2. Merge T12 prep → quality review of it.
-3. T12: README/known issues/CHANGELOG; WidgetWindow test flake real fix (interim
-   20 s timeout); T7's four observations (ring exactly-full slot, HOOK_THREAD
-   stored after hook install, POLL_MS ~100 ms, wedged-prober strip); T3 minors
-   (anyone_watching comment, serde-flatten wire-shape test); the 01 §6.2 install
-   dir question (per-user NSIS target is `%LocalAppData%\Flux`, the data root,
-   not `Programs`) — ruled under PA-12: set `bundle.targets` to `["msi"]` in
+2. T12-prep quality review → fix loop.
+3. T12 remainder: README/known issues/CHANGELOG; PA-12: set `bundle.targets` to `["msi"]` in
    tauri.conf.json and delete PR-2's top-level `*.exe` skip in datastore.rs;
-   Overlay.tsx:316-321 under-indented; RECONCILIATION.md rows still describing the superseded
-   "revoked on hide" PA-55 ruling; final whole-implementation review.
+   Overlay.tsx:316-321 under-indented; final whole-implementation review.
 4. Delete HANDOVER.md in the final commit.
 
 ## Verify
