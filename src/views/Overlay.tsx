@@ -313,83 +313,83 @@ function CommandSheet({
     // and scrolls instead of hiding its head above scrollTop 0.
     <div className="flex min-h-full w-full flex-col items-center justify-center">
       <div className="flex w-full max-w-[620px] flex-col gap-3">
-      {/* OB-8 is owed by the act of turning capture on and is paid on the next
-          showing, "in either overlay layout" — so it is here as well as in the
-          workbench. Above the field, because it is the first thing the user is
-          meant to see. */}
-      <ClipboardNote />
-      <motion.div variants={section} custom={0} className="relative z-30">
-        <SearchBar
-          apps={apps}
-          commands={commands}
-          recents={recents}
-          windows={windows}
-          monitors={monitors}
-          usage={usage}
-          indexing={indexing}
-          query={query}
-          onQueryChange={onQueryChange}
-          addMode={addMode}
-          onPin={onPin}
-          onOpenSettings={onOpenSettings}
-          inputRef={searchInput}
-          keepCommsDevice={keepCommsDevice}
-          sourceSwitches={sourceSwitches}
-          previewOpen={preview.open}
-          onPreviewChange={preview.change}
-          onPreviewScroll={preview.scroll}
-          quicklookSpaceAlways={quicklookSpaceAlways}
-        />
-      </motion.div>
+        {/* OB-8 is owed by the act of turning capture on and is paid on the next
+            showing, "in either overlay layout" — so it is here as well as in the
+            workbench. Above the field, because it is the first thing the user is
+            meant to see. */}
+        <ClipboardNote />
+        <motion.div variants={section} custom={0} className="relative z-30">
+          <SearchBar
+            apps={apps}
+            commands={commands}
+            recents={recents}
+            windows={windows}
+            monitors={monitors}
+            usage={usage}
+            indexing={indexing}
+            query={query}
+            onQueryChange={onQueryChange}
+            addMode={addMode}
+            onPin={onPin}
+            onOpenSettings={onOpenSettings}
+            inputRef={searchInput}
+            keepCommsDevice={keepCommsDevice}
+            sourceSwitches={sourceSwitches}
+            previewOpen={preview.open}
+            onPreviewChange={preview.change}
+            onPreviewScroll={preview.scroll}
+            quicklookSpaceAlways={quicklookSpaceAlways}
+          />
+        </motion.div>
 
-      {/* PS-14: one column has no room beside the results, so the sheet's
-          preview is the full-width layer under the field rather than a side
-          panel. `Esc` returns to the results either way (KB-10). */}
-      {preview.open && (
+        {/* PS-14: one column has no room beside the results, so the sheet's
+            preview is the full-width layer under the field rather than a side
+            panel. `Esc` returns to the results either way (KB-10). */}
+        {preview.open && (
+          <motion.div
+            variants={section}
+            custom={1}
+            className="flex max-h-[min(46vh,520px)] min-h-0 flex-col"
+          >
+            <QuickLook targets={preview.targets} scrollRef={preview.scrollRef} />
+          </motion.div>
+        )}
+
+        {/* The picture of the Alt+1-9 shortcut the chrome strip below promises.
+            The sheet shipped without it, which left the footer naming a shortcut
+            nothing on screen showed. Beat 1 — the slot the workbench gives its
+            pins. Launch-only: managing pins stays a workbench/Settings job. */}
+        <motion.div variants={section} custom={1} className="relative z-20 shrink-0">
+          <PinStrip apps={apps} indexing={indexing} pins={pins} />
+        </motion.div>
+
         <motion.div
           variants={section}
-          custom={1}
-          className="flex max-h-[min(46vh,520px)] min-h-0 flex-col"
+          custom={2}
+          className="flex max-h-[min(38vh,420px)] min-h-0 flex-col"
         >
-          <QuickLook targets={preview.targets} scrollRef={preview.scrollRef} />
+          <RecentFiles files={recents} apps={apps} usage={usage} loaded={recentsLoaded} />
         </motion.div>
-      )}
 
-      {/* The picture of the Alt+1-9 shortcut the chrome strip below promises.
-          The sheet shipped without it, which left the footer naming a shortcut
-          nothing on screen showed. Beat 1 — the slot the workbench gives its
-          pins. Launch-only: managing pins stays a workbench/Settings job. */}
-      <motion.div variants={section} custom={1} className="relative z-20 shrink-0">
-        <PinStrip apps={apps} indexing={indexing} pins={pins} />
-      </motion.div>
-
-      <motion.div
-        variants={section}
-        custom={2}
-        className="flex max-h-[min(38vh,420px)] min-h-0 flex-col"
-      >
-        <RecentFiles files={recents} apps={apps} usage={usage} loaded={recentsLoaded} />
-      </motion.div>
-
-      {/* The sheet's whole chrome: what to press, and what the machine is
-          doing. Both at the quietest tier the palette allows — this strip is
-          the price of dropping the panels, not a replacement for them. */}
-      <motion.div
-        variants={section}
-        custom={3}
-        data-flux-surface=""
-        className="short:flex-col short:items-start short:gap-1 flex shrink-0 items-center justify-between gap-4 px-1 text-[length:var(--text-label)] text-[color:var(--text-tertiary)]"
-      >
-        <div className="flex items-center gap-4">
-          <span>
-            <kbd className="font-mono text-[var(--text-secondary)]">Alt+1-9</kbd> pinned
-          </span>
-          <span>
-            <kbd className="font-mono text-[var(--text-secondary)]">Esc</kbd> close
-          </span>
-        </div>
-        <SystemRings variant="line" />
-      </motion.div>
+        {/* The sheet's whole chrome: what to press, and what the machine is
+            doing. Both at the quietest tier the palette allows — this strip is
+            the price of dropping the panels, not a replacement for them. */}
+        <motion.div
+          variants={section}
+          custom={3}
+          data-flux-surface=""
+          className="short:flex-col short:items-start short:gap-1 flex shrink-0 items-center justify-between gap-4 px-1 text-[length:var(--text-label)] text-[color:var(--text-tertiary)]"
+        >
+          <div className="flex items-center gap-4">
+            <span>
+              <kbd className="font-mono text-[var(--text-secondary)]">Alt+1-9</kbd> pinned
+            </span>
+            <span>
+              <kbd className="font-mono text-[var(--text-secondary)]">Esc</kbd> close
+            </span>
+          </div>
+          <SystemRings variant="line" />
+        </motion.div>
       </div>
     </div>
   );
