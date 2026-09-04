@@ -11,7 +11,7 @@ export { recentSource } from "./recents";
 export { toolKey, toolSource, type ToolEntry } from "./tools";
 export { commandSource } from "./customCommands";
 export { settingsSource } from "./settings";
-export { createActionSource, default as actionSource } from "./actions";
+export { createActionSource } from "./actions";
 export type {
   Alternates,
   AnySource,
