@@ -15,6 +15,7 @@ export { default as actionSource } from "./actions";
 export type {
   Alternates,
   AnySource,
+  MatchMode,
   ResultRowSpec,
   ResultSource,
   RowMeta,

@@ -83,6 +83,50 @@ export function score(query: string, haystack: string): number | null {
   return best - Math.min(LENGTH_CAP, Math.floor(hay.length / 8));
 }
 
+/**
+ * The words of a field or a query: maximal runs of letters and digits,
+ * lower-cased. Everything else separates (SI-38).
+ *
+ * `&`, `(`, `)`, `—` and `›` separate as surely as a space does, which is what
+ * keeps the `(applet)` and `(Control Panel)` suffixes — the things that tell a
+ * `cpl-canonical` row from its `cpl-file` twin — matchable as their own words.
+ */
+export const words = (text: string): string[] =>
+  text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+
+/**
+ * Whether `query` matches `haystack` **word-anchored** (SI-38).
+ *
+ * Every whitespace-separated query token must be a prefix of a whole word of
+ * the field, with the tokens consuming words strictly left to right. Words may
+ * be skipped, so `power adv` matches `Power Options (advanced)`.
+ *
+ * This decides *whether* a field is matched, never how well: a field that
+ * passes is scored by `score` exactly as before. It exists because the settings
+ * catalogue puts ~325 rows of short, generic English into a pool that also
+ * holds a 230-app corpus, and under ordinary subsequence matching that English
+ * out-scored the app the user meant — `chr` reached `change my resolution` and
+ * `code` reached `Connected devices`, taking two of SI-89's four anchors.
+ *
+ * Greedy left-to-right assignment finds an embedding whenever one exists:
+ * taking the earliest word a token can sit on never rules out a placement for
+ * the tokens after it.
+ */
+export function wordAnchored(query: string, haystack: string): boolean {
+  const tokens = words(query);
+  // An empty query matches every field, as it does today.
+  if (tokens.length === 0) return true;
+
+  const hay = words(haystack);
+  let at = 0;
+  for (const token of tokens) {
+    while (at < hay.length && !hay[at].startsWith(token)) at += 1;
+    if (at === hay.length) return false;
+    at += 1;
+  }
+  return true;
+}
+
 export interface Scored<T> {
   item: T;
   score: number;

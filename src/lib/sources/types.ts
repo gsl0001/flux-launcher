@@ -13,6 +13,9 @@ import type { ResultKind } from "../kinds";
  * are the pool's, never the source's.
  */
 
+/** How a row's search fields are matched — see `ResultRowSpec.match` (SI-38). */
+export type MatchMode = "fuzzy" | "word-anchored";
+
 /** One alternate verb, per section 05's Enter matrix (KB-8). */
 export interface SecondaryAction {
   label: string;
@@ -51,6 +54,21 @@ export interface ResultRowSpec {
   icon?: string;
   searchText: string[];
   weights?: number[];
+  /**
+   * How the query is matched against `searchText` (SI-38).
+   *
+   * `"fuzzy"` — the default, and what every kind but `setting` uses — is
+   * ordinary subsequence matching. `"word-anchored"` requires every query token
+   * to be a prefix of a whole word of the field, which is what stops ~325 rows
+   * of short generic English out-scoring the app the user meant on a
+   * three-character query.
+   *
+   * It is a row property rather than a source one because `toResult` never sees
+   * the query (SI-4), so a source cannot choose its `searchText` per query. It
+   * decides *whether* a field matches, never how well: a field that passes is
+   * scored by `score` at its ordinary weight.
+   */
+  match?: MatchMode;
   primary: () => Promise<void>;
   alternates?: Alternates;
   /** Flux's own presentation extras. Optional, so a source that only fills the

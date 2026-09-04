@@ -1,4 +1,4 @@
-import { score as matchScore } from "./fuzzy";
+import { score as matchScore, wordAnchored } from "./fuzzy";
 import { boost, type Usage } from "./frecency";
 import {
   KIND_TIEBREAK,
@@ -84,11 +84,21 @@ export function rowFromSpec(spec: ResultRowSpec): Result {
  * `max` rather than a sum, because a snippet that matches on its trigger has not
  * matched worse for failing to match on its name (SI-16, SI-23). One unweighted
  * field — the ordinary case — scores exactly what `fuzzyScored` scored.
+ *
+ * `spec.match` chooses which fields are eligible at all (SI-38); it never
+ * changes what an eligible field scores, so a row that omits it behaves exactly
+ * as it did before the mode existed.
  */
-export function scoreSpec(needle: string, spec: ResultRowSpec): number | null {
+export function bestFieldScore(needle: string, spec: ResultRowSpec): number | null {
   if (!needle) return 0;
+  const eligible =
+    spec.match === "word-anchored"
+      ? (field: string) => wordAnchored(needle, field)
+      : () => true;
+
   let best: number | null = null;
   spec.searchText.forEach((field, i) => {
+    if (!eligible(field)) return;
     const raw = matchScore(needle, field);
     if (raw === null) return;
     const weighted = raw * (spec.weights?.[i] ?? 1);
@@ -331,7 +341,7 @@ export async function buildResults({
       const candidates: Candidate[] = [];
       for (const item of items) {
         const spec = source.toResult(item);
-        const score = scoreSpec(needle, spec);
+        const score = bestFieldScore(needle, spec);
         if (score === null) continue;
         candidates.push({ row: rowFromSpec(spec), score });
       }

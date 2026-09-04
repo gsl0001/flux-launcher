@@ -105,6 +105,11 @@ export const settingsSource: ResultSource<SettingEntry> = {
     subtitle: settingSubtitle(entry),
     icon: entry.glyph,
     searchText: [entry.title, ...entry.aliases, ...entry.keywords],
+    // SI-38: a query token must be a prefix of a whole word of the field. The
+    // catalogue is ~325 rows of short, generic English sharing a pool with a
+    // 230-app corpus, and under ordinary subsequence matching `chr` reached
+    // `change my resolution` and `code` reached `Connected devices`.
+    match: "word-anchored",
     weights: [
       1,
       ...entry.aliases.map(() => 1),
