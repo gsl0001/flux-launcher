@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-04T18:10Z · branch: feat/production-h1 · last commit: 4d0d376_
+_Updated: 2026-09-04T19:30Z · branch: feat/production-h1 · last commit: c70f2e0_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -16,11 +16,17 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
 
 ## In progress
 - T10 platform MERGED (ac8eaca): tracing JSONL logs, CSP, no-telemetry gates,
-  config schema v2, perf timers, CI supply-chain jobs. Spec review running (a0e61a8).
+  config schema v2, perf timers, CI supply-chain jobs. Spec review → 9 items
+  (PA-32 startup ordering + PA-33 generation unbuilt, zip bundle, PA-49 balloon/
+  view/widgets, PA-28 stamp leak, PA-27 keydown, toolchain pins, CHANGELOG,
+  footprint gate); implementer a114ec7 fixing (worktree).
   NOTE: PA-46 guard test now forbids `eprintln!` in shipping Rust — use tracing.
 - T3 windows MERGED (b2c27d6 + 4d0d376): WindowInfo, WinEvent store, verified
-  focus chain `switch_to_window`, window source, SI-75 wired. Spec review running
-  (a85b8a1). Tree: 531 vitest / 276 cargo.
+  focus chain `switch_to_window`, window source, SI-75 wired. Spec review → 10
+  items (WS-17 UWP fallback, SI-32 badges dead in prod, SI-28 runProgram, WS-6
+  ceiling at step 7, WS-2 amend, WS-21/22 measure-then-decide, WS-13/23 tests,
+  WS-1 monitor_id TODO, four deviations to record, SI-33/WS-11 reconciliation);
+  implementer a2679f3 fixing (worktree).
 - T6 clipboard mode + paste + hotkey: implementer started in a worktree pinned
   to 4d0d376.
 - T8 Quick Look (aeba323) and T7 snippets (a62e52a) still implementing.
