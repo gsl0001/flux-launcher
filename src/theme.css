@@ -117,7 +117,7 @@
    * target should be unmistakable before any colour is applied.
    */
   --text-input: 1.125rem; /* 18px — the search field, and only the search field */
-  --text-title: 1.125rem; /* 18px — a view's name: Settings, Mission Control */
+  --text-title: 1.125rem; /* 18px — a view's name: Settings */
   --text-body: 0.875rem; /* 14px — names, values, anything you read */
   --text-label: 0.75rem; /* 12px — secondary lines, paths, hints */
   --text-eyebrow: 0.6875rem; /* 11px — the caps section headings */

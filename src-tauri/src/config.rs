@@ -27,10 +27,6 @@ const COLUMNS_MAX: usize = 15;
 pub struct FluxConfig {
     pub onboarded: bool,
     pub hotkey: String,
-    /// The Mission Control combo. `#[serde(default)]` on the struct means a
-    /// config written before this field existed gains it on load rather than
-    /// being rejected, so there is no migration to write.
-    pub mission_hotkey: String,
     pub accent: String,
     /// How panels are drawn: "glass" | "solid" | "minimal". Unknown values
     /// resolve to glass in the frontend rather than rendering untokenised.
@@ -125,7 +121,6 @@ impl Default for FluxConfig {
         Self {
             onboarded: false,
             hotkey: "Ctrl+Space".into(),
-            mission_hotkey: "Ctrl+Alt+Space".into(),
             accent: "orange".into(),
             surface: "glass".into(),
             layout: "workbench".into(),
@@ -315,7 +310,6 @@ mod tests {
         FluxConfig {
             onboarded: true,
             hotkey: "Alt+Space".into(),
-            mission_hotkey: "Alt+Shift+Space".into(),
             accent: "purple".into(),
             surface: "solid".into(),
             layout: "sheet".into(),
@@ -354,7 +348,6 @@ mod tests {
         let cfg = load(&dir.join("flux.config.json")).unwrap();
 
         assert_eq!(cfg.hotkey, "Ctrl+Space");
-        assert_eq!(cfg.mission_hotkey, "Ctrl+Alt+Space");
         assert_eq!(cfg.accent, "orange");
         assert_eq!(cfg.surface, "glass");
         assert_eq!(cfg.motion, "subtle");
@@ -378,7 +371,6 @@ mod tests {
 
         assert_eq!(loaded.onboarded, original.onboarded);
         assert_eq!(loaded.hotkey, original.hotkey);
-        assert_eq!(loaded.mission_hotkey, original.mission_hotkey);
         assert_eq!(loaded.accent, original.accent);
         assert_eq!(loaded.surface, original.surface);
         assert_eq!(loaded.motion, original.motion);
@@ -428,7 +420,6 @@ mod tests {
 
         assert!(cfg.onboarded);
         assert_eq!(cfg.hotkey, "Ctrl+Space");
-        assert_eq!(cfg.mission_hotkey, "Ctrl+Alt+Space");
         assert_eq!(cfg.accent, "orange");
         // The two fields an existing install's file predates.
         assert_eq!(cfg.surface, "glass");

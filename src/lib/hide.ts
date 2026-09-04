@@ -1,4 +1,3 @@
-import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 /**
@@ -55,12 +54,6 @@ const announce = (visible: boolean) => {
  */
 export const hide = () => {
   announce(false);
-  // The other overlay windows go down with this one: Mission Control's
-  // satellites when the main overlay dismisses, and the main overlay too when
-  // a satellite does. Rust tells each hidden window on its own channel, so
-  // their trees clear the way this one is about to. A cheap no-op when this
-  // window is the only one up.
-  void invoke("hide_others").catch((e) => console.error("flux: hide_others failed", e));
   const settled = () => window.dispatchEvent(new Event(HIDE_SETTLED_EVENT));
   getCurrentWindow()
     .hide()

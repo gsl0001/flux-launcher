@@ -34,7 +34,7 @@ import { useRefresh } from "./RefreshProvider";
  *
  * Every user-initiated failure in the app reports here: the pin grid, the
  * recent list, search, the tools grid, quick actions, the workspace bar, the
- * active-apps strip, Mission Control and the autostart switch in Settings.
+ * active-apps strip and the autostart switch in Settings.
  *
  * Deliberately *not* routed here, and each still a bare `console.error` with a
  * comment saying why: background polls (stats, audio, app index, active apps),

@@ -70,11 +70,10 @@ export function Settings({ config, onUpdate, onBack }: SettingsProps) {
           <span aria-hidden="true">←</span>
           Back
         </button>
-        {/* The page title, in Mission Control's treatment rather than a caps
-            eyebrow. Caps eyebrows are the *section* rank — the Card headings
-            below are the same idea — so a page announcing itself in the same
-            style at 2px larger left the two ranks indistinguishable, and made
-            the app's two full-screen views look like two products. */}
+        {/* The page title, not a caps eyebrow. Caps eyebrows are the *section*
+            rank — the Card headings below are the same idea — so a page
+            announcing itself in the same style at 2px larger left the two ranks
+            indistinguishable. */}
         <h1
           className="shrink-0 font-medium text-[var(--text-primary)]"
           style={{ fontSize: "var(--text-title)" }}

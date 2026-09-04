@@ -338,8 +338,7 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
   const [version, setVersion] = useState("");
   const [apps, setApps] = useState<AppEntry[]>([]);
   // Whether each list has come back at all, as opposed to having come back
-  // empty — the same distinction MissionControl draws for its window list. An
-  // index in flight is not an index without your apps in it, and every consumer
+  // empty. An index in flight is not an index without your apps in it, and every consumer
   // below drew the wrong conclusion from the empty array: the pinned grid called
   // nine installed apps "missing" and the search bar offered the web instead of
   // Chrome, for the few hundred milliseconds the Start Menu scan takes.
@@ -660,8 +659,7 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
             </motion.div>
 
             {/* The strip of live windows closes the column: what is open right
-                now, as pictures rather than a list — Mission Control's capture
-                path at a glance. */}
+                now, as pictures rather than a list. */}
             <motion.div variants={section} initial="hidden" animate="show" custom={2} className="shrink-0">
               <LiveWindows
                 windows={activeApps}

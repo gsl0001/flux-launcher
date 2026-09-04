@@ -133,11 +133,9 @@ export function RefreshProvider({ children }: { children: ReactNode }) {
     };
 
     // Rust's half. Listened on *this window's* channel rather than globally:
-    // the provider now runs in the Mission Control satellites as well as the
-    // main window, Rust addresses each with `emit_to`, and a global listener
-    // would hand every window every other window's showings. `true` when Rust
-    // shows this window; `false` only from `hide_others`, when a dismissal in
-    // one overlay window takes the rest down.
+    // Rust addresses the main window with `emit_to`, and a global listener
+    // would hand the widget windows its showings too. Rust only ever sends
+    // `true`; every hide is announced by `lib/hide.ts`.
     let unlisten: (() => void) | undefined;
     getCurrentWindow()
       .listen<boolean>(VISIBILITY_EVENT, ({ payload }) => apply(payload))

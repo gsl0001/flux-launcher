@@ -4,9 +4,9 @@
  * A minimized window cannot be captured — Windows renders nothing for it — so
  * on its own every showing drew those tiles as bare icons. But almost every
  * minimized window was *visible* at some earlier capture, and its last picture
- * identifies it far better than an icon does. Mission Control and the
- * active-apps strip both record every successful capture here and fall back to
- * it for windows they cannot photograph now; the tile's "Minimized" badge is
+ * identifies it far better than an icon does. The active-apps strip records
+ * every successful capture here and falls back to it for windows it cannot
+ * photograph now; the tile's "Minimized" badge is
  * what says the picture is a memory rather than a view.
  *
  * Persisted through IndexedDB rather than localStorage: the shots are a few

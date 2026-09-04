@@ -71,10 +71,9 @@ function Tile({ window, shot, pending, selected, onFocus, onHover }: WindowTileP
       }`}
       // `transition-colors` rather than Tailwind's blanket `transition`, which
       // would put a CSS easing on the transform framer is already animating.
-      // `w-full` because the tile no longer lives only in a grid whose tracks
-      // size it: in Mission Control's minimized strip each tile sits in a
-      // fixed-width wrapper, and without an own width the button shrink-wraps
-      // its title row — every tile a different width, overlapping neighbours.
+      // `w-full` because the tile does not always live in a grid whose tracks
+      // size it: in a fixed-width wrapper, without an own width the button
+      // shrink-wraps its title row — every tile a different width.
       className={`group flex w-full flex-col overflow-hidden rounded-xl border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
         selected
           ? "border-[var(--accent)] ring-2 ring-[var(--accent)]"

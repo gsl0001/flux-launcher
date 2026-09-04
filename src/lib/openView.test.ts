@@ -5,9 +5,9 @@ import { resolveViewRequest, VIEWS, type FluxView } from "./openView";
 describe("resolveViewRequest", () => {
   describe("while the overlay is down", () => {
     it("stores the request for the showing Rust is about to perform", () => {
-      expect(resolveViewRequest("mission", "overlay", false)).toEqual({
+      expect(resolveViewRequest("settings", "overlay", false)).toEqual({
         kind: "pending",
-        view: "mission",
+        view: "settings",
       });
     });
 
@@ -23,17 +23,13 @@ describe("resolveViewRequest", () => {
 
   describe("while the overlay is up", () => {
     it("switches when a different view is asked for", () => {
-      expect(resolveViewRequest("mission", "overlay", true)).toEqual({
-        kind: "switch",
-        view: "mission",
-      });
-      expect(resolveViewRequest("overlay", "mission", true)).toEqual({
-        kind: "switch",
-        view: "overlay",
-      });
-      expect(resolveViewRequest("settings", "mission", true)).toEqual({
+      expect(resolveViewRequest("settings", "overlay", true)).toEqual({
         kind: "switch",
         view: "settings",
+      });
+      expect(resolveViewRequest("overlay", "settings", true)).toEqual({
+        kind: "switch",
+        view: "overlay",
       });
     });
 
@@ -58,7 +54,7 @@ describe("resolveViewRequest", () => {
     });
 
     it("makes every hotkey a plain toggle, since no other view is reachable", () => {
-      expect(resolveViewRequest("mission", "onboarding", true)).toEqual({ kind: "hide" });
+      expect(resolveViewRequest("settings", "onboarding", true)).toEqual({ kind: "hide" });
       expect(resolveViewRequest("overlay", "onboarding", true)).toEqual({ kind: "hide" });
     });
   });
@@ -70,19 +66,19 @@ describe("resolveViewRequest", () => {
     // pressed during startup silently opens the launcher instead of what was
     // asked for.
     it("stages the request when down", () => {
-      expect(resolveViewRequest("mission", "loading", false)).toEqual({
+      expect(resolveViewRequest("settings", "loading", false)).toEqual({
         kind: "pending",
-        view: "mission",
+        view: "settings",
       });
     });
 
     it("toggles when up, since there is no drawn view to switch away from", () => {
-      expect(resolveViewRequest("mission", "loading", true)).toEqual({ kind: "hide" });
+      expect(resolveViewRequest("settings", "loading", true)).toEqual({ kind: "hide" });
     });
   });
 
   it("covers every view Rust can ask for", () => {
     // Guards against a view added to the union but never routed here.
-    expect([...VIEWS]).toEqual(["overlay", "mission", "settings"] satisfies FluxView[]);
+    expect([...VIEWS]).toEqual(["overlay", "settings"] satisfies FluxView[]);
   });
 });

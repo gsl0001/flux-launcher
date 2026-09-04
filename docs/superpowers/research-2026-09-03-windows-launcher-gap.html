@@ -1,0 +1,961 @@
+<title>The Windows Launcher Gap</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap">
+
+<style>
+  :root {
+    --ground:      #E9EDF1;
+    --surface:     #FFFFFF;
+    --surface-2:   #F3F6F8;
+    --ink:         #101820;
+    --ink-2:       #3D4A57;
+    --muted:       #6B7A88;
+    --rule:        #D0D9E1;
+    --rule-soft:   #E1E8EE;
+    --accent:      #B0521C;
+    --ship:        #216E39;
+    --caution:     #96590B;
+    --blocked:     #9E2A2A;
+    --ship-bg:     #E4F1E8;
+    --caution-bg:  #FBEEDA;
+    --blocked-bg:  #F8E4E4;
+    --shadow:      0 1px 2px rgb(16 24 32 / .06), 0 8px 24px -12px rgb(16 24 32 / .18);
+
+    --f-display: "Archivo", "Segoe UI", system-ui, sans-serif;
+    --f-body:    "Source Serif 4", Georgia, "Times New Roman", serif;
+    --f-mono:    "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+
+    color-scheme: light;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --ground:      #0D1319;
+      --surface:     #141C23;
+      --surface-2:   #1A242C;
+      --ink:         #E4ECF2;
+      --ink-2:       #B4C2CE;
+      --muted:       #8496A4;
+      --rule:        #24313B;
+      --rule-soft:   #1D2830;
+      --accent:      #E08A5B;
+      --ship:        #6FCF8E;
+      --caution:     #E5B45C;
+      --blocked:     #E88B8B;
+      --ship-bg:     #14261B;
+      --caution-bg:  #2A2113;
+      --blocked-bg:  #2A1717;
+      --shadow:      0 1px 2px rgb(0 0 0 / .5), 0 10px 28px -14px rgb(0 0 0 / .7);
+      color-scheme: dark;
+    }
+  }
+
+  :root[data-theme="dark"] {
+    --ground:      #0D1319;
+    --surface:     #141C23;
+    --surface-2:   #1A242C;
+    --ink:         #E4ECF2;
+    --ink-2:       #B4C2CE;
+    --muted:       #8496A4;
+    --rule:        #24313B;
+    --rule-soft:   #1D2830;
+    --accent:      #E08A5B;
+    --ship:        #6FCF8E;
+    --caution:     #E5B45C;
+    --blocked:     #E88B8B;
+    --ship-bg:     #14261B;
+    --caution-bg:  #2A2113;
+    --blocked-bg:  #2A1717;
+    --shadow:      0 1px 2px rgb(0 0 0 / .5), 0 10px 28px -14px rgb(0 0 0 / .7);
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--ground);
+    color: var(--ink);
+    font-family: var(--f-body);
+    font-size: 17px;
+    line-height: 1.62;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 28px 96px; }
+  .col { max-width: 68ch; }
+
+  h1, h2, h3, h4 {
+    font-family: var(--f-display);
+    text-wrap: balance;
+    margin: 0;
+    letter-spacing: -0.015em;
+  }
+
+  p { margin: 0 0 1.05em; }
+  .col > p:last-child { margin-bottom: 0; }
+
+  a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 2px; }
+  a:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: 2px;
+  }
+
+  code, .mono { font-family: var(--f-mono); font-size: 0.86em; }
+  code {
+    background: var(--surface-2);
+    border: 1px solid var(--rule-soft);
+    border-radius: 3px;
+    padding: 0.08em 0.34em;
+  }
+
+  /* masthead */
+  .masthead { border-bottom: 2px solid var(--ink); padding: 56px 0 22px; margin-bottom: 40px; }
+  .kicker {
+    font-family: var(--f-mono);
+    font-size: 11px; font-weight: 500;
+    letter-spacing: 0.16em; text-transform: uppercase;
+    color: var(--accent); margin-bottom: 20px;
+  }
+  h1 {
+    font-size: clamp(40px, 7vw, 76px);
+    font-weight: 800; line-height: 0.98;
+    letter-spacing: -0.035em; margin-bottom: 18px;
+  }
+  .standfirst { font-size: 20px; line-height: 1.5; color: var(--ink-2); max-width: 60ch; margin: 0; }
+  .byline {
+    display: flex; flex-wrap: wrap; gap: 8px 26px; margin-top: 26px;
+    font-family: var(--f-mono); font-size: 11.5px; color: var(--muted); letter-spacing: 0.03em;
+  }
+  .byline b { color: var(--ink-2); font-weight: 500; }
+
+  /* scoreboard */
+  .scoreboard {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(172px, 1fr));
+    gap: 1px; background: var(--rule); border: 1px solid var(--rule); margin: 0 0 52px;
+  }
+  .score { background: var(--surface); padding: 20px 20px 22px; }
+  .score .n {
+    font-family: var(--f-display); font-size: 34px; font-weight: 700;
+    line-height: 1; letter-spacing: -0.03em; font-variant-numeric: tabular-nums;
+    display: block; margin-bottom: 8px;
+  }
+  .score .l { font-family: var(--f-mono); font-size: 10.5px; line-height: 1.5; color: var(--muted); }
+
+  /* sections */
+  section { margin-bottom: 68px; scroll-margin-top: 24px; }
+  .sec-head {
+    display: flex; align-items: baseline; gap: 14px;
+    border-bottom: 1px solid var(--rule); padding-bottom: 10px; margin-bottom: 26px;
+  }
+  .sec-num { font-family: var(--f-mono); font-size: 12px; font-weight: 600; color: var(--accent); letter-spacing: 0.08em; }
+  h2 { font-size: clamp(24px, 3vw, 31px); font-weight: 700; }
+  h3 { font-size: 19px; font-weight: 700; margin: 34px 0 10px; }
+  .lede { font-size: 18.5px; color: var(--ink-2); }
+
+  /* toc */
+  .toc { border: 1px solid var(--rule); background: var(--surface); padding: 20px 24px; margin-bottom: 56px; }
+  .toc-t {
+    font-family: var(--f-mono); font-size: 11px; text-transform: uppercase;
+    letter-spacing: 0.14em; color: var(--muted); margin-bottom: 12px;
+  }
+  .toc ol {
+    margin: 0; padding: 0; list-style: none;
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+    gap: 6px 28px; counter-reset: toc;
+  }
+  .toc li { counter-increment: toc; font-size: 15.5px; }
+  .toc li::before {
+    content: counter(toc, decimal-leading-zero);
+    font-family: var(--f-mono); font-size: 11px; color: var(--muted); margin-right: 9px;
+  }
+  .toc a { color: var(--ink-2); text-decoration: none; }
+  .toc a:hover { color: var(--accent); text-decoration: underline; }
+
+  /* findings */
+  .findings { display: flex; flex-direction: column; margin-top: 8px; }
+  .finding {
+    display: grid; grid-template-columns: 148px 1fr; gap: 0 28px;
+    padding: 24px 0; border-top: 1px solid var(--rule-soft);
+  }
+  .finding:first-child { border-top: 1px solid var(--rule); }
+  .streams { padding-top: 3px; }
+  .streams-bar { display: flex; gap: 3px; margin-bottom: 8px; }
+  .seg { height: 5px; flex: 1; background: var(--rule); }
+  .seg.on { background: var(--accent); }
+  .streams-l { font-family: var(--f-mono); font-size: 10.5px; color: var(--muted); letter-spacing: 0.04em; line-height: 1.4; }
+  .finding h3 { margin: 0 0 8px; font-size: 18px; }
+  .finding p { margin: 0 0 10px; font-size: 16px; }
+  .finding p:last-child { margin-bottom: 0; }
+  .ev {
+    font-family: var(--f-mono); font-size: 12.5px; line-height: 1.7; color: var(--muted);
+    border-left: 2px solid var(--rule); padding-left: 14px; margin: 12px 0 0;
+  }
+  .ev a { color: var(--ink-2); }
+
+  /* pills */
+  .pill {
+    display: inline-block; font-family: var(--f-mono); font-size: 10.5px; font-weight: 600;
+    letter-spacing: 0.07em; text-transform: uppercase; padding: 3px 8px; border-radius: 2px; white-space: nowrap;
+  }
+  .p-ship    { background: var(--ship-bg);    color: var(--ship); }
+  .p-caution { background: var(--caution-bg); color: var(--caution); }
+  .p-blocked { background: var(--blocked-bg); color: var(--blocked); }
+
+  /* recommendations */
+  .recs { display: flex; flex-direction: column; gap: 18px; }
+  .rec {
+    background: var(--surface); border: 1px solid var(--rule); border-left: 3px solid var(--accent);
+    padding: 22px 26px 24px; box-shadow: var(--shadow);
+  }
+  .rec.tier-2 { border-left-color: var(--rule); }
+  .rec-top { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+  .rec-rank { font-family: var(--f-mono); font-size: 12px; font-weight: 600; color: var(--accent); letter-spacing: 0.06em; }
+  .rec h3 { margin: 0; font-size: 20px; flex: 1 1 260px; }
+  .rec p { font-size: 16px; margin: 0 0 12px; }
+  .rec-meta {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 1px; background: var(--rule-soft); border: 1px solid var(--rule-soft); margin-top: 16px;
+  }
+  .rec-meta div { background: var(--surface); padding: 10px 13px; }
+  .rec-meta dt {
+    font-family: var(--f-mono); font-size: 10px; text-transform: uppercase;
+    letter-spacing: 0.1em; color: var(--muted); margin-bottom: 5px;
+  }
+  .rec-meta dd { margin: 0; font-family: var(--f-mono); font-size: 12.5px; line-height: 1.45; color: var(--ink-2); }
+
+  /* tables */
+  .tw { overflow-x: auto; margin: 22px 0; border: 1px solid var(--rule); }
+  table { border-collapse: collapse; width: 100%; min-width: 620px; background: var(--surface); font-size: 14.5px; }
+  th, td { text-align: left; padding: 11px 15px; border-bottom: 1px solid var(--rule-soft); vertical-align: top; }
+  th {
+    font-family: var(--f-mono); font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.1em;
+    color: var(--muted); font-weight: 600; background: var(--surface-2);
+    border-bottom: 1px solid var(--rule); white-space: nowrap;
+  }
+  tr:last-child td { border-bottom: none; }
+  td.num, th.num { font-family: var(--f-mono); font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+
+  /* callout */
+  .callout {
+    border: 1px solid var(--rule); border-top: 3px solid var(--accent);
+    background: var(--surface); padding: 20px 24px; margin: 26px 0;
+  }
+  .callout.warn { border-top-color: var(--caution); }
+  .callout-t {
+    font-family: var(--f-mono); font-size: 11px; text-transform: uppercase;
+    letter-spacing: 0.12em; color: var(--accent); margin-bottom: 9px;
+  }
+  .callout.warn .callout-t { color: var(--caution); }
+  .callout p { margin: 0 0 10px; font-size: 16px; }
+  .callout p:last-child { margin-bottom: 0; }
+
+  blockquote {
+    margin: 22px 0; padding: 2px 0 2px 20px; border-left: 3px solid var(--accent);
+    font-size: 18px; line-height: 1.5; color: var(--ink);
+  }
+  blockquote cite {
+    display: block; margin-top: 9px; font-family: var(--f-mono);
+    font-size: 12px; font-style: normal; color: var(--muted);
+  }
+
+  /* horizons */
+  .horizons { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 18px; }
+  .horizon { background: var(--surface); border: 1px solid var(--rule); padding: 20px 22px 22px; }
+  .horizon-t {
+    font-family: var(--f-mono); font-size: 11px; text-transform: uppercase;
+    letter-spacing: 0.11em; color: var(--accent); margin-bottom: 4px;
+  }
+  .horizon h3 { margin: 0 0 4px; font-size: 18px; }
+  .horizon .when { font-family: var(--f-mono); font-size: 11.5px; color: var(--muted); margin-bottom: 13px; }
+  .horizon ul { margin: 0; padding-left: 1.1em; font-size: 15px; }
+  .horizon li { margin-bottom: 7px; }
+
+  /* sources */
+  .sources { columns: 2; column-gap: 36px; font-family: var(--f-mono); font-size: 12.5px; line-height: 1.75; }
+  .sources li { break-inside: avoid; margin-bottom: 5px; }
+  @media (max-width: 700px) { .sources { columns: 1; } }
+
+  footer {
+    border-top: 2px solid var(--ink); margin-top: 20px; padding-top: 18px;
+    font-family: var(--f-mono); font-size: 11.5px; color: var(--muted); line-height: 1.7;
+  }
+
+  @media (max-width: 660px) {
+    body { font-size: 16px; }
+    .finding { grid-template-columns: 1fr; gap: 12px; }
+    .streams-bar { max-width: 148px; }
+    .wrap { padding: 0 18px 64px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+
+<div class="wrap">
+
+  <header class="masthead">
+    <div class="kicker">Product research dossier &middot; Flux launcher</div>
+    <h1>The Windows Launcher Gap</h1>
+    <p class="standfirst">Five parallel research streams across community forums, competitor products, public issue trackers, developer discourse and the Win32 API surface — and what they agree Flux should build next.</p>
+    <div class="byline">
+      <span><b>Compiled</b> 3 September 2026</span>
+      <span><b>Streams</b> 5 parallel agents</span>
+      <span><b>Sources</b> 150+ primary</span>
+      <span><b>Scope</b> Windows 10 / 11 desktop</span>
+    </div>
+  </header>
+
+  <div class="scoreboard">
+    <div class="score">
+      <span class="n">6&nbsp;yrs</span>
+      <span class="l">that "switch to the app already running" has sat unbuilt in every major Windows launcher</span>
+    </div>
+    <div class="score">
+      <span class="n">2,200</span>
+      <span class="l">reactions across eight PowerToys window-management requests, most open 5–7 years</span>
+    </div>
+    <div class="score">
+      <span class="n">25</span>
+      <span class="l">items Windows clipboard history holds before discarding — and it wipes on reboot</span>
+    </div>
+    <div class="score">
+      <span class="n">11,007</span>
+      <span class="l">Feedback Hub votes for "let me use my own search provider instead of Bing"</span>
+    </div>
+    <div class="score">
+      <span class="n">$10/mo</span>
+      <span class="l">what the polished incumbent charges — and the most-ridiculed thing about it</span>
+    </div>
+  </div>
+
+  <nav class="toc">
+    <div class="toc-t">Contents</div>
+    <ol>
+      <li><a href="#thesis">The thesis</a></li>
+      <li><a href="#method">Method &amp; streams</a></li>
+      <li><a href="#standing">Where Flux stands</a></li>
+      <li><a href="#convergent">Convergent findings</a></li>
+      <li><a href="#recommendations">Ranked recommendations</a></li>
+      <li><a href="#traps">Traps &amp; things not to build</a></li>
+      <li><a href="#roadmap">Sequencing</a></li>
+      <li><a href="#sources">Sources</a></li>
+    </ol>
+  </nav>
+
+  <section id="thesis">
+    <div class="sec-head"><span class="sec-num">01</span><h2>The thesis</h2></div>
+    <div class="col">
+      <p class="lede">There is a specific, evidenced gap in the Windows launcher market, and it is not "another Spotlight clone." It is a <strong>fast, local, free launcher that switches to windows you already have open, reaches every buried setting by name, finds files by content as well as filename, previews them on the space bar, and keeps its clipboard history out from behind a paywall</strong> — in one small binary that never phones home.</p>
+
+      <p>Every clause is load-bearing and each traces to independent evidence. Raycast for Windows left beta in August 2026 with real polish, but it is cloud-attached, subscription-gated, AI-forward and — by the consistent verdict of its own reviewers — weakest exactly at file search. PowerToys is free and first-party but fragmenting: the Command Palette migration produced an active revolt over speed, and it <em>regressed</em> on finding Windows settings, ground it previously held. Flow Launcher is fast but, in one competitor's fair summary, "a great launcher after you have spent an evening configuring it." Everything is the gold standard for filename indexing and has been in alpha since 2021, maintained by essentially one person.</p>
+
+      <p>Flux already has the hard parts of the shell — a resident tray app, a full-screen overlay, live window previews, frecency-weighted ranking across four sources. The distance between what it has and what the evidence says wins is shorter than it looks, and the four highest-value items are among the cheapest to build.</p>
+    </div>
+  </section>
+
+  <section id="method">
+    <div class="sec-head"><span class="sec-num">02</span><h2>Method &amp; streams</h2></div>
+    <div class="col">
+      <p>Five agents researched in parallel, each confined to a different class of source so findings would corroborate rather than echo. A finding in one stream is a hypothesis; a finding in four is a market signal.</p>
+    </div>
+
+    <div class="tw">
+      <table>
+        <thead>
+          <tr><th>Stream</th><th>Territory</th><th class="num">Volume</th><th>Good for</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><b>A</b> &middot; Community</td>
+            <td>Feedback Hub totals, Microsoft Q&amp;A, tech press, GitHub star counts</td>
+            <td class="num">42 fetches</td>
+            <td>What ordinary users complain about, and how loudly</td>
+          </tr>
+          <tr>
+            <td><b>B</b> &middot; Competitive</td>
+            <td>PowerToys, Raycast, Flow, Wox, Listary, Everything, Keypirinha, ueli, Alfred</td>
+            <td class="num">18 fetches</td>
+            <td>What exists, what it costs, where it fails</td>
+          </tr>
+          <tr>
+            <td><b>C</b> &middot; Issue trackers</td>
+            <td>GitHub API, sorted by reaction count</td>
+            <td class="num">13 queries</td>
+            <td>Demand with a number attached, plus explicit won't-do rulings</td>
+          </tr>
+          <tr>
+            <td><b>D</b> &middot; Builder discourse</td>
+            <td>Hacker News, Product Hunt, dev blogs</td>
+            <td class="num">33 fetches</td>
+            <td>What power users want, and what they will mock you for</td>
+          </tr>
+          <tr>
+            <td><b>E</b> &middot; Feasibility</td>
+            <td>Microsoft Learn, crates.io, Tauri docs</td>
+            <td class="num">44 fetches</td>
+            <td>Whether any of it can ship from a Tauri app</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="col">
+      <div class="callout warn">
+        <div class="callout-t">Evidence caveat — read before quoting figures</div>
+        <p><strong>Reddit was inaccessible to the research tooling</strong>, refused both as a fetch target and as a search-domain filter; SuperUser and the Stack Exchange API were likewise unreachable, and TechRadar and Windows Central returned paywall shells. The community stream substituted sources with <em>harder</em> numbers than Reddit would have given — Feedback Hub vote totals, live GitHub reaction counts, and star counts on the tools people actually install as workarounds — but the verbatim user phrasing that Reddit provides is missing from this report.</p>
+        <p>That is a real gap for landing-page copy rather than for prioritisation; the expectation is that it would confirm the ranking below rather than change it. Closing it needs someone with browser access to pull top threads from r/Windows11 and r/software.</p>
+        <p>Stream C used the authenticated GitHub API rather than scraping, because issue-list markup does not expose reaction counts. Where this report says 👍 it means exact <code>+1</code> reactions; where it says "reactions" it means the all-emoji total, which runs higher.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="standing">
+    <div class="sec-head"><span class="sec-num">03</span><h2>Where Flux stands</h2></div>
+    <div class="col">
+      <p>Recorded so the recommendations stay honest about what is genuinely new. Flux today ships fuzzy search across Start Menu apps, Store/UWP apps, recent files and its own tools — ranked in one pool by match quality weighted by launch frequency and recency; a nine-slot pinned grid on <code>Alt+1</code>–<code>Alt+9</code>; recent files from the Windows Recent folder; a tools grid; CPU/RAM/SSD rings; quick actions with confirmation on the destructive ones; workspaces; an active-apps strip with live 1&nbsp;Hz window previews backed by a persistent thumbnail cache; and a desktop widget layer.</p>
+
+      <p>That is already most of a launcher. What it lacks is content search, settings coverage, window <em>placement</em>, clipboard history, file preview, text expansion, and any notion of what you are currently looking at.</p>
+
+      <div class="callout">
+        <div class="callout-t">Defect found during this research</div>
+        <p>The feasibility stream turned up a live bug rather than a future feature. Flux captures window thumbnails with <code>PrintWindow</code>, which fails or returns black frames on GPU-composited, hardware-accelerated windows — a category that in 2026 includes <strong>every Chromium browser and every Electron app</strong>. The documented replacement is Windows.Graphics.Capture via <code>IGraphicsCaptureItemInterop::CreateForWindow</code>, which captures a specific HWND without the picker UI.</p>
+        <p>One constraint to settle before building: WGC draws a yellow border around anything being captured, and suppressing it requires the <code>graphicsCaptureWithoutBorder</code> capability, which needs package identity an unpackaged Tauri app does not have. Live tiles of every window would mean a yellow border on every window; on-demand still frames avoid it.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="convergent">
+    <div class="sec-head"><span class="sec-num">04</span><h2>Convergent findings</h2></div>
+    <div class="col">
+      <p>Ordered by how many independent streams surfaced them. The bar counts corroborating streams, not importance — though in practice the two track closely.</p>
+    </div>
+
+    <div class="findings">
+
+      <article class="finding">
+        <div class="streams">
+          <div class="streams-bar"><i class="seg on"></i><i class="seg on"></i><i class="seg on"></i><i class="seg on"></i><i class="seg on"></i></div>
+          <div class="streams-l">5 of 5 streams<br>A &middot; B &middot; C &middot; D &middot; E</div>
+        </div>
+        <div>
+          <h3>Search is the category's unsolved problem</h3>
+          <p>Windows Search is universally routed around. Everything is the acknowledged gold standard but indexes <em>filenames only</em> and has been in alpha since 2021, reaching beta on 27 August 2026. Listary's full-text search is beta-only and "may be unstable," the complete version punted to a separate product. Raycast shipped content search on Windows in July 2026 — three months of maturity, and still its most-criticised area.</p>
+          <p>The community stream adds the sharpest detail: Start menu search is slow enough that <strong>the first keystroke does not register</strong>, so it opens the wrong app. The builder stream adds the necessary refinement — a raw substring index is <em>not</em> a launcher; commenters explicitly distinguish Everything's unweighted matching from launcher-grade relevance. Both halves are required.</p>
+          <p class="ev">Feedback Hub — "use my own search provider instead of Bing," 11,007 votes, #3 most-voted Windows 11 request · files-community/Files <a href="https://github.com/files-community/Files/issues/5845">#5845</a> — 63 👍, rejected as designed; maintainers want their own index, unshipped for 5 years · PowerToys <a href="https://github.com/microsoft/PowerToys/issues/39010">#39010</a> — CmdPal file handling a regression vs Run v1, still open</p>
+        </div>
+      </article>
+
+      <article class="finding">
+        <div class="streams">
+          <div class="streams-bar"><i class="seg on"></i><i class="seg on"></i><i class="seg on"></i><i class="seg on"></i><i class="seg"></i></div>
+          <div class="streams-l">4 of 5 streams<br>A &middot; B &middot; C &middot; D</div>
+        </div>
+        <div>
+          <h3>Launchers spawn duplicates instead of switching</h3>
+          <p>The sharpest single insight in the corpus and the most under-served. Type an app's name and a good launcher should raise the window already open, not start a second copy. Builder-stream commenters identify this as the unnamed thing Windows users miss from macOS without realising it; the community stream independently flags it as the sleeper item, because switching windows by name is launcher-shaped work that has been misfiled as window management.</p>
+          <p>Requested, with numbers, in every launcher's tracker. Built well by none of them.</p>
+          <p class="ev">PowerToys <a href="https://github.com/microsoft/PowerToys/issues/5962">#5962</a> — 71 👍, 27 comments, open since Aug 2020, maintainers call the behaviour "quirky" · ueli <a href="https://github.com/oliverschwendener/ueli/issues/86">#86</a> — 27 👍, the repo's second-most-requested item · Wox #1570 and #1922 — both closed unresolved</p>
+        </div>
+      </article>
+
+      <article class="finding">
+        <div class="streams">
+          <div class="streams-bar"><i class="seg on"></i><i class="seg on"></i><i class="seg on"></i><i class="seg on"></i><i class="seg"></i></div>
+          <div class="streams-l">4 of 5 streams<br>A &middot; B &middot; C &middot; D</div>
+        </div>
+        <div>
+          <h3>Latency, memory and <em>result stability</em> are treated as correctness</h3>
+          <p>PowerToys Run carries nine separate cold-start issues spanning 2020–2024, with first-launch delays reported from 5 seconds to 200 seconds. Command Palette inherited the problem and added a memory leak reaching 47&nbsp;GB in one report; Microsoft's response was a hotfix <em>and</em> a low-memory mode that kills idle utilities — an admission the suite is heavy.</p>
+          <p>The community stream surfaces a failure mode the others missed, and it is the most fixable: <strong>results reorder after the user has already committed to a keystroke.</strong> Users describe typing a few letters and having the selection change underneath them at the moment they press Enter. Never reordering under the cursor is a correctness rule, not a polish item.</p>
+          <p class="ev">PowerToys <a href="https://github.com/microsoft/PowerToys/issues/46096">#46096</a> — "too bloated, slow and inaccurate"; results "change at the last moment" · <a href="https://github.com/microsoft/PowerToys/issues/39763">#39763</a> — Priority-1, "MainListPage doesn't cancel queries," CmdPal slow where "Run is nearly instant" · <a href="https://github.com/microsoft/powertoys/issues/48834">#48834</a> — 47,216.6 MB reported · <a href="https://github.com/microsoft/PowerToys/issues/41696">#41696</a> — 78 comments of objections to the migration</p>
+        </div>
+      </article>
+
+      <article class="finding">
+        <div class="streams">
+          <div class="streams-bar"><i class="seg on"></i><i class="seg on"></i><i class="seg on"></i><i class="seg"></i><i class="seg"></i></div>
+          <div class="streams-l">3 of 5 streams<br>A &middot; B &middot; C</div>
+        </div>
+        <div>
+          <h3>Settings live in two apps and neither is searchable</h3>
+          <p>The most underrated finding in the corpus. Windows has split configuration between Settings and Control Panel since Windows 8, Microsoft's own advisors confirm <em>there is no deprecation timeline</em>, and users and support staff are expected to know which half holds what. HDD sleep timers and USB selective suspend exist only in the legacy dialogs.</p>
+          <p>What makes this actionable rather than merely true: <strong>Command Palette regressed here.</strong> Users report it "no longer finds some of the settings that I was able to open quickly with PowerToys Run." Microsoft has vacated ground it previously held, and deep-linking every Settings page and every Control Panel applet behind one search box collapses a decade-old structural problem into a text query.</p>
+          <p class="ev">Microsoft Q&amp;A <a href="https://learn.microsoft.com/en-us/answers/questions/3875177/when-will-the-control-panel-be-removed-and-all-fun">#3875177</a> — migrated and locked: "frustrating to have two separate and independent operating system configuration utilities that do the same job" · PowerToys <a href="https://github.com/microsoft/PowerToys/issues/46096">#46096</a> — settings regression</p>
+        </div>
+      </article>
+
+      <article class="finding">
+        <div class="streams">
+          <div class="streams-bar"><i class="seg on"></i><i class="seg on"></i><i class="seg on"></i><i class="seg on"></i><i class="seg"></i></div>
+          <div class="streams-l">4 of 5 streams<br>A &middot; B &middot; C &middot; D</div>
+        </div>
+        <div>
+          <h3>Keyboard window placement is the largest demand cluster by raw votes</h3>
+          <p>Nothing else in the corpus comes close. Eight PowerToys issues about putting windows where you want them total roughly <strong>2,200 reactions and 550 comments</strong>, most open five to seven years. Third-party adoption confirms it: komorebi at 15,122 stars and GlazeWM at 12,721 exist because the built-in Snap is not enough.</p>
+          <p>Two of the requests are natively overlay-shaped rather than window-manager-shaped — binding shortcuts to zones and moving focus between them are both "invoke, type a layout name, commit."</p>
+          <p class="ev">PowerToys <a href="https://github.com/microsoft/PowerToys/issues/279">#279</a> maximize within a zone — 333 👍 / 410 reactions · <a href="https://github.com/microsoft/PowerToys/issues/4">#4</a> dock/undock layout profiles — 293 👍 · <a href="https://github.com/microsoft/PowerToys/issues/2694">#2694</a> automatic tiling — 246 👍 · <a href="https://github.com/microsoft/PowerToys/issues/492">#492</a> shortcuts bound to zones — 183 👍 · <a href="https://github.com/microsoft/PowerToys/issues/65">#65</a> disable focus stealing — 165 👍</p>
+        </div>
+      </article>
+
+      <article class="finding">
+        <div class="streams">
+          <div class="streams-bar"><i class="seg on"></i><i class="seg on"></i><i class="seg on"></i><i class="seg on"></i><i class="seg"></i></div>
+          <div class="streams-l">4 of 5 streams<br>A &middot; B &middot; C &middot; D</div>
+        </div>
+        <div>
+          <h3>Clipboard history is table stakes — and paywalling it is the market's most-mocked decision</h3>
+          <p>Windows' own clipboard history holds <strong>25 items, caps each at 4&nbsp;MB, and clears on restart</strong> except for pinned entries, with no documented recovery path — limits Microsoft has not planned to evolve. Raycast's implementation is the best on Windows and is also the specific thing builder-stream commenters cite when ridiculing the pricing. Microsoft has declared clipboard history and snippets in-scope Command Palette built-ins and shipped neither.</p>
+          <p>Flux currently launches the <em>Windows</em> clipboard history as a tool, which is a shortcut to someone else's 25-item ceiling rather than a feature. The space has mature free incumbents (CopyQ at 12,213 stars, Ditto since 2004), so the wedge is specifically <em>searchable history inside the same overlay</em> — one hotkey, the same fuzzy matcher, no second tray app.</p>
+          <p class="ev">PowerToys <a href="https://github.com/microsoft/PowerToys/issues/38530">#38530</a> — CmdPal tracker lists Clipboard History and Snippets as unchecked built-ins · <a href="https://github.com/microsoft/PowerToys/issues/5074">#5074</a> — text expander, 142 👍, marked in-progress since 2020</p>
+        </div>
+      </article>
+
+      <article class="finding">
+        <div class="streams">
+          <div class="streams-bar"><i class="seg on"></i><i class="seg on"></i><i class="seg"></i><i class="seg"></i><i class="seg"></i></div>
+          <div class="streams-l">2 of 5 streams<br>B &middot; D</div>
+        </div>
+        <div>
+          <h3>Local-first is the wedge; AI is wanted quietly or not at all</h3>
+          <p>The distinction across the builder stream is consistent: people want semantic retrieval and inline text transforms; they resent AI as a paywall or a chat box bolted to a launcher. This is the one claim the polished incumbent structurally cannot make.</p>
+          <blockquote>Hooray! Finally someone is trying to bring paid subscriptions, AI slop, and proprietary ripoffs of popular FOSS tools to Windows.<cite>Top-voted sentiment, Hacker News 46024754 — "Raycast for Windows"</cite></blockquote>
+          <p class="ev">Backdrop: Microsoft began dialling back Windows 11 AI features after user backlash in January 2026 · Raycast AI sits behind Pro at $10/mo, +$8 for advanced models; BYOM and local Ollama arrived only in v2.2, September 2026</p>
+        </div>
+      </article>
+
+      <article class="finding">
+        <div class="streams">
+          <div class="streams-bar"><i class="seg on"></i><i class="seg on"></i><i class="seg"></i><i class="seg"></i><i class="seg"></i></div>
+          <div class="streams-l">2 of 5 streams<br>B &middot; D</div>
+        </div>
+        <div>
+          <h3>Quick Look is the most-named single macOS feature Windows lacks</h3>
+          <p>Press space, see the file — for however many files are selected. Windows offers a one-file preview pane users call clunky. PowerToys ships Peek, but bound to <code>Ctrl+Space</code>, which collides with Explorer's own selection shortcut and with decades of muscle memory.</p>
+          <p>Cheap to build, immediately legible as a feature, and the hotkey mistake has already been made and documented for you.</p>
+        </div>
+      </article>
+
+      <article class="finding">
+        <div class="streams">
+          <div class="streams-bar"><i class="seg on"></i><i class="seg on"></i><i class="seg"></i><i class="seg"></i><i class="seg"></i></div>
+          <div class="streams-l">2 of 5 streams<br>B &middot; D</div>
+        </div>
+        <div>
+          <h3>Result restraint beats result breadth</h3>
+          <p>The strongest opinion in the corpus about what separates a launcher from bloatware, and it argues against the aggregator instinct.</p>
+          <blockquote>If I write teams, I want to get a single result that will be the teams app on my computer.<cite>Hacker News 44551762 — Show HN: raycast-linux, 192 points</cite></blockquote>
+          <p>Menu depth is read as a defect too: Flow is judged faster than Raycast in practice because Raycast "often needs you to enter an extension to finish your action." Flux's single-pool frecency ranking is already the right architecture — the risk is diluting it as sources are added.</p>
+        </div>
+      </article>
+
+      <article class="finding">
+        <div class="streams">
+          <div class="streams-bar"><i class="seg on"></i><i class="seg"></i><i class="seg"></i><i class="seg"></i><i class="seg"></i></div>
+          <div class="streams-l">1 of 5 streams<br>A</div>
+        </div>
+        <div>
+          <h3>The context menu escape hatch just closed</h3>
+          <p>A timing-sensitive opening rather than a standing one. Windows 11's two-tier right-click menu buries Cut, Copy, Rename and every third-party integration behind "Show more options" — a complaint severe enough that a Microsoft Q&amp;A moderator wrote a standing article because <strong>40+ duplicate questions</strong> were being filed.</p>
+          <p>The famous registry fix <strong>was deprecated in 24H2</strong> and now requires third-party tools; 70+ people marked a "does not work" reply as helpful. The free workaround for a heavily-duplicated complaint stopped working this cycle. A launcher cannot restyle the shell menu, but it can offer file actions on the selected item by keyboard and bypass the menu entirely.</p>
+          <p class="ev">Microsoft Q&amp;A <a href="https://learn.microsoft.com/en-us/answers/questions/2287432/(article)-restore-old-right-click-context-menu-in">"Restore old Right-click Context menu"</a> — moderator article, 26 Jun 2025 · PowerToys <a href="https://github.com/microsoft/PowerToys/issues/33">#33</a> customize context menu — 266 👍 / 357 reactions, open since May 2019</p>
+        </div>
+      </article>
+
+      <article class="finding">
+        <div class="streams">
+          <div class="streams-bar"><i class="seg on"></i><i class="seg"></i><i class="seg"></i><i class="seg"></i><i class="seg"></i></div>
+          <div class="streams-l">1 of 5 streams<br>B</div>
+        </div>
+        <div>
+          <h3>Two uncontested moats nobody has copied</h3>
+          <p>Listary's <b>Quick Switch</b> — jump to a folder from inside any Save/Open dialog — is, per the August 2026 competitive survey, a feature no other launcher has at all. Alfred's <b>Universal Actions</b> — act on whatever text or file is selected, anywhere — has no Windows equivalent, and every "Alfred for Windows" listicle ends up recommending AutoHotkey, a scripting language, as the substitute.</p>
+          <p>Single features that pull users off a paid competitor are unusually high-leverage. Both are available because nobody bothered, not because they are hard.</p>
+        </div>
+      </article>
+
+    </div>
+
+    <h3>Exhibit: the workaround market</h3>
+    <div class="col">
+      <p>Star counts pulled live on 4 September 2026. Every one of these projects exists because Windows shipped something people rejected — which is the market being measured.</p>
+    </div>
+    <div class="tw">
+      <table>
+        <thead><tr><th>Project</th><th class="num">Stars</th><th>What it replaces</th></tr></thead>
+        <tbody>
+          <tr><td>microsoft/PowerToys</td><td class="num">138,357</td><td>Microsoft's own admission the shell is incomplete</td></tr>
+          <tr><td>ChrisTitusTech/winutil</td><td class="num">61,859</td><td>Tweaks and debloat</td></tr>
+          <tr><td>Raphire/Win11Debloat</td><td class="num">56,674</td><td>Preinstalled apps, telemetry</td></tr>
+          <tr><td>files-community/Files</td><td class="num">44,874</td><td>File Explorer</td></tr>
+          <tr><td>valinet/ExplorerPatcher</td><td class="num">33,789</td><td>Taskbar, Start, context menu</td></tr>
+          <tr><td>Flow-Launcher</td><td class="num">15,506</td><td><b>Start menu search</b></td></tr>
+          <tr><td>LGUG2Z/komorebi</td><td class="num">15,122</td><td>Window management</td></tr>
+          <tr><td>glzr-io/glazewm</td><td class="num">12,721</td><td>Window management</td></tr>
+          <tr><td>hluk/CopyQ</td><td class="num">12,213</td><td>Clipboard history</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="col">
+      <div class="callout warn">
+        <div class="callout-t">Two findings that look like opportunities and are not</div>
+        <p>The <em>largest</em> complaints by raw vote count are things a launcher cannot fix: moving the taskbar (24,046 Feedback Hub votes, the single most-requested Windows 11 feature) and hiding the Start menu's Recommended section (17,479). Do not chase them. Do read them as proof that the taskbar has failed as a window-switching surface — which is the emotional case for an overlay, and useful positioning rather than a backlog item.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="recommendations">
+    <div class="sec-head"><span class="sec-num">05</span><h2>Ranked recommendations</h2></div>
+    <div class="col">
+      <p>Ranked by evidence strength × feasibility × differentiation. The numbering is a genuine build order, not decoration: items 1–6 are cheap and compounding, and each later item assumes the earlier ones exist.</p>
+    </div>
+
+    <div class="recs">
+
+      <article class="rec">
+        <div class="rec-top"><span class="rec-rank">01</span><h3>Switch to the running window, don't launch a second copy</h3><span class="pill p-ship">Ship</span></div>
+        <p>When a search result matches a window already open, Enter focuses that window; launching a new instance becomes the explicit alternate action. For multi-window apps, offer the individual windows as sub-results rather than picking arbitrarily.</p>
+        <p>Flux is unusually well placed: it already enumerates every visible top-level window for the active-apps strip and already captures per-window thumbnails. The work is joining that list into the search pool and settling the ranking rule — not new platform integration.</p>
+        <dl class="rec-meta">
+          <div><dt>Evidence</dt><dd>4 streams · 6 yrs unbuilt</dd></div>
+          <div><dt>Feasibility</dt><dd>Easy — already enumerating</dd></div>
+          <div><dt>API</dt><dd>SetForegroundWindow</dd></div>
+          <div><dt>Differentiation</dt><dd>High — nobody ships it well</dd></div>
+        </dl>
+      </article>
+
+      <article class="rec">
+        <div class="rec-top"><span class="rec-rank">02</span><h3>Every setting by name — Settings <em>and</em> Control Panel</h3><span class="pill p-ship">Ship</span></div>
+        <p>Index every Settings page (<code>ms-settings:</code> URIs) and every Control Panel applet (<code>.cpl</code> and canonical names), and put them in the same search pool as apps and files. Type "usb selective suspend" or "change account type" and land on the page, without knowing which of the two configuration systems owns it.</p>
+        <p>This is the cheapest high-value item in the report. The URI list is finite and static enough to ship as data, there are no privileges to negotiate, and the incumbent has just <em>withdrawn</em> from the ground — Command Palette users report it no longer finds settings that PowerToys Run found. A decade-old structural problem collapses into a text query.</p>
+        <dl class="rec-meta">
+          <div><dt>Evidence</dt><dd>3 streams · incumbent regressed</dd></div>
+          <div><dt>Feasibility</dt><dd>Easy — static URI table</dd></div>
+          <div><dt>Effort</dt><dd>Days</dd></div>
+          <div><dt>Differentiation</dt><dd>High — ground being vacated</dd></div>
+        </dl>
+      </article>
+
+      <article class="rec">
+        <div class="rec-top"><span class="rec-rank">03</span><h3>Space-bar Quick Look</h3><span class="pill p-ship">Ship</span></div>
+        <p>Space on a highlighted result opens an instant preview — images, PDFs, text, code with highlighting, video first-frame — inside the overlay, dismissed by space again. Multi-select capable, because that is precisely where the Windows preview pane fails.</p>
+        <p>Do not bind it to <code>Ctrl+Space</code>. PowerToys already made that mistake with Peek and users named it.</p>
+        <dl class="rec-meta">
+          <div><dt>Evidence</dt><dd>2 streams · most-named gap</dd></div>
+          <div><dt>Feasibility</dt><dd>Easy — webview renders most types</dd></div>
+          <div><dt>Effort</dt><dd>Days</dd></div>
+          <div><dt>Differentiation</dt><dd>High — Peek is disliked</dd></div>
+        </dl>
+      </article>
+
+      <article class="rec">
+        <div class="rec-top"><span class="rec-rank">04</span><h3>Native clipboard history, free and unlimited</h3><span class="pill p-ship">Ship</span></div>
+        <p>Text, links, images and file paths, searchable from the same overlay, persisted encrypted at rest with a size cap. Replace the current "launch the Windows clipboard" tool with something Flux owns — the built-in ceiling is 25 items and a reboot.</p>
+        <p>One rule is non-negotiable: honour the opt-out markers. Password managers set <code>ExcludeClipboardContentFromMonitorProcessing</code>, <code>CanIncludeInClipboardHistory</code> and <code>CanUploadToCloudClipboard</code>. Silently storing a copied password is the worst bug this feature can have. Enumerate formats before fetching data — some apps use delayed rendering, and a naïve fetch can stall the global clipboard lock for the whole desktop.</p>
+        <dl class="rec-meta">
+          <div><dt>Evidence</dt><dd>4 streams · table stakes</dd></div>
+          <div><dt>Feasibility</dt><dd>Easy</dd></div>
+          <div><dt>API</dt><dd>AddClipboardFormatListener</dd></div>
+          <div><dt>Differentiation</dt><dd>Med — crowded, but free + integrated</dd></div>
+        </dl>
+      </article>
+
+      <article class="rec">
+        <div class="rec-top"><span class="rec-rank">05</span><h3>A latency, memory and result-stability guarantee</h3><span class="pill p-ship">Ship</span></div>
+        <p>Not a feature; a positioning asset that costs almost nothing and that no incumbent can match without a rewrite. Instrument p99 keystroke-to-paint, cold-invoke time, and idle resident memory. Show them in Settings. Put them on the landing page.</p>
+        <p>Three engineering rules back the claim. Warm the index before the first hotkey, so the first keystroke is never dropped — the exact Start menu failure users describe. Hard-cancel in-flight queries on every keystroke — the exact defect filed as Priority-1 against Command Palette. And <strong>never reorder results under the cursor</strong>: once the user is moving toward a selection, late-arriving results append below, they do not resort above.</p>
+        <p>Have the memory number ready for a specific argument: Microsoft's own fix for slow File Explorer is keeping a shell process warm in RAM permanently, and that is the same resource objection that will be aimed at a resident overlay.</p>
+        <dl class="rec-meta">
+          <div><dt>Evidence</dt><dd>4 streams · decade of complaints</dd></div>
+          <div><dt>Feasibility</dt><dd>Easy — instrumentation</dd></div>
+          <div><dt>Effort</dt><dd>Low, ongoing discipline</dd></div>
+          <div><dt>Differentiation</dt><dd>High — structural advantage</dd></div>
+        </dl>
+      </article>
+
+      <article class="rec">
+        <div class="rec-top"><span class="rec-rank">06</span><h3>Snippets and text expansion</h3><span class="pill p-ship">Ship</span></div>
+        <p>Requested at 142 👍 in PowerToys, marked in-progress since 2020 and still unshipped; declared in-scope for Command Palette and unchecked; behind the Powerpack in Alfred and behind a 30-snippet cap in Raycast's team tier. A rare case where the incumbent publicly promised the feature and has not delivered in six years.</p>
+        <dl class="rec-meta">
+          <div><dt>Evidence</dt><dd>3 streams · 142 👍 stalled</dd></div>
+          <div><dt>Feasibility</dt><dd>Easy</dd></div>
+          <div><dt>Effort</dt><dd>Low</dd></div>
+          <div><dt>Differentiation</dt><dd>Med — free tier is the wedge</dd></div>
+        </dl>
+      </article>
+
+      <article class="rec">
+        <div class="rec-top"><span class="rec-rank">07</span><h3>Own the file index — filenames now, content next</h3><span class="pill p-caution">Ship with care</span></div>
+        <p>The highest-value item and the most demanding. Parse <code>$MFT</code> once for a full snapshot, then tail the USN Change Journal for deltas — Everything's approach, reproducible in Rust today via <code>ntfs-reader</code> or <code>usn-journal-rs</code>. Budget roughly 100&nbsp;MB RAM per million files steady-state and about a minute to index a million files.</p>
+        <p>Two hard constraints. It <strong>requires administrator privileges</strong>, so settle the elevated-helper-plus-unprivileged-UI architecture now — retrofitting it is painful. And MFT parsing is NTFS-only; ReFS has no MFT. Use the Windows Search index (<code>ISearchQueryHelper</code>, no admin needed) as both the fallback and the first content-search path.</p>
+        <p>Critically: use Everything's IPC if it happens to be present, but never require it. Flow Launcher has four-plus open bugs from exactly that dependency, and it is named as one of Command Palette's worst regressions.</p>
+        <dl class="rec-meta">
+          <div><dt>Evidence</dt><dd>5 streams · loudest gap</dd></div>
+          <div><dt>Feasibility</dt><dd>Moderate — needs admin</dd></div>
+          <div><dt>Crates</dt><dd>ntfs-reader, usn-journal-rs</dd></div>
+          <div><dt>Differentiation</dt><dd>High — one credible incumbent</dd></div>
+        </dl>
+      </article>
+
+      <article class="rec">
+        <div class="rec-top"><span class="rec-rank">08</span><h3>Keyboard window placement</h3><span class="pill p-caution">Ship with care</span></div>
+        <p>Halves, quarters, thirds, maximise, move-to-monitor — from the overlay and from direct chords. The largest measured demand cluster in the corpus, and the move/snap/tile half is genuinely easy: <code>EnumWindows</code> plus <code>SetWindowPos</code>, with <code>SetWinEventHook</code> for live tracking.</p>
+        <p>Two gotchas. Filter cloaked windows via <code>DwmGetWindowAttribute(DWMWA_CLOAKED)</code> or you will enumerate dozens of invisible UWP ghosts. And you cannot move windows belonging to elevated processes unless you are elevated — PowerToys documents the same constraint for FancyZones.</p>
+        <p>A saved-layout restore is worth pairing here: multi-monitor setups scramble their windows on wake because Windows treats sleep as a monitor disconnect, and the current workarounds involve disabling Fast Startup and editing the registry.</p>
+        <p><b>Stop short of virtual desktops.</b> See the traps section — that is a different and much worse proposition.</p>
+        <dl class="rec-meta">
+          <div><dt>Evidence</dt><dd>4 streams · ~2,200 reactions</dd></div>
+          <div><dt>Feasibility</dt><dd>Easy for tiling</dd></div>
+          <div><dt>API</dt><dd>SetWindowPos, SetWinEventHook</dd></div>
+          <div><dt>Differentiation</dt><dd>Med — FancyZones exists</dd></div>
+        </dl>
+      </article>
+
+      <article class="rec tier-2">
+        <div class="rec-top"><span class="rec-rank">09</span><h3>Audio output switching by name</h3><span class="pill p-caution">Ship with care</span></div>
+        <p>Small, cheap and disproportionately delightful. "Switch to Headphones" as a typed command, where Windows requires several clicks through Quick Settings — which additionally stalls for seconds when toggling devices. That people install an entire separate app (SoundSwitch) purely for this hotkey is the demand proof.</p>
+        <p>Flux already does volume and mic mute through Core Audio, so the endpoint enumeration is largely present. The caveat: <em>setting</em> the default device requires <code>IPolicyConfig</code>, which is undocumented — it works everywhere in practice via the <code>com-policy-config</code> crate, but it is unsupported, and defaults are per-role (Console, Multimedia, Communications).</p>
+        <dl class="rec-meta">
+          <div><dt>Evidence</dt><dd>1 stream · proven by installs</dd></div>
+          <div><dt>Feasibility</dt><dd>Easy — undocumented COM</dd></div>
+          <div><dt>Crate</dt><dd>com-policy-config</dd></div>
+          <div><dt>Differentiation</dt><dd>Low — but cheap delight</dd></div>
+        </dl>
+      </article>
+
+      <article class="rec tier-2">
+        <div class="rec-top"><span class="rec-rank">10</span><h3>Act on the current selection</h3><span class="pill p-caution">Ship with care</span></div>
+        <p>Alfred's Universal Actions, which Windows simply does not have. Summon Flux with text or a file selected anywhere and offer actions scoped to it: search, transform case, expand, translate, run through a local model. The competitive stream's blunt assessment is that Windows launchers are "stateless" — unable to relate the focused window, the current selection and the active Explorer folder.</p>
+        <p>File actions on the selected item are the timing-sensitive half: they route around the two-tier context menu whose registry workaround broke in 24H2. Local OCR extends the same idea to text that is on screen but not selectable — <code>Windows.Media.Ocr</code> is free, offline and callable from Rust. Check <code>AvailableRecognizerLanguages</code> first; language packs vary per machine.</p>
+        <dl class="rec-meta">
+          <div><dt>Evidence</dt><dd>3 streams · no Windows rival</dd></div>
+          <div><dt>Feasibility</dt><dd>Moderate</dd></div>
+          <div><dt>API</dt><dd>Windows.Media.Ocr, winocr</dd></div>
+          <div><dt>Differentiation</dt><dd>High — genuinely new</dd></div>
+        </dl>
+      </article>
+
+      <article class="rec tier-2">
+        <div class="rec-top"><span class="rec-rank">11</span><h3>Local semantic search — bundle your own model</h3><span class="pill p-caution">Ship with care</span></div>
+        <p>The way to give this audience the AI they said they wanted while avoiding the AI they said they resent: find files by meaning, with no account, no subscription and no network.</p>
+        <p>The critical ruling from the feasibility stream: <strong>do not build on Phi Silica or the Windows AI APIs.</strong> Even after the 2026 expansion beyond Copilot+ hardware they require an RTX 30-series or RX 9060-class GPU with 6+&nbsp;GB VRAM, Developer Mode enabled, and vendor-supplied drivers — Windows Update drivers are explicitly insufficient — and the user can delete the model from Settings. Bundle a small ONNX embedding model and run it through <code>ort</code> or <code>fastembed</code>: CPU inference is fast enough at launcher scale on any machine, with DirectML as an opt-in accelerator.</p>
+        <dl class="rec-meta">
+          <div><dt>Evidence</dt><dd>2 streams · polarized demand</dd></div>
+          <div><dt>Feasibility</dt><dd>Moderate — bundle, don't call</dd></div>
+          <div><dt>Crates</dt><dd>ort, fastembed</dd></div>
+          <div><dt>Differentiation</dt><dd>High — free and offline</dd></div>
+        </dl>
+      </article>
+
+      <article class="rec tier-2">
+        <div class="rec-top"><span class="rec-rank">12</span><h3>Save/Open dialog navigation</h3><span class="pill p-caution">Ship with care</span></div>
+        <p>Listary's uncontested moat: with a file dialog focused, summon Flux, pick a folder, and the dialog jumps there. Per the competitive survey no other launcher does file-dialog integration at all, and Listary gates the surrounding tier at $19.95 with a free tier that forbids commercial use.</p>
+        <p>Mechanically it is window-class detection plus driving the dialog's path field — unglamorous, and the reason it is uncopied is that nobody bothered.</p>
+        <dl class="rec-meta">
+          <div><dt>Evidence</dt><dd>1 stream · zero competitors</dd></div>
+          <div><dt>Feasibility</dt><dd>Moderate</dd></div>
+          <div><dt>Effort</dt><dd>Medium</dd></div>
+          <div><dt>Differentiation</dt><dd>High — literally uncontested</dd></div>
+        </dl>
+      </article>
+
+      <article class="rec tier-2">
+        <div class="rec-top"><span class="rec-rank">13</span><h3>An extension API with no code-signing certificate</h3><span class="pill p-caution">Window closing</span></div>
+        <p>The widest structural gap in the market. Command Palette extensions require MSIX packaging, an out-of-process COM server, WinRT, and either a $100–300/yr signing certificate or a Store submission — with documentation that omitted required manifest values, so a correct-looking setup silently failed. There is an open request just to <em>run unpackaged</em>. Raycast solves the developer experience but is a closed store with roughly 300 Windows extensions against 1,000+ on macOS.</p>
+        <p>The opening: Raycast-quality TypeScript ergonomics with Flow-grade zero-friction local install — drop a folder, it loads. Note the decay: Microsoft has JavaScript and TypeScript support on the Command Palette roadmap for 0.102.</p>
+        <dl class="rec-meta">
+          <div><dt>Evidence</dt><dd>2 streams · deep evidence</dd></div>
+          <div><dt>Feasibility</dt><dd>Moderate — design cost</dd></div>
+          <div><dt>Risk</dt><dd>Window closing</dd></div>
+          <div><dt>Differentiation</dt><dd>High, decaying</dd></div>
+        </dl>
+      </article>
+
+    </div>
+
+    <div class="col">
+      <h3>Explicitly deprioritised</h3>
+      <p><b>Startup app management</b> — Task Manager already exposes a startup impact rating, Microsoft itself directs users there, and it is not a repeated-daily action. <b>Notification history</b> — poorly evidenced; the most concrete artifact found was a third-party tool's bug rather than a Windows complaint, and it is not overlay-shaped. <b>Taskbar and Start menu customisation</b> — the largest vote counts in the corpus, and outside what any launcher can reach.</p>
+    </div>
+  </section>
+
+  <section id="traps">
+    <div class="sec-head"><span class="sec-num">06</span><h2>Traps &amp; things not to build</h2></div>
+    <div class="col">
+      <p>The feasibility stream's most valuable output is negative. Each of these looks reasonable on a roadmap and is not.</p>
+    </div>
+
+    <div class="tw">
+      <table>
+        <thead><tr><th>Trap</th><th>Verdict</th><th>Why</th></tr></thead>
+        <tbody>
+          <tr>
+            <td><b>Virtual desktop control</b></td>
+            <td><span class="pill p-blocked">Avoid</span></td>
+            <td>The documented <code>IVirtualDesktopManager</code> exposes three methods. Everything else — creating, switching, naming, moving arbitrary windows — lives behind undocumented COM interfaces whose GUIDs Microsoft changes with nearly every major Windows update. Every tool in this space re-vendors reverse-engineered GUIDs and breaks 2–3× a year. PowerToys <a href="https://github.com/microsoft/PowerToys/issues/58">#58</a> holds 338 👍 and <em>zero maintainer comments in seven years</em> — that silence is the tell. Never put it in a launch demo.</td>
+          </tr>
+          <tr>
+            <td><b>MSIX / Microsoft Store</b></td>
+            <td><span class="pill p-blocked">Avoid</span></td>
+            <td>Container isolation breaks apps that hook Windows APIs, and <code>inputObservation</code> is "only available for use by select Microsoft partners." Tauri has no native MSIX bundler. Commit to direct distribution — NSIS or MSI — and accept the consequences below.</td>
+          </tr>
+          <tr>
+            <td><b>NPU-dependent AI APIs</b></td>
+            <td><span class="pill p-blocked">Avoid</span></td>
+            <td>Not shippable to a normal PC. See recommendation 11 — bundle your own ONNX model instead.</td>
+          </tr>
+          <tr>
+            <td><b>Live browser tab access</b></td>
+            <td><span class="pill p-blocked">Avoid</span></td>
+            <td>No supported API. UI Automation can read tab strips, but Chromium only exposes its accessibility tree under <code>--force-renderer-accessibility</code>, which carries browser-wide CPU overhead — a bad trade for a resident tray app. The clean answer is a browser extension, a separate product. Reading history from the SQLite DB is fine (open read-only or copy first; it is locked while the browser runs).</td>
+          </tr>
+          <tr>
+            <td><b>Windows Timeline / ActivityFeed</b></td>
+            <td><span class="pill p-blocked">Dead</span></td>
+            <td>Microsoft removed the UI and does not maintain the feed. Build your own recents ledger; Flux already has one.</td>
+          </tr>
+          <tr>
+            <td><b>DWM thumbnails for tile UI</b></td>
+            <td><span class="pill p-caution">Constrained</span></td>
+            <td>Cheap and easy, but thumbnails render <em>above</em> the destination window's content — so no selection borders, labels or hover chrome can be drawn over them, and in a webview this is worse. Use WGC and paint frames yourself wherever overlays are needed.</td>
+          </tr>
+          <tr>
+            <td><b>Hotkeys over elevated windows</b></td>
+            <td><span class="pill p-caution">Has a price</span></td>
+            <td>UIPI blocks input capture while an elevated window has focus — users report this as "it randomly stops working" whenever Task Manager is focused. The clean fix is <code>uiAccess="true"</code>, which requires an Authenticode-signed binary installed to <code>C:\Program Files\</code>. That makes code signing a <em>build</em> requirement, not a distribution nicety.</td>
+          </tr>
+          <tr>
+            <td><b>Antivirus false positives</b></td>
+            <td><span class="pill p-caution">Plan early</span></td>
+            <td>An app that reads the MFT, hooks the keyboard, watches the clipboard and captures the screen is behaviourally indistinguishable from spyware to a heuristic engine. EV certificates no longer grant automatic SmartScreen reputation — it accrues over downloads. Tauri's NSIS installer is a known false-positive magnet; the MSI bundle reportedly triggers fewer.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="roadmap">
+    <div class="sec-head"><span class="sec-num">07</span><h2>Sequencing</h2></div>
+    <div class="col">
+      <p>Three horizons. The first makes Flux visibly better than the free alternatives without touching elevation or signing; the second takes those on deliberately; the third is optional and strategic.</p>
+    </div>
+
+    <div class="horizons">
+      <div class="horizon">
+        <div class="horizon-t">Horizon 1</div>
+        <h3>Cheap and compounding</h3>
+        <div class="when">No new privileges, no new distribution requirements</div>
+        <ul>
+          <li>Fix <code>PrintWindow</code> → WGC capture <span class="mono">(defect)</span></li>
+          <li>Switch-don't-launch <span class="mono">(01)</span></li>
+          <li>Settings + Control Panel index <span class="mono">(02)</span></li>
+          <li>Space-bar Quick Look <span class="mono">(03)</span></li>
+          <li>Native clipboard history <span class="mono">(04)</span></li>
+          <li>Latency, memory, result stability <span class="mono">(05)</span></li>
+          <li>Snippets and expansion <span class="mono">(06)</span></li>
+          <li>Audio output switching <span class="mono">(09)</span></li>
+        </ul>
+      </div>
+      <div class="horizon">
+        <div class="horizon-t">Horizon 2</div>
+        <h3>The architectural commitments</h3>
+        <div class="when">Elevated helper and code signing land here</div>
+        <ul>
+          <li>Own file index, MFT + USN <span class="mono">(07)</span></li>
+          <li>Windows Search index fallback <span class="mono">(07)</span></li>
+          <li>Keyboard window placement <span class="mono">(08)</span></li>
+          <li>Saved layout restore on wake <span class="mono">(08)</span></li>
+          <li>Signed build, <code>uiAccess</code>, Program Files</li>
+          <li>AV false-positive submissions</li>
+        </ul>
+      </div>
+      <div class="horizon">
+        <div class="horizon-t">Horizon 3</div>
+        <h3>Strategic bets</h3>
+        <div class="when">Optional; each is a product decision</div>
+        <ul>
+          <li>Act on current selection <span class="mono">(10)</span></li>
+          <li>Local semantic search <span class="mono">(11)</span></li>
+          <li>Save/Open dialog navigation <span class="mono">(12)</span></li>
+          <li>Extension API <span class="mono">(13)</span> — window closing</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="col">
+      <div class="callout">
+        <div class="callout-t">The positioning this evidence supports</div>
+        <p><strong>Instant, local, free.</strong> A launcher that switches to what you already have open, reaches every buried setting by name, finds files by name and by meaning, previews them on the space bar, and keeps its clipboard — with no account, no subscription, and nothing leaving the machine.</p>
+        <p>Every clause is something a named competitor cannot say.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="sources">
+    <div class="sec-head"><span class="sec-num">08</span><h2>Sources</h2></div>
+    <div class="col">
+      <p>Primary sources fetched and read across the five streams. Vote counts are exact GitHub API figures as of 3–4 September 2026.</p>
+    </div>
+    <ul class="sources">
+      <li><a href="https://github.com/microsoft/PowerToys/issues/5962">PowerToys #5962</a> — switch, don't launch</li>
+      <li><a href="https://github.com/microsoft/PowerToys/issues/58">PowerToys #58</a> — per-monitor virtual desktops</li>
+      <li><a href="https://github.com/microsoft/PowerToys/issues/279">PowerToys #279</a> — maximize in zone</li>
+      <li><a href="https://github.com/microsoft/PowerToys/issues/2694">PowerToys #2694</a> — automatic tiling</li>
+      <li><a href="https://github.com/microsoft/PowerToys/issues/492">PowerToys #492</a> — shortcuts bound to zones</li>
+      <li><a href="https://github.com/microsoft/PowerToys/issues/65">PowerToys #65</a> — focus stealing</li>
+      <li><a href="https://github.com/microsoft/PowerToys/issues/33">PowerToys #33</a> — customize context menu</li>
+      <li><a href="https://github.com/microsoft/PowerToys/issues/5074">PowerToys #5074</a> — text expander</li>
+      <li><a href="https://github.com/microsoft/PowerToys/issues/39010">PowerToys #39010</a> — CmdPal file regression</li>
+      <li><a href="https://github.com/microsoft/PowerToys/issues/39763">PowerToys #39763</a> — uncancelled queries</li>
+      <li><a href="https://github.com/microsoft/PowerToys/issues/41696">PowerToys #41696</a> — replace Run with CmdPal</li>
+      <li><a href="https://github.com/microsoft/PowerToys/issues/46096">PowerToys #46096</a> — bloated, slow, inaccurate</li>
+      <li><a href="https://github.com/microsoft/PowerToys/issues/44901">PowerToys #44901</a> — run unpackaged</li>
+      <li><a href="https://github.com/files-community/Files/issues/5845">Files #5845</a> — Everything integration</li>
+      <li><a href="https://github.com/oliverschwendener/ueli/issues/86">ueli #86</a> — switch to running program</li>
+      <li><a href="https://www.bleepingcomputer.com/news/microsoft/windows-11-users-want-these-five-features-back/">BleepingComputer — Feedback Hub vote totals</a></li>
+      <li><a href="https://learn.microsoft.com/en-us/answers/questions/3875177/when-will-the-control-panel-be-removed-and-all-fun">MS Q&amp;A #3875177</a> — Control Panel split</li>
+      <li><a href="https://learn.microsoft.com/en-us/answers/questions/2287432/(article)-restore-old-right-click-context-menu-in">MS Q&amp;A — context menu article</a></li>
+      <li><a href="https://learn.microsoft.com/en-us/answers/questions/4353702/windows-11-dual-monitors-display-port-hdmi-window">MS Q&amp;A #4353702</a> — multi-monitor scramble</li>
+      <li><a href="https://support.microsoft.com/en-us/windows/apps/using-the-clipboard">Microsoft — clipboard history limits</a></li>
+      <li><a href="https://www.windowslatest.com/2025/11/22/microsoft-says-it-will-always-run-windows-11-file-explorer-in-the-background-to-load-it-faster/">Windows Latest — Explorer preloading</a></li>
+      <li><a href="https://news.ycombinator.com/item?id=46024754">HN 46024754</a> — Raycast for Windows</li>
+      <li><a href="https://news.ycombinator.com/item?id=40878900">HN 40878900</a> — PowerToys Run</li>
+      <li><a href="https://news.ycombinator.com/item?id=44551762">HN 44551762</a> — Show HN: raycast-linux</li>
+      <li><a href="https://news.ycombinator.com/item?id=47247033">HN 47247033</a> — Glaze by Raycast</li>
+      <li><a href="https://news.ycombinator.com/item?id=45188116">HN 45188116</a> — Show HN: Vicinae</li>
+      <li><a href="https://www.raycast.com/changelog/windows">Raycast Windows changelog</a></li>
+      <li><a href="https://www.raycast.com/pricing">Raycast pricing</a></li>
+      <li><a href="https://learn.microsoft.com/en-us/windows/powertoys/command-palette/extensibility-overview">CmdPal extensibility</a></li>
+      <li><a href="https://www.costafotiadis.com/it-looks-like-youre-trying-to-build-an-extension-for-command-palette/">Fotiadis — CmdPal extension DX</a></li>
+      <li><a href="https://www.listary.com/v7">Listary V7</a></li>
+      <li><a href="https://www.voidtools.com/forum/viewtopic.php?t=9787">Everything 1.5 beta</a></li>
+      <li><a href="https://lib.rs/crates/ntfs-reader">ntfs-reader</a></li>
+      <li><a href="https://github.com/wangfu91/usn-journal-rs">usn-journal-rs</a></li>
+      <li><a href="https://learn.microsoft.com/en-us/windows/win32/search/-search-3x-wds-qryidx-searchqueryhelper">ISearchQueryHelper</a></li>
+      <li><a href="https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nn-shobjidl_core-ivirtualdesktopmanager">IVirtualDesktopManager</a></li>
+      <li><a href="https://learn.microsoft.com/en-us/windows/win32/api/windows.graphics.capture.interop/nf-windows-graphics-capture-interop-igraphicscaptureiteminterop-createforwindow">CreateForWindow (WGC)</a></li>
+      <li><a href="https://learn.microsoft.com/en-us/uwp/api/windows.graphics.capture.graphicscapturesession.isborderrequired">IsBorderRequired</a></li>
+      <li><a href="https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-addclipboardformatlistener">AddClipboardFormatListener</a></li>
+      <li><a href="https://learn.microsoft.com/en-us/uwp/api/windows.media.ocr.ocrengine">OcrEngine</a></li>
+      <li><a href="https://learn.microsoft.com/en-us/windows/ai/apis/phi-silica-transparency-note">Phi Silica transparency note</a></li>
+      <li><a href="https://lib.rs/crates/ort">ort (ONNX Runtime)</a></li>
+      <li><a href="https://crates.io/crates/com-policy-config">com-policy-config</a></li>
+      <li><a href="https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-server-2012-r2-and-2012/jj852244(v=ws.11)">UIAccess policy</a></li>
+      <li><a href="https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation">SmartScreen reputation</a></li>
+      <li><a href="https://tauri.by.simon.hyll.nu/concepts/security/false_positives/">Tauri AV false positives</a></li>
+      <li><a href="https://www.turbo.net/blog/posts/2025-06-16-understanding-msix-limitations-enterprise-application-compatibility">MSIX limitations</a></li>
+      <li><a href="https://cool-desk.com/blog/raycast-alternatives-windows">Raycast alternatives survey, Aug 2026</a></li>
+      <li><a href="https://www.pivit.app/blog/best-app-launchers-for-windows">Pivit — best Windows launchers</a></li>
+      <li><a href="https://www.ghacks.net/2026/01/31/microsoft-starts-dialing-back-windows-11-ai-features-after-user-backlash/">gHacks — Microsoft dials back AI</a></li>
+      <li><a href="https://www.producthunt.com/products/windowsill-2">WindowSill on Product Hunt</a></li>
+    </ul>
+  </section>
+
+  <footer>
+    Compiled 3 September 2026 for the Flux launcher project · five parallel research agents across community, competitive, issue-tracker, builder-discourse and API-feasibility territories.<br>
+    Reddit and Stack Exchange were unreachable to the research tooling; see the evidence caveat in section 02. Vote counts, star counts and version numbers are as reported by their sources on the date of compilation and will drift.
+  </footer>
+
+</div>

@@ -9,11 +9,11 @@ import { captureWindow, focusWindow, type ActiveApp } from "../lib/commands";
 import { recall as recallShot, remember as rememberShot } from "../lib/shotCache";
 
 /** Wide enough to recognise a window by its content, small enough that a
- *  full strip of captures costs less than one Mission Control opening. */
+ *  full strip of captures stays cheap. */
 const THUMB_WIDTH = 280;
 
-/** Mission Control runs 4; this strip shares an opening with the rest of the
- *  overlay, so it takes one worker fewer. */
+/** This strip shares an opening with the rest of the overlay, so it keeps a
+ *  worker in reserve. */
 const CONCURRENCY = 3;
 
 /** How often every tile is re-captured while the overlay is on screen.
@@ -32,8 +32,8 @@ interface LiveWindowsProps {
 }
 
 /**
- * The open windows as a strip of refreshing previews — Mission Control's
- * capture path, re-taken once a second while the overlay is up.
+ * The open windows as a strip of refreshing previews, re-taken once a second
+ * while the overlay is up.
  *
  * A minimized or protected window has no picture to take, so its tile keeps
  * the icon — that is a settled state, not a failure. A stale shot is kept on
@@ -129,9 +129,9 @@ export function LiveWindows({ windows, onRefresh }: LiveWindowsProps) {
                       </span>
                     )}
                     {shot ? (
-                      /* object-contain, the call Mission Control's review
-                         already made: cover crops the window's edges, and a
-                         preview that hides part of a window misidentifies it. */
+                      /* object-contain rather than cover: cover crops the
+                         window's edges, and a preview that hides part of a
+                         window misidentifies it. */
                       <img src={shot} alt="" className="h-full w-full object-contain" draggable={false} />
                     ) : (
                       <AppIcon name={w.title} icon={w.icon} size={26} />

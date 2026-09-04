@@ -17,7 +17,6 @@ export interface Workspace {
 export interface FluxConfig {
   onboarded: boolean;
   hotkey: string;
-  mission_hotkey: string;
   accent: string;
   /** "glass" | "solid" | "minimal"; resolved through `resolveSurface`. */
   surface: string;
@@ -127,7 +126,7 @@ export interface ActiveApp {
    *  Meaningless while `minimized` — Windows parks those off-screen. */
   rect: [number, number, number, number];
   /** The monitor holding the window, same space and shape. Its origin matches
-   *  `currentMonitor()`'s `position`, which is how Mission Control keeps each
+   *  `currentMonitor()`'s `position`, which is how the overlay keeps each
    *  screen to its own windows. */
   monitor: [number, number, number, number];
 }
@@ -164,31 +163,20 @@ export const getConfig = () => invoke<FluxConfig>("get_config");
 
 export const setConfig = (cfg: FluxConfig) => invoke<void>("set_config", { cfg });
 
-/** Which of Flux's two global shortcuts a rebind is talking about. */
-export type HotkeySlot = "launcher" | "mission";
+/**
+ * Rebinds the global shortcut, live. Rejects when the combo is malformed or
+ * already owned by another app — the old one is still in force in both cases,
+ * so callers must leave the config field alone.
+ */
+export const setHotkey = (hotkey: string) => invoke<void>("set_hotkey", { hotkey });
 
 /**
- * Rebinds one of the global shortcuts, live. Rejects when the combo is
- * malformed, already owned by another app, or already held by Flux's other slot
- * — the old one is still in force in every one of those cases, so callers must
- * leave the matching config field alone.
+ * Whether the shortcut is actually live, as opposed to what the config asks
+ * for. The two differ whenever the registration was lost — another app held the
+ * combo at startup — and only this says so; `get_config` reports the request,
+ * not the outcome.
  */
-export const setHotkey = (slot: HotkeySlot, hotkey: string) =>
-  invoke<void>("set_hotkey", { slot, hotkey });
-
-/** Whether each slot currently holds an OS registration. */
-export interface HotkeyStatus {
-  launcher: boolean;
-  mission: boolean;
-}
-
-/**
- * Which shortcuts are actually live, as opposed to which ones the config asks
- * for. The two differ whenever a registration was lost — another app held the
- * combo at startup, or both slots named the same chord — and only this says so;
- * `get_config` reports the request, not the outcome.
- */
-export const getHotkeyStatus = () => invoke<HotkeyStatus>("get_hotkey_status");
+export const getHotkeyStatus = () => invoke<boolean>("get_hotkey_status");
 
 // Apps and files -----------------------------------------------------------
 

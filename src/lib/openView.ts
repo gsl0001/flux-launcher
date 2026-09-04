@@ -15,7 +15,7 @@ export const OPEN_VIEW_EVENT = "flux:open-view";
  * fall through to the launcher, and look like "the hotkey opens the wrong thing"
  * rather than like the mismatch it is.
  */
-export const VIEWS = ["overlay", "mission", "settings"] as const;
+export const VIEWS = ["overlay", "settings"] as const;
 
 export type FluxView = (typeof VIEWS)[number];
 

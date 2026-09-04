@@ -9,7 +9,6 @@ import {
   setWidgets,
   syncWidgets,
   type FluxConfig,
-  type HotkeyStatus,
 } from "../../lib/commands";
 import type { UseConfig } from "../../lib/useConfig";
 
@@ -137,9 +136,8 @@ function Autostart({ config, update }: SectionProps) {
  * flip by another route. An empty paragraph draws no line box on its own, so
  * only the margin has to go.
  *
- * The text names its own shortcut. A live-region announcement arrives with none
- * of the page around it, both rows word this identically, and both can be
- * saying it at once.
+ * The text names its own shortcut: a live-region announcement arrives with none
+ * of the page around it.
  */
 function RegistrationNote({
   label,
@@ -161,10 +159,10 @@ export function General({ config, update }: SectionProps) {
   // `null` until the first read answers — and after a failed one. A note only
   // appears on a definite false, so an unknown state never accuses a working
   // shortcut of being taken.
-  const [status, setStatus] = useState<HotkeyStatus | null>(null);
+  const [status, setStatus] = useState<boolean | null>(null);
 
-  // Both rows share this one read, and nothing orders the answers: the read from
-  // mount can land after a rebind's and reinstate what the rebind just changed.
+  // Nothing orders the answers: the read from mount can land after a rebind's
+  // and reinstate what the rebind just changed.
   // Nothing polls, so that stale answer would then stand for the life of the
   // section. Each read claims a number and applies only while it is still the
   // newest; the cleanup claims one too, which is how an unmount discards a read
@@ -179,7 +177,7 @@ export function General({ config, update }: SectionProps) {
         if (seq === reads.current) setStatus(next);
       },
       (e) => {
-        console.error("flux: could not read which shortcuts are registered", e);
+        console.error("flux: could not read whether the shortcut is registered", e);
       },
     );
   }, []);
@@ -191,56 +189,24 @@ export function General({ config, update }: SectionProps) {
     };
   }, [refreshStatus]);
 
-  const commitLauncher = useCallback(
-    (hotkey: string) => update({ hotkey }),
-    [update],
-  );
+  const commitLauncher = useCallback((hotkey: string) => update({ hotkey }), [update]);
 
-  const commitMission = useCallback(
-    (hotkey: string) => update({ mission_hotkey: hotkey }),
-    [update],
-  );
-
-  // Described in one place so the two cannot drift into reading like two
-  // different controls. `label` is used mid-sentence — in the button's
-  // accessible name, in the verdict, and in the note — so it carries a capital
-  // only where the name itself does.
-  const rows = [
-    {
-      slot: "launcher" as const,
-      label: "launcher shortcut",
-      hint: "Opens and closes the overlay",
-      hotkey: config.hotkey,
-      commit: commitLauncher,
-      registered: status?.launcher,
-    },
-    {
-      slot: "mission" as const,
-      label: "Mission Control shortcut",
-      hint: "Opens the grid of open windows",
-      hotkey: config.mission_hotkey,
-      commit: commitMission,
-      registered: status?.mission,
-    },
-  ];
+  // `label` is used mid-sentence — in the button's accessible name, in the
+  // verdict, and in the note — so it carries no capital.
+  const label = "launcher shortcut";
 
   return (
     <div className="flex flex-col gap-4">
       <Card title="Shortcuts">
-        <div className="flex flex-col gap-4">
-          {rows.map(({ slot, label, hint, hotkey, commit, registered }) => (
-            <div key={slot}>
-              <HotkeyCapture
-                slot={slot}
-                label={label}
-                hint={hint}
-                hotkey={hotkey}
-                onCommit={commit}
-                onSettled={refreshStatus}
-              />
-              <RegistrationNote label={label} registered={registered} />
-            </div>
-          ))}
+        <div>
+          <HotkeyCapture
+            label={label}
+            hint="Opens and closes the overlay"
+            hotkey={config.hotkey}
+            onCommit={commitLauncher}
+            onSettled={refreshStatus}
+          />
+          <RegistrationNote label={label} registered={status ?? undefined} />
         </div>
       </Card>
 

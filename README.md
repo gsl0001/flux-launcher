@@ -33,11 +33,6 @@ along the bottom. Pick something, and it gets out of the way again.
   and the power ones on the second. The destructive ones ask first.
 - **Workspaces**: name a set of apps and launch them together.
 - **Active apps**: every visible top-level window, click to focus it.
-- **Mission Control**: a second global shortcut opens a full-screen grid of every
-  open window, each captured as a thumbnail that cross-fades in as it arrives.
-  A visible filter field in the header takes what you type, arrow keys move,
-  Enter or a click switches and dismisses. Nothing open, or a filter that matches
-  nothing, says so rather than showing an empty grid.
 - **Appearance**, three separate choices rather than one bundled theme: six
   **accent** colours, three **surface** treatments for how panels are drawn
   (glass, solid, minimal) and four **motion** presets from `instant` to
@@ -57,28 +52,11 @@ along the bottom. Pick something, and it gets out of the way again.
 | Key | Does |
 | --- | --- |
 | `Ctrl+Space` | Show or hide the overlay (rebindable in Settings) |
-| `Ctrl+Alt+Space` | Show or hide Mission Control (rebindable in Settings) |
 | `Alt+1` … `Alt+9` | Launch the pin in that slot |
 | `Esc` | Clear the search query, or dismiss the overlay when it is already empty |
 | `↑` `↓` `Enter` | Move through search results and launch |
 
-Either shortcut is a toggle: pressing it while its own view is on screen puts
-Flux away, and pressing it while the other view is up switches between them
-without hiding.
-
-Inside the Mission Control grid:
-
-| Key | Does |
-| --- | --- |
-| `←` `→` | Move one tile, wrapping around the whole list |
-| `↑` `↓` | Move one row, stopping rather than wrapping at the top and bottom |
-| `Enter` | Switch to the selected window and dismiss Flux |
-| any character | Filter the grid by window title and executable name |
-| `Backspace` | Delete the last character of the filter |
-| `Esc` | Clear the filter, or dismiss Flux when the filter is already empty |
-
-Clicking a tile does what Enter does, and hovering one moves the selection.
-"Back to launcher" in the header returns to the overlay without hiding.
+The shortcut is a toggle: pressing it while Flux is on screen puts it away.
 
 ## Development
 
@@ -131,7 +109,6 @@ Settings live at `%APPDATA%\com.flux.launcher\flux.config.json`:
 {
   "onboarded": true,
   "hotkey": "Ctrl+Space",
-  "mission_hotkey": "Ctrl+Alt+Space",
   "accent": "amber",
   "surface": "glass",
   "motion": "subtle",
@@ -200,16 +177,13 @@ add-mode is not a launch and is not recorded.
 
 ## Known issues
 
-- **Hotkey contention.** Both defaults are popular — `Ctrl+Space` goes to IME
-  switching, ChatGPT Desktop and several editors, and `Ctrl+Alt+Space` is taken
-  by its share of apps too — and whoever registers a combination first wins.
-  Flux cannot take one that is already gone, so that shortcut simply does
-  nothing. Settings → General → Shortcuts says so inline underneath the row
-  rather than leaving the field looking healthy, and rebinding takes effect
-  immediately, with no restart. Losing one shortcut never costs you the other,
-  and the tray icon is always a way in. The two must also differ from each
-  other: give them the same combination and Mission Control is left unbound,
-  because the launcher is registered first.
+- **Hotkey contention.** The default is popular — `Ctrl+Space` goes to IME
+  switching, ChatGPT Desktop and several editors — and whoever registers a
+  combination first wins. Flux cannot take one that is already gone, so the
+  shortcut simply does nothing. Settings → General → Shortcuts says so inline
+  underneath the row rather than leaving the field looking healthy, and
+  rebinding takes effect immediately, with no restart. The tray icon is always
+  a way in.
 - **Some windows cannot be captured.** Protected or DRM content and some
   exclusive-fullscreen games hand back a blank frame, and Flux would rather show
   you nothing than a black rectangle: a capture that comes back one flat colour
@@ -226,11 +200,11 @@ add-mode is not a launch and is not recorded.
   minimum, so that is the single worst case rather than a typical one, and the
   tier it replaced was at 2.7:1 there. Lifting tertiary to ~0.56, or giving
   glass the dim floor `minimal` already has, is the fix.
-- **A hung window can park a Mission Control tile.** Captures run a few at a
-  time and `captureWindow` has no deadline, so a process that has stopped
-  answering leaves its worker waiting: most of the grid fills in and a tile or
-  two stays on its placeholder for the rest of the showing. Racing each capture
-  against a timeout is the fix.
+- **A hung window can park a preview tile.** Captures run a few at a time and
+  `captureWindow` has no deadline, so a process that has stopped answering
+  leaves its worker waiting: most of the strip fills in and a tile or two stays
+  on its placeholder for the rest of the showing. Racing each capture against a
+  timeout is the fix.
 - **Not every text colour is on the new tiers yet.** The three text tiers landed
   across the files the design review touched; the remaining ad-hoc
   `text-white/NN` values elsewhere are a later mechanical pass, and until then a
@@ -270,12 +244,12 @@ The Rust side is small and split by concern — `config` (load and atomic save),
 netsh), `actions` (power, capture, audio endpoints), `windows_list` (window
 enumeration and focus), `thumbs` (window capture to a JPEG data URL, via
 `PrintWindow` and a GDI `StretchBlt` downscale), with `lib.rs` owning the tray,
-both global shortcuts and the show/hide lifecycle. The frontend reaches Rust
+the global shortcut and the show/hide lifecycle. The frontend reaches Rust
 only through the commands registered there.
 
 Which view a showing draws is Rust's to name: `lib.rs` emits `flux:open-view`
-just before it shows the window, so the Mission Control shortcut and the tray's
-Settings item land on their own view rather than always on the launcher.
+just before it shows the window, so the tray's Settings item lands on Settings
+rather than always on the launcher.
 
 Frontend: React 19, Tailwind v4, framer-motion, Vite. Reduced motion is honoured
 through `MotionConfig reducedMotion="user"`.

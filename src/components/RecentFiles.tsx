@@ -32,7 +32,7 @@ const EXPANDED = 20;
 /**
  * The card while the scan is in flight.
  *
- * Rows rather than nothing at all, unlike MissionControl's blank: the card's
+ * Rows rather than nothing at all: the card's
  * height is fixed by the layout either way, so an empty one is a hole that the
  * files then drop into, while these are already the right shape and say
  * "coming". Decorative — the list they stand in for is announced when it lands.
@@ -57,7 +57,7 @@ interface RecentFilesProps {
   usage: Usage;
   /** Whether the scan has come back at all, as opposed to having come back
    *  empty. Without it "Nothing recent." is on screen for the length of every
-   *  scan, on every showing — the same trap MissionControl's `loaded` avoids. */
+   *  scan, on every showing. */
   loaded: boolean;
 }
 

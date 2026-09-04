@@ -8,13 +8,11 @@ import {
   type ReactNode,
 } from "react";
 import { motion, useAnimationControls } from "framer-motion";
-import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import Card from "./components/Card";
 import { resolveAccent, resolveSurface } from "./lib/appearance";
 import { MotionProvider, useMotion } from "./lib/MotionProvider";
-import MissionControl from "./views/MissionControl";
 import Onboarding from "./views/Onboarding";
 import Overlay from "./views/Overlay";
 import Settings from "./views/Settings";
@@ -30,7 +28,6 @@ import {
   useIsShowing,
   useRecheckVisibility,
   useRefresh,
-  useVisibility,
 } from "./lib/RefreshProvider";
 import { useConfig } from "./lib/useConfig";
 import useShotSweep from "./lib/useShotSweep";
@@ -256,23 +253,6 @@ function App() {
     branchRef.current = branch;
   }, [branch]);
 
-  // The Mission Control satellites — one fullscreen overlay per monitor this
-  // window is not on — follow the drawn view. The frontend drives this rather
-  // than Rust because only the frontend knows what is actually on screen: the
-  // hotkey's toggle case, "Back to launcher", and a pending view all resolve
-  // here. Down-transitions while hidden are `hide_others`' job (a dismissal
-  // takes every overlay window with it), so this only acts while visible.
-  // `refreshKey` is a dependency because a second Mission Control showing
-  // arrives with `branch` already "mission" — without it the satellites would
-  // come up for the first showing only.
-  const visible = useVisibility();
-  useEffect(() => {
-    if (!visible) return;
-    invoke("set_mission_sats", { up: branch === "mission" }).catch((e: unknown) =>
-      console.error("flux: could not sync the mission satellites", e),
-    );
-  }, [visible, branch, refreshKey]);
-
   // While Flux idles in the tray, keep photographing the desktop so minimized
   // windows always have a last picture to show.
   useShotSweep();
@@ -298,11 +278,7 @@ function App() {
 
   // Esc puts Flux away everywhere except Settings, which is genuinely a sub-view
   // of the launcher — reached from inside it, and with a "Back" of its own — so
-  // there Esc means "back to the overlay" instead. Mission Control is *not* a
-  // sub-view: it is a peer of the launcher, reached by its own hotkey, so Esc
-  // keeps its usual meaning there. The way between peers is the "Back to
-  // launcher" button, deliberately, rather than overloading Esc with a third
-  // meaning that depends on how you arrived. Settled; please do not re-open it.
+  // there Esc means "back to the overlay" instead.
   useDismiss(view === "settings" ? back : hide);
 
   // What the next showing should draw. Rust emits the requested view *before* it
@@ -420,8 +396,6 @@ function App() {
                   <Onboarding config={config} onUpdate={update} onFinished={finishOnboarding} />
                 ) : view === "settings" ? (
                   <Settings config={config} onUpdate={update} onBack={back} />
-                ) : view === "mission" ? (
-                  <MissionControl onBack={back} />
                 ) : (
                   <Overlay config={config} onUpdate={update} onOpenSettings={openSettings} />
                 )}

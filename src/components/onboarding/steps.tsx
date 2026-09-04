@@ -145,7 +145,6 @@ export function HotkeyStep({
         reveal would be one click that shows the control it was hiding.
       */}
       <HotkeyCapture
-        slot="launcher"
         label="launcher shortcut"
         hint="Opens and closes the overlay"
         hotkey={hotkey}
