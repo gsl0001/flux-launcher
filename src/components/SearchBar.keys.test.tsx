@@ -89,6 +89,14 @@ const recents: RecentFile[] = [
     kind: "file",
     last_used_ms: 0,
   },
+  // A folder, because KB-8 gives it a different `Ctrl+Enter`: copy the path.
+  {
+    name: "Ledger",
+    path: "C:\\Users\\me\\Ledger",
+    icon: null,
+    kind: "folder",
+    last_used_ms: 0,
+  },
 ];
 
 const written: string[] = [];
@@ -304,6 +312,18 @@ describe("KB-6 / KB-15: Ctrl+C copies the row's canonical text", () => {
     fireEvent.keyDown(input(), { key: "ArrowDown" });
     fireEvent.keyDown(input(), { key: "c", ctrlKey: true });
     await waitFor(() => expect(written).toEqual(["C:\\chrome.lnk"]));
+  });
+
+  it("says the same word for the copy alternates KB-8 puts on Ctrl+Enter", async () => {
+    // A folder's `Ctrl+Enter` is "copy the path". It wrote to the clipboard and
+    // announced nothing, so the same outcome was spoken or silent depending on
+    // which key the user reached it by.
+    show("Ledger");
+    await waitFor(() => expect(rowNames().length).toBeGreaterThan(0));
+    fireEvent.keyDown(input(), { key: "ArrowDown" });
+    fireEvent.keyDown(input(), { key: "Enter", ctrlKey: true });
+    await waitFor(() => expect(written).toEqual(["C:\\Users\\me\\Ledger"]));
+    await waitFor(() => expect(announced()).toBe("Copied."));
   });
 
   it("stands aside for the field's own copy when text is selected", async () => {

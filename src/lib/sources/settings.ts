@@ -4,6 +4,7 @@ import {
   openSetting,
   type SettingEntry,
 } from "../commands";
+import { copyRowText } from "./shell";
 import type { ResultSource } from "./types";
 
 /**
@@ -40,7 +41,7 @@ export const settingSubtitle = (entry: SettingEntry): string => {
  * nothing is worse than saying it did not work.
  */
 const copy = async (text: string) => {
-  await navigator.clipboard.writeText(text);
+  await copyRowText(text);
 };
 
 /**

@@ -11,6 +11,7 @@ import {
 import { allCommands, matchCommands, parseSlash, type CustomCommand } from "./customCommands";
 import { SYNCHRONOUS_KINDS, recordSourceLatency, recordSyncTotal } from "./perf/sources";
 import { commandSource } from "./sources/customCommands";
+import { copyRowText } from "./sources/shell";
 import type {
   Alternates,
   AnySource,
@@ -199,7 +200,7 @@ export const webSearch = (
   // is the honest state; a cell that pretended would open an ordinary window.
   copyText: webSearchUrl(query),
   alternates: {
-    ctrl: { label: "Copy the search link", run: () => navigator.clipboard.writeText(webSearchUrl(query)) },
+    ctrl: { label: "Copy the search link", run: () => copyRowText(webSearchUrl(query)) },
   },
 });
 
