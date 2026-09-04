@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-04T16:30:00Z · branch: feat/production-h1 · last commit: df92a4d_
+_Updated: 2026-09-04T17:30:00Z · branch: feat/production-h1 · last commit: ea652aa_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -16,28 +16,30 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
   (b31870b + 9b69a7b + 60c1013; CI gates clippy -D warnings + fmt), T8 Quick
   Look (f2c9e04 + 8c911b9; Pane/ClipPane `usePaneScroll` dedup landed after).
 - T6 clipboard mode: spec-compliant (a5cfefa, paste race serialized 4d807d6);
-  quality fixes merged (3a01bc6); re-review's critical — LAST_VIEW held across
-  `show_overlay` deadlocks against the synchronous `set_current_view` — fixed
-  with a dedicated `SHOWING` mutex (df92a4d).
+  quality fixes merged (3a01bc6); re-review's critical — a lock held across
+  `show_overlay` deadlocks against main-thread callers — fixed with a
+  non-blocking `SHOWING` AtomicBool + drop guard (27fffc3).
 - T11 product surface: spec fixes merged (9c4019f); re-review rulings in spec
   (6cbbc01); six code items merged (193d301: previewed bytes written, inventory
   rows + real walk, KB-1 `Ctrl+Alt+Shift+[`/`]` halves fallback, AX-7 order,
-  OB-8 in the sheet layout).
+  OB-8 in the sheet layout). Spec re-check SPEC-COMPLIANT (rulings ea652aa).
 
 ## In progress
-Tree green at df92a4d: 887 vitest / 483 cargo, clippy -D warnings + fmt clean,
-no worktrees. Waiting on: T6 final re-verification (three small fixes) and the
-T11 spec re-check of the six items. T11 quality review has not been run yet.
+Tree green at 27fffc3/ea652aa: 887 vitest / 483 cargo, clippy + fmt clean, no
+worktrees. Waiting on: T6 re-verification of the SHOWING flag (a908ae4) and the
+T11 code-quality review (a575ae5).
 
 ## Next steps
 1. T6 re-verification → record DONE (or fix loop).
-2. T11 spec re-check → fix loop if needed → T11 code-quality review → fix loop.
+2. T11 code-quality review → fix loop → re-review.
 3. T12: README/known issues/CHANGELOG; WidgetWindow test flake real fix (interim
    20 s timeout); T7's four observations (ring exactly-full slot, HOOK_THREAD
    stored after hook install, POLL_MS ~100 ms, wedged-prober strip); T3 minors
    (anyone_watching comment, serde-flatten wire-shape test); the 01 §6.2 install
    dir question (per-user NSIS target is `%LocalAppData%\Flux`, the data root,
-   not `Programs`); RECONCILIATION.md rows still describing the superseded
+   not `Programs`) — ruled under PA-12: set `bundle.targets` to `["msi"]` in
+   tauri.conf.json and delete PR-2's top-level `*.exe` skip in datastore.rs;
+   Overlay.tsx:316-321 under-indented; RECONCILIATION.md rows still describing the superseded
    "revoked on hide" PA-55 ruling; final whole-implementation review.
 4. Delete HANDOVER.md in the final commit.
 
