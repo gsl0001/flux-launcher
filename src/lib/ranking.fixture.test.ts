@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import { buildResults } from "./buildResults";
 import { appSource, defaultSources, recentSource, settingsSource, toolKey, toolSource } from "./sources";
+import { createActionSource } from "./sources/actions";
+import type { ToggleGroup } from "./commands";
 import type { ToolEntry } from "./sources";
 import type { ResultKind } from "./kinds";
 import settingsFixture from "./__fixtures__/settings.json";
@@ -160,6 +162,12 @@ const GOLDEN: Golden[] = [
     topKind: "tool",
   },
   {
+    query: "headphones",
+    why: "SI-18 / AU-4 — one action row per audio endpoint, matched on the device name",
+    topName: "Switch audio output to Headphones (Arctis Nova)",
+    topKind: "action",
+  },
+  {
     query: "report",
     why: "SI-68 quota — at most three file rows when another kind matched",
     recents: REPORTS,
@@ -192,6 +200,26 @@ const settings = {
   load: async () => settingsFixture as SettingEntry[],
 };
 
+/**
+ * A sound card and a radio, so the `action` kind has a golden row (SI-18). The
+ * deps are injected — `createActionSource` never reaches Tauri in this test —
+ * and `toResult` is the production one, so AU-4's wording is under test.
+ */
+const actions = createActionSource({
+  listAudioDevices: async () => ({
+    switching_available: true,
+    endpoints: [
+      { id: "{0.0.0.00000000}.{a1}", name: "Speakers (Realtek)", adapter: "Realtek", direction: "render", default_console: true, default_multimedia: true, default_communications: true },
+      { id: "{0.0.0.00000000}.{b2}", name: "Headphones (Arctis Nova)", adapter: "SteelSeries", direction: "render", default_console: false, default_multimedia: false, default_communications: false },
+    ],
+  }),
+  listToggles: async () => [
+    { id: "wifi", label: "Wi-Fi", group: "radios" as ToggleGroup, on: true, available: true, unavailable_reason: null },
+  ],
+  setDefaultAudioDevice: async () => undefined,
+  setToggle: async () => undefined,
+});
+
 const goldenPool = ({
   query,
   apps: over,
@@ -216,6 +244,7 @@ const goldenPool = ({
             toolSource(tools),
             recentSource(recents, () => {}),
             settings,
+            actions,
           ],
     usage,
     now: NOW,
@@ -267,7 +296,6 @@ describe("golden queries (SI-90)", () => {
   });
 
   it.todo("SI-90: chrome / gmail / notepad — window rows, SI-20 switch-don't-launch — T3");
-  it.todo("SI-90: headphones — an action row per audio endpoint, SI-18 — T9");
   it.todo("SI-90: ext:pdf invoice — a file row with the quota lifted, SI-55 — T6 query grammar");
   it.todo("SI-90: a (clipboard mode) — zero rows and the keep-typing hint, SI-15 — T5 clip source");
 });

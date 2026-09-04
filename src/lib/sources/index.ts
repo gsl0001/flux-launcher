@@ -1,6 +1,7 @@
 import type { AppEntry, RecentFile } from "../commands";
 import { appSource } from "./apps";
 import { recentSource } from "./recents";
+import actionSource from "./actions";
 import { settingsSource } from "./settings";
 import { toolSource, type ToolEntry } from "./tools";
 import type { AnySource } from "./types";
@@ -10,6 +11,7 @@ export { recentSource } from "./recents";
 export { toolKey, toolSource, type ToolEntry } from "./tools";
 export { commandSource } from "./customCommands";
 export { settingsSource } from "./settings";
+export { default as actionSource } from "./actions";
 export type {
   Alternates,
   AnySource,
@@ -46,6 +48,7 @@ export function defaultSources(deps: SourceDeps): AnySource[] {
     toolSource(deps.tools),
     recentSource(deps.recents, deps.openPath),
     settingsSource,
+    actionSource,
 
     // The rest of Horizon 1 plugs in here. Each is one `push`, and nothing
     // below this comment changes when they land:
@@ -57,7 +60,6 @@ export function defaultSources(deps: SourceDeps): AnySource[] {
     //       rebuilding the list. The hook point is marked in `SearchBar.tsx`.
     //   T5  fileIndexSource(queryFiles)             — SI-12, SI-45…SI-59
     //   T7  snippetSource(snippets, expand)         — SI-16, SI-17
-    //   T8  actionSource(audioDevices, toggles)     — SI-18, SI-19
     //
     // Clipboard entries never join this array: CL-16 keeps them behind
     // clipboard mode, and SI-13 says a disabled source is not registered at all
