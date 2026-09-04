@@ -14,11 +14,27 @@
 //! wants rotation by day **and** by size with a five-file cap, which
 //! `tracing-appender` does not do: it rotates on time only and its
 //! `max_log_files` prunes per day, not per file.
+//!
+//! **The durability trade.** The sink is a `BufWriter`, so an `INFO` or `DEBUG`
+//! line is not on the disk the instant it is written. That is deliberate: the
+//! alternative is one unbuffered `WriteFile` per line while holding the
+//! process-global sink mutex, on whatever thread happened to log — which at
+//! `DEBUG` or `TRACE` includes the message pump, where a syscall per line is a
+//! stutter the user can see. What buffering can lose is the tail of the log at a
+//! hard kill, and the two cases that matter are both covered: `WARN` and `ERROR`
+//! flush immediately, and a panic is written to its own crash file by the hook
+//! in this module before the process goes. So the lines that explain a failure
+//! are on the disk; the lines that describe a working session are the ones that
+//! can be a few hundred microseconds behind.
 
+use std::borrow::Cow;
 use std::fs;
-use std::io::Write;
+use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
+
+use crate::snippets::civil_from_days;
 
 use tracing::field::{Field, Visit};
 use tracing::{Event, Level, Subscriber};
@@ -71,24 +87,9 @@ pub fn crash_dir() -> Option<PathBuf> {
 // ---------------------------------------------------------------------------
 // Dates, without a calendar crate
 // ---------------------------------------------------------------------------
-
-/// Civil date from a Unix day number (Howard Hinnant's `civil_from_days`).
-///
-/// Twenty lines against a dependency: `chrono` and `time` both pull a tree we
-/// would then have to justify to PA-61's new-dependency bar, for one date stamp
-/// in a filename and one in each log line.
-fn civil_from_days(z: i64) -> (i64, u32, u32) {
-    let z = z + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = (z - era * 146_097) as u64;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
-    let y = yoe as i64 + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
-    (if m <= 2 { y + 1 } else { y }, m, d)
-}
+//
+// The era arithmetic itself lives in `snippets::civil_from_days`, which needed
+// the same table for `%Y`/`%m`/`%d` and is the one copy in the crate.
 
 fn unix_millis() -> u64 {
     std::time::SystemTime::now()
@@ -121,7 +122,12 @@ pub fn rfc3339(unix_millis: u64) -> String {
 // Redaction (PA-47)
 // ---------------------------------------------------------------------------
 
-/// The user's profile directory, lowercased, or `None` when it cannot be found.
+/// The user's profile directory as Windows spells it, or `None` when it cannot
+/// be found.
+///
+/// Kept in its original case rather than lowercased: the search below folds
+/// case as it compares, and a lowercased copy would be a different length from
+/// the input it is meant to address (see `scrub_profile`).
 ///
 /// Cached: this runs on every field of every log line, and `dirs::home_dir`
 /// is a shell API call.
@@ -129,7 +135,7 @@ fn profile_dir() -> Option<&'static str> {
     static PROFILE: OnceLock<Option<String>> = OnceLock::new();
     PROFILE
         .get_or_init(|| {
-            dirs::home_dir().map(|d| d.to_string_lossy().trim_end_matches('\\').to_lowercase())
+            dirs::home_dir().map(|d| d.to_string_lossy().trim_end_matches('\\').to_string())
         })
         .as_deref()
 }
@@ -158,31 +164,66 @@ pub fn redact(input: &str, level: Level) -> String {
     // `tracing` orders its levels by verbosity, not by severity: `TRACE` is the
     // greatest and `ERROR` the least, so "DEBUG and below" reads as `>=` here.
     if level >= Level::DEBUG {
-        return scrubbed;
+        return scrubbed.into_owned();
     }
     shorten_paths(&scrubbed)
 }
 
-/// Rule 1. Case-insensitive, because a path can reach a log line having been
-/// round-tripped through APIs that disagree about drive-letter case.
-fn scrub_profile(input: &str) -> String {
+/// Rule 1. ASCII case-insensitive, because a path can reach a log line having
+/// been round-tripped through APIs that disagree about drive-letter case.
+///
+/// The comparison runs over the *original* bytes, folding case as it goes,
+/// rather than over a lowercased copy. `str::to_lowercase` is not
+/// length-preserving — U+1E9E (`ẞ`) shrinks by a byte, U+0130 (`İ`) grows by
+/// one — so an offset found in a lowercased haystack does not address the same
+/// character in the input. Slicing the input with those offsets panics on a
+/// char boundary (which, inside the panic hook, means an abort with no crash
+/// file) or, when the drift runs the other way, copies out the bytes of the
+/// very username this function exists to remove. A Windows profile path only
+/// ever needs ASCII folding, so ASCII folding is all this does.
+///
+/// `Cow` because the overwhelmingly common line contains no path at all, and
+/// allocating a copy of every field of every log line to hand back the same
+/// bytes is the kind of cost that argues for logging less.
+fn scrub_profile(input: &str) -> Cow<'_, str> {
     let Some(profile) = profile_dir() else {
-        return input.to_string();
+        return Cow::Borrowed(input);
     };
     if profile.is_empty() {
-        return input.to_string();
+        return Cow::Borrowed(input);
     }
-    let haystack = input.to_lowercase();
+    let needle = profile.as_bytes();
+    let hay = input.as_bytes();
+    let Some(mut start) = find_ascii_ci(hay, needle, 0) else {
+        return Cow::Borrowed(input);
+    };
     let mut out = String::with_capacity(input.len());
     let mut at = 0;
-    while let Some(hit) = haystack[at..].find(profile) {
-        let start = at + hit;
+    loop {
         out.push_str(&input[at..start]);
         out.push_str("%USERPROFILE%");
-        at = start + profile.len();
+        at = start + needle.len();
+        match find_ascii_ci(hay, needle, at) {
+            Some(next) => start = next,
+            None => break,
+        }
     }
     out.push_str(&input[at..]);
-    out
+    Cow::Owned(out)
+}
+
+/// The first byte offset at or after `from` where `needle` matches `hay`,
+/// ignoring ASCII case.
+///
+/// The offsets it returns are always char boundaries of the original string:
+/// `needle` comes from a `&str`, so its first byte is never a UTF-8
+/// continuation byte, and ASCII folding cannot turn one into the other.
+fn find_ascii_ci(hay: &[u8], needle: &[u8], from: usize) -> Option<usize> {
+    if needle.is_empty() || hay.len() < needle.len() || from > hay.len() - needle.len() {
+        return None;
+    }
+    (from..=hay.len() - needle.len())
+        .find(|&i| hay[i..i + needle.len()].eq_ignore_ascii_case(needle))
 }
 
 /// Rule 2. Finds every run that looks like a path — a drive letter, a UNC
@@ -272,7 +313,7 @@ pub struct Rotating {
     day: String,
     part: u32,
     written: u64,
-    file: Option<fs::File>,
+    file: Option<BufWriter<fs::File>>,
 }
 
 impl Rotating {
@@ -320,7 +361,7 @@ impl Rotating {
                     .append(true)
                     .open(&path)?;
                 self.written = size;
-                self.file = Some(file);
+                self.file = Some(BufWriter::new(file));
                 break;
             }
             self.part += 1;
@@ -329,35 +370,58 @@ impl Rotating {
         Ok(())
     }
 
-    /// Keeps the newest `max_files`, by name — which sorts chronologically for
-    /// the same day and lexicographically across days, both of which are the
-    /// order we want.
+    /// The `(day, part)` a filename of ours encodes, or `None` for a file this
+    /// set does not own.
+    fn day_and_part<'a>(&self, name: &'a str) -> Option<(&'a str, u32)> {
+        let rest = name
+            .strip_prefix(&self.prefix)?
+            .strip_prefix('-')?
+            .strip_suffix(".jsonl")?;
+        match rest.split_once('.') {
+            Some((day, part)) => Some((day, part.parse().ok()?)),
+            None => Some((rest, 0)),
+        }
+    }
+
+    /// Keeps the newest `max_files`, ordered by the `(day, part)` the filename
+    /// encodes rather than by the filename itself.
+    ///
+    /// A name sort is not a chronological one past nine parts in a day: `.10`
+    /// sorts before `.2`, and part 0 — which has no `.<n>` at all — sorts after
+    /// every numbered part, because `flux-2026-09-04.jsonl` compares against
+    /// `flux-2026-09-04.2.jsonl` at the `j` of `jsonl` versus the `2`. So on a
+    /// busy day the oldest-first head of the list held the file currently being
+    /// written, and pruning deleted it.
     fn prune(&self) {
         let Ok(entries) = fs::read_dir(&self.dir) else {
             return;
         };
-        let mut ours: Vec<PathBuf> = entries
+        let mut ours: Vec<(String, u32, PathBuf)> = entries
             .flatten()
             .map(|e| e.path())
-            .filter(|p| {
-                p.file_name()
-                    .and_then(|n| n.to_str())
-                    .is_some_and(|n| n.starts_with(&self.prefix) && n.ends_with(".jsonl"))
+            .filter_map(|p| {
+                let name = p.file_name().and_then(|n| n.to_str())?;
+                let (day, part) = self.day_and_part(name)?;
+                Some((day.to_string(), part, p.clone()))
             })
             .collect();
         if ours.len() <= self.max_files {
             return;
         }
-        ours.sort();
+        ours.sort_by(|a, b| (&a.0, a.1).cmp(&(&b.0, b.1)));
         let doomed = ours.len() - self.max_files;
-        for path in ours.into_iter().take(doomed) {
+        for (_, _, path) in ours.into_iter().take(doomed) {
             let _ = fs::remove_file(path);
         }
     }
 
     /// Appends one already-formatted line. Failures are swallowed: PA-46 says a
     /// log that cannot be written must not take the app with it.
-    pub fn write_line(&mut self, line: &str, now_secs: i64) {
+    ///
+    /// `flush` is the caller's severity, reduced to the only question this
+    /// writer has about it: a line that explains a failure has to survive the
+    /// process, and everything else can sit in the buffer.
+    pub fn write_line(&mut self, line: &str, now_secs: i64, flush: bool) {
         let day = day_stamp(now_secs);
         if self.file.is_none() || self.day != day {
             if self.open(&day).is_err() {
@@ -365,13 +429,15 @@ impl Rotating {
             }
         } else if self.written + line.len() as u64 + 1 > self.max_bytes {
             self.part = self.part.saturating_add(1);
+            // Dropping the `BufWriter` flushes it; the roll would otherwise
+            // discard whatever the previous part had not written out yet.
             self.file = None;
             let path = self.dir.join(self.name(&day, self.part));
             let Ok(file) = fs::OpenOptions::new().create(true).append(true).open(&path) else {
                 return;
             };
             self.written = 0;
-            self.file = Some(file);
+            self.file = Some(BufWriter::new(file));
             self.prune();
         }
         let Some(file) = self.file.as_mut() else {
@@ -379,6 +445,20 @@ impl Rotating {
         };
         if writeln!(file, "{line}").is_ok() {
             self.written += line.len() as u64 + 1;
+        }
+        if flush {
+            let _ = file.flush();
+        }
+    }
+}
+
+impl Drop for Rotating {
+    /// A clean shutdown must not cost the user the last few lines. The unclean
+    /// one is covered by `write_line`'s flush at `WARN` and above, and by the
+    /// panic hook's crash file.
+    fn drop(&mut self) {
+        if let Some(file) = self.file.as_mut() {
+            let _ = file.flush();
         }
     }
 }
@@ -447,7 +527,10 @@ impl<S: Subscriber> Layer<S> for FileLayer {
 
         if let Some(sink) = SINK.get() {
             let mut sink = sink.lock().unwrap_or_else(|e| e.into_inner());
-            sink.write_line(&rendered, (millis / 1000) as i64);
+            // `tracing` orders levels by verbosity, so `<= WARN` is `WARN` and
+            // `ERROR` — the two that have to reach the disk before the process
+            // does anything else it might not come back from.
+            sink.write_line(&rendered, (millis / 1000) as i64, level <= Level::WARN);
         }
     }
 }
@@ -546,15 +629,29 @@ fn write_crash_file(message: &str, location: &str, thread: &str, backtrace: &str
     if fs::create_dir_all(&dir).is_err() {
         return;
     }
+    // One reading, used for both the stamp inside the file and the one in its
+    // name: two calls can straddle a millisecond and produce a crash file whose
+    // name disagrees with its contents.
+    let millis = unix_millis();
     let body = serde_json::json!({
-        "ts": rfc3339(unix_millis()),
+        "ts": rfc3339(millis),
         "version": env!("CARGO_PKG_VERSION"),
         "message": redact(message, Level::ERROR),
         "location": location,
         "thread": thread,
         "backtrace": scrub_profile(backtrace),
     });
-    let path = dir.join(format!("crash-{}.json", unix_millis()));
+    // Two threads can panic inside the same millisecond — a worker taking a
+    // main-thread panic down with it is the ordinary case, not a contrived one —
+    // and the second would otherwise overwrite the first's file. The counter
+    // only ever grows, so the names stay unique for the life of the process.
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+    let path = if seq == 0 {
+        dir.join(format!("crash-{millis}.json"))
+    } else {
+        dir.join(format!("crash-{millis}-{seq}.json"))
+    };
     let _ = fs::write(path, body.to_string());
     prune_crashes(&dir);
 }
@@ -563,23 +660,17 @@ fn prune_crashes(dir: &Path) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
-    let mut files: Vec<PathBuf> = entries
+    let mut files: Vec<(u64, PathBuf)> = entries
         .flatten()
         .map(|e| e.path())
-        .filter(|p| {
-            p.file_name()
-                .and_then(|n| n.to_str())
-                .is_some_and(|n| n.starts_with("crash-") && n.ends_with(".json"))
-        })
+        .filter_map(|p| Some((crash_millis(&p)?, p)))
         .collect();
     if files.len() <= MAX_CRASH_FILES {
         return;
     }
-    // `crash-<unix-ms>.json` is fixed-width for the next 250 years, so a
-    // lexicographic sort is a chronological one.
-    files.sort();
+    files.sort_by_key(|(millis, _)| *millis);
     let doomed = files.len() - MAX_CRASH_FILES;
-    for path in files.into_iter().take(doomed) {
+    for (_, path) in files.into_iter().take(doomed) {
         let _ = fs::remove_file(path);
     }
 }
@@ -624,14 +715,45 @@ pub fn log_bytes() -> u64 {
 /// Already redacted: these were redacted on the way *in*, which is the whole
 /// point of doing it at the layer. Nothing here re-redacts, because a second
 /// pass would be a second implementation to keep in step.
+/// Read from the end rather than from the start: the ceiling on one of these
+/// files is 5 MB, and pulling all of it into memory to keep the last 200 lines
+/// is a copy the size of the file every time Settings shows the copy block.
+/// 256 KiB is far more than 200 JSON lines and still a single read.
+const TAIL_WINDOW: u64 = 256 * 1024;
+
 pub fn tail(n: usize) -> Vec<String> {
     let Some(path) = current_log_path() else {
         return Vec::new();
     };
-    let Ok(text) = fs::read_to_string(&path) else {
+    // The sink's buffer holds lines that are not on the disk yet, and the copy
+    // block is worth nothing if it stops short of what just happened.
+    if let Some(sink) = SINK.get() {
+        let mut sink = sink.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(file) = sink.file.as_mut() {
+            let _ = file.flush();
+        }
+    }
+    let Ok(mut file) = fs::File::open(&path) else {
         return Vec::new();
     };
-    let lines: Vec<&str> = text.lines().collect();
+    let Ok(len) = file.metadata().map(|m| m.len()) else {
+        return Vec::new();
+    };
+    let from = len.saturating_sub(TAIL_WINDOW);
+    if std::io::Seek::seek(&mut file, std::io::SeekFrom::Start(from)).is_err() {
+        return Vec::new();
+    }
+    let mut buf = Vec::with_capacity((len - from) as usize);
+    if std::io::Read::read_to_end(&mut file, &mut buf).is_err() {
+        return Vec::new();
+    }
+    let text = String::from_utf8_lossy(&buf);
+    let mut lines: Vec<&str> = text.lines().collect();
+    // A window that did not start at byte zero almost certainly opened in the
+    // middle of a line, and half a JSON object is not a diagnostic.
+    if from > 0 && !lines.is_empty() {
+        lines.remove(0);
+    }
     lines
         .iter()
         .skip(lines.len().saturating_sub(n))
@@ -649,22 +771,27 @@ pub fn recent_crashes(days: u64) -> Vec<PathBuf> {
         return Vec::new();
     };
     let cutoff = unix_millis().saturating_sub(days * 86_400_000);
-    let mut files: Vec<PathBuf> = entries
+    // Parsed once and carried, rather than re-parsed inside the comparator on
+    // every comparison the sort makes.
+    let mut files: Vec<(u64, PathBuf)> = entries
         .flatten()
         .map(|e| e.path())
-        .filter(|p| crash_millis(p).is_some_and(|ms| ms >= cutoff))
+        .filter_map(|p| crash_millis(&p).filter(|ms| *ms >= cutoff).map(|ms| (ms, p)))
         .collect();
-    files.sort_by_key(|p| std::cmp::Reverse(crash_millis(p).unwrap_or(0)));
-    files
+    files.sort_by_key(|(millis, _)| std::cmp::Reverse(*millis));
+    files.into_iter().map(|(_, path)| path).collect()
 }
 
+/// The millisecond in a `crash-<unix-ms>.json` name, or a
+/// `crash-<unix-ms>-<n>.json` one when two panics landed in the same
+/// millisecond.
 fn crash_millis(path: &Path) -> Option<u64> {
-    path.file_name()
+    let stem = path
+        .file_name()
         .and_then(|n| n.to_str())?
         .strip_prefix("crash-")?
-        .strip_suffix(".json")?
-        .parse()
-        .ok()
+        .strip_suffix(".json")?;
+    stem.split_once('-').map_or(stem, |(ms, _)| ms).parse().ok()
 }
 
 #[cfg(test)]
@@ -772,6 +899,81 @@ mod tests {
         assert_eq!(redact(r"in C:\Windows\System32", Level::INFO), "in <path>");
     }
 
+    /// `str::to_lowercase` is not length-preserving, and the redactor used to
+    /// find its offsets in a lowercased copy and then slice the original with
+    /// them. U+1E9E (`ẞ`) lowercases to a *shorter* `ß`, which drags every
+    /// later offset one byte to the left — onto a UTF-8 continuation byte at
+    /// the first multi-byte character after it, which panics. Inside the panic
+    /// hook, where `redact` runs on a backtrace, a panic is an abort with no
+    /// crash file: the one moment PA-48 exists for is the one it would lose.
+    #[test]
+    fn a_character_that_shrinks_when_lowercased_does_not_panic() {
+        let home = dirs::home_dir().expect("a home directory");
+        for level in [Level::ERROR, Level::INFO, Level::DEBUG] {
+            let line = format!("ẞ ẞ ẞ {}\\ẞ\\x.txt", home.display());
+            // The assertion is that this returns at all.
+            let out = redact(&line, level);
+            assert!(!out.is_empty(), "{level}");
+        }
+    }
+
+    /// The drift in the other direction is not a crash, it is the leak. U+0130
+    /// (`İ`) lowercases to two code points, so each one pushes the match one
+    /// byte to the *right*; twelve of them put the match twelve bytes past the
+    /// start of the profile path, and the copy of "everything before the match"
+    /// then carried twelve bytes of `C:\Users\<name>` into the log.
+    #[test]
+    fn a_character_that_grows_when_lowercased_does_not_leak_the_username() {
+        let home = dirs::home_dir().expect("a home directory");
+        let user = home
+            .file_name()
+            .and_then(|n| n.to_str())
+            .expect("a profile name")
+            .to_string();
+        let prefix = "İ".repeat(12);
+        let input = format!("{prefix}{}\\x.txt", home.display());
+
+        // At DEBUG the whole line survives except the profile, so the exact
+        // output is assertable — and it is the assertion that names the bug:
+        // the twelve bytes the buggy version emitted between the prefix and
+        // `%USERPROFILE%` were the head of `C:\Users\<name>`.
+        assert_eq!(
+            redact(&input, Level::DEBUG),
+            format!("{prefix}%USERPROFILE%\\x.txt")
+        );
+
+        for level in [
+            Level::ERROR,
+            Level::WARN,
+            Level::INFO,
+            Level::DEBUG,
+            Level::TRACE,
+        ] {
+            let line = redact(&input, level);
+            assert!(!line.contains(&user), "{level}: {line}");
+        }
+    }
+
+    /// Case still folds, which is the reason the search is not a plain
+    /// `find` — and it folds on the *original* bytes now.
+    #[test]
+    fn the_profile_match_still_ignores_ascii_case() {
+        let home = dirs::home_dir().expect("a home directory");
+        let shouted = home.display().to_string().to_uppercase();
+        let line = redact(&format!("opening {shouted}\\x.txt"), Level::DEBUG);
+        assert!(line.contains("%USERPROFILE%"), "{line}");
+    }
+
+    /// Every occurrence, not just the first — the loop that walks them is where
+    /// the offset arithmetic lives.
+    #[test]
+    fn every_occurrence_of_the_profile_is_scrubbed() {
+        let home = dirs::home_dir().expect("a home directory");
+        let home = home.display().to_string();
+        let line = redact(&format!("{home}\\a.txt -> {home}\\b.txt"), Level::DEBUG);
+        assert_eq!(line.matches("%USERPROFILE%").count(), 2, "{line}");
+    }
+
     // -- rotation (PA-46) --------------------------------------------------
 
     #[test]
@@ -782,8 +984,9 @@ mod tests {
         let mut sink = Rotating::new(dir.clone(), "flux", 200, MAX_FILES);
         let line = "x".repeat(99);
         for _ in 0..6 {
-            sink.write_line(&line, 0);
+            sink.write_line(&line, 0, false);
         }
+        drop(sink);
         let files: Vec<_> = fs::read_dir(&dir).unwrap().flatten().collect();
         assert_eq!(files.len(), 3, "100 bytes a line into a 200-byte ceiling");
         assert!(dir.join("flux-1970-01-01.jsonl").exists());
@@ -791,15 +994,76 @@ mod tests {
         assert!(dir.join("flux-1970-01-01.2.jsonl").exists());
     }
 
+    /// Not just "five are left" — *which* five. Forty 100-byte lines into a
+    /// 100-byte ceiling is one part each, parts 0 to 39, and the five that must
+    /// survive are 35 to 39. A lexicographic sort kept `.10` to `.14` and
+    /// deleted part 39: the file the sink had open and was writing into.
     #[test]
     fn no_more_than_five_files_survive() {
         let dir = temp_dir("prune");
         let mut sink = Rotating::new(dir.clone(), "flux", 100, MAX_FILES);
         for _ in 0..40 {
-            sink.write_line(&"y".repeat(99), 0);
+            sink.write_line(&"y".repeat(99), 0, false);
         }
-        let files: Vec<_> = fs::read_dir(&dir).unwrap().flatten().collect();
-        assert_eq!(files.len(), MAX_FILES);
+        assert!(
+            sink.current_path().exists(),
+            "the sink pruned the file it is writing to"
+        );
+        drop(sink);
+
+        let mut names: Vec<String> = fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        let mut expected: Vec<String> = (35..40)
+            .map(|part| format!("flux-1970-01-01.{part}.jsonl"))
+            .collect();
+        expected.sort();
+        assert_eq!(names, expected);
+    }
+
+    /// Across days as well as within one: the tuple sorts on the day first, so
+    /// yesterday's part 12 still goes before today's part 0.
+    #[test]
+    fn pruning_orders_by_day_before_part() {
+        let dir = temp_dir("prune-days");
+        let sink = Rotating::new(dir.clone(), "flux", 100, 2);
+        for name in [
+            "flux-1970-01-01.jsonl",
+            "flux-1970-01-01.12.jsonl",
+            "flux-1970-01-02.jsonl",
+            "flux-1970-01-02.2.jsonl",
+        ] {
+            fs::write(dir.join(name), "x").unwrap();
+        }
+        // Not ours, and so not ours to delete.
+        fs::write(dir.join("notes.jsonl"), "x").unwrap();
+        sink.prune();
+
+        let mut names: Vec<String> = fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        assert_eq!(
+            names,
+            ["flux-1970-01-02.2.jsonl", "flux-1970-01-02.jsonl", "notes.jsonl"]
+        );
+    }
+
+    /// PA-46's durability trade, as a test: a `WARN` is on the disk before the
+    /// call returns, an `INFO` need not be.
+    #[test]
+    fn a_flushed_line_reaches_the_disk_before_the_call_returns() {
+        let dir = temp_dir("flush");
+        let mut sink = Rotating::new(dir.clone(), "flux", MAX_BYTES, MAX_FILES);
+        sink.write_line("buffered", 0, false);
+        sink.write_line("urgent", 0, true);
+        let text = fs::read_to_string(dir.join("flux-1970-01-01.jsonl")).unwrap();
+        assert_eq!(text, "buffered\nurgent\n");
     }
 
     /// A new day opens a new file rather than appending to yesterday's, and the
@@ -808,8 +1072,9 @@ mod tests {
     fn a_new_day_opens_a_new_file() {
         let dir = temp_dir("day");
         let mut sink = Rotating::new(dir.clone(), "flux", MAX_BYTES, MAX_FILES);
-        sink.write_line("one", 0);
-        sink.write_line("two", 86_400);
+        sink.write_line("one", 0, false);
+        sink.write_line("two", 86_400, false);
+        drop(sink);
         assert!(dir.join("flux-1970-01-01.jsonl").exists());
         assert!(dir.join("flux-1970-01-02.jsonl").exists());
     }
@@ -820,10 +1085,13 @@ mod tests {
     fn reopening_a_day_appends() {
         let dir = temp_dir("append");
         let mut first = Rotating::new(dir.clone(), "flux", MAX_BYTES, MAX_FILES);
-        first.write_line("one", 0);
+        first.write_line("one", 0, false);
+        // The buffered line has to survive the drop, or a restart loses the
+        // lines that explain why it restarted.
         drop(first);
         let mut second = Rotating::new(dir.clone(), "flux", MAX_BYTES, MAX_FILES);
-        second.write_line("two", 0);
+        second.write_line("two", 0, false);
+        drop(second);
         let text = fs::read_to_string(dir.join("flux-1970-01-01.jsonl")).unwrap();
         assert_eq!(text, "one\ntwo\n");
     }

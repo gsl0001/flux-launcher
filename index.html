@@ -26,6 +26,11 @@
       deferred to exactly the moment this exists to get ahead of.
 
       `src/lib/preboot.ts` drains it into the real search field on mount.
+
+      `maxlength` bounds what an undrained buffer can accumulate. Nothing else
+      caps it: if the mount never happens, or a key repeats against a stalled
+      one, this input is the only thing holding the text, and a search query
+      longer than 256 characters is not a search query.
     -->
     <input
       id="flux-preboot"
@@ -33,6 +38,7 @@
       aria-hidden="true"
       tabindex="-1"
       autocomplete="off"
+      maxlength="256"
       style="position: fixed; top: 0; left: -9999px; width: 1px; height: 1px; opacity: 0"
     />
     <script src="/preboot.js"></script>

@@ -227,6 +227,29 @@ const DAYS: [&str; 7] = [
     "Saturday",
 ];
 
+/// Civil `(year, month, day)` from a Unix day number, by Howard Hinnant's
+/// `civil_from_days`.
+///
+/// The one copy in the crate: `diag.rs` needs the same arithmetic for its log
+/// filenames and line timestamps, and two hand-transcribed copies of the same
+/// era table is two chances to transcribe it differently.
+///
+/// Twenty lines against a dependency: `chrono` and `time` both pull a tree we
+/// would then have to justify to PA-61's new-dependency bar, for one date stamp
+/// in a filename and one in each log line.
+pub fn civil_from_days(days: i64) -> (i64, u32, u32) {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    (y + i64::from(m <= 2), m as u32, d as u32)
+}
+
 impl Wall {
     /// Civil time from a Unix timestamp, by Howard Hinnant's `civil_from_days`.
     ///
@@ -242,21 +265,12 @@ impl Wall {
         let rem = secs.rem_euclid(86_400);
         // 1970-01-01 was a Thursday (4).
         let weekday = (days + 4).rem_euclid(7) as u32;
-
-        let z = days + 719_468;
-        let era = z.div_euclid(146_097);
-        let doe = z.rem_euclid(146_097);
-        let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
-        let y = yoe + era * 400;
-        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-        let mp = (5 * doy + 2) / 153;
-        let d = doy - (153 * mp + 2) / 5 + 1;
-        let m = if mp < 10 { mp + 3 } else { mp - 9 };
+        let (year, month, day) = civil_from_days(days);
 
         Wall {
-            year: (y + i64::from(m <= 2)) as i32,
-            month: m as u32,
-            day: d as u32,
+            year: year as i32,
+            month,
+            day,
             hour: (rem / 3_600) as u32,
             minute: (rem % 3_600 / 60) as u32,
             second: (rem % 60) as u32,

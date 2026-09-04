@@ -105,6 +105,27 @@ let pendingKeystroke: number | null = null;
 /** Set when `painted` has already scheduled a frame, so a burst schedules one. */
 let frameScheduled = false;
 
+/** The timeout that releases `frameScheduled` if the frame never comes. */
+let frameGuard: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * How long a keystroke may wait for its paint and still be a measurement of
+ * anything, mirroring `perf.rs`'s `STALE_INVOKE_US` and its reasoning.
+ *
+ * A keystroke that has not painted within two seconds has blown PA-27's budget
+ * by two orders of magnitude, so the number is not a latency any more — it is
+ * the length of whatever went wrong. Recording it would sit in a 500-entry ring
+ * and hold the p95 and p99 up for the next five hundred keystrokes, long after
+ * the cause has gone.
+ *
+ * The same value is the release for `frameScheduled`. `requestAnimationFrame`
+ * does not fire in a hidden window, so an overlay dismissed between the commit
+ * and the frame leaves the callback queued forever; without a release, the flag
+ * would stay set and every keystroke for the rest of the session would go
+ * unmeasured.
+ */
+export const STALE_KEYSTROKE_MS = 2_000;
+
 /** The Rust epoch handshake (PA-28), or null until it lands. */
 let epoch: { rustUs: number; perfMs: number } | null = null;
 
@@ -164,16 +185,52 @@ export function keystroke(e?: KeyLike, now: number = performance.now()): void {
  * which is the first moment the browser can have painted the commit — measuring
  * at the end of the effect would report the commit, not the paint, and the
  * budget is about what the user sees.
+ *
+ * The keystroke being measured is captured *here*, not read back inside the
+ * callback. There is a real gap between the two — a frame, by construction —
+ * and a keystroke arriving in it would otherwise be the one the callback found:
+ * it would be closed against a paint that happened before it, reported as an
+ * impossibly short sample, and its own paint would then find nothing pending
+ * and never be measured at all. One keystroke would be flattered and the next
+ * one lost.
  */
 export function painted(schedule: (cb: () => void) => void = requestAnimationFrame): void {
   if (pendingKeystroke === null || frameScheduled) return;
+  const started = pendingKeystroke;
+  pendingKeystroke = null;
   frameScheduled = true;
-  schedule(() => {
+
+  let settled = false;
+  const release = () => {
+    settled = true;
+    if (frameGuard !== undefined) clearTimeout(frameGuard);
+    frameGuard = undefined;
     frameScheduled = false;
-    if (pendingKeystroke === null) return;
-    keystrokes.push(performance.now() - pendingKeystroke);
-    pendingKeystroke = null;
+  };
+  frameGuard = setTimeout(() => {
+    if (!settled) release();
+  }, STALE_KEYSTROKE_MS);
+
+  schedule(() => {
+    if (settled) return;
+    release();
+    const elapsed = performance.now() - started;
+    if (elapsed <= STALE_KEYSTROKE_MS) keystrokes.push(elapsed);
   });
+}
+
+/**
+ * PA-27's timer disarm: called when the overlay goes away.
+ *
+ * The overlay is hidden far more often than it is closed, and a keystroke typed
+ * just before a dismissal never paints. Left armed, it would be closed by the
+ * *next* showing's first paint — seconds or minutes later — and enter the ring
+ * as a multi-second keystroke latency that nothing in the session can explain.
+ * The staleness floor in `painted` is the second line of defence; this is the
+ * first, and the cheap one.
+ */
+export function hidden(): void {
+  pendingKeystroke = null;
 }
 
 /**
@@ -191,6 +248,11 @@ export function painted(schedule: (cb: () => void) => void = requestAnimationFra
 export async function handshake(
   call: (cmd: string) => Promise<unknown> = invoke,
 ): Promise<void> {
+  // Once, and this is what enforces it. A second handshake would replace a
+  // good epoch with one carrying a second round trip's error, and it is easy to
+  // get one: React's StrictMode runs mount effects twice in development, and
+  // PA-49's window rebuild remounts the tree.
+  if (epoch !== null) return;
   const before = performance.now();
   try {
     const rustUs = (await call("perf_epoch")) as number;
@@ -245,6 +307,8 @@ export function reset(): void {
   keystrokes.clear();
   invokes.clear();
   pendingKeystroke = null;
+  if (frameGuard !== undefined) clearTimeout(frameGuard);
+  frameGuard = undefined;
   frameScheduled = false;
   epoch = null;
   lastInvoke = undefined;

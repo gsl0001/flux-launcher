@@ -74,9 +74,13 @@ mod tests {
             .to_path_buf()
     }
 
-    /// Every `.ts`, `.tsx` and `.rs` file under a directory, tests included —
-    /// a URL in a test is still a URL somebody could copy into shipping code,
-    /// and the allow-list is cheap.
+    /// Every `.ts`, `.tsx` and `.rs` file under a directory.
+    ///
+    /// The walk collects test files too; it is each caller that decides what to
+    /// do with them. `no_source_file_names_a_host_outside_the_allow_list` skips
+    /// `*.test.*` and `*.fixture.*` — a host named as a fixture is not a call
+    /// Flux makes — while the `eprintln!` gate reads every file and cuts each
+    /// one at its first `#[cfg(test)]` instead.
     fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
         let Ok(entries) = std::fs::read_dir(dir) else {
             return;
@@ -236,6 +240,39 @@ mod tests {
     /// Dev and release do not share a policy: `devCsp` additionally allows
     /// `http://localhost:1420` and its HMR websocket, which the shipped `csp`
     /// must never contain. The assertions below are against `csp`.
+    /// A CSP as its directives: name to the set of source expressions it names.
+    ///
+    /// Parsed rather than substring-matched, because a substring match on a CSP
+    /// is wrong in both directions. `csp.contains("script-src 'self'")` passes
+    /// on `script-src 'self' 'unsafe-inline'` — the exact concession PA-53
+    /// forbids, waved through by the assertion meant to catch it. And an exact
+    /// match on a whole directive fails when somebody reorders two source
+    /// expressions that a browser treats as a set, which is a build failure
+    /// with nothing in it to say what went wrong.
+    fn directives(csp: &str) -> std::collections::BTreeMap<&str, Vec<&str>> {
+        csp.split(';')
+            .filter_map(|directive| {
+                let mut parts = directive.split_whitespace();
+                let name = parts.next()?;
+                Some((name, parts.collect()))
+            })
+            .collect()
+    }
+
+    /// Asserts a directive is present and its sources are exactly `expected`,
+    /// in any order.
+    fn assert_sources(csp: &str, name: &str, expected: &[&str]) {
+        let map = directives(csp);
+        let Some(actual) = map.get(name) else {
+            panic!("PA-53: `{name}` is missing from the policy: {csp}");
+        };
+        let mut got: Vec<&str> = actual.clone();
+        got.sort_unstable();
+        let mut want: Vec<&str> = expected.to_vec();
+        want.sort_unstable();
+        assert_eq!(got, want, "PA-53: `{name}` does not name what it must");
+    }
+
     #[test]
     fn the_content_security_policy_is_set_and_has_no_script_concession() {
         let conf: serde_json::Value = serde_json::from_str(
@@ -248,37 +285,96 @@ mod tests {
             .as_str()
             .expect("PA-53: csp must not be null");
 
-        for directive in [
-            "default-src 'self'",
-            "script-src 'self'",
-            "style-src 'self' 'unsafe-inline'",
-            "font-src 'self'",
-            "frame-src 'none'",
-            "object-src 'none'",
-            "base-uri 'none'",
-        ] {
-            assert!(
-                csp.contains(directive),
-                "PA-53: missing `{directive}` in {csp}"
-            );
-        }
+        assert_sources(csp, "default-src", &["'self'"]);
+        assert_sources(csp, "font-src", &["'self'"]);
+        assert_sources(csp, "object-src", &["'none'"]);
+        assert_sources(csp, "base-uri", &["'none'"]);
 
         // Icons come through the asset protocol and thumbnails cross as data
         // URLs, so both have to be allowed for images and nothing else.
-        assert!(csp.contains("img-src 'self' asset: http://asset.localhost data: blob:"));
-
-        // The one concession is `'unsafe-inline'` for styles, which Tailwind's
-        // runtime injection and framer-motion both need. `script-src` gets no
-        // such concession, and this is the assertion that says so.
-        assert!(
-            !csp.contains("script-src 'self' 'unsafe-inline'"),
-            "PA-53: script-src must have no inline concession"
+        assert_sources(
+            csp,
+            "img-src",
+            &[
+                "'self'",
+                "asset:",
+                "http://asset.localhost",
+                "data:",
+                "blob:",
+            ],
         );
-        assert!(!csp.contains("'unsafe-eval'"), "PA-53: no eval, ever");
 
         // PA-52 again, from the other side: the webview may talk to Tauri's own
-        // IPC origins and to nothing else.
-        assert!(csp.contains("connect-src 'self' ipc: http://ipc.localhost"));
+        // IPC origins and to nothing else. `devCsp` adds the Vite server and its
+        // HMR socket; this is the shipped policy, which must not.
+        assert_sources(csp, "connect-src", &["'self'", "ipc:", "http://ipc.localhost"]);
+
+        // The one concession is `'unsafe-inline'` for styles, which Tailwind's
+        // runtime injection and framer-motion both need.
+        assert_sources(csp, "style-src", &["'self'", "'unsafe-inline'"]);
+
+        // `script-src` gets no such concession, and these are the assertions
+        // that say so — on the directive's own token set, so a reordered
+        // `script-src 'unsafe-inline' 'self'` cannot slip past a substring
+        // match the way it used to.
+        let script = directives(csp);
+        let script = script
+            .get("script-src")
+            .expect("PA-53: script-src is missing");
+        assert!(
+            script.contains(&"'self'"),
+            "PA-53: script-src must name 'self'"
+        );
+        for banned in ["'unsafe-inline'", "'unsafe-eval'", "'wasm-unsafe-eval'"] {
+            assert!(
+                !script.contains(&banned),
+                "PA-53: script-src must have no {banned} concession, in any position"
+            );
+        }
+        assert!(
+            !csp.contains("'unsafe-eval'"),
+            "PA-53: no eval, in any directive, ever"
+        );
+
+        // PA-53's 2026-09-04 amendment (T8). `frame-src` moved from `'none'` to
+        // the asset origin so QL-5 can render a PDF in WebView2's own viewer,
+        // and `media-src` had to exist at all so QL-4's `<video>`/`<audio>` are
+        // not blocked by the `default-src` fallback. Both were widened for a
+        // *local* origin and a local origin only, so that is what is asserted:
+        // the token set, whichever of the two spellings is in the file, and
+        // nothing remote in either.
+        const LOCAL_SOURCES: &[&str] = &[
+            "'none'",
+            "'self'",
+            "asset:",
+            "blob:",
+            "data:",
+            "http://asset.localhost",
+        ];
+        let map = directives(csp);
+        let frame = map.get("frame-src").expect(
+            "PA-53: frame-src must be stated, not left to default-src — QL-5's PDF \
+             viewer is the only frame Flux admits",
+        );
+        assert!(!frame.is_empty(), "PA-53: frame-src names nothing");
+        for source in frame {
+            assert!(
+                LOCAL_SOURCES.contains(source),
+                "PA-53: frame-src names {source}, which is not a local origin. \
+                 QL-15's `sandbox=\"allow-same-origin\"` is the compensating \
+                 control, and it only compensates for a fixed local host."
+            );
+        }
+        // `media-src` may be absent — `default-src 'self'` then covers it, which
+        // is the pre-amendment state — but if it is there it is local only.
+        if let Some(media) = map.get("media-src") {
+            for source in media {
+                assert!(
+                    LOCAL_SOURCES.contains(source),
+                    "PA-53: media-src names {source}, which is not a local origin"
+                );
+            }
+        }
     }
 
     /// PA-53 against PA-32: the pre-hydration buffer's script must survive the

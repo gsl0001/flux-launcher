@@ -46,6 +46,11 @@ pub const KNOWN_PREFIXES: [&str; 10] = [
 ///
 /// `include_str!` rather than a runtime read: a missing or moved file is a
 /// compile error, which is the point.
+///
+/// Test-only, and marked so — its one reader is
+/// `known_prefixes_match_the_frontend`. Shipping it would put the frontend's
+/// JSON in `flux.exe`'s rodata for nothing to read.
+#[cfg(test)]
 const FRONTEND_PREFIXES: &str = include_str!("../../src/lib/keyPrefixes.json");
 
 /// Brings keys written by an older build into the form `appKey()` produces.

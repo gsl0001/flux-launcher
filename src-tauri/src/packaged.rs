@@ -249,9 +249,9 @@ pub fn bitmap_png(bitmap: HBITMAP) -> Option<Vec<u8>> {
             return None;
         }
 
-        let opaque = bgra.chunks_exact(4).all(|px| px[3] == 0);
+        let opaque = bgra.as_chunks::<4>().0.iter().all(|px| px[3] == 0);
         let mut rgba = Vec::with_capacity(bgra.len());
-        for px in bgra.chunks_exact(4) {
+        for px in bgra.as_chunks::<4>().0 {
             rgba.extend_from_slice(&[px[2], px[1], px[0], if opaque { 255 } else { px[3] }]);
         }
 
