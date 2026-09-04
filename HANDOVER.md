@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-04T11:00:00Z · branch: feat/production-h1 · last commit: a5cfefa_
+_Updated: 2026-09-04T11:00:00Z · branch: feat/production-h1 · last commit: 4d807d6_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -29,8 +29,8 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
   rise to ~100 ms, wedged UIA prober is silent (strip after N timeouts).
 - T6 clipboard mode: spec fixes MERGED (a5cfefa; 824 vitest / 455 cargo) — Space
   Quick Look on clips, title in the FR-2 message, `windows_clipboard`, badges,
-  ⌃↵ cell, SI-14 icons, FR-4/CL-17 spec notes. Spec re-review running (acfe271);
-  quality review next. Worktree removed.
+  ⌃↵ cell, SI-14 icons, FR-4/CL-17 spec notes. Spec re-review SPEC-COMPLIANT (paste test race
+  serialized, 4d807d6); quality review running (a908ae4). Worktree removed.
 - T8 Quick Look: spec-compliant. Quality review → 13 items (CRITICAL: markdown
   link href reaches `cmd /C start`; TOCTOU text cap; folder cap after full sort;
   `//./` device path; 1 MiB sync highlight; no cancel before shell thumbnail;
