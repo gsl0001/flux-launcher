@@ -131,7 +131,12 @@ export const hideAndSettle = (): Promise<void> =>
     // paste: `return_to_prior` verifies the foreground window itself and
     // refuses in FR-2 step 4's words if the overlay is somehow still there.
     const timer = setTimeout(finish, SETTLE_TIMEOUT_MS);
-    mine = hide();
+    try {
+      mine = hide();
+    } catch (e) {
+      finish();
+      throw e;
+    }
   });
 
 export default hide;

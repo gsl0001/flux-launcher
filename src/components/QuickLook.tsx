@@ -389,7 +389,11 @@ function ClipPane({
         },
       );
     }, FOLLOW_MS);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      // An unmount has no next run to bump this, so the read is abandoned here.
+      generation.current += 1;
+    };
   }, [clipId, load]);
 
   usePaneScroll(body, scrollRef);

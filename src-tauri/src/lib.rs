@@ -243,6 +243,9 @@ pub const VIEW_CLIPBOARD: &str = "clipboard";
 /// view change that came from a hotkey or the tray, which is most of them.
 static LAST_VIEW: Mutex<Option<String>> = Mutex::new(None);
 
+/// Serialises `request_view_staged`'s check-then-act; see the note there.
+static SHOWING: Mutex<()> = Mutex::new(());
+
 fn last_view() -> String {
     LAST_VIEW
         .lock()
@@ -333,15 +336,16 @@ pub(crate) fn request_view_staged<R: tauri::Runtime>(
 ) {
     // PA-49: every request Rust makes is what a rebuilt window is restored to.
     //
-    // The guard is held to the end of the call rather than dropped here,
-    // because it is also this function's check-then-act lock. "Is it visible?
-    // then record the foreground window and show it" is three steps, and two
-    // requests arriving together — the hotkey and the tray item, on different
-    // threads — would both read the window as hidden, and the second would
-    // record Flux's own window as the paste target (FR-1). One request at a
-    // time through here makes the read and the show one decision.
-    let mut view_record = LAST_VIEW.lock().unwrap_or_else(|e| e.into_inner());
-    *view_record = Some(view.to_string());
+    // "Is it visible? then record the foreground window and show it" is three
+    // steps, and two requests arriving together — the hotkey and the tray
+    // item, on different threads — would both read the window as hidden, and
+    // the second would record Flux's own window as the paste target (FR-1).
+    // `SHOWING` makes the read and the show one decision. It is its own lock,
+    // not `LAST_VIEW`: `show_overlay` blocks on main-thread round-trips, and
+    // `set_current_view` takes `LAST_VIEW` *on* the main thread — holding
+    // that one across the show would be the deadlock `lock_hotkeys` warns of.
+    let _showing = SHOWING.lock().unwrap_or_else(|e| e.into_inner());
+    remember_view(view);
     let Some(window) = app.get_webview_window("main") else {
         return;
     };
