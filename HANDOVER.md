@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-04T12:20Z · branch: feat/production-h1 · last commit: 14f3293_
+_Updated: 2026-09-04T13:05Z · branch: feat/production-h1 · last commit: b966383_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -15,8 +15,11 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
   (53bcbdd); action source registered + golden row (fe533e4)
 
 ## In progress
-- T2: SPEC-COMPLIANT (SI-38 rule in 30ec8fe); quality review running (ae92f44).
-- T9: SPEC-COMPLIANT (merged 1eb34c7); quality review running (a6d6f95).
+- T2: SPEC-COMPLIANT; quality → 1 critical (Promise.all drops the epoch on one
+  failing source) + 5; implementer ab67cbd fixing on the MAIN tree.
+- T9: SPEC-COMPLIANT; quality → 1 critical (set_default_endpoint has no COM
+  apartment → every real switch fails) + 5; implementer a70d143 fixing (worktree).
+  Must run `cargo test -- --ignored live_switch_and_restore` before merge.
 - T1: spec-compliant; quality → 5 items, implementer a3f83db fixing (worktree).
 - T4: spec clean; quality → 1 critical (glyph→icon path) + 7, implementer a5db755
   fixing (worktree).
