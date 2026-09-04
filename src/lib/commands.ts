@@ -196,6 +196,49 @@ export const openPath = (path: string) => invoke<void>("open_path", { path });
 
 export const getRecentFiles = () => invoke<RecentFile[]>("get_recent_files");
 
+// Settings & Control Panel -------------------------------------------------
+
+/** How a catalogue entry is invoked; crosses from the `type` field in
+ *  `settings-index.json`. Never acted on in the frontend — it selects a glyph
+ *  and a subtitle, and the launch goes back over the bridge by `id`. */
+export type SettingKind = "ms-settings" | "cpl-canonical" | "cpl-file" | "shell-folder";
+
+/** One Settings page or Control Panel applet the *current machine* can open —
+ *  the catalogue is already filtered by build number and by the capability
+ *  predicates (SI-41), so anything returned here is safe to offer. */
+export interface SettingEntry {
+  /** Stable slug; `set:<id>` is the ranking key (SI-2). */
+  id: string;
+  type: SettingKind;
+  title: string;
+  group: string;
+  /** One of the fourteen category glyphs — never an extracted shell icon. */
+  glyph: string;
+  /** Breadcrumb for the subtitle, e.g. `["System", "Power & sleep"]`. */
+  path: string[];
+  /** Full alternative titles; matched at full weight (SI-38). */
+  aliases: string[];
+  /** Single words; matched at KEYWORD_WEIGHT (SI-38). */
+  keywords: string[];
+  /** The URI or command line, for the copy action. Display only. */
+  command: string;
+}
+
+/** Why a settings launch did not happen. A named reason, so the notice the
+ *  user reads can say something true — see `LaunchError` in `settings_index.rs`. */
+export interface SettingLaunchError {
+  reason: "unknown-setting" | "rejected" | "failed";
+  id: string;
+  detail?: string;
+}
+
+/** The catalogue, gated to this machine. Loaded once at warm time; the first
+ *  call probes the OS build, the hardware and System32, so it is not free. */
+export const getSettingsIndex = () => invoke<SettingEntry[]>("get_settings_index");
+
+/** Opens one catalogue entry by id. Rejects with a `SettingLaunchError`. */
+export const launchSetting = (id: string) => invoke<void>("launch_setting", { id });
+
 // Usage --------------------------------------------------------------------
 
 export type { Usage, UsageEntry } from "./frecency";

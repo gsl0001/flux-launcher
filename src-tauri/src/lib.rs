@@ -3,6 +3,7 @@ mod apps;
 mod config;
 mod packaged;
 mod recent;
+mod settings_index;
 mod gpu;
 mod media;
 mod notes;
@@ -338,6 +339,8 @@ pub fn run() {
             widgets::set_widget_theme,
             widgets::sync_widgets,
             widgets::open_widget_settings,
+            settings_index::get_settings_index,
+            settings_index::launch_setting,
             set_hotkey,
             get_hotkey_status
         ])
