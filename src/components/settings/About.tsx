@@ -156,6 +156,14 @@ export function About({ update }: AboutProps) {
             </dd>
           </div>
         </dl>
+        {/* PR-9. There is no updater to turn off, so the requirement's "says
+            how to check for updates manually" has to be said somewhere the user
+            looks, and the version it refers to is the row above. */}
+        <p className="mt-4 text-xs text-[var(--text-secondary)]">
+          Flux 0.2 does not check for updates. To see whether a newer version
+          exists, open the project&apos;s releases page and compare it with the
+          version above.
+        </p>
       </Card>
 
       <Card title="Onboarding">
