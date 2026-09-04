@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-04T11:00:00Z · branch: feat/production-h1 · last commit: 4d807d6_
+_Updated: 2026-09-04T11:00:00Z · branch: feat/production-h1 · last commit: 9c4019f_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -30,18 +30,22 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
 - T6 clipboard mode: spec fixes MERGED (a5cfefa; 824 vitest / 455 cargo) — Space
   Quick Look on clips, title in the FR-2 message, `windows_clipboard`, badges,
   ⌃↵ cell, SI-14 icons, FR-4/CL-17 spec notes. Spec re-review SPEC-COMPLIANT (paste test race
-  serialized, 4d807d6); quality review running (a908ae4). Worktree removed.
+  serialized, 4d807d6); quality review → 10 items (notice wiped by
+  the showing, unbounded clip fetch → `clipboard_preview`, hideAndSettle id +
+  timeout, tautological test, record_prior race, announce ids, surrogate cut,
+  notices put-back); implementer a563801 fixing. Pane/ClipPane scroll dedup
+  PARKED until T8's QuickLook rewrite lands. Worktree removed.
 - T8 Quick Look: spec-compliant. Quality review → 13 items (CRITICAL: markdown
   link href reaches `cmd /C start`; TOCTOU text cap; folder cap after full sort;
   `//./` device path; 1 MiB sync highlight; no cancel before shell thumbnail;
   ledger clear re-allows → drop clear; UTF-16 tail; onError; tests); implementer
   ad17b5b fixing in a worktree.
 - T3: DONE — spec-compliant and quality APPROVED (a63b792).
-- T11 product surface MERGED (0adc7ec); spec review → 18 items (dead Save-bundle
-  button: missing `path` arg; Advanced rows dropped; no high contrast;
-  set_current_view never called; wipe-all only clears clipboard; Maximum entries
-  shows the count; source switches; AX-7 elevated/off-screen; OB-8; OB-11 flow;
-  SN-2 ceiling; ST-2 naming); fresh implementer a303117 fixing in a new worktree.
+- T11 product surface: spec fixes MERGED (9c4019f; 868 vitest / 469 cargo) —
+  bundle picker, high contrast, Advanced rows, ST-2 named conflicts, wipe-all,
+  data inventory, CL-9 turn-off panel, sources switches, OB-8/OB-11, SN-2.
+  Spec re-review running (ae296a1) incl. a KB-1 ruling (halves fallback chord
+  collides with monitor-move default); quality review next. Worktree removed.
 
 ## Next steps
 1. As each wave-2 task lands: merge → spec review → fix loop → quality review →
