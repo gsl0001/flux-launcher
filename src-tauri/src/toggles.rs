@@ -149,7 +149,7 @@ pub fn record_diagnostic(toggle: &str, reason: &str, blob_len: usize) {
         windows_build: crate::audio_devices::build_number(),
         blob_len,
     };
-    eprintln!(
+    tracing::warn!(
         "flux: {} is unavailable on build {} — {} (blob was {} bytes)",
         entry.toggle, entry.windows_build, entry.reason, entry.blob_len
     );

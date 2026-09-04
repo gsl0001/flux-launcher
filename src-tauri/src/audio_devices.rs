@@ -653,7 +653,7 @@ pub fn init(keep_comms_device: bool, favourites: Vec<String>) {
     if !probe.available {
         // Until T11 draws the Diagnostics page this is where the answer is
         // legible. `audio_diagnostics` is the same fact, structured.
-        eprintln!(
+        tracing::warn!(
             "flux: build {} has no IPolicyConfig, so Flux cannot change the default audio device ({})",
             build_number(),
             probe.error.as_deref().unwrap_or("no reason given"),

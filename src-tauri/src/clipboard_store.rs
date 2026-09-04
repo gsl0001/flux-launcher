@@ -523,7 +523,7 @@ impl Store {
                 items: Vec::new(),
             },
             Err(e) => {
-                eprintln!("flux: could not read the clipboard store ({e}); starting empty");
+                tracing::warn!("flux: could not read the clipboard store ({e}); starting empty");
                 Index {
                     schema: SCHEMA,
                     items: Vec::new(),
@@ -534,7 +534,7 @@ impl Store {
             }) {
                 Ok(index) => index,
                 Err(e) => {
-                    eprintln!("flux: the clipboard store is unreadable ({e}); keeping a copy");
+                    tracing::warn!("flux: the clipboard store is unreadable ({e}); keeping a copy");
                     back_up(&path);
                     recovered = true;
                     Index {
@@ -679,7 +679,7 @@ impl Store {
             None => None,
             Some(png) => match thumbnail(&png) {
                 Err(e) => {
-                    eprintln!("flux: dropping an unusable clipboard image: {e}");
+                    tracing::warn!("flux: dropping an unusable clipboard image: {e}");
                     None
                 }
                 Ok((thumb, w, h)) => {
@@ -959,7 +959,7 @@ fn back_up(path: &Path) {
         return;
     }
     if let Err(e) = std::fs::rename(path, &backup) {
-        eprintln!("flux: could not keep a copy of the unreadable clipboard store: {e}");
+        tracing::warn!("flux: could not keep a copy of the unreadable clipboard store: {e}");
     }
 }
 

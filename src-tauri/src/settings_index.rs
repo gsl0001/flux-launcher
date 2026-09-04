@@ -156,12 +156,12 @@ pub fn parse(source: &str, what: &str) -> Vec<Entry> {
     let parsed: Catalogue = match serde_json::from_str(source) {
         Ok(parsed) => parsed,
         Err(e) => {
-            eprintln!("flux: {what} is not a readable settings catalogue ({e}); ignoring it");
+            tracing::warn!("flux: {what} is not a readable settings catalogue ({e}); ignoring it");
             return Vec::new();
         }
     };
     if parsed.schema != SCHEMA {
-        eprintln!(
+        tracing::warn!(
             "flux: {what} declares schema {} and this build knows {SCHEMA}; ignoring it",
             parsed.schema
         );
@@ -170,7 +170,7 @@ pub fn parse(source: &str, what: &str) -> Vec<Entry> {
 
     let (kept, errors) = sanitize(parsed.entries);
     for error in &errors {
-        eprintln!("flux: {what}: dropping an entry — {error}");
+        tracing::warn!("flux: {what}: dropping an entry — {error}");
     }
     kept
 }
@@ -525,7 +525,7 @@ pub fn open_with(
     // The row is gone for the rest of the session before the error is returned,
     // so the notice the user reads and the list they look at next agree.
     lock(dead).insert(entry.id.clone());
-    eprintln!(
+    tracing::warn!(
         "flux: {} could not be opened ({detail}); not offering it again this session",
         entry.id
     );

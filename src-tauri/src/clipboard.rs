@@ -474,7 +474,7 @@ pub fn capture_with(
         cap.image_source_bytes = bytes.len() as u64;
         match dib_to_png(&bytes) {
             Ok(png) => cap.image_png = Some(png),
-            Err(e) => eprintln!("flux: a clipboard image would not decode ({e}); skipping it"),
+            Err(e) => tracing::warn!("flux: a clipboard image would not decode ({e}); skipping it"),
         }
     }
 
@@ -803,13 +803,13 @@ mod win {
             ) {
                 Ok(hwnd) => hwnd,
                 Err(e) => {
-                    eprintln!("flux: could not create the clipboard listener window: {e}");
+                    tracing::warn!("flux: could not create the clipboard listener window: {e}");
                     return;
                 }
             };
 
             if let Err(e) = AddClipboardFormatListener(hwnd) {
-                eprintln!("flux: could not listen to the clipboard: {e}");
+                tracing::warn!("flux: could not listen to the clipboard: {e}");
                 let _ = DestroyWindow(hwnd);
                 return;
             }
@@ -964,7 +964,7 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
         flusher.wait(DEBOUNCE_MS);
         let _ = with_store(|s| {
             if let Err(e) = s.flush() {
-                eprintln!("flux: could not write the clipboard store: {e}");
+                tracing::warn!("flux: could not write the clipboard store: {e}");
             }
         });
     });
@@ -1047,7 +1047,7 @@ fn on_clipboard_update(hwnd: isize) {
         EXPECTED_SELF_SEQ.store(0, Ordering::SeqCst);
     }
     if stats.over_ceiling {
-        eprintln!(
+        tracing::warn!(
             "flux: held the clipboard for {} ms, past the {HOLD_CEILING_MS} ms ceiling",
             stats.hold_ms
         );
@@ -1078,7 +1078,7 @@ fn on_clipboard_update(hwnd: isize) {
             CaptureResult::Stored(cap) => match s.insert(cap, store::now_ms()) {
                 Ok(id) => Some(id),
                 Err(e) => {
-                    eprintln!("flux: could not keep a clipboard item: {e}");
+                    tracing::warn!("flux: could not keep a clipboard item: {e}");
                     None
                 }
             },
