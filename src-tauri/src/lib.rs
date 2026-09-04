@@ -176,6 +176,9 @@ fn show_overlay<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
     if window.show().is_err() {
         return;
     }
+    // The one line `scripts/verify-tray.ps1` reads to prove PA-39: the tray's
+    // Open item brought the overlay up.
+    tracing::info!("flux: overlay shown");
     let _ = window.set_focus();
     // A lost emit after a successful show would leave the frontend convinced it
     // is hidden (no polls, no refetch) until the next cycle — leave a trace.

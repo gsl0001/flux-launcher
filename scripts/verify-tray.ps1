@@ -191,8 +191,27 @@ if ($menu) {
         if ($mi.Current.Name -like 'Quit*') { $quit = $mi; break }
     }
     if ($HoldHotkey) {
-        # The menu is dismissed rather than used: PA-36's acceptance needs Flux
-        # still running when the chord comes free.
+        # PA-39's acceptance is that the overlay still *opens* from the tray,
+        # not that the item exists. Open is clicked and the showing is read
+        # from the log; the overlay is then dismissed so Flux is still running
+        # when the chord comes free (PA-36).
+        $open = $null
+        foreach ($mi in $menu.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+                [System.Windows.Automation.Condition]::TrueCondition)) {
+            if ($mi.Current.Name -like 'Open*') { $open = $mi; break }
+        }
+        $opened = Get-Date
+        $op = $open.GetClickablePoint()
+        [M]::Click([int]$op.X, [int]$op.Y, $false)
+        if (Wait-ForLogLine 'overlay shown' 10 $opened) {
+            "PA-39: the tray's Open item brought the overlay up with the hotkey held"
+        } else {
+            "TRAY OPEN DID NOT SHOW THE OVERLAY WHILE THE HOTKEY IS HELD"
+            if ($flux) { Stop-Process -Id $flux.Id -Force -ErrorAction SilentlyContinue }
+            if ($holder) { Stop-Process -Id $holder.Id -Force -ErrorAction SilentlyContinue }
+            exit 1
+        }
+        Start-Sleep -Milliseconds 500
         [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
         Start-Sleep -Milliseconds 500
     } elseif ($quit) {
