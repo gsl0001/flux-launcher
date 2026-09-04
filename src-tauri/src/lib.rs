@@ -631,10 +631,22 @@ fn set_hotkey(
         Ok(()) => {
             *held = Some(shortcut);
             statuses.record(SLOT_LAUNCHER, HotkeyStatus::registered());
+            // PA-36: whatever a retry worker is still chasing, it is not this.
+            // A worker left running would wake up minutes later, register the
+            // combo this rebind replaced and overwrite the one it just took.
+            hotkeys::cancel_retry();
+            Ok(())
+        }
+        Err(e) if hotkeys::refusal(&e.to_string()) == hotkeys::Refusal::AlreadyOurs => {
+            // The plugin's registry already holds the chord for Flux, so the
+            // registration asked for exists; only this state had not caught up.
+            *held = Some(shortcut);
+            statuses.record(SLOT_LAUNCHER, HotkeyStatus::registered());
+            hotkeys::cancel_retry();
             Ok(())
         }
         Err(e) => {
-            let refused = hotkeys::refusal(&e.to_string());
+            let refused = hotkeys::refusal(&e.to_string()).state();
             if let Some(previous) = previous {
                 if let Err(back) = shortcuts.register(previous) {
                     // The combo is gone: the state has to say so, or the next
@@ -756,13 +768,22 @@ pub fn rebind_from_config(app: &AppHandle, cfg: &crate::config::FluxConfig) {
                 Ok(()) => {
                     *held = Some(combo);
                     record(SLOT_LAUNCHER, HotkeyStatus::registered());
+                    // The same reason `set_hotkey` cancels: a worker chasing
+                    // the combo this reset replaced would register it back.
+                    hotkeys::cancel_retry();
                 }
-                Err(e) => {
-                    let refused = hotkeys::refusal(&e.to_string());
-                    record(SLOT_LAUNCHER, HotkeyStatus::of(refused));
-                    lost = Some(combo);
-                    tracing::warn!("flux: failed to register the shortcut {combo}: {e}");
-                }
+                Err(e) => match hotkeys::refusal(&e.to_string()) {
+                    hotkeys::Refusal::AlreadyOurs => {
+                        *held = Some(combo);
+                        record(SLOT_LAUNCHER, HotkeyStatus::registered());
+                        hotkeys::cancel_retry();
+                    }
+                    refused => {
+                        record(SLOT_LAUNCHER, HotkeyStatus::of(refused.state()));
+                        lost = Some(combo);
+                        tracing::warn!("flux: failed to register the shortcut {combo}: {e}");
+                    }
+                },
             },
             None => record(SLOT_LAUNCHER, HotkeyStatus::of(Registration::Invalid)),
         }
@@ -774,8 +795,15 @@ pub fn rebind_from_config(app: &AppHandle, cfg: &crate::config::FluxConfig) {
                         record(&slot, HotkeyStatus::registered());
                     }
                     Err(e) => {
-                        record(&slot, HotkeyStatus::of(hotkeys::refusal(&e.to_string())));
-                        tracing::warn!("flux: failed to register the {slot} shortcut {combo}: {e}");
+                        let refused = hotkeys::refusal(&e.to_string());
+                        if refused == hotkeys::Refusal::AlreadyOurs {
+                            held_named.insert(slot.clone(), combo);
+                        } else {
+                            tracing::warn!(
+                                "flux: failed to register the {slot} shortcut {combo}: {e}"
+                            );
+                        }
+                        record(&slot, HotkeyStatus::of(refused.state()));
                     }
                 },
                 Classified::Refused(state) => record(&slot, HotkeyStatus::of(state)),
@@ -899,8 +927,15 @@ fn set_named_hotkey(
             held.insert(slot, shortcut);
             Ok(())
         }
+        Err(e) if hotkeys::refusal(&e.to_string()) == hotkeys::Refusal::AlreadyOurs => {
+            // Flux's own registry already holds this chord for this slot; the
+            // registration asked for exists.
+            statuses.record(&slot, HotkeyStatus::registered());
+            held.insert(slot, shortcut);
+            Ok(())
+        }
         Err(e) => {
-            let refused = hotkeys::refusal(&e.to_string());
+            let refused = hotkeys::refusal(&e.to_string()).state();
             tracing::warn!("flux: Windows refused {shortcut} for {slot}: {e}");
             if let Some(previous) = previous {
                 match shortcuts.register(previous) {
@@ -1226,11 +1261,18 @@ pub fn run() {
                             statuses.record(slot, HotkeyStatus::registered());
                         }
                         Err(e) => {
-                            statuses
-                                .record(slot, HotkeyStatus::of(hotkeys::refusal(&e.to_string())));
-                            tracing::warn!(
-                                "flux: failed to register the {slot} shortcut {combo}: {e}"
-                            );
+                            let refused = hotkeys::refusal(&e.to_string());
+                            if refused == hotkeys::Refusal::AlreadyOurs {
+                                // Flux already holds this chord, which a config
+                                // naming the same combination twice will do.
+                                lock_named(&app.state::<NamedHotkeys>().0)
+                                    .insert(slot.to_string(), combo);
+                            } else {
+                                tracing::warn!(
+                                    "flux: failed to register the {slot} shortcut {combo}: {e}"
+                                );
+                            }
+                            statuses.record(slot, HotkeyStatus::of(refused.state()));
                         }
                     },
                     Classified::Refused(state) => {
@@ -1418,7 +1460,7 @@ fn wait_then_arm(app: AppHandle, combo: Shortcut) {
     // `RegisterHotKey` binds to the calling thread's message queue, so it has
     // to happen on the thread that pumps messages.
     let _ = app.clone().run_on_main_thread(move || {
-        if arm_launcher(&app, combo) == Registration::Taken {
+        if arm_launcher(&app, combo) == hotkeys::Armed::Taken {
             // PA-39: this is not fatal. The tray keeps Open and Settings, and
             // PA-36 goes on asking for the combination in the background in
             // case the app holding it quits.
@@ -1438,25 +1480,60 @@ fn wait_then_arm(app: AppHandle, combo: Shortcut) {
 ///
 /// The one place the launcher's registration outcome is turned into ST-3's
 /// state, so startup, the retry worker and a reset all report it identically.
-fn arm_launcher(app: &AppHandle, combo: Shortcut) -> Registration {
-    let status = match app.global_shortcut().register(combo) {
-        Ok(()) => {
-            if let Some(state) = app.try_state::<HotkeyState>() {
-                *lock_hotkeys(&state.0) = Some(combo);
-            }
-            tracing::info!("flux: the shortcut is live");
-            HotkeyStatus::registered()
+///
+/// An attempt for a combo the launcher no longer wants is refused before
+/// anything is registered: the retry worker sleeps for thirty seconds at a
+/// time, and a rebind that lands mid-sleep leaves it carrying the combo the
+/// user replaced. Registering that would orphan the combo they chose and leave
+/// the state naming a shortcut nothing routes.
+fn arm_launcher(app: &AppHandle, combo: Shortcut) -> hotkeys::Armed {
+    let held = app
+        .try_state::<HotkeyState>()
+        .and_then(|state| *lock_hotkeys(&state.0));
+    if let Some(answered) = hotkeys::stale_arming(held, combo) {
+        return answered;
+    }
+
+    let shortcuts = app.global_shortcut();
+    // The plugin's registry can hold the chord for Flux while this state does
+    // not — a race between two arming paths. Nothing to register, and asking
+    // would come back as `AlreadyRegistered`.
+    let status = if shortcuts.is_registered(combo) {
+        if let Some(state) = app.try_state::<HotkeyState>() {
+            *lock_hotkeys(&state.0) = Some(combo);
         }
-        Err(e) => {
-            tracing::warn!("flux: failed to register the shortcut {combo}: {e}");
-            HotkeyStatus::of(hotkeys::refusal(&e.to_string()))
+        HotkeyStatus::registered()
+    } else {
+        match shortcuts.register(combo) {
+            Ok(()) => {
+                if let Some(state) = app.try_state::<HotkeyState>() {
+                    *lock_hotkeys(&state.0) = Some(combo);
+                }
+                tracing::info!("flux: the shortcut is live");
+                HotkeyStatus::registered()
+            }
+            Err(e) => {
+                let refused = hotkeys::refusal(&e.to_string());
+                if refused == hotkeys::Refusal::AlreadyOurs {
+                    if let Some(state) = app.try_state::<HotkeyState>() {
+                        *lock_hotkeys(&state.0) = Some(combo);
+                    }
+                } else {
+                    tracing::warn!("flux: failed to register the shortcut {combo}: {e}");
+                }
+                HotkeyStatus::of(refused.state())
+            }
         }
     };
     let state = status.state;
     if let Some(statuses) = app.try_state::<hotkeys::HotkeyStatuses>() {
         statuses.record(SLOT_LAUNCHER, status);
     }
-    state
+    if state == Registration::Registered {
+        hotkeys::Armed::Registered
+    } else {
+        hotkeys::Armed::Taken
+    }
 }
 
 /// PA-36: keeps asking for a launcher combination another app holds.
@@ -1474,17 +1551,24 @@ fn arm_launcher(app: &AppHandle, combo: Shortcut) -> Registration {
 /// there against the plugin's registry lock, the same rule `request_view`
 /// carries.
 fn retry_registration(app: AppHandle, combo: Shortcut) {
-    if !hotkeys::claim_retry() {
-        // One worker at a time: a second would spend a second twenty minutes
-        // asking the same question.
+    let Some(generation) = hotkeys::claim_retry(&combo.to_string()) else {
+        // One worker per chord: a second would spend a second twenty minutes
+        // asking the same question. A worker chasing a different chord was
+        // cancelled by the claim, and this one takes over.
         return;
-    }
+    };
     let spawned = std::thread::Builder::new()
         .name("flux-hotkey-retry".into())
         .spawn(move || {
             let mut retry = hotkeys::Retry::new();
             while let Some(wait) = retry.next_wait() {
                 if !sleep_unless_stopped(wait) {
+                    break;
+                }
+                // The combo may have been replaced while this slept, in which
+                // case the schedule belongs to whatever replaced it.
+                if !hotkeys::retry_current(generation) {
+                    tracing::info!("flux: the retry for {combo} was superseded");
                     break;
                 }
                 let (tx, rx) = std::sync::mpsc::channel();
@@ -1499,17 +1583,31 @@ fn retry_registration(app: AppHandle, combo: Shortcut) {
                     break;
                 }
                 // The main thread is pumping messages, so an attempt is
-                // microseconds; a timeout here means the app is going away.
+                // microseconds.
                 match rx.recv_timeout(std::time::Duration::from_secs(5)) {
-                    Ok(Registration::Registered) => {
+                    Ok(hotkeys::Armed::Registered) => {
                         tracing::info!(
                             "flux: {combo} came free after {} attempts",
                             retry.attempts()
                         );
                         break;
                     }
-                    Ok(_) => {}
-                    Err(_) => break,
+                    Ok(hotkeys::Armed::Superseded) => {
+                        tracing::info!("flux: the retry for {combo} was superseded");
+                        break;
+                    }
+                    Ok(hotkeys::Armed::Taken) => {}
+                    // A main thread busy for five seconds is a slow moment,
+                    // not a dead app; ending the schedule on one would give up
+                    // the remaining nineteen minutes PA-36 asks for.
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                        tracing::warn!(
+                            "flux: the attempt on {combo} did not answer in five seconds"
+                        );
+                    }
+                    // The sender was dropped without answering: the main
+                    // thread is gone and there is nothing left to ask.
+                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
                 }
             }
             if retry.attempts() >= hotkeys::RETRY_ATTEMPTS {
@@ -1518,14 +1616,14 @@ fn retry_registration(app: AppHandle, combo: Shortcut) {
                     retry.attempts()
                 );
             }
-            hotkeys::release_retry();
+            hotkeys::release_retry(generation);
         })
         .is_ok();
 
     if !spawned {
         // Nothing to fall back to and nothing lost: the tray is still the way
         // in (PA-39), and Settings can rebind by hand.
-        hotkeys::release_retry();
+        hotkeys::release_retry(generation);
         tracing::warn!("flux: could not start the hotkey retry worker");
     }
 }

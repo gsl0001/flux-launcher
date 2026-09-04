@@ -55,21 +55,42 @@ New-Item -ItemType Directory -Force $shots | Out-Null
 
 $LogDir = Join-Path $env:LOCALAPPDATA 'Flux\logs'
 
-# Lines written since $since, newest file first. The log is JSONL, and a
-# substring match over the raw text is enough for the three lines this asserts
-# on, and parsing it would be a second implementation of the log format.
-function Get-FluxLog([datetime] $since) {
-    if (-not (Test-Path $LogDir)) { return @() }
-    Get-ChildItem $LogDir -Filter 'flux-*.jsonl' |
-        Where-Object { $_.LastWriteTime -ge $since } |
-        Sort-Object LastWriteTime |
-        Get-Content -ErrorAction SilentlyContinue
+# How many lines each log file already had. Taken before a step, so the wait
+# that follows reads only what that step wrote.
+#
+# A mark rather than a timestamp because the log file's name carries the date:
+# a second run on the same day appends to the file the first run wrote, and a
+# filter on LastWriteTime lets every line of the earlier run through — so the
+# assertions passed on lines from a run that had already finished.
+function Get-FluxLogMark {
+    $mark = @{}
+    if (Test-Path $LogDir) {
+        foreach ($f in Get-ChildItem $LogDir -Filter 'flux-*.jsonl') {
+            $mark[$f.FullName] = @(Get-Content $f.FullName -ErrorAction SilentlyContinue).Count
+        }
+    }
+    return $mark
 }
 
-function Wait-ForLogLine([string] $needle, [int] $seconds, [datetime] $since) {
+# The lines appended since $mark was taken. The log is JSONL, and a substring
+# match over the raw text is enough for the three lines this asserts on;
+# parsing it would be a second implementation of the log format.
+function Get-FluxLogSince($mark) {
+    if (-not (Test-Path $LogDir)) { return @() }
+    $lines = @()
+    foreach ($f in Get-ChildItem $LogDir -Filter 'flux-*.jsonl' | Sort-Object LastWriteTime) {
+        $all = @(Get-Content $f.FullName -ErrorAction SilentlyContinue)
+        $skip = 0
+        if ($mark.ContainsKey($f.FullName)) { $skip = $mark[$f.FullName] }
+        if ($all.Count -gt $skip) { $lines += $all[$skip..($all.Count - 1)] }
+    }
+    return $lines
+}
+
+function Wait-ForLogLine([string] $needle, [int] $seconds, $mark) {
     $deadline = (Get-Date).AddSeconds($seconds)
     while ((Get-Date) -lt $deadline) {
-        if (Get-FluxLog $since | Where-Object { $_ -like "*$needle*" }) { return $true }
+        if (Get-FluxLogSince $mark | Where-Object { $_ -like "*$needle*" }) { return $true }
         Start-Sleep -Milliseconds 500
     }
     return $false
@@ -77,7 +98,13 @@ function Wait-ForLogLine([string] $needle, [int] $seconds, [datetime] $since) {
 
 $holder = $null
 $flux = $null
-$started = Get-Date
+$started = Get-FluxLogMark
+
+# Everything past here is wrapped, so the two processes this run starts are
+# stopped whatever it exits on. Every failure used to carry its own pair of
+# Stop-Process lines and the ones on the paths added last were missing, which
+# left a Flux and a chord-holder running against the next run.
+try {
 
 if ($HoldHotkey) {
     if (-not (Test-Path $Exe)) { "FLUX EXE NOT FOUND: $Exe"; exit 1 }
@@ -96,8 +123,6 @@ if ($HoldHotkey) {
     # in the log the instant the process exists.
     if (-not (Wait-ForLogLine 'failed to register the shortcut' 30 $started)) {
         "NO REFUSAL LOGGED: Flux did not lose the race for $Chord"
-        if ($flux) { Stop-Process -Id $flux.Id -Force -ErrorAction SilentlyContinue }
-        if ($holder) { Stop-Process -Id $holder.Id -Force -ErrorAction SilentlyContinue }
         exit 1
     }
     "PA-35: the launcher chord is taken, and Flux says so rather than dying"
@@ -176,8 +201,6 @@ if ($menu) {
         foreach ($want in @('Open', 'Settings')) {
             if (-not ($names | Where-Object { $_ -like "$want*" })) {
                 "TRAY MENU HAS NO $want ITEM WHILE THE HOTKEY IS HELD"
-                if ($flux) { Stop-Process -Id $flux.Id -Force -ErrorAction SilentlyContinue }
-                if ($holder) { Stop-Process -Id $holder.Id -Force -ErrorAction SilentlyContinue }
                 exit 1
             }
         }
@@ -200,15 +223,20 @@ if ($menu) {
                 [System.Windows.Automation.Condition]::TrueCondition)) {
             if ($mi.Current.Name -like 'Open*') { $open = $mi; break }
         }
-        $opened = Get-Date
+        # Null-checked like $quit below: the loop above finds nothing when the
+        # menu is drawn without the item, and calling GetClickablePoint() on
+        # $null threw a method-not-found error instead of reporting PA-39.
+        if (-not $open) {
+            "TRAY MENU HAS NO Open ITEM WHILE THE HOTKEY IS HELD"
+            exit 1
+        }
+        $opened = Get-FluxLogMark
         $op = $open.GetClickablePoint()
         [M]::Click([int]$op.X, [int]$op.Y, $false)
         if (Wait-ForLogLine 'overlay shown' 10 $opened) {
             "PA-39: the tray's Open item brought the overlay up with the hotkey held"
         } else {
             "TRAY OPEN DID NOT SHOW THE OVERLAY WHILE THE HOTKEY IS HELD"
-            if ($flux) { Stop-Process -Id $flux.Id -Force -ErrorAction SilentlyContinue }
-            if ($holder) { Stop-Process -Id $holder.Id -Force -ErrorAction SilentlyContinue }
             exit 1
         }
         Start-Sleep -Milliseconds 500
@@ -219,19 +247,18 @@ if ($menu) {
         [M]::Click([int]$qp.X, [int]$qp.Y, $false)
         "clicked Quit"
     } else { "NO QUIT ITEM" }
-} else { "NO MENU ELEMENT" }
+} else { "NO MENU ELEMENT"; exit 1 }
 
 if ($HoldHotkey) {
     # PA-36's acceptance: the other owner exits, and Flux takes the chord back
     # within 35 seconds without the user visiting Settings.
-    $released = Get-Date
+    $released = Get-FluxLogMark
     if ($holder) { Stop-Process -Id $holder.Id -Force -ErrorAction SilentlyContinue }
     "released $Chord; waiting up to 35 s for Flux to take it"
     if (Wait-ForLogLine 'came free after' 35 $released) {
         "PA-36: Flux reclaimed $Chord without a visit to Settings"
     } else {
         "HOTKEY NOT RECLAIMED WITHIN 35 SECONDS"
-        if ($flux) { Stop-Process -Id $flux.Id -Force -ErrorAction SilentlyContinue }
         exit 1
     }
     if ($flux) { Stop-Process -Id $flux.Id -Force -ErrorAction SilentlyContinue }
@@ -240,3 +267,10 @@ if ($HoldHotkey) {
 Start-Sleep -Seconds 3
 $alive = @(Get-Process flux -ErrorAction SilentlyContinue)
 "flux processes still running: $($alive.Count)"
+
+} finally {
+    # The run's own two processes, by id: `Stop-Process flux` by name would take
+    # a Flux the user was already running.
+    if ($flux) { Stop-Process -Id $flux.Id -Force -ErrorAction SilentlyContinue }
+    if ($holder) { Stop-Process -Id $holder.Id -Force -ErrorAction SilentlyContinue }
+}

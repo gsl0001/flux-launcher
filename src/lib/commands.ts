@@ -1,5 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 
+import reservedChords from "./reservedChords.json";
+
 import type { SettingGlyph } from "./kinds";
 import type { PerfReport } from "./perf";
 
@@ -368,31 +370,54 @@ export const getHotkeyStatus = () => invoke<HotkeyStatus | null>("get_hotkey_sta
  * PA-37 and WS-31: combinations Flux may never register.
  *
  * Every `Win` chord, because WS-31 forbids the whole family as a default and as
- * a fallback, plus the shell's own reserved set. Mirrored from
- * `RESERVED_CHORDS` in `src-tauri/src/hotkeys.rs` because PA-37 wants the
- * warning *before* the user commits, and a round trip to Rust to be told the
- * chord is refused is a commit.
+ * a fallback, plus the shell's own reserved set. The shell's set is checked
+ * here as well as in Rust because PA-37 wants the warning *before* the user
+ * commits, and a round trip to Rust to be told the chord is refused is a
+ * commit; the list itself is the one `src-tauri/src/hotkeys.rs` compiles in, so
+ * a chord added to the fixture reaches both sides.
  */
-const RESERVED_CHORDS = ["Ctrl+Alt+Delete", "Ctrl+Shift+Escape"];
+export const RESERVED_CHORDS: readonly string[] = reservedChords;
 
-/** A chord in a form two spellings of the same keys agree on. */
-const canonicalChord = (chord: string) => {
-  const parts = chord
-    .split("+")
-    .map((token) => token.trim().toLowerCase())
-    .map((token) => (token === "del" ? "delete" : token === "esc" ? "escape" : token))
-    .map((token) => (token === "control" ? "ctrl" : token))
-    .filter(Boolean);
-  const key = parts.pop() ?? "";
-  return [...parts.sort(), key].join("+");
-};
+/** The modifier tokens, under every spelling either side uses. Membership, not
+ *  position, is what tells a modifier from a key. */
+const MODIFIERS = new Set(["ctrl", "alt", "shift", "win", "super", "meta", "cmd", "command"]);
 
 const WINDOWS_KEYS = new Set(["win", "super", "meta", "cmd", "command"]);
+
+/** One token, lowercased, with the abbreviations Windows documentation uses
+ *  folded into the plugin's names. */
+const normaliseToken = (token: string) => {
+  const lower = token.trim().toLowerCase();
+  if (lower === "del") return "delete";
+  if (lower === "esc") return "escape";
+  if (lower === "control") return "ctrl";
+  return lower;
+};
+
+/**
+ * A chord in a form two spellings of the same keys agree on: the modifiers
+ * sorted and first, then the remaining keys in the order they were written.
+ *
+ * Sorting by name rather than trusting the last token to be the key is what
+ * makes `Delete+Ctrl+Alt` canonicalise the same as `Ctrl+Alt+Delete`, so a
+ * chord assembled in an order nothing enforces still matches the reserved list.
+ */
+const canonicalChord = (chord: string) => {
+  const modifiers: string[] = [];
+  const keys: string[] = [];
+  for (const raw of chord.split("+")) {
+    const token = normaliseToken(raw);
+    if (!token) continue;
+    if (MODIFIERS.has(token)) modifiers.push(token);
+    else keys.push(token);
+  }
+  return [...new Set(modifiers.sort()), ...keys].join("+");
+};
 
 /** PA-37: the combination is one Flux may not register, warned about on the
  *  field rather than after a save that cannot land. */
 export const isReservedChord = (chord: string) =>
-  chord.split("+").some((token) => WINDOWS_KEYS.has(token.trim().toLowerCase())) ||
+  chord.split("+").some((token) => WINDOWS_KEYS.has(normaliseToken(token))) ||
   RESERVED_CHORDS.some((reserved) => canonicalChord(reserved) === canonicalChord(chord));
 
 /** PA-35's wording, the same strings Rust returns, for the states the frontend

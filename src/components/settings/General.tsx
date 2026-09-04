@@ -173,13 +173,41 @@ export function RegistrationNote({
 }) {
   return (
     <p role="status" className="mt-2 text-xs text-amber-200/75 empty:mt-0">
-      {status === undefined || status.state === "registered"
-        ? ""
-        : status.state === "unbound"
-          ? `The ${label} is switched off — no keys open it.`
-          : `The ${label} is not registered — ${status.reason ?? ""}`}
+      {registrationNote(label, status)}
     </p>
   );
+}
+
+/** Refuses to compile against a state nobody wrote a sentence for. */
+function assertNever(state: never): never {
+  throw new Error(`unhandled registration state: ${String(state)}`);
+}
+
+/**
+ * The sentence for one state, or the empty string where there is nothing to
+ * say.
+ *
+ * A `switch` rather than nested conditionals so a sixth `HotkeyState` is a
+ * type error here instead of a row silently described as unregistered. The
+ * reason is appended only when there is one: a state that arrives without its
+ * message used to end the sentence on a dash and nothing.
+ */
+function registrationNote(label: string, status: HotkeyStatus | undefined): string {
+  if (status === undefined) return "";
+  switch (status.state) {
+    case "registered":
+      return "";
+    case "unbound":
+      return `The ${label} is switched off — no keys open it.`;
+    case "invalid":
+    case "taken":
+    case "reserved":
+      return status.reason
+        ? `The ${label} is not registered — ${status.reason}`
+        : `The ${label} is not registered.`;
+    default:
+      return assertNever(status.state);
+  }
 }
 
 /**
@@ -231,7 +259,7 @@ export const SHORTCUT_ROWS = [
  * because a note only appears on a definite `false` — an unknown state must
  * never accuse a working shortcut of being taken.
  */
-function ShortcutRow({
+export function ShortcutRow({
   label,
   hint,
   hotkey,
@@ -251,19 +279,37 @@ function ShortcutRow({
   onSettled: () => void;
 }) {
   const [busy, setBusy] = useState(false);
+  /** Why the fallback did not land, shown beside the button that offered it. */
+  const [refusal, setRefusal] = useState<string | null>(null);
   /** Nothing to offer an alternative to while the row is bound, and nothing to
    *  repair on a row the user switched off themselves. */
   const failed =
     status !== undefined && status.state !== "registered" && status.state !== "unbound";
 
-  /** KB-3's one-click alternative: rebinds live, with no restart. */
+  /**
+   * KB-3's one-click alternative: rebinds live, with no restart.
+   *
+   * Through the same guard the capture field uses, and reporting the same way.
+   * A fallback is a chord from a table rather than one the user pressed, but
+   * PA-37 is about the registration and not about who chose it — and a button
+   * that swallowed the refusal left the row saying the shortcut was lost while
+   * the click that was meant to repair it did nothing anybody could see.
+   */
   const useFallback = async () => {
+    const reserved = reservedGuard(fallback);
+    if (reserved) {
+      setRefusal(`${formatHotkey(fallback)} — ${reserved}`);
+      return;
+    }
     setBusy(true);
+    setRefusal(null);
     try {
       await (slot ? setNamedHotkey(slot, fallback) : setHotkey(fallback));
       await onCommit(fallback);
     } catch (e) {
-      console.error("flux: the fallback shortcut could not be registered", e);
+      setRefusal(
+        `${formatHotkey(fallback)} is not available — ${typeof e === "string" ? e : String(e)}`,
+      );
     } finally {
       setBusy(false);
       onSettled();
@@ -286,6 +332,16 @@ function ShortcutRow({
         <button type="button" disabled={busy} onClick={() => void useFallback()} className={BUTTON_CLASS}>
           Use {formatHotkey(fallback)} instead
         </button>
+      )}
+      {refusal && (
+        // `alert` for the reason HotkeyCapture uses one: this is the only
+        // report the click gets, and it has to interrupt.
+        <p
+          role="alert"
+          className="mt-2 rounded-lg border border-red-400/30 bg-red-500/10 px-3 py-1.5 text-xs text-red-200"
+        >
+          {refusal}
+        </p>
       )}
     </div>
   );
