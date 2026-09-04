@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-05T02:00:00Z · branch: feat/production-h1 · last commit: b710ddc_
+_Updated: 2026-09-05T02:00:00Z · branch: feat/production-h1 · last commit: 7c17004_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -63,8 +63,9 @@ openWith/reveal via console shims; focus trap enters display:none; widget
 timers shared; doc-writing tests) → fixer a6c0984 running (Rust shellverbs.rs
 with current_dir / ShellExecuteEx / SHOpenFolderAndSelectItems).
 T17 spec review → 9 code items + 4 owner rulings (01 PA-48/PA-62, 03 WS-57/
-WS-58) → fixer a437c16 running (also applies those rulings; its PR-4/PR-9 notes
-for 05 come to me).
+WS-58) → fixes MERGED (nine items; reproducible flux.exe verified by identical
+hashes, /Brepro in .cargo/config.toml + release debug=0; 1022 vitest / 549
+cargo); PR-4/PR-9 notes applied to 05; re-check running (a61a811).
 T14: DONE — spec-compliant and quality APPROVED (f47ffb2 + c03ae3a: a named
 slot on the launcher's chord reports Taken, not bound).
 NOTE: `Onboarding.steps.test.tsx` "asks with two buttons and pre-selects
