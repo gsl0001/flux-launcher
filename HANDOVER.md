@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-04T22:30:00Z · branch: feat/production-h1 · last commit: 47af41e_
+_Updated: 2026-09-04T22:30:00Z · branch: feat/production-h1 · last commit: b53dd7e_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -21,23 +21,22 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
   (4f99d96 twelve fixes + 22a9f93). ALL TWELVE TASKS T1–T11 CLOSED.
 
 ## In progress
-Tree green at 47af41e: 903 vitest / 497 cargo, clippy + fmt clean, no
+Tree green at b53dd7e: 903 vitest / 497 cargo, clippy + fmt clean, no
 worktrees, version 0.2.0. T12 prep MERGED (6290b69) + its five review items
 (5aed644, 5553b15 STOP_REQUESTED) + three follow-ups (stop flag under the
-handle lock, owner-checked tooltip clear + IDLE_TOOLTIP, bounded pop retry);
-re-verification running (a666025). T12 docs MERGED (c11da56 README /
+handle lock, owner-checked tooltip clear + IDLE_TOOLTIP, bounded pop retry
+→ None, post under lock, audio owner) — quality APPROVED (b53dd7e). T12 docs MERGED (c11da56 README /
 docs/KNOWN-ISSUES.md / CHANGELOG 0.2.0 / Overlay re-indent; 9af777e PA-12
 MSI-only + 0.2.0 bump); the real-root walk tolerates the two executables a
 pre-0.2 NSIS install left in %LocalAppData%\Flux (an exe is never a store);
 docs review running (aaf63f9).
 
 ## Next steps
-1. T12-prep re-verification → fix loop if needed.
-2. Docs review → fix loop if needed (spec sentences in 01 PA-12 / 05 §7.2 may
+1. Docs review → fix loop if needed (spec sentences in 01 PA-12 / 05 §7.2 may
    still say the exe skip was deleted — align with the tolerance).
-3. Final whole-implementation review (one Opus reviewer over master..HEAD:
+2. Final whole-implementation review (one Opus reviewer over master..HEAD:
    spec coverage table by requirement id, cross-task seams, CI parity).
-4. Delete HANDOVER.md in the final commit.
+3. Delete HANDOVER.md in the final commit.
 
 ## Verify
 `npm ci && npm run build && npx tsc --noEmit && npx vitest run --no-file-parallelism`
