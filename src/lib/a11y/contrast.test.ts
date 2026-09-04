@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
@@ -113,10 +113,25 @@ describe("AX-4: the full matrix clears AA", () => {
     expect(resolveOpacity(0.4, "glass")).toBe(SURFACE_DIM_FLOOR.glass);
   });
 
-  it("writes docs/a11y/contrast-matrix.md from the fixture", () => {
-    mkdirSync(fileURLToPath(new URL("../../../docs/a11y/", import.meta.url)), { recursive: true });
-    writeFileSync(DOC, matrixMarkdown(cells), "utf8");
-    expect(matrixMarkdown(cells)).toContain("--text-tertiary");
+  it("agrees with the checked-in docs/a11y/contrast-matrix.md", () => {
+    // Compared, not written. Writing it here made a test run edit the working
+    // tree — `--watch` rewrote it on every keystroke — and made drift
+    // impossible to fail on, because the run that would have noticed had
+    // already fixed it. `npm run a11y:docs` writes it now.
+    const rendered = matrixMarkdown(cells);
+    expect(rendered).toContain("--text-tertiary");
+    const onDisk = readFileSync(DOC, "utf8").replace(/\r\n/g, "\n");
+    const want = rendered.split("\n");
+    const have = onDisk.split("\n");
+    const at = want.findIndex((line, i) => line !== have[i]);
+    expect(
+      at,
+      `docs/a11y/contrast-matrix.md is out of date at line ${at + 1}:\n` +
+        `  checked in: ${have[at] ?? "(end of file)"}\n` +
+        `  generated:  ${want[at] ?? "(end of file)"}\n` +
+        "Run `npm run a11y:docs` and commit the result.",
+    ).toBe(-1);
+    expect(have.length).toBe(want.length);
   });
 
   it("reads its tokens from the shipped stylesheet", () => {
