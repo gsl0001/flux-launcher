@@ -341,7 +341,7 @@ export function windowSource(
 
     // SI-84's cheap match fields. Unlike every other source's, this closure
     // reads something outside its item — the app index, for SI-23's second
-    // field — so it cannot live at module level, and the pool re-derives from
+    // field, so it cannot live at module level, and the pool re-derives from
     // it whenever the index changes underneath. Memoised on the lookup so that
     // "whenever the index changes" is what happens, rather than every epoch:
     // the source object is rebuilt per render and a fresh closure each time

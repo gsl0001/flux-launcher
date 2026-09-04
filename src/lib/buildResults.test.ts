@@ -1138,9 +1138,9 @@ describe("the pool's deadlines and warm-up", () => {
  * The narrowing (SI-84): a growing query re-scores the previous epoch's
  * survivors rather than the whole corpus.
  *
- * It rests on a property of the scorer rather than on a measurement — neither a
+ * It rests on a property of the scorer rather than on a measurement: neither a
  * subsequence match nor SI-38's word anchoring can start succeeding as the
- * query grows — so what is asserted here is the property, not the saving. If it
+ * query grows, so what is asserted here is the property, not the saving. If it
  * is ever false, the narrowed run and a cold one disagree, and this says which
  * prefix they disagreed on.
  */

@@ -57,7 +57,7 @@ export const SOURCE_BUDGET_MS: Readonly<Record<ResultKind, number>> = {
  * Which sources are synchronous is `ResultSource.synchronous`, not a list of
  * kinds here: "in-process, pure" is a fact about an implementation, and only
  * the implementation knows it. The list of kinds this replaces got the recents
- * ledger wrong in both directions at once — out of SI-85's sum, and held to the
+ * ledger wrong in both directions at once: out of SI-85's sum, and held to the
  * helper index's ceiling.
  */
 export const SYNC_SOURCE_BUDGET_MS: Partial<Record<ResultKind, number>> = { file: 4 };
@@ -83,8 +83,8 @@ export interface SourceLatency {
 /**
  * One ring per kind, and whether every source that fed it was synchronous.
  *
- * A kind served by two sources of different shapes — the recents ledger and the
- * helper file index, once it lands — shares one ring, and is then reported
+ * A kind served by two sources of different shapes (the recents ledger and the
+ * helper file index, once it lands) shares one ring, and is then reported
  * against the looser of the two ceilings, because a ring holding both is not a
  * measurement of either alone. SI-85's sum does not come through here: the pool
  * adds up its own per-source elapsed times, so a synchronous source still

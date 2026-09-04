@@ -112,7 +112,7 @@ beforeAll(() => {
  * `sourceKinds` can build the same pool over empty arrays at collection time,
  * before `beforeAll` has filled them. The two callers therefore cannot drift:
  * a source added here is measured *and* asserted, which is what a hand-kept
- * list of kinds could not promise — the action source sat in `defaultSources`
+ * list of kinds could not promise: the action source sat in `defaultSources`
  * and outside this pool, budgeted at 2 ms and never measured against it.
  */
 const poolOver = (corpus: Corpus): AnySource[] => [
@@ -126,7 +126,7 @@ const poolOver = (corpus: Corpus): AnySource[] => [
   snippetSource(corpus.snippets),
   // SI-19's shape: the two COM calls are `warm()`'s, and `load` answers from
   // what they left. The cache is empty here and stays empty, so what is
-  // measured is the keystroke path — which is the thing SI-85 budgets.
+  // measured is the keystroke path, which is the thing SI-85 budgets.
   createActionSource(undefined, false),
   // CL-16 keeps the clipboard out of the general pool, but SI-84 budgets it all
   // the same, so it is measured in the pool it actually runs in: clipboard

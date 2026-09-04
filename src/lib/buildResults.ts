@@ -387,7 +387,7 @@ const PAST_DEADLINE = Symbol("past deadline");
  * that answers from memory has nothing to time out of, and a timer per source
  * per keystroke is a cost the pool should not pay for nothing.
  *
- * No shipped source sets `deadlineMs` yet — every one of them answers from
+ * No shipped source sets `deadlineMs` yet: every one of them answers from
  * memory. The first that will is the file index (SI-45–SI-59), at SI-84's
  * 120 ms, and this is here so that it is one field rather than a change to the
  * pool.
@@ -524,7 +524,7 @@ export async function buildResults({
        *
        * The three exits that are not the scored one record a load-only sample:
        * there were no rows to score. That makes them smaller than an ordinary
-       * epoch's, which is honest — they did less — and it is why the ring is
+       * epoch's, which is honest, because they did less, and it is why the ring is
        * read beside `samples` rather than alone.
        */
       let recorded = false;
@@ -575,7 +575,7 @@ export async function buildResults({
 
   // SI-85: the synchronous sources' total for this epoch, which is the number
   // the 16 ms budget is about. The asynchronous ones are excluded by what they
-  // are, not by how long they took — a fast helper round trip is still not on
+  // are, not by how long they took: a fast helper round trip is still not on
   // the keystroke path.
   let syncTotal = 0;
   for (const source of asked) {

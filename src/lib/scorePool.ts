@@ -3,7 +3,7 @@
  *
  * Separated from `buildResults.ts` because the two halves answer different
  * questions and only one of them is where SI-84's milliseconds are spent. This
- * file is what a keystroke costs — preparing a corpus item's match fields,
+ * file is what a keystroke costs: preparing a corpus item's match fields,
  * scoring one against the query, narrowing the next epoch to the survivors of
  * this one, and building a row only for the candidates that got that far.
  * `buildResults.ts` is what a keystroke means: dispatch, deadlines, ranking,
@@ -198,8 +198,8 @@ let narrowed = new WeakMap<
  * `reset` in `perf.ts`.
  *
  * They are module state keyed on object identity, so a test that wants to
- * observe a cold pool — or to prove the narrowing returns what a cold pool
- * would have — has no other way to start from one. Reassigned rather than
+ * observe a cold pool, or to prove the narrowing returns what a cold pool
+ * would have, has no other way to start from one. Reassigned rather than
  * cleared: a `WeakMap` has no `clear`.
  */
 export function resetSearchCaches(): void {

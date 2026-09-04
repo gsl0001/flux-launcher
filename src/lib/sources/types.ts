@@ -241,8 +241,8 @@ export interface ResultSource<T> {
    * ignore it, since the pool truncates either way.
    *
    * **The array and its items are never mutated after they are returned.** The
-   * pool keeps what it derived from both — the prepared fields per item, and
-   * the previous epoch's survivors as positions in the array — keyed by their
+   * pool keeps what it derived from both (the prepared fields per item, and
+   * the previous epoch's survivors as positions in the array) keyed by their
    * identity, so a source that rewrites an item in place, or splices its own
    * corpus between epochs, gets stale fields and positions that point at the
    * wrong items. A source with changing data answers with a new array.
@@ -259,7 +259,7 @@ export interface ResultSource<T> {
    * item — its verbs, its closures, its `dirname` and its formatted tooltip —
    * to keep fifty of them is what put the app, settings, snippet and clip
    * sources over their budgets. Required, and required rather than optional
-   * because the fallback — match by building the row — is the behaviour those
+   * because the fallback, matching by building the row, is the behaviour those
    * budgets were breached under, and a source that quietly omitted this would
    * be opting back into it with nothing to say so.
    *
