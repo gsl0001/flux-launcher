@@ -609,7 +609,7 @@ mod live {
         if !probe.available {
             // Until T11 draws the Diagnostics page this is where the answer is
             // legible; `audio_diagnostics` is the same fact, structured.
-            eprintln!(
+            tracing::warn!(
                 "flux: build {} has no IPolicyConfig, so Flux cannot change the default audio device ({})",
                 windows_build(),
                 probe.error.as_deref().unwrap_or("no reason given"),

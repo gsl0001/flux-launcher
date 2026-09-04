@@ -489,7 +489,7 @@ pub fn capture_with(
         cap.image_source_bytes = bytes.len() as u64;
         match dib_to_png(&bytes) {
             Ok(png) => cap.image_png = Some(png),
-            Err(e) => eprintln!("flux: a clipboard image would not decode ({e}); skipping it"),
+            Err(e) => tracing::warn!("flux: a clipboard image would not decode ({e}); skipping it"),
         }
     }
 
@@ -821,7 +821,7 @@ impl<H: ListenerHost> ListenerControl<H> {
         let hwnd = match self.host.create() {
             Ok(hwnd) => hwnd,
             Err(e) => {
-                eprintln!("flux: could not start the clipboard listener: {e}");
+                tracing::warn!("flux: could not start the clipboard listener: {e}");
                 self.finish(None);
                 return;
             }
@@ -1143,7 +1143,7 @@ mod win {
                     super::on_clipboard_update(hwnd.0 as isize)
                 });
                 if caught.is_err() {
-                    eprintln!("flux: a clipboard capture panicked; the item was dropped");
+                    tracing::warn!("flux: a clipboard capture panicked; the item was dropped");
                 }
                 LRESULT(0)
             }
@@ -1476,7 +1476,7 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
         let why = flusher.wait(DEBOUNCE_MS);
         let _ = with_store(|s| {
             if let Err(e) = s.flush() {
-                eprintln!("flux: could not write the clipboard store: {e}");
+                tracing::warn!("flux: could not write the clipboard store: {e}");
             }
         });
         if why == store::Flush::Stopping {
@@ -1523,7 +1523,7 @@ pub fn shutdown() {
     // the last write happens here too. `flush` is a no-op when nothing changed.
     let _ = with_store(|s| {
         if let Err(e) = s.flush() {
-            eprintln!("flux: could not write the clipboard store on the way out: {e}");
+            tracing::warn!("flux: could not write the clipboard store on the way out: {e}");
         }
     });
 }
@@ -1586,7 +1586,7 @@ fn on_clipboard_update(hwnd: isize) {
         SELF_SEQ_FROM.store(0, Ordering::SeqCst);
     }
     if stats.over_ceiling {
-        eprintln!(
+        tracing::warn!(
             "flux: held the clipboard for {} ms, past the {HOLD_CEILING_MS} ms ceiling",
             stats.hold_ms
         );
@@ -1617,7 +1617,7 @@ fn on_clipboard_update(hwnd: isize) {
             CaptureResult::Stored(cap) => match s.insert(cap, store::now_ms()) {
                 Ok(id) => Some(id),
                 Err(e) => {
-                    eprintln!("flux: could not keep a clipboard item: {e}");
+                    tracing::warn!("flux: could not keep a clipboard item: {e}");
                     None
                 }
             },

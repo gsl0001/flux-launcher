@@ -172,7 +172,7 @@ pub async fn capture_window(hwnd: isize, max_width: u32) -> Result<Option<String
         // let the tile fall back to the app icon like any other capture that
         // produced nothing.
         .unwrap_or_else(|e| {
-            eprintln!("flux: the capture worker went away: {e}");
+            tracing::warn!("flux: the capture worker went away: {e}");
             Ok(None)
         })
 }
@@ -227,7 +227,7 @@ fn run_ladder(
         return Some(cached);
     }
 
-    eprintln!("flux: no thumbnail for {hwnd:#x}: every tier came up empty");
+    tracing::warn!("flux: no thumbnail for {hwnd:#x}: every tier came up empty");
     None
 }
 
@@ -235,7 +235,7 @@ fn run_ladder(
 fn accept(tier: &str, hwnd: isize, frame: Option<Frame>) -> Option<Vec<u8>> {
     let frame = frame?;
     if is_blank(&frame.rgb) {
-        eprintln!("flux: {tier} returned one flat colour for {hwnd:#x}");
+        tracing::warn!("flux: {tier} returned one flat colour for {hwnd:#x}");
         return None;
     }
     encode_jpeg(&frame)
@@ -254,7 +254,7 @@ fn encode_jpeg(frame: &Frame) -> Option<Vec<u8>> {
     // icon card, because the frontend can do nothing either way.
     let Some(image) = image::RgbImage::from_raw(frame.width, frame.height, frame.rgb.clone())
     else {
-        eprintln!(
+        tracing::warn!(
             "flux: a {}x{} capture did not match its own dimensions",
             frame.width, frame.height
         );
@@ -262,7 +262,7 @@ fn encode_jpeg(frame: &Frame) -> Option<Vec<u8>> {
     };
     let mut jpeg = Vec::new();
     if let Err(e) = JpegEncoder::new_with_quality(&mut jpeg, JPEG_QUALITY).encode_image(&image) {
-        eprintln!("flux: could not encode a thumbnail: {e}");
+        tracing::warn!("flux: could not encode a thumbnail: {e}");
         return None;
     }
     Some(jpeg)
@@ -335,7 +335,7 @@ fn write_cached(key: &str, jpeg: &[u8]) {
     // as a fallback would decode to garbage in the webview, and there is no
     // version field here to notice it by.
     if let Err(e) = crate::config::write_atomic(&path, jpeg) {
-        eprintln!("flux: could not cache a thumbnail: {e}");
+        tracing::warn!("flux: could not cache a thumbnail: {e}");
     }
 }
 
@@ -353,7 +353,7 @@ impl Backend for Windows {
         match wgc_capture(HWND(hwnd as *mut core::ffi::c_void), max_width) {
             Ok(frame) => frame,
             Err(e) => {
-                eprintln!("flux: WGC refused {hwnd:#x}: {e}");
+                tracing::warn!("flux: WGC refused {hwnd:#x}: {e}");
                 None
             }
         }
@@ -385,7 +385,7 @@ fn wgc_supported() -> bool {
         _ => {
             let yes = GraphicsCaptureSession::IsSupported().unwrap_or(false);
             if !yes {
-                eprintln!("flux: Windows.Graphics.Capture is unavailable; thumbnails start at PrintWindow");
+                tracing::warn!("flux: Windows.Graphics.Capture is unavailable; thumbnails start at PrintWindow");
             }
             SUPPORTED.store(if yes { 1 } else { 2 }, Ordering::Relaxed);
             yes
@@ -500,7 +500,7 @@ fn with_gpu<T>(f: impl Fn(&Gpu) -> windows::core::Result<T>) -> windows::core::R
         match f(&gpu) {
             Ok(value) => return Ok(value),
             Err(e) if attempt == 0 && is_device_lost(&e) => {
-                eprintln!("flux: the capture device was lost ({e}); rebuilding it once");
+                tracing::warn!("flux: the capture device was lost ({e}); rebuilding it once");
                 GPU.with(|slot| *slot.borrow_mut() = None);
             }
             Err(e) => return Err(e),
@@ -716,7 +716,7 @@ fn print_window_capture(hwnd: HWND, max_width: u32) -> Option<Frame> {
         // A window that has stopped answering messages will never answer
         // WM_PRINT either, and asking would pin this thread until it recovers.
         if IsHungAppWindow(hwnd).as_bool() {
-            eprintln!("flux: PrintWindow skipped {hwnd:?}: the window is not answering");
+            tracing::warn!("flux: PrintWindow skipped {hwnd:?}: the window is not answering");
             return None;
         }
     }
@@ -735,7 +735,7 @@ fn window_size(hwnd: HWND) -> Option<(u32, u32)> {
     let mut rect = RECT::default();
     // SAFETY: `hwnd` was checked live above; the rect is ours and correctly sized.
     if let Err(e) = unsafe { GetWindowRect(hwnd, &mut rect) } {
-        eprintln!("flux: no rect for a live window: {e}");
+        tracing::warn!("flux: no rect for a live window: {e}");
         return None;
     }
     let w = (rect.right - rect.left).max(0) as u32;
@@ -840,7 +840,7 @@ fn grab_pixels(hwnd: HWND, width: u32, height: u32, tw: u32, th: u32) -> Option<
         let _ = PatBlt(gdi.src, 0, 0, width as i32, height as i32, BLACKNESS);
 
         if !PrintWindow(hwnd, gdi.src, RENDER_FULL_CONTENT).as_bool() {
-            eprintln!("flux: PrintWindow refused {hwnd:?}");
+            tracing::warn!("flux: PrintWindow refused {hwnd:?}");
             return None;
         }
 
@@ -903,7 +903,7 @@ fn grab_pixels(hwnd: HWND, width: u32, height: u32, tw: u32, th: u32) -> Option<
         // the rest of the buffer zeroed, which passes every length check and
         // renders as part of a window sitting above a black band.
         if lines != th as i32 {
-            eprintln!("flux: short readback for {hwnd:?}: {lines} of {th} lines");
+            tracing::warn!("flux: short readback for {hwnd:?}: {lines} of {th} lines");
             return None;
         }
         Some(bgra)

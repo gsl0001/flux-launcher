@@ -39,5 +39,34 @@ fn main() {
             .unwrap_or_else(|e| panic!("flux: cannot write {JSON_PATH}: {e}"));
     }
 
+    emit_build_sha();
+
     tauri_build::build()
+}
+
+/// PA-22: the commit SHA is build metadata, shown in Diagnostics, and never part
+/// of the version string the installer uses — MSI `ProductVersion` accepts three
+/// numeric fields and nothing else.
+///
+/// A build with no git (a source tarball, a vendored crate) simply does not set
+/// the variable, and `diagnostics::build_sha` reports `unknown`. Failing the
+/// build over a missing SHA would make a supported way of building Flux stop
+/// working for the sake of a diagnostic line.
+fn emit_build_sha() {
+    // Not `rerun-if-changed=.git/HEAD`: on a detached head or a worktree that is
+    // the wrong file, and a stale SHA in a dev build is a smaller problem than a
+    // rebuild rule that quietly stops firing.
+    println!("cargo:rerun-if-env-changed=FLUX_BUILD_SHA");
+    if std::env::var_os("FLUX_BUILD_SHA").is_some() {
+        return;
+    }
+    let sha = std::process::Command::new("git")
+        .args(["rev-parse", "--short=12", "HEAD"])
+        .output()
+        .ok()
+        .filter(|out| out.status.success())
+        .and_then(|out| String::from_utf8(out.stdout).ok());
+    if let Some(sha) = sha {
+        println!("cargo:rustc-env=FLUX_BUILD_SHA={}", sha.trim());
+    }
 }

@@ -9,6 +9,7 @@ import {
 } from "react";
 import { AnimatePresence, motion, useReducedMotion, type Transition } from "framer-motion";
 
+import * as perf from "../lib/perf";
 import AppIcon from "./AppIcon";
 import Card from "./Card";
 import {
@@ -519,6 +520,9 @@ export function SearchBar({
   // in half for the whole flight. Living in a layer above both and being handed
   // a box keeps the travel visible and costs one measurement per render.
   //
+  // PA-27's timer stop: one rAF after the commit that rendered these rows.
+  useLayoutEffect(() => perf.painted(), [results]);
+
   // No dependency array on purpose: the target's box also moves when something
   // above it changes — the add-mode banner appearing, a window resize, the
   // result list growing — and none of those are in a dependency list anyone
@@ -587,7 +591,10 @@ export function SearchBar({
         spellCheck={false}
         placeholder={addMode ? "Search for an app to pin…" : "Search apps, files and tools…"}
         value={query}
-        onChange={(e) => onQueryChange(e.target.value)}
+        onChange={(e) => {
+          perf.keystroke(); // PA-27's timer start, first statement.
+          onQueryChange(e.target.value);
+        }}
         onKeyDown={onKeyDown}
         // The type-in target is the reason the hotkey was pressed, so it is the
         // largest thing in the resting overlay — at 14px it tied with a filename
