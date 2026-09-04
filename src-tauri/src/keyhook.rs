@@ -109,9 +109,21 @@ pub struct Ring {
 // consumer (the worker) is the only writer of `tail`, and never writes a slot
 // or `head`. Every index is an atomic, and the Release/Acquire pair on `head`
 // is what orders a slot's write before the read that follows it. The slots the
-// two sides address are disjoint too, because `pop` keeps at least one slot
-// between the one it reads and the one `head` names.
+// two sides address can still collide — `pop` chooses its slot from one load of
+// `head`, and the producer may lap it while the 16 bytes are being copied — so
+// `pop` checks `head` again afterwards and discards a copy that was overtaken,
+// the way a seqlock validates its read. A discarded copy is counted dropped and
+// never handed out, so no torn `RawKey` ever leaves the ring.
 unsafe impl Sync for Ring {}
+
+/// Has the producer reached the slot `tail` names?
+///
+/// `RING_SLOTS` apart rather than more than `RING_SLOTS`: at exactly that
+/// distance the two indices are already the same slot, and the entry there
+/// belongs to the producer.
+fn lapped(head: u64, tail: u64) -> bool {
+    head.wrapping_sub(tail) >= RING_SLOTS as u64
+}
 
 impl Ring {
     pub const fn new() -> Ring {
@@ -163,30 +175,42 @@ impl Ring {
     /// `tail % RING_SLOTS` and `head % RING_SLOTS` are the same slot, so the
     /// read the consumer was about to make is of the bytes the producer is
     /// halfway through writing — a torn `RawKey` rather than a stale one.
-    /// Leaving `head`'s slot to the producer costs one entry of depth and makes
-    /// the two sides' slots disjoint at every moment, which is what the `Sync`
-    /// impl above claims.
+    ///
+    /// The jump only settles where the producer was at the `head` load. Two
+    /// pushes during the 16-byte copy below land on the slot being copied, so
+    /// `head` is read once more afterwards and a copy the producer has lapped is
+    /// thrown away rather than returned — the validation half of a seqlock. The
+    /// discarded entry is counted dropped and `tail` has already stepped past
+    /// it, so the retry reads the next one, re-jumping if the producer has run
+    /// further ahead in the meantime.
     pub fn pop(&self) -> Option<RawKey> {
-        let head = self.head.load(Ordering::Acquire);
-        let mut tail = self.tail.load(Ordering::Relaxed);
-        let live = head.wrapping_sub(tail);
-        if live == 0 {
-            return None;
+        loop {
+            let head = self.head.load(Ordering::Acquire);
+            let mut tail = self.tail.load(Ordering::Relaxed);
+            if head == tail {
+                return None;
+            }
+            if lapped(head, tail) {
+                let keep = RING_SLOTS as u64 - 1;
+                self.dropped
+                    .fetch_add(head.wrapping_sub(tail) - keep, Ordering::Relaxed);
+                tail = head.wrapping_sub(keep);
+            }
+            // SAFETY: one consumer, and it is the only writer of `tail`. It
+            // never writes a slot and never writes `head`, so the producer's
+            // view of both is undisturbed; the Acquire load pairs with the
+            // producer's Release store, which makes this slot's contents
+            // visible; and the check below is what decides whether the bytes
+            // just copied are an entry or the producer's half-written one.
+            let key = unsafe { *self.slots[(tail as usize) % RING_SLOTS].get() };
+            let overtaken = lapped(self.head.load(Ordering::Acquire), tail);
+            self.tail.store(tail.wrapping_add(1), Ordering::Release);
+            if overtaken {
+                self.dropped.fetch_add(1, Ordering::Relaxed);
+                continue;
+            }
+            return Some(key);
         }
-        if live >= RING_SLOTS as u64 {
-            let keep = RING_SLOTS as u64 - 1;
-            self.dropped.fetch_add(live - keep, Ordering::Relaxed);
-            tail = head.wrapping_sub(keep);
-        }
-        // SAFETY: one consumer, and it is the only writer of `tail`. It never
-        // writes a slot and never writes `head`, so the producer's view of both
-        // is undisturbed; the jump above leaves this slot at least one short of
-        // the one `head` names, so the producer is not writing it; and the
-        // Acquire load pairs with the producer's Release store, which makes
-        // this slot's contents visible.
-        let key = unsafe { *self.slots[(tail as usize) % RING_SLOTS].get() };
-        self.tail.store(tail.wrapping_add(1), Ordering::Release);
-        Some(key)
     }
 
     pub fn dropped(&self) -> u64 {
@@ -775,9 +799,10 @@ mod win {
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
     use windows::Win32::UI::WindowsAndMessaging::{
         CallNextHookEx, DispatchMessageW, GetForegroundWindow, GetMessageW,
-        GetWindowThreadProcessId, PostThreadMessageW, SetWindowsHookExW, TranslateMessage,
-        UnhookWindowsHookEx, HHOOK, KBDLLHOOKSTRUCT, MSG, MSLLHOOKSTRUCT, WH_KEYBOARD_LL,
-        WH_MOUSE_LL, WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_QUIT, WM_RBUTTONDOWN, WM_XBUTTONDOWN,
+        GetWindowThreadProcessId, PeekMessageW, PostThreadMessageW, SetWindowsHookExW,
+        TranslateMessage, UnhookWindowsHookEx, HHOOK, KBDLLHOOKSTRUCT, MSG, MSLLHOOKSTRUCT,
+        PM_NOREMOVE, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_QUIT,
+        WM_RBUTTONDOWN, WM_USER, WM_XBUTTONDOWN,
     };
 
     /// The installed hooks, as raw handles so the procedures can reach them
@@ -786,12 +811,18 @@ mod win {
     static MOUSE_HOOK: AtomicIsize = AtomicIsize::new(0);
     /// The hook thread's id, for the `WM_QUIT` that stops it.
     ///
-    /// Published by the thread itself, and only once `SetWindowsHookExW` has
-    /// returned: installing a hook is what gives the thread the message queue
-    /// `PostThreadMessageW` posts into. Between spawn and that call the id
-    /// would name a thread whose queue does not exist yet, `PostThreadMessageW`
-    /// would fail, and `stop_hook_thread`'s join would then wait on a thread
-    /// nothing had asked to quit.
+    /// Published by the thread itself, as its first act after the `PeekMessageW`
+    /// that brings its message queue into existence, and before the hook goes
+    /// in. Both halves of that matter. The queue has to exist first, or
+    /// `PostThreadMessageW` fails against an id that names a thread with nowhere
+    /// to post to; and the id has to be there before the install, because a stop
+    /// that arrives while `SetWindowsHookExW` is still running would otherwise
+    /// find a `0`, post nothing, and leave `stop_hook_thread` joining a thread
+    /// that goes on to install the hook and pump forever.
+    ///
+    /// A `WM_QUIT` posted before the pump starts is not lost: it waits in the
+    /// queue and ends the first `GetMessageW`. The install-failure path takes
+    /// the id back down instead, since no pump will ever run.
     static HOOK_THREAD: AtomicU32 = AtomicU32::new(0);
     /// The hook thread's `JoinHandle`, so stopping it can actually wait for it.
     ///
@@ -883,6 +914,15 @@ mod win {
         // SAFETY: both hooks are installed from this thread, both handles are
         // published before the pump starts and unhooked before it returns.
         unsafe {
+            // A thread has no message queue until it asks for one, and
+            // `PostThreadMessageW` fails against a thread that has none. Any
+            // `PeekMessageW` creates it, so this is the queue's constructor
+            // rather than a look at the queue, and it comes before the id is
+            // published because publishing the id is what invites the post.
+            let mut msg = MSG::default();
+            let _ = PeekMessageW(&mut msg, None, WM_USER, WM_USER, PM_NOREMOVE);
+            let id = current_thread_id();
+            HOOK_THREAD.store(id, Ordering::SeqCst);
             let key = match SetWindowsHookExW(
                 WH_KEYBOARD_LL,
                 Some(hook_proc),
@@ -892,13 +932,14 @@ mod win {
                 Ok(h) => h,
                 Err(e) => {
                     tracing::warn!("flux: could not install the snippet hook: {e}");
+                    // Nothing will pump this queue, so a `WM_QUIT` posted to it
+                    // would sit there and `stop_hook_thread` would be waiting on
+                    // a thread that had already gone.
+                    release_hook_thread(id);
                     return;
                 }
             };
             KEY_HOOK.store(key.0 as isize, Ordering::SeqCst);
-            // The hook is in, so this thread has a message queue and `WM_QUIT`
-            // can reach it. Only now is the id worth posting to.
-            HOOK_THREAD.store(current_thread_id(), Ordering::SeqCst);
             ensure_semaphore();
             // SN-7's baseline. Without it the first watchdog tick would compare
             // a live system clock against a zero and, with the zero guard
@@ -922,7 +963,6 @@ mod win {
                 }
             }
 
-            let mut msg = MSG::default();
             while GetMessageW(&mut msg, None, 0, 0).as_bool() {
                 let _ = TranslateMessage(&msg);
                 DispatchMessageW(&msg);
@@ -1234,11 +1274,12 @@ mod win {
         }
     }
 
-    /// Blocks until the procedure signals a keystroke, or `POLL_MS` passes.
+    /// Blocks until the procedure signals a keystroke, or the wait — `POLL_MS`,
+    /// or `FALLBACK_POLL_MS` with no semaphore to wait on — runs out.
     fn wait_for_a_keystroke() {
         let sem = SEMAPHORE.load(Ordering::SeqCst);
         if sem == 0 {
-            std::thread::sleep(Duration::from_millis(POLL_MS));
+            std::thread::sleep(Duration::from_millis(FALLBACK_POLL_MS));
             return;
         }
         // SAFETY: a handle `ensure_semaphore` published and never closes.
@@ -1259,14 +1300,11 @@ mod win {
     /// and SN-7's liveness threshold is measured in seconds. 4 ms was a wake
     /// every 4 ms for the life of the process to ask two questions whose
     /// answers almost never change.
-    ///
-    /// The one path where it is still a latency budget is the fallback sleep in
-    /// `wait_for_a_keystroke`, and at 100 ms that path no longer fits inside
-    /// §3.4's 60 ms keystroke-to-first-character budget. It is reached only when
-    /// `CreateSemaphoreW` failed, which is already a degraded mode that says so
-    /// in the log; if it ever stops being unreachable, the answer is a shorter
-    /// sleep of its own there, not a shorter timeout here.
     const POLL_MS: u64 = 100;
+
+    /// The same wait with no semaphore to wake it, where it *is* the keystroke
+    /// latency and so has to stay inside §3.4's 60 ms budget.
+    const FALLBACK_POLL_MS: u64 = 4;
 
     fn current_foreground() -> isize {
         // SAFETY: no arguments; a null return is a valid "no foreground".
@@ -1304,9 +1342,8 @@ mod win {
             .spawn(|| {
                 let id = current_thread_id();
                 hook_thread();
-                // A no-op when the install failed and the id was never
-                // published; `hook_thread` returns without a queue in that case
-                // and there is nothing for `stop_hook_thread` to post to.
+                // A no-op when the install failed, which unpublishes the id on
+                // its way out rather than leaving one nothing will pump.
                 release_hook_thread(id);
             }) {
             Ok(handle) => *slot = Some(handle),
@@ -1321,10 +1358,13 @@ mod win {
     /// gave up early used to leave the first thread holding a hook handle and
     /// the second one never starting.
     ///
-    /// The join is unbounded, which is only safe because `HOOK_THREAD` names a
-    /// thread that already has a message queue — see the static. A thread whose
-    /// id was published before the hook went in could miss the `WM_QUIT`
-    /// entirely, and this would then wait on it forever.
+    /// The join is unbounded, which is only safe because a published
+    /// `HOOK_THREAD` names a thread that already has a message queue and will
+    /// reach a pump — see the static. The one window left is between the spawn
+    /// and that publish, a few instructions wide: a stop landing inside it reads
+    /// `0`, posts nothing, and joins a thread that will pump until the next
+    /// stop. Closing it needs the thread to be told rather than posted to, which
+    /// is more machinery than the window is worth.
     fn stop_hook_thread() {
         let handle = HOOK_THREAD_HANDLE
             .lock()
@@ -1461,6 +1501,52 @@ mod win {
             // #2's own exit does clear it.
             assert!(release_hook_thread(99));
             assert_eq!(HOOK_THREAD.load(Ordering::SeqCst), 0);
+
+            HOOK_THREAD.store(restore, Ordering::SeqCst);
+        }
+
+        /// The stop that arrives before the hook is installed.
+        ///
+        /// The thread is `hook_thread`'s prologue with the hooks left out — the
+        /// `PeekMessageW` that brings the queue into existence, the publish, a
+        /// pause standing in for `SetWindowsHookExW`, then the same pump — which
+        /// is as much of it as a test without a desktop hook can run. That
+        /// `stop_hook_thread` returns at all is the assertion: with the id
+        /// published only after the install it found a `0`, posted nothing, and
+        /// joined a thread that would have pumped for the life of the process.
+        #[test]
+        fn a_stop_before_the_install_still_ends_the_hook_thread() {
+            let _guard = STATICS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            let restore = HOOK_THREAD.swap(0, Ordering::SeqCst);
+
+            let (ready, is_ready) = std::sync::mpsc::channel();
+            let handle = std::thread::spawn(move || {
+                // SAFETY: the same calls `hook_thread` makes, on the thread that
+                // owns the queue they are about.
+                unsafe {
+                    let mut msg = MSG::default();
+                    let _ = PeekMessageW(&mut msg, None, WM_USER, WM_USER, PM_NOREMOVE);
+                    let id = current_thread_id();
+                    HOOK_THREAD.store(id, Ordering::SeqCst);
+                    let _ = ready.send(());
+                    // Where the install would be. The `WM_QUIT` lands during
+                    // this, and has to survive until the pump below reads it.
+                    std::thread::sleep(Duration::from_millis(50));
+                    while GetMessageW(&mut msg, None, 0, 0).as_bool() {}
+                    release_hook_thread(id);
+                }
+            });
+            is_ready
+                .recv()
+                .expect("the stand-in thread published its id");
+            *HOOK_THREAD_HANDLE.lock().unwrap_or_else(|e| e.into_inner()) = Some(handle);
+
+            stop_hook_thread();
+            assert_eq!(
+                HOOK_THREAD.load(Ordering::SeqCst),
+                0,
+                "the thread joined without clearing the id it published"
+            );
 
             HOOK_THREAD.store(restore, Ordering::SeqCst);
         }
@@ -1718,6 +1804,22 @@ mod tests {
         // steps off it rather than reading it, which costs the oldest entry.
         assert_eq!(ring.pop().unwrap().vk, 1);
         assert_eq!(ring.dropped(), 1);
+    }
+
+    /// The one arithmetic both halves of `pop` — the jump and the seqlock check
+    /// after the copy — ask, at the distances where it changes its answer.
+    #[test]
+    fn the_lap_test_starts_at_exactly_ring_slots() {
+        let slots = RING_SLOTS as u64;
+        assert!(!lapped(0, 0));
+        assert!(!lapped(slots - 1, 0), "one short of the writer's slot");
+        assert!(lapped(slots, 0), "the same slot as the writer");
+        assert!(lapped(slots + 1, 0));
+        // The indices are free-running counters, so the distance has to survive
+        // `head` wrapping past `u64::MAX` while `tail` has not.
+        let tail = u64::MAX - 10;
+        assert!(!lapped(tail.wrapping_add(slots - 1), tail));
+        assert!(lapped(tail.wrapping_add(slots), tail));
     }
 
     // --- SN-6, the buffer -------------------------------------------------
