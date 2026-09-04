@@ -606,6 +606,12 @@ jobs:
   # measuring the other's windows.
   integration:
     runs-on: windows-latest
+    # A row here drives real windows, and a real window can stop pumping
+    # messages. `Harness::command` has its own ten-second deadline so the
+    # failure names the command that stalled; this is the backstop for
+    # everything else on the way there, and is roughly three times the job's
+    # ordinary length.
+    timeout-minutes: 20
 
     steps:
       - uses: actions/checkout@v4
@@ -699,6 +705,9 @@ jobs:
   # proves nothing about a fresh container.
   reproducible:
     runs-on: windows-latest
+    # Two release links of the crate with a cold dependency cache in front of
+    # them; well over that means something is stuck rather than slow.
+    timeout-minutes: 60
 
     steps:
       - uses: actions/checkout@v4
