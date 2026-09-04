@@ -1,0 +1,51 @@
+# Production Horizon 1 (0.2.x) — Implementation Plan
+
+Date: 2026-09-03
+Branch: `feat/production-h1`
+Spec: `docs/superpowers/specs/production/` (00–05 + RECONCILIATION.md)
+Process: subagent-driven development — one implementer per task, then a
+spec-compliance review, then a code-quality review.
+
+## Scope
+
+Horizon 1 is everything the spec sequences before the elevated helper and the
+signed `uiAccess` build: no new privileges, no new distribution requirements.
+Horizon 2 (file index, service, signing) and Horizon 3 are blocked on open
+questions the product owner holds (RECONCILIATION.md §2: certificate entity,
+update origin, helper install policy) and are not in this plan.
+
+## Waves
+
+Tasks in one wave touch disjoint files and run in parallel, each in its own
+git worktree; the controller merges them. Waves are sequential.
+
+### Wave 1 — foundations and new backends (parallel)
+
+| Task | Requirements | Files owned | Worktree |
+| --- | --- | --- | --- |
+| T1 Capture ladder | PA-22…PA-27 | `src-tauri/src/thumbs.rs`, `config.rs` (one field), `LiveWindows.tsx`, `useVisiblePoll.ts`, `shotCache.ts` | yes |
+| T2 Pool foundation | SI-1…SI-6, SI-66…SI-75, PA-33, PA-34 | `src/lib/buildResults.ts`, `SearchBar.tsx`, `limits.ts`, `usage.rs::KNOWN_PREFIXES`, tests | main tree |
+| T4 Settings catalogue backend | SI-36…SI-45 | new `src-tauri/src/settings_index.rs`, new `src-tauri/resources/settings-index.toml`, `build.rs` compile step, new `src/lib/sources/settings.ts` | yes |
+| T5 Clipboard backend | CL-1…CL-15 | new `src-tauri/src/clipboard.rs`, new `clipboard_store.rs`, `config.rs` (fields), commands in `lib.rs` | yes |
+| T9 Audio + toggles backend | AU-1…AU-8, QT-1…QT-6 | `src-tauri/src/actions.rs`, new `audio_devices.rs`, new `toggles.rs`, commands | yes |
+
+### Wave 2 — integration (sequential, main tree)
+
+| Task | Requirements | Depends on |
+| --- | --- | --- |
+| T3 Window model, focus chain, switch-don't-launch | WS-1…WS-28, SI-20…SI-35 | T2 |
+| T6 Clipboard mode UI + paste | CL-16…CL-24, FR-1…FR-5 | T2, T3, T5 |
+| T7 Snippets | SN-1…SN-18 | T2, T3 |
+| T8 Quick Look | QL-1…QL-14, KB-9 | T2 |
+| T10 Instrumentation, logging, CSP | PA-28…PA-32, PA-46, PA-53 | T2 |
+| T11 Settings IA + onboarding | ST-*, OB-* (Horizon-1 rows only) | all above |
+| T12 README, known issues, final review | QA-40, RL-1 | all above |
+
+## Definition of done per task
+
+- Requirements listed implemented; each acceptance criterion has a test or a
+  documented manual check.
+- `npx tsc --noEmit`, `npx vitest run`, `cargo test` pass.
+- Committed with a message naming the requirement IDs.
+- Spec review: no missing requirement, nothing built outside the task.
+- Quality review: approved.
