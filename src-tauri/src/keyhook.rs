@@ -822,8 +822,26 @@ mod win {
     ///
     /// A `WM_QUIT` posted before the pump starts is not lost: it waits in the
     /// queue and ends the first `GetMessageW`. The install-failure path takes
-    /// the id back down instead, since no pump will ever run.
+    /// the id back down instead, since no pump will ever run. The stop that
+    /// arrives before the publish is `STOP_REQUESTED`'s half of the same
+    /// question.
     static HOOK_THREAD: AtomicU32 = AtomicU32::new(0);
+    /// Set by `stop_hook_thread` before it looks at `HOOK_THREAD`, and read by
+    /// the hook thread just after it publishes one.
+    ///
+    /// The `WM_QUIT` alone cannot reach a thread whose id is not published yet,
+    /// and publishing it earlier only narrows that window rather than closing
+    /// it. This closes it, because between the two sides one of the two orders
+    /// must hold: either the stop's store lands first and the thread reads it
+    /// and leaves, or the thread's publish lands first and the stop finds an id
+    /// to post to. Both accesses are `SeqCst` for exactly that argument —
+    /// Release/Acquire orders each side's own writes but still lets both loads
+    /// read the values from before the other's store, which is the case being
+    /// ruled out.
+    ///
+    /// Cleared by `start_hook_thread` before it spawns, so a stop is only ever
+    /// asked of the thread it was meant for.
+    static STOP_REQUESTED: AtomicBool = AtomicBool::new(false);
     /// The hook thread's `JoinHandle`, so stopping it can actually wait for it.
     ///
     /// Kept rather than dropped because the SN-7 reinstall path starts a second
@@ -923,6 +941,14 @@ mod win {
             let _ = PeekMessageW(&mut msg, None, WM_USER, WM_USER, PM_NOREMOVE);
             let id = current_thread_id();
             HOOK_THREAD.store(id, Ordering::SeqCst);
+            // The other half of the handshake: a stop that ran before the id was
+            // published posted nothing, so nothing will arrive to end the pump.
+            // Reading the flag after publishing is what makes the two orders
+            // exhaustive — see `STOP_REQUESTED`.
+            if STOP_REQUESTED.load(Ordering::SeqCst) {
+                release_hook_thread(id);
+                return;
+            }
             let key = match SetWindowsHookExW(
                 WH_KEYBOARD_LL,
                 Some(hook_proc),
@@ -940,6 +966,16 @@ mod win {
                 }
             };
             KEY_HOOK.store(key.0 as isize, Ordering::SeqCst);
+            // Asked again because the install is the long part: a stop that
+            // landed during it did post a `WM_QUIT`, which the pump below would
+            // answer, but there is no reason to install the mouse hook and take
+            // a lap of the pump to reach the same place.
+            if STOP_REQUESTED.load(Ordering::SeqCst) {
+                let _ = UnhookWindowsHookEx(key);
+                KEY_HOOK.store(0, Ordering::SeqCst);
+                release_hook_thread(id);
+                return;
+            }
             ensure_semaphore();
             // SN-7's baseline. Without it the first watchdog tick would compare
             // a live system clock against a zero and, with the zero guard
@@ -1337,6 +1373,9 @@ mod win {
             tracing::warn!("flux: the snippet hook thread is already up; not starting a second");
             return;
         }
+        // Before the spawn: a thread that has not started cannot be the one a
+        // previous stop was about, and a flag left set would stop it on sight.
+        STOP_REQUESTED.store(false, Ordering::SeqCst);
         match std::thread::Builder::new()
             .name("flux-keyhook".into())
             .spawn(|| {
@@ -1358,18 +1397,20 @@ mod win {
     /// gave up early used to leave the first thread holding a hook handle and
     /// the second one never starting.
     ///
-    /// The join is unbounded, which is only safe because a published
-    /// `HOOK_THREAD` names a thread that already has a message queue and will
-    /// reach a pump — see the static. The one window left is between the spawn
-    /// and that publish, a few instructions wide: a stop landing inside it reads
-    /// `0`, posts nothing, and joins a thread that will pump until the next
-    /// stop. Closing it needs the thread to be told rather than posted to, which
-    /// is more machinery than the window is worth.
+    /// The join is unbounded, which is safe because every thread this waits on
+    /// is one of two: a thread whose id is published, which has a message queue
+    /// and a pump for the `WM_QUIT` below to end, or a thread that has not
+    /// published one yet, which reads `STOP_REQUESTED` the moment it does and
+    /// leaves without pumping at all. There is no third.
     fn stop_hook_thread() {
         let handle = HOOK_THREAD_HANDLE
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .take();
+        // Before the load, not after: the thread reads this flag right after it
+        // publishes the id this load is about, and the two orders are only
+        // exhaustive if each side writes before it reads.
+        STOP_REQUESTED.store(true, Ordering::SeqCst);
         let thread = HOOK_THREAD.load(Ordering::SeqCst);
         if thread != 0 {
             // SAFETY: posting `WM_QUIT` to a thread id; a stale id fails rather
@@ -1548,6 +1589,53 @@ mod win {
                 "the thread joined without clearing the id it published"
             );
 
+            STOP_REQUESTED.store(false, Ordering::SeqCst);
+            HOOK_THREAD.store(restore, Ordering::SeqCst);
+        }
+
+        /// The stop that arrives before the id is published, which no `WM_QUIT`
+        /// can answer because there is nothing yet to post it to.
+        ///
+        /// The same stand-in prologue, with `STOP_REQUESTED` already set — the
+        /// state `stop_hook_thread` leaves behind when it runs a few
+        /// instructions after the spawn. Nothing is posted here at all: the
+        /// thread ending is the assertion, and before the flag it would have
+        /// installed the hook and pumped for the life of the process.
+        #[test]
+        fn a_stop_before_the_publish_ends_the_hook_thread_without_a_wm_quit() {
+            let _guard = STATICS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            let restore = HOOK_THREAD.swap(0, Ordering::SeqCst);
+            STOP_REQUESTED.store(true, Ordering::SeqCst);
+
+            let (went, how_it_went) = std::sync::mpsc::channel();
+            let handle = std::thread::spawn(move || {
+                // SAFETY: the same calls `hook_thread` makes, on the thread that
+                // owns the queue they are about.
+                unsafe {
+                    let mut msg = MSG::default();
+                    let _ = PeekMessageW(&mut msg, None, WM_USER, WM_USER, PM_NOREMOVE);
+                    let id = current_thread_id();
+                    HOOK_THREAD.store(id, Ordering::SeqCst);
+                    if STOP_REQUESTED.load(Ordering::SeqCst) {
+                        release_hook_thread(id);
+                        let _ = went.send("left before installing");
+                        return;
+                    }
+                    while GetMessageW(&mut msg, None, 0, 0).as_bool() {}
+                    release_hook_thread(id);
+                    let _ = went.send("pumped");
+                }
+            });
+
+            handle.join().expect("the stand-in thread ended on its own");
+            assert_eq!(how_it_went.recv().ok(), Some("left before installing"));
+            assert_eq!(
+                HOOK_THREAD.load(Ordering::SeqCst),
+                0,
+                "the thread left without clearing the id it published"
+            );
+
+            STOP_REQUESTED.store(false, Ordering::SeqCst);
             HOOK_THREAD.store(restore, Ordering::SeqCst);
         }
 
