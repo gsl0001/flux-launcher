@@ -32,8 +32,8 @@ T15 perf harness (ad5de86), T16 a11y+keyboard (a7a2e6b), T17 testwin harness +
 CI gates + PA leftovers (a120dd3). Stale worktree branches deleted.
 T14 MERGED (de27bda via 48d6b38: hotkeys.rs classification/Retry, reserved
 list, hold-hotkey.ps1, ST-3 note; 914 vitest / 510 cargo); spec review → rulings
-4444d5b + one item (PA-39 harness must click Open) fixed 8522418; re-check
-running (a09a1da); quality review next.
+4444d5b + PA-39 harness fix 8522418 → SPEC-COMPLIANT; quality review running
+(adcd602).
 
 ## Next steps
 1. As each wave-3 task lands: merge (unions; T15/T17 both add ci.yml jobs, T13/
