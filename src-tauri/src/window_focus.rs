@@ -354,11 +354,6 @@ impl Win32 for Live {
     }
 }
 
-/// What a `switch_resolving` did, and *which window* it did it to.
-///
-/// A window that was closed and reopened, or an Explorer window whose handle
-/// changed, is the same window as far as the user is concerned, so it is
-/// focused silently. No match is the one case that reaches the red strip.
 /// The one sentence a user reads when the window they asked for is not there.
 ///
 /// Shared with `inject.rs`, which reaches the same state by a different route
@@ -368,6 +363,8 @@ impl Win32 for Live {
 /// sentence about their window, not about a number they have never seen.
 pub const WINDOW_GONE: &str = "the window you were in has closed";
 
+/// What a `switch_resolving` did, and *which window* it did it to.
+///
 /// The hwnd is the point: after a WS-13 re-resolution the window that came
 /// forward is the replacement, not the stale handle the caller asked about, and
 /// anything stamping an MRU ledger has to know which.

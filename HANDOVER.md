@@ -44,8 +44,7 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
 - T8 Quick Look: spec fixes MERGED (abf095c); re-review → 2 left (PA-55 ruled
   allow-only: Tauri's forbid_file is permanent and broke re-preview; QL-1 eye click
   must select its row); fresh implementer a0790f3 fixing. PA-55 rewritten (4dfe17f).
-- T3: quality fixes MERGED (a63b792; 437 cargo / 801 vitest); quality re-review
-  running (a19d522). Worktree removed.
+- T3: DONE — spec-compliant and quality APPROVED (a63b792).
 - T11 product surface MERGED (0adc7ec); spec review → 18 items (dead Save-bundle
   button: missing `path` arg; Advanced rows dropped; no high contrast;
   set_current_view never called; wipe-all only clears clipboard; Maximum entries
