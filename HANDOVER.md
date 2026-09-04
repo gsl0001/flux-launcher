@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-05T06:30Z · branch: feat/production-h1 · last commit: 8e92b0a_
+_Updated: 2026-09-05T07:40Z · branch: feat/production-h1 · last commit: abf095c_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -43,19 +43,18 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
 - T6 clipboard mode (a977678) additionally owns FR-2's CLIPBOARD_FOCUS_HANDOVER_MS
   call-site migration and FR-4's post-hide notice channel (tooltip + aged queued
   strip + single notice listener); T7 adopts it after merge.
-- T8 Quick Look MERGED; spec review → 11 items, led by PA-55 (`$HOME/**` asset
-  scope rejected → runtime per-file `allow_file` grants, 64 LRU, revoke on hide)
-  and PA-53 amended (frame-src + media-src for asset origin). Fresh implementer
-  ac9889a fixing in a new worktree (the original T8 worktree was removed).
+- T8 Quick Look: spec fixes MERGED (abf095c; runtime asset grants, PA-53 media/
+  frame, QL items); re-review running (a6dc910) with a PA-55 ruling pending on
+  Tauri's permanent `forbid_file`. Worktree removed.
 - T3: SPEC-COMPLIANT (c8b74d9). Quality → 2 critical (store clone per event +
   lock across icon I/O; every windows-changed emission restarts the epoch and
   kills the settle freeze) + 10; fresh implementer aa22e33 fixing in a new
   worktree (the original T3 worktree was removed).
-- T11 product surface MERGED (715 vitest / 410 cargo on its base); spec review
-  running. Worktree removed. Known gaps it reported: ST-14 high-contrast not
-  built; Search page placement/file-index controls are honest placeholders;
-  Privacy inventory sizes partial (needs a dir-walk command); clipboard hotkey
-  opens the overlay until T6 lands mode entry.
+- T11 product surface MERGED (0adc7ec); spec review → 18 items (dead Save-bundle
+  button: missing `path` arg; Advanced rows dropped; no high contrast;
+  set_current_view never called; wipe-all only clears clipboard; Maximum entries
+  shows the count; source switches; AX-7 elevated/off-screen; OB-8; OB-11 flow;
+  SN-2 ceiling; ST-2 naming); fresh implementer a303117 fixing in a new worktree.
 
 ## Next steps
 1. As each wave-2 task lands: merge → spec review → fix loop → quality review →
