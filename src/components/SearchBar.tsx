@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -40,6 +41,8 @@ import { useWindowsChanged } from "../lib/useWindowList";
 import { useRowCapture, type CaptureTarget } from "../lib/useRowCapture";
 import hide from "../lib/hide";
 import { previewTargetFor, spacePreviews, type PreviewTarget } from "../lib/preview";
+import RowActions, { actionsFor, type RowAction } from "./RowActions";
+import { accessibleName } from "../lib/resultName";
 import { FillPrompt, useFillPrompt } from "./FillPrompt";
 import { useMotion } from "../lib/MotionProvider";
 import { useNotify } from "../lib/notify";
@@ -380,6 +383,22 @@ export function SearchBar({
    *  an expansion is an answer to one question, not a standing preference. */
   const [expandedGroups, setExpandedGroups] = useState<ReadonlySet<string>>(new Set());
   useEffect(() => setExpandedGroups(new Set()), [query]);
+
+  /**
+   * KB-6's actions menu, or null. Keyed on the row it was opened for so a list
+   * that re-ranks under it closes rather than pointing at whatever now sits at
+   * that index — the one way a menu could run the wrong verb.
+   */
+  const [menu, setMenu] = useState<{
+    key: string;
+    actions: RowAction[];
+    active: number;
+  } | null>(null);
+  useEffect(() => setMenu(null), [query]);
+  const closeMenu = useCallback(() => {
+    setMenu(null);
+    inputRef.current?.focus();
+  }, [inputRef]);
 
   const sources = useMemo<AnySource[]>(
     () => [
@@ -751,8 +770,14 @@ export function SearchBar({
     if (e.key === "Tab") {
       if (results.length === 0) return;
       setList(freeze);
-      // TODO(T11): KB-6 — open the highlighted row's action menu here. Until it
-      // exists, Tab still commits and then moves focus as it always did.
+      // KB-6: the highlighted row's actions menu. It only opens when the row
+      // has verbs to show — a hint row has none — and when it does not, Tab
+      // still commits and moves focus as it always did, which is what AX-2's
+      // cycle expects of it.
+      const verbs = actionsFor(results[active]);
+      if (verbs.length === 0) return;
+      e.preventDefault();
+      setMenu({ key: results[active].key, actions: verbs, active: 0 });
       return;
     }
     if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
@@ -978,6 +1003,7 @@ export function SearchBar({
                 id={`flux-result-${i}`}
                 role="option"
                 aria-selected={i === active}
+                className="group relative"
               >
                 <button
                   type="button"
@@ -985,6 +1011,13 @@ export function SearchBar({
                   // Both lines truncate, and for two files deep in the same tree
                   // the truncated part is the only part that tells them apart.
                   title={result.title ?? result.name}
+                  // AX-7: `"{name}, {kind}, {detail}"` plus the state suffixes
+                  // that matter. Given explicitly rather than left to the text
+                  // content, because the content is two visual lines and a
+                  // badge — which reads as a run of words with no structure —
+                  // and because "previewable" and "stale" are facts the row
+                  // shows with dimming and a glyph rather than with words.
+                  aria-label={accessibleName(result, previewTargetFor(result) !== null)}
                   // mousedown would blur the input before the click lands, and
                   // the bar losing focus mid-launch reads as the overlay
                   // glitching.
@@ -1067,6 +1100,39 @@ export function SearchBar({
                     </span>
                   )}
                 </button>
+                {/* QL-1's mouse affordance. Space is the keyboard's way in and
+                    it is invisible to a pointer, so a previewable row carries an
+                    eye that appears on hover and on focus. Absolutely positioned
+                    beside the row rather than inside it: the row is a `<button>`,
+                    and a button inside a button is not markup a browser keeps.
+                    Out of the tab order like the row itself — focus stays in the
+                    search field (QL-14). */}
+                {onPreviewChange && previewTargetFor(result) && (
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    aria-label={`Preview ${result.name}`}
+                    data-flux-preview-affordance=""
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => onPreviewChange(previewTargetFor(result))}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-[var(--text-tertiary)] opacity-0 transition-opacity hover:bg-white/10 hover:text-[var(--text-primary)] focus:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100"
+                  >
+                    <svg
+                      aria-hidden="true"
+                      viewBox="0 0 24 24"
+                      width={16}
+                      height={16}
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth={1.7}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z" />
+                      <circle cx="12" cy="12" r="2.75" />
+                    </svg>
+                  </button>
+                )}
               </li>
             ))}
             {/* SI-70: an exact name collapsed the list to one row, and this says
@@ -1081,6 +1147,28 @@ export function SearchBar({
               </li>
             )}
           </motion.ul>
+        )}
+      </AnimatePresence>
+
+      {/* KB-6's actions menu. Outside the list so it is not a child of a
+          `listbox` — a `menu` nested inside one is a tree no screen reader can
+          make sense of — and rendered only while the row it was opened for is
+          still the row at that key, so a re-rank closes it rather than
+          re-pointing it. */}
+      <AnimatePresence>
+        {menu && results.some((row) => row.key === menu.key) && (
+          <RowActions
+            key={menu.key}
+            actions={menu.actions}
+            active={menu.active}
+            subject={results.find((row) => row.key === menu.key)?.name}
+            onActive={(index) => setMenu((open) => (open ? { ...open, active: index } : open))}
+            onRun={(action) => {
+              setMenu(null);
+              void action.run();
+            }}
+            onClose={closeMenu}
+          />
         )}
       </AnimatePresence>
 

@@ -253,7 +253,12 @@ mod tests {
             "script-src 'self'",
             "style-src 'self' 'unsafe-inline'",
             "font-src 'self'",
-            "frame-src 'none'",
+            // Amended 2026-09-04: QL-5 renders PDFs in WebView2's own viewer in
+            // an `<iframe>` on the asset protocol, which `'none'` blocked
+            // outright. One fixed local origin, and the compensating control is
+            // the iframe's `sandbox="allow-same-origin"` (QL-15), asserted on
+            // the frontend in `QuickLook.test.tsx`.
+            "frame-src http://asset.localhost",
             "object-src 'none'",
             "base-uri 'none'",
         ] {
@@ -266,6 +271,38 @@ mod tests {
         // Icons come through the asset protocol and thumbnails cross as data
         // URLs, so both have to be allowed for images and nothing else.
         assert!(csp.contains("img-src 'self' asset: http://asset.localhost data: blob:"));
+
+        // Amended 2026-09-04: QL-4 streams video and audio from `<video>` and
+        // `<audio>` elements on the asset protocol. With no `media-src` those
+        // fell back to `default-src 'self'` and were blocked, which would have
+        // made QL-4's media rows silently blank.
+        assert!(
+            csp.contains("media-src 'self' asset: http://asset.localhost blob:"),
+            "PA-53: missing media-src in {csp}"
+        );
+
+        // Both spellings of the asset protocol, in both rows that serve files.
+        // `asset:` is the macOS/Linux scheme and matches nothing on Windows;
+        // `http://asset.localhost` is the string `convertFileSrc` produces, and
+        // is what actually has to be admitted on the only platform Flux ships
+        // to. Neither row is platform-specific, so both carry both.
+        for row in ["img-src", "media-src", "frame-src"] {
+            let directive = csp
+                .split(';')
+                .map(str::trim)
+                .find(|d| d.starts_with(row))
+                .unwrap_or_else(|| panic!("PA-53: no {row} in {csp}"));
+            assert!(
+                directive.contains("http://asset.localhost"),
+                "PA-53: {row} must admit the Windows asset origin: {directive}"
+            );
+            if row != "frame-src" {
+                assert!(
+                    directive.contains("asset:"),
+                    "PA-53: {row} must admit the asset: scheme too: {directive}"
+                );
+            }
+        }
 
         // The one concession is `'unsafe-inline'` for styles, which Tailwind's
         // runtime injection and framer-motion both need. `script-src` gets no

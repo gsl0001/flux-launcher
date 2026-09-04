@@ -3,18 +3,35 @@ import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 
 import Card from "../Card";
 import HotkeyCapture from "../HotkeyCapture";
+import Pins from "./Pins";
+import Workspaces from "./Workspaces";
+import { BUTTON_CLASS, Row, Segmented, SwitchRow } from "./controls";
+import { resolveLayout } from "../../lib/appearance";
+import { formatHotkey } from "../../lib/hotkey";
 import { useNotify } from "../../lib/notify";
 import {
   getHotkeyStatus,
+  namedHotkeyStatus,
+  setHotkey,
+  setNamedHotkey,
   setWidgets,
   syncWidgets,
+  HOTKEY_SLOT,
+  type AppEntry,
   type FluxConfig,
+  type HotkeySlot,
 } from "../../lib/commands";
 import type { UseConfig } from "../../lib/useConfig";
 
 interface SectionProps {
   config: FluxConfig;
   update: UseConfig["update"];
+}
+
+/** General additionally draws the pin and workspace editors (ST-1), which need
+ *  the Start Menu index Settings already fetches. */
+interface GeneralProps extends SectionProps {
+  apps: AppEntry[];
 }
 
 /**
@@ -155,11 +172,117 @@ function RegistrationNote({
   );
 }
 
-export function General({ config, update }: SectionProps) {
+/**
+ * KB-1's registry, as the rows Settings draws.
+ *
+ * Exactly the shortcuts this build actually registers. KB-1's table also lists
+ * Quick Look, selection actions, OCR and the placement chords; those are not
+ * here because their registrations are not built yet, and KB-2's acceptance is
+ * that a shortcut is never shown in a state it is not in. A row appears when
+ * its registration does.
+ */
+export const SHORTCUT_ROWS = [
+  {
+    slot: undefined,
+    field: "hotkey",
+    /** Used mid-sentence — in the button's name, the verdict and the note — so
+     *  it carries no capital. */
+    label: "launcher shortcut",
+    hint: "Opens and closes the overlay",
+    /** KB-1's "Fallback offered" column, for KB-3's one-click alternative. */
+    fallback: "Alt+Space",
+  },
+  {
+    slot: HOTKEY_SLOT.clipboard,
+    field: "clipboard_hotkey",
+    label: "clipboard shortcut",
+    hint: "Opens the clipboard history",
+    fallback: "Ctrl+Shift+V",
+  },
+  {
+    slot: HOTKEY_SLOT.audioCycle,
+    field: "audio_cycle_hotkey",
+    label: "audio-cycle shortcut",
+    hint: "Moves sound to the next output device",
+    fallback: "Ctrl+Shift+O",
+  },
+] as const satisfies ReadonlyArray<{
+  slot: HotkeySlot | undefined;
+  field: keyof FluxConfig;
+  label: string;
+  hint: string;
+  fallback: string;
+}>;
+
+/**
+ * One shortcut row: the capture, its state, and KB-3's fallback offer.
+ *
+ * `registered` is `undefined` while the read is in flight and after one fails,
+ * because a note only appears on a definite `false` — an unknown state must
+ * never accuse a working shortcut of being taken.
+ */
+function ShortcutRow({
+  label,
+  hint,
+  hotkey,
+  slot,
+  fallback,
+  registered,
+  onCommit,
+  onSettled,
+}: {
+  label: string;
+  hint: string;
+  hotkey: string;
+  slot?: HotkeySlot;
+  fallback: string;
+  registered: boolean | undefined;
+  onCommit: (hotkey: string) => Promise<boolean>;
+  onSettled: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+
+  /** KB-3's one-click alternative: rebinds live, with no restart. */
+  const useFallback = async () => {
+    setBusy(true);
+    try {
+      await (slot ? setNamedHotkey(slot, fallback) : setHotkey(fallback));
+      await onCommit(fallback);
+    } catch (e) {
+      console.error("flux: the fallback shortcut could not be registered", e);
+    } finally {
+      setBusy(false);
+      onSettled();
+    }
+  };
+
+  return (
+    <div>
+      <HotkeyCapture
+        label={label}
+        hint={hint}
+        hotkey={hotkey}
+        slot={slot}
+        onCommit={onCommit}
+        onSettled={onSettled}
+      />
+      <RegistrationNote label={label} registered={registered} />
+      {registered === false && (
+        <button type="button" disabled={busy} onClick={() => void useFallback()} className={BUTTON_CLASS}>
+          Use {formatHotkey(fallback)} instead
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function General({ config, update, apps }: GeneralProps) {
   // `null` until the first read answers — and after a failed one. A note only
   // appears on a definite false, so an unknown state never accuses a working
   // shortcut of being taken.
   const [status, setStatus] = useState<boolean | null>(null);
+  /** Which named slots hold a registration; `null` until the first read. */
+  const [namedBound, setNamedBound] = useState<string[] | null>(null);
 
   // Nothing orders the answers: the read from mount can land after a rebind's
   // and reinstate what the rebind just changed.
@@ -180,6 +303,18 @@ export function General({ config, update }: SectionProps) {
         console.error("flux: could not read whether the shortcut is registered", e);
       },
     );
+    // Read alongside the launcher's and sequenced by the same counter: a rebind
+    // of any row can change what any other row holds — `set_named_hotkey`
+    // refuses a collision, and a failed registration can leave a slot empty —
+    // so all of KB-1's rows are re-read after any of them settles.
+    namedHotkeyStatus().then(
+      (slots) => {
+        if (seq === reads.current) setNamedBound(slots);
+      },
+      (e) => {
+        console.error("flux: could not read which shortcuts are registered", e);
+      },
+    );
   }, []);
 
   useEffect(() => {
@@ -189,30 +324,86 @@ export function General({ config, update }: SectionProps) {
     };
   }, [refreshStatus]);
 
-  const commitLauncher = useCallback((hotkey: string) => update({ hotkey }), [update]);
-
-  // `label` is used mid-sentence — in the button's accessible name, in the
-  // verdict, and in the note — so it carries no capital.
-  const label = "launcher shortcut";
-
   return (
     <div className="flex flex-col gap-4">
+      {/* ST-1: exactly the shortcuts this build registers, each showing one of
+          KB-3's three states, and the unbound ones offering their fallback. */}
       <Card title="Shortcuts">
-        <div>
-          <HotkeyCapture
-            label={label}
-            hint="Opens and closes the overlay"
-            hotkey={config.hotkey}
-            onCommit={commitLauncher}
-            onSettled={refreshStatus}
-          />
-          <RegistrationNote label={label} registered={status ?? undefined} />
+        <div className="flex flex-col gap-5">
+          {SHORTCUT_ROWS.map((row) => (
+            <ShortcutRow
+              key={row.field}
+              label={row.label}
+              hint={row.hint}
+              hotkey={String(config[row.field] ?? "")}
+              slot={row.slot}
+              fallback={row.fallback}
+              registered={
+                row.slot === undefined ? (status ?? undefined) : namedBound?.includes(row.slot)
+              }
+              onCommit={(hotkey) => update({ [row.field]: hotkey } as Partial<FluxConfig>)}
+              onSettled={refreshStatus}
+            />
+          ))}
         </div>
+      </Card>
+
+      {/* ST-1's "Overlay layout" row. It used to sit on Appearance, which §4.6
+          keeps unchanged — accents, surfaces, motion, dim and the preview — and
+          the layout is not one of those: it is how much of itself the overlay
+          shows, which is a General question. */}
+      <Card title="Overlay">
+        <Row
+          title="Overlay layout"
+          description="Workbench shows the panels around the search field. Command sheet is the field alone."
+          control={() => (
+            <Segmented
+              legend="Overlay layout"
+              value={resolveLayout(config.layout)}
+              choices={[
+                { value: "workbench", label: "Workbench" },
+                { value: "sheet", label: "Command sheet" },
+              ]}
+              onChange={(layout) => void update({ layout })}
+            />
+          )}
+        />
       </Card>
 
       <Card title="Startup">
         <Autostart config={config} update={update} />
       </Card>
+
+      {/* QT-1 and QT-2's two settings. They live on General because the toggles
+          themselves live in the overlay's Quick Actions rather than on a page
+          of their own, and nine rail entries is the ceiling. */}
+      <Card title="Quick toggles">
+        <div className="flex flex-col gap-5">
+          <SwitchRow
+            title="Only change apps, not the taskbar"
+            description="Dark mode writes the app setting and leaves the taskbar and Start light."
+            checked={config.dark_mode_apps_only}
+            onToggle={() => void update({ dark_mode_apps_only: !config.dark_mode_apps_only })}
+          />
+          <SwitchRow
+            title="Experimental toggles"
+            // QT-2's label, close to verbatim: the user is agreeing to a
+            // control that reads an undocumented registry blob, and the honest
+            // version of that sentence is the one that says so.
+            description="Adds Night light and Focus assist. These depend on undocumented Windows internals and may stop working after an update; Flux checks the layout before it writes, and refuses rather than guesses when it does not recognise it."
+            checked={config.quick_toggles_experimental}
+            onToggle={() =>
+              void update({ quick_toggles_experimental: !config.quick_toggles_experimental })
+            }
+          />
+        </div>
+      </Card>
+
+      {/* ST-1 folds Pins and Workspaces in here rather than giving them
+          top-level rows: nine pages is the ceiling for a rail that has to fit a
+          768 px-tall laptop, and these two are lists rather than pages. */}
+      <Pins config={config} update={update} apps={apps} />
+      <Workspaces config={config} update={update} apps={apps} />
 
       <Card title="Desktop">
         <DesktopWidgets config={config} update={update} />

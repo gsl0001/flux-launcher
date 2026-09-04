@@ -25,10 +25,31 @@
 //! branch below either reads bytes, lists a directory, asks the shell for a
 //! cached thumbnail, or hands the frontend a URL for an element to stream
 //! (QL-15).
+//!
+//! # The asset protocol is granted per file, never per tree (PA-55)
+//!
+//! An `http://asset.localhost/...` request is served by Tauri's own protocol
+//! handler and reaches none of the checks above — so the *scope* is the
+//! boundary, not this file. `tauri.conf.json` therefore keeps the icon cache and
+//! nothing else, and the four classes that must reach the webview by URL
+//! (image, PDF, video, audio) are granted one path at a time, here, after
+//! `validate_path` and the classification have both passed. Grants are bounded
+//! at `GRANT_CAP`, evicted LRU, and dropped when the overlay hides.
+//!
+//! *One deviation, recorded because it shapes the code:* `Scope::forbid_file`
+//! appends to a forbidden list that takes precedence over the allowed one and
+//! has no public removal, so a revoked path stays unservable for the life of the
+//! process. `grant` therefore returns whether the scope will actually serve the
+//! path — asking the scope rather than trusting the ledger — and a `false` falls
+//! through to the shell thumbnail and then to the metadata card (QL-8 → QL-10),
+//! which is the same degradation every undecodable file already gets. It is
+//! never a blank pane (PS-16).
 
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Component, Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
+use std::time::{Duration, UNIX_EPOCH};
 
 use serde::Serialize;
 
@@ -42,8 +63,20 @@ pub const TAIL_CAP: usize = 256 * 1024;
 /// Over this, an image is described by its shell thumbnail rather than handed
 /// to the webview to decode (QL-11).
 pub const IMAGE_CAP: u64 = 128 * 1024 * 1024;
+/// Decoded pixels, over which the webview is not asked to decode an image
+/// however small the file is (QL-11). A 100 MP PNG is a few megabytes on disk
+/// and 400 MB of RGBA in the renderer.
+pub const PIXEL_CAP: u64 = 100_000_000;
 /// How many children a folder preview lists (QL-9).
 pub const FOLDER_CAP: usize = 200;
+/// How many asset-protocol grants are live at once (PA-55). The oldest is
+/// forbidden when the 65th arrives.
+pub const GRANT_CAP: usize = 64;
+/// What the uncached shell thumbnail extraction is given before the preview
+/// falls through to the metadata card (QL-8).
+pub const THUMBNAIL_TIMEOUT: Duration = Duration::from_secs(2);
+/// The shell icon on the metadata card (QL-10).
+const ICON_PX: i32 = 96;
 /// The header read that decides a file whose extension lies (QL-4).
 const SNIFF: usize = 4096;
 
@@ -61,8 +94,13 @@ pub enum Class {
     Markdown,
     Video,
     Audio,
-    /// Office, archives, unsupported media containers: described, never opened.
+    /// Office and unsupported media containers: described, never opened.
     Opaque,
+    /// `zip 7z rar tar gz` — the metadata card and nothing else. QL-4 makes
+    /// entry listing a non-goal, and an archive's shell thumbnail is the
+    /// generic folder-with-a-zip glyph, which tells the user nothing the icon on
+    /// the card does not.
+    Archive,
     Folder,
     Unknown,
 }
@@ -82,6 +120,14 @@ pub struct FileMeta {
     pub hidden: bool,
     pub system: bool,
     pub is_dir: bool,
+    /// The shell's 96 px icon as a PNG data URL (QL-10). Filled in only for the
+    /// previews that draw the metadata card, because it is a shell round trip
+    /// and every other renderer would pay for a picture it never shows.
+    pub icon_data_url: Option<String>,
+    /// The version resource's product name, for an `.exe` or a `.dll` (QL-10).
+    pub product_name: Option<String>,
+    /// The version resource's product version, for an `.exe` or a `.dll`.
+    pub product_version: Option<String>,
 }
 
 /// One child of a previewed folder (QL-9).
@@ -124,16 +170,31 @@ pub enum PreviewBody {
     },
     /// Markdown source. Rendered with raw HTML disabled, `R` toggles to the
     /// source rendered through the code path above (QL-7).
+    ///
+    /// Head-and-tail over the cap, exactly as `Text` is: QL-11's row covers
+    /// "text / code / markdown" in one, so an over-cap `.md` gets the same two
+    /// slices and the same divider rather than a silently amputated document.
     Markdown {
         body: String,
+        tail: Option<String>,
         truncated_head: bool,
+        truncated_tail: bool,
+        omitted_bytes: u64,
         total_bytes: u64,
     },
     /// Streamed by an `<img>` over the asset protocol — never inlined, so an
     /// SVG cannot execute (QL-4, QL-15).
     Image { url: String },
     /// WebView2's own viewer in an iframe (QL-5).
-    Pdf { url: String },
+    ///
+    /// `thumbnail_data_url` is page 1 out of the shell's cache, carried so the
+    /// 1500 ms fallback has a picture to show beside "Open in your PDF reader"
+    /// rather than a bare refusal. Cache-only, so it costs no disk work on a
+    /// path with a 600 ms budget; `None` when the cache has never seen the file.
+    Pdf {
+        url: String,
+        thumbnail_data_url: Option<String>,
+    },
     Media { url: String, kind: MediaKind },
     Folder {
         entries: Vec<FolderEntry>,
@@ -171,7 +232,9 @@ fn class_for_extension(ext: &str) -> Option<Class> {
         "mp3" | "m4a" | "wav" | "flac" | "ogg" | "opus" => Class::Audio,
         // Containers WebView2 will not play, and documents Flux never renders.
         "mkv" | "avi" | "wmv" | "flv" | "ts" | "docx" | "xlsx" | "pptx" | "doc" | "xls"
-        | "ppt" | "odt" | "one" | "msg" | "zip" | "7z" | "rar" | "tar" | "gz" => Class::Opaque,
+        | "ppt" | "odt" | "one" | "msg" => Class::Opaque,
+        // QL-4: archives are metadata only in v1.
+        "zip" | "7z" | "rar" | "tar" | "gz" => Class::Archive,
         // Everything the highlighter has a language for is text, and so is the
         // list below it of text files that get no highlighting.
         _ if language_hint(ext).is_some() || TEXT_EXTRA.contains(&ext) => Class::Text,
@@ -232,10 +295,10 @@ fn sniff(header: &[u8]) -> Option<Class> {
         (b"GIF89a", Class::Image),
         (b"BM", Class::Image),
         (b"%PDF-", Class::Pdf),
-        (b"PK\x03\x04", Class::Opaque),
-        (b"Rar!\x1a\x07", Class::Opaque),
-        (b"7z\xbc\xaf\x27\x1c", Class::Opaque),
-        (b"\x1f\x8b", Class::Opaque),
+        (b"PK\x03\x04", Class::Archive),
+        (b"Rar!\x1a\x07", Class::Archive),
+        (b"7z\xbc\xaf\x27\x1c", Class::Archive),
+        (b"\x1f\x8b", Class::Archive),
         (b"MZ", Class::Unknown),
         (b"\x00\x00\x01\x00", Class::ImageOpaque),
         (b"II*\x00", Class::ImageOpaque),
@@ -365,26 +428,111 @@ pub fn asset_url(path: &str) -> String {
     format!("http://asset.localhost/{}", encode_uri_component(path))
 }
 
-/// Whether the asset protocol will actually serve this path.
+/// The runtime asset-protocol scope, as the three calls this file makes of it.
 ///
-/// `tauri.conf.json`'s `assetProtocol.scope` is `$APPDATA/icons/**` plus
-/// `$HOME/**` — the smallest scope that covers the files a result row can name
-/// (PA-55 asks for narrow, and the whole disk is not narrow). A file outside it
-/// is not handed a URL that would 404 silently: it falls through to the shell
-/// thumbnail and then to the metadata card, which is what QL-8 → QL-10 already
-/// do for everything the webview cannot decode.
+/// A trait rather than `tauri::scope::fs::Scope` directly so the grant ledger
+/// can be exercised without an `AppHandle` — the tests below drive a
+/// `MemoryScope` with the same precedence rule Tauri's has (forbidden wins).
+pub trait AssetScope {
+    fn allow(&self, path: &Path);
+    fn forbid(&self, path: &Path);
+    fn is_allowed(&self, path: &Path) -> bool;
+}
+
+impl AssetScope for tauri::scope::fs::Scope {
+    fn allow(&self, path: &Path) {
+        if let Err(e) = self.allow_file(path) {
+            tracing::warn!(?path, error = %e, "preview: asset grant refused");
+        }
+    }
+    fn forbid(&self, path: &Path) {
+        if let Err(e) = self.forbid_file(path) {
+            tracing::warn!(?path, error = %e, "preview: asset revoke refused");
+        }
+    }
+    fn is_allowed(&self, path: &Path) -> bool {
+        tauri::scope::fs::Scope::is_allowed(self, path)
+    }
+}
+
+/// PA-55's bounded grant ledger: the paths this session has handed the asset
+/// protocol, most-recently-previewed last.
+#[derive(Default)]
+pub struct PreviewGrants(Mutex<Vec<PathBuf>>);
+
+impl PreviewGrants {
+    /// Grant one path, evicting the oldest once `GRANT_CAP` are live.
+    ///
+    /// Returns whether the scope will *actually* serve it, which is asked of the
+    /// scope rather than inferred from the ledger — see the module header on
+    /// `forbid_file` having no removal. A `false` is not an error: the caller
+    /// falls through to the shell thumbnail and then to the metadata card.
+    pub fn grant(&self, scope: &dyn AssetScope, path: &Path) -> bool {
+        {
+            let mut live = self.0.lock().unwrap_or_else(|e| e.into_inner());
+            match live.iter().position(|p| p == path) {
+                // Already granted: it becomes the most recent, and nothing is
+                // said to the scope.
+                Some(at) => {
+                    let existing = live.remove(at);
+                    live.push(existing);
+                }
+                None => {
+                    while live.len() >= GRANT_CAP {
+                        let evicted = live.remove(0);
+                        scope.forbid(&evicted);
+                    }
+                    scope.allow(path);
+                    live.push(path.to_path_buf());
+                }
+            }
+        }
+        scope.is_allowed(path)
+    }
+
+    /// Drop every live grant — the overlay hiding, per PA-55's point 3.
+    pub fn revoke_all(&self, scope: &dyn AssetScope) {
+        let granted = {
+            let mut live = self.0.lock().unwrap_or_else(|e| e.into_inner());
+            std::mem::take(&mut *live)
+        };
+        for path in granted {
+            scope.forbid(&path);
+        }
+    }
+
+    /// How many grants are live. The bound `GRANT_CAP` names, for a test.
+    #[cfg(test)]
+    pub fn live(&self) -> usize {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).len()
+    }
+}
+
+/// QL-3's backend half: the newest generation the command has been asked for.
 ///
-/// The comparison is on the same string the scope glob is expanded from, so a
-/// change to one without the other shows up as previews quietly degrading — the
-/// reason `scope_matches_the_home_check` pins the two together.
-pub fn in_asset_scope(path: &Path) -> bool {
-    let Some(home) = dirs::home_dir() else {
-        return false;
-    };
-    // Case-insensitive: Windows paths from Explorer's Recent folder and from
-    // `dirs` disagree on the drive letter's case often enough to matter.
-    let lower = |p: &Path| p.to_string_lossy().to_lowercase();
-    lower(path).starts_with(&lower(&home))
+/// The frontend already drops a late answer; this stops the *read* as well, so
+/// twenty arrow presses in 200 ms cost one completed read rather than twenty.
+#[derive(Default)]
+pub struct Generations(AtomicU64);
+
+impl Generations {
+    /// Record that generation `n` has been asked for.
+    pub fn begin(&self, n: u64) {
+        self.0.fetch_max(n, Ordering::SeqCst);
+    }
+
+    /// True once a newer generation has been asked for — checked between the
+    /// two seeks of a capped read and either side of the classification.
+    pub fn superseded(&self, n: u64) -> bool {
+        self.0.load(Ordering::SeqCst) > n
+    }
+}
+
+/// Everything `preview_path` needs from the app, so the routing stays testable.
+#[derive(Default)]
+pub struct PreviewState {
+    pub grants: PreviewGrants,
+    pub generations: Generations,
 }
 
 /// Why a path was refused. The frontend never shows these — a refusal is a bug
@@ -456,6 +604,10 @@ pub fn meta_for(path: &Path) -> FileMeta {
         hidden: attributes.1,
         system: attributes.2,
         is_dir: md.as_ref().is_some_and(|m| m.is_dir()),
+        // Filled in by `preview_path` for the metadata card alone (QL-10).
+        icon_data_url: None,
+        product_name: None,
+        product_version: None,
     }
 }
 
@@ -514,21 +666,121 @@ type Slices = (Vec<u8>, Option<Vec<u8>>, u64);
 ///
 /// The whole point of QL-11: a 2 GB log costs two seeks and 1.25 MiB, so it
 /// opens as fast as a 2 KB one.
-fn read_capped(path: &Path, total: u64) -> Result<Slices, String> {
+/// `Ok(None)` when a newer selection arrived between the two seeks (QL-3).
+fn read_capped(
+    path: &Path,
+    total: u64,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Option<Slices>, String> {
     let mut file = std::fs::File::open(path).map_err(|e| e.to_string())?;
     if total <= TEXT_CAP {
         let mut buf = Vec::with_capacity(total as usize);
         file.read_to_end(&mut buf).map_err(|e| e.to_string())?;
-        return Ok((buf, None, 0));
+        return Ok(Some((buf, None, 0)));
     }
     let mut head = vec![0u8; HEAD_CAP];
     file.read_exact(&mut head).map_err(|e| e.to_string())?;
+    // The one place a preview can be abandoned mid-flight: the head is a MiB,
+    // and the arrow key that supersedes this read usually lands during it.
+    if cancelled() {
+        return Ok(None);
+    }
     let mut tail = vec![0u8; TAIL_CAP];
     file.seek(SeekFrom::End(-(TAIL_CAP as i64)))
         .map_err(|e| e.to_string())?;
     file.read_exact(&mut tail).map_err(|e| e.to_string())?;
     let omitted = total - (HEAD_CAP + TAIL_CAP) as u64;
-    Ok((head, Some(tail), omitted))
+    Ok(Some((head, Some(tail), omitted)))
+}
+
+/// Decoded pixel count read out of an image header, or `None` when the format
+/// does not name its dimensions in the first `SNIFF` bytes (QL-11).
+///
+/// Hand-rolled over five container headers rather than decoded: the whole point
+/// of the cap is to decide *before* anything is decoded, and `image`'s reader
+/// covers three of the five formats Flux routes to `<img>`.
+pub fn image_pixels(header: &[u8]) -> Option<u64> {
+    let be32 = |b: &[u8]| u32::from_be_bytes([b[0], b[1], b[2], b[3]]) as u64;
+    let le16 = |b: &[u8]| u16::from_le_bytes([b[0], b[1]]) as u64;
+
+    // PNG: IHDR is always the first chunk, and its width and height lead it.
+    if header.starts_with(b"\x89PNG\r\n\x1a\n") && header.len() >= 24 && &header[12..16] == b"IHDR"
+    {
+        return Some(be32(&header[16..20]) * be32(&header[20..24]));
+    }
+    // GIF: the logical screen descriptor, right after the signature.
+    if (header.starts_with(b"GIF87a") || header.starts_with(b"GIF89a")) && header.len() >= 10 {
+        return Some(le16(&header[6..8]) * le16(&header[8..10]));
+    }
+    // BMP: BITMAPINFOHEADER's signed dimensions — a negative height is a
+    // top-down bitmap, not a negative size.
+    if header.starts_with(b"BM") && header.len() >= 26 {
+        let w = i32::from_le_bytes([header[18], header[19], header[20], header[21]]).unsigned_abs();
+        let h = i32::from_le_bytes([header[22], header[23], header[24], header[25]]).unsigned_abs();
+        return Some(w as u64 * h as u64);
+    }
+    if header.len() >= 30 && header.starts_with(b"RIFF") && &header[8..12] == b"WEBP" {
+        return webp_pixels(header);
+    }
+    if header.starts_with(b"\xff\xd8\xff") {
+        return jpeg_pixels(header);
+    }
+    None
+}
+
+/// WebP's three sub-formats each state the canvas differently.
+fn webp_pixels(h: &[u8]) -> Option<u64> {
+    match &h[12..16] {
+        // Extended: a 24-bit canvas width-1 and height-1.
+        b"VP8X" => {
+            let w = u32::from_le_bytes([h[24], h[25], h[26], 0]) as u64 + 1;
+            let ht = u32::from_le_bytes([h[27], h[28], h[29], 0]) as u64 + 1;
+            Some(w * ht)
+        }
+        // Lossy: after the 3-byte frame tag and the start code.
+        b"VP8 " => {
+            let w = (u16::from_le_bytes([h[26], h[27]]) & 0x3FFF) as u64;
+            let ht = (u16::from_le_bytes([h[28], h[29]]) & 0x3FFF) as u64;
+            Some(w * ht)
+        }
+        // Lossless: two 14-bit fields packed after the signature byte.
+        b"VP8L" => {
+            let bits = u32::from_le_bytes([h[21], h[22], h[23], h[24]]);
+            Some(((bits & 0x3FFF) as u64 + 1) * (((bits >> 14) & 0x3FFF) as u64 + 1))
+        }
+        _ => None,
+    }
+}
+
+/// Walks JPEG's segment chain to the frame header, which is the only place the
+/// dimensions live. `None` when a large EXIF block pushes it past the sniff.
+fn jpeg_pixels(h: &[u8]) -> Option<u64> {
+    let mut at = 2;
+    while at + 9 < h.len() {
+        if h[at] != 0xFF || h[at + 1] == 0xFF {
+            at += 1;
+            continue;
+        }
+        let marker = h[at + 1];
+        // Standalone markers carry no length.
+        if (0xD0..=0xD9).contains(&marker) || marker == 0x01 {
+            at += 2;
+            continue;
+        }
+        let len = u16::from_be_bytes([h[at + 2], h[at + 3]]) as usize;
+        // SOF0…SOF15, minus the three markers that share the range and are not
+        // frame headers (DHT, JPG, DAC).
+        if (0xC0..=0xCF).contains(&marker) && !matches!(marker, 0xC4 | 0xC8 | 0xCC) {
+            let ht = u16::from_be_bytes([h[at + 5], h[at + 6]]) as u64;
+            let w = u16::from_be_bytes([h[at + 7], h[at + 8]]) as u64;
+            return Some(w * ht);
+        }
+        if len < 2 {
+            return None;
+        }
+        at += 2 + len;
+    }
+    None
 }
 
 fn read_header(path: &Path) -> Vec<u8> {
@@ -541,33 +793,57 @@ fn read_header(path: &Path) -> Vec<u8> {
     buf
 }
 
-/// The shell's cached thumbnail as a PNG data URL (QL-8).
+/// QL-8's two calls, with the second one bounded.
 ///
-/// Cache-only first, so the common case costs no disk work at all; the second
-/// call is allowed to extract, on this command's own worker thread, and the
-/// caller's timeout is the 2 s QL-8 asks for.
+/// The cached call is instant by construction, so it stays on the caller's
+/// thread; the uncached one is allowed to walk the disk and invoke a shell
+/// extension, which is unbounded work by any other name, so it runs on a worker
+/// and gets `timeout`. On a timeout the worker is left to finish and its answer
+/// dropped — a COM call in a shell extension cannot be cancelled, and the
+/// alternative is holding the preview open behind it.
+///
+/// Split from `shell_thumbnail` so a test can inject a slow extractor.
+pub fn thumbnail_through<C, U>(timeout: Duration, cached: C, uncached: U) -> Option<String>
+where
+    C: FnOnce() -> Option<String>,
+    U: FnOnce() -> Option<String> + Send + 'static,
+{
+    if let Some(hit) = cached() {
+        return Some(hit);
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(uncached());
+    });
+    match rx.recv_timeout(timeout) {
+        Ok(answer) => answer,
+        Err(_) => {
+            tracing::debug!(?timeout, "preview: shell thumbnail timed out (QL-8)");
+            None
+        }
+    }
+}
+
+/// One `IShellItemImageFactory::GetImage`, encoded as a PNG data URL.
+///
+/// `flags` is what separates the three callers: the cached and uncached
+/// thumbnail passes of QL-8, and QL-10's 96 px icon.
 #[cfg(windows)]
-fn shell_thumbnail(path: &Path) -> Option<String> {
+fn shell_image(path: &Path, px: i32, flags: windows::Win32::UI::Shell::SIIGBF) -> Option<String> {
     use windows::core::{Interface, HSTRING};
     use windows::Win32::Foundation::SIZE;
     use windows::Win32::Graphics::Gdi::{DeleteObject, HGDIOBJ};
-    use windows::Win32::UI::Shell::{
-        IShellItem, IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_INCACHEONLY,
-        SIIGBF_THUMBNAILONLY,
-    };
+    use windows::Win32::UI::Shell::{IShellItem, IShellItemImageFactory, SHCreateItemFromParsingName};
 
     let _com = crate::packaged::ComGuard::new();
-    let size = SIZE { cx: 1024, cy: 1024 };
+    let size = SIZE { cx: px, cy: px };
     // SAFETY: the path is validated and NUL-free, and every bitmap handed back
     // is deleted below before this returns.
     unsafe {
         let item: IShellItem =
             SHCreateItemFromParsingName(&HSTRING::from(path.as_os_str()), None).ok()?;
         let factory: IShellItemImageFactory = item.cast().ok()?;
-        let bitmap = factory
-            .GetImage(size, SIIGBF_THUMBNAILONLY | SIIGBF_INCACHEONLY)
-            .or_else(|_| factory.GetImage(size, SIIGBF_THUMBNAILONLY))
-            .ok()?;
+        let bitmap = factory.GetImage(size, flags).ok()?;
         let png = crate::packaged::bitmap_png(bitmap);
         let _ = DeleteObject(HGDIOBJ(bitmap.0));
         png.map(|bytes| {
@@ -580,86 +856,262 @@ fn shell_thumbnail(path: &Path) -> Option<String> {
     }
 }
 
+/// The shell's cached thumbnail as a PNG data URL (QL-8).
+#[cfg(windows)]
+fn shell_thumbnail(path: &Path, timeout: Duration) -> Option<String> {
+    use windows::Win32::UI::Shell::{SIIGBF_INCACHEONLY, SIIGBF_THUMBNAILONLY};
+    let owned = path.to_path_buf();
+    thumbnail_through(
+        timeout,
+        || shell_image(path, 1024, SIIGBF_THUMBNAILONLY | SIIGBF_INCACHEONLY),
+        move || shell_image(&owned, 1024, SIIGBF_THUMBNAILONLY),
+    )
+}
+
+/// Only the cache, for the callers that have no time to wait for an extraction
+/// — QL-5's PDF, whose whole budget is 600 ms.
+#[cfg(windows)]
+fn cached_thumbnail(path: &Path) -> Option<String> {
+    use windows::Win32::UI::Shell::{SIIGBF_INCACHEONLY, SIIGBF_THUMBNAILONLY};
+    shell_image(path, 1024, SIIGBF_THUMBNAILONLY | SIIGBF_INCACHEONLY)
+}
+
+/// QL-10's 96 px icon. `ICONONLY` because the card is a card and not a preview:
+/// a thumbnail here would be the picture the renderer above already refused.
+#[cfg(windows)]
+fn shell_icon(path: &Path) -> Option<String> {
+    use windows::Win32::UI::Shell::{SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY};
+    shell_image(path, ICON_PX, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK)
+}
+
+/// The version resource's `ProductName` and `ProductVersion` (QL-10).
+///
+/// Read through the translation table rather than assuming `040904b0`: a
+/// localised binary states its own language and code page, and the American
+/// English guess returns nothing for it.
+#[cfg(windows)]
+fn version_resource(path: &Path) -> (Option<String>, Option<String>) {
+    use windows::core::HSTRING;
+    use windows::Win32::Storage::FileSystem::{
+        GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
+    };
+
+    let wide = HSTRING::from(path.as_os_str());
+    // SAFETY: `block` outlives every pointer `VerQueryValueW` hands back — the
+    // buffer owns the strings, and each is copied out before this returns.
+    unsafe {
+        let size = GetFileVersionInfoSizeW(&wide, None);
+        if size == 0 {
+            return (None, None);
+        }
+        let mut block = vec![0u8; size as usize];
+        if GetFileVersionInfoW(&wide, None, size, block.as_mut_ptr().cast()).is_err() {
+            return (None, None);
+        }
+        let mut table = std::ptr::null_mut();
+        let mut len = 0u32;
+        let key = HSTRING::from("\\VarFileInfo\\Translation");
+        if !VerQueryValueW(block.as_ptr().cast(), &key, &mut table, &mut len).as_bool() || len < 4 {
+            return (None, None);
+        }
+        let language = *table.cast::<u16>();
+        let codepage = *table.cast::<u16>().add(1);
+        let read = |name: &str| -> Option<String> {
+            let query =
+                HSTRING::from(format!("\\StringFileInfo\\{language:04x}{codepage:04x}\\{name}"));
+            let mut value = std::ptr::null_mut();
+            let mut chars = 0u32;
+            if !VerQueryValueW(block.as_ptr().cast(), &query, &mut value, &mut chars).as_bool()
+                || chars == 0
+            {
+                return None;
+            }
+            let text = String::from_utf16_lossy(std::slice::from_raw_parts(
+                value.cast::<u16>(),
+                chars as usize,
+            ));
+            let text = text.trim_end_matches('\0').trim().to_owned();
+            (!text.is_empty()).then_some(text)
+        };
+        (read("ProductName"), read("ProductVersion"))
+    }
+}
+
 #[cfg(not(windows))]
-fn shell_thumbnail(_path: &Path) -> Option<String> {
+fn shell_thumbnail(_path: &Path, _timeout: Duration) -> Option<String> {
     None
+}
+
+#[cfg(not(windows))]
+fn cached_thumbnail(_path: &Path) -> Option<String> {
+    None
+}
+
+#[cfg(not(windows))]
+fn shell_icon(_path: &Path) -> Option<String> {
+    None
+}
+
+#[cfg(not(windows))]
+fn version_resource(_path: &Path) -> (Option<String>, Option<String>) {
+    (None, None)
 }
 
 /// Everything but the Tauri wrapper, so the routing can be exercised without an
 /// `AppHandle` (and so a test can point it at a temp directory).
-pub fn preview_path(raw: &str) -> Result<Preview, String> {
+///
+/// `Ok(None)` is QL-3's cancellation: a newer generation was asked for while
+/// this read was in flight, so the answer is dropped rather than painted.
+pub fn preview_path(
+    state: &PreviewState,
+    scope: &dyn AssetScope,
+    raw: &str,
+    generation: u64,
+    thumbnail_timeout: Duration,
+) -> Result<Option<Preview>, String> {
+    state.generations.begin(generation);
     let path = validate_path(raw)?;
-    let meta = meta_for(&path);
+    let mut meta = meta_for(&path);
     if !path.exists() {
-        return Ok(Preview {
+        return Ok(Some(Preview {
             meta,
             body: PreviewBody::Unavailable {
                 reason: "This file is no longer there.".into(),
             },
-        });
+        }));
     }
     let header = if meta.is_dir {
         Vec::new()
     } else {
         read_header(&path)
     };
+    if state.generations.superseded(generation) {
+        return Ok(None);
+    }
     let class = classify(&meta.extension, &header, meta.is_dir);
-    let body = render(&path, &meta, class);
-    Ok(Preview { meta, body })
+    let cancelled = || state.generations.superseded(generation);
+    let Some(body) = render(
+        &Render {
+            grants: &state.grants,
+            scope,
+            thumbnail_timeout,
+            cancelled: &cancelled,
+        },
+        &path,
+        &meta,
+        class,
+        &header,
+    ) else {
+        return Ok(None);
+    };
+    // QL-10's card is the only renderer that draws these, and both are a shell
+    // round trip, so nothing else pays for them.
+    if matches!(body, PreviewBody::Unavailable { .. }) {
+        meta.icon_data_url = shell_icon(&path);
+        if matches!(meta.extension.as_str(), "exe" | "dll") {
+            let (name, version) = version_resource(&path);
+            meta.product_name = name;
+            meta.product_version = version;
+        }
+    }
+    Ok(Some(Preview { meta, body }))
 }
 
-fn render(path: &Path, meta: &FileMeta, class: Class) -> PreviewBody {
+/// What `render` needs beyond the path: the grant ledger PA-55 bounds, the
+/// scope it grants into, QL-8's budget, and QL-3's cancellation check.
+struct Render<'a> {
+    grants: &'a PreviewGrants,
+    scope: &'a dyn AssetScope,
+    thumbnail_timeout: Duration,
+    cancelled: &'a dyn Fn() -> bool,
+}
+
+/// `None` is cancellation, as above.
+fn render(
+    ctx: &Render,
+    path: &Path,
+    meta: &FileMeta,
+    class: Class,
+    header: &[u8],
+) -> Option<PreviewBody> {
     let no_preview = |what: &str| PreviewBody::Unavailable {
         reason: format!("No preview for {what}."),
     };
-    match class {
+    // PA-55: the asset protocol is opened for this one file, and only once the
+    // path has been validated and classified as something that must stream.
+    let grant = || ctx.grants.grant(ctx.scope, path);
+    // QL-11: over 100 MP the webview is not asked to decode, whatever the file
+    // size says. An unrecognised header is not a refusal — it is a `None`, and
+    // the image renders.
+    let within_pixels =
+        || image_pixels(header).is_none_or(|pixels| pixels <= PIXEL_CAP);
+
+    Some(match class {
         Class::Folder => match folder_entries(path) {
             Ok((entries, total)) => PreviewBody::Folder { entries, total },
             Err(_) => PreviewBody::Unavailable {
                 reason: "Permission denied — Flux cannot read this folder.".into(),
             },
         },
-        Class::Image if meta.size_bytes <= IMAGE_CAP && in_asset_scope(path) => {
+        Class::Image if meta.size_bytes <= IMAGE_CAP && within_pixels() && grant() => {
             PreviewBody::Image {
                 url: asset_url(&meta.path),
             }
         }
-        Class::Pdf if in_asset_scope(path) => PreviewBody::Pdf {
+        Class::Pdf if grant() => PreviewBody::Pdf {
             url: asset_url(&meta.path),
+            thumbnail_data_url: cached_thumbnail(path),
         },
-        Class::Video if in_asset_scope(path) => PreviewBody::Media {
+        Class::Video if grant() => PreviewBody::Media {
             url: asset_url(&meta.path),
             kind: MediaKind::Video,
         },
-        Class::Audio if in_asset_scope(path) => PreviewBody::Media {
+        Class::Audio if grant() => PreviewBody::Media {
             url: asset_url(&meta.path),
             kind: MediaKind::Audio,
         },
-        Class::Text | Class::Markdown => match read_capped(path, meta.size_bytes) {
-            Ok((head, tail, omitted)) => {
-                let body = decode(&head);
-                if class == Class::Markdown {
-                    PreviewBody::Markdown {
-                        body,
-                        truncated_head: omitted > 0,
-                        total_bytes: meta.size_bytes,
-                    }
-                } else {
-                    PreviewBody::Text {
-                        body,
-                        tail: tail.as_deref().map(decode),
-                        truncated_head: omitted > 0,
-                        truncated_tail: tail.is_some(),
-                        omitted_bytes: omitted,
-                        total_bytes: meta.size_bytes,
-                        language_hint: language_hint(&meta.extension).map(str::to_owned),
+        Class::Text | Class::Markdown => {
+            match read_capped(path, meta.size_bytes, ctx.cancelled) {
+                Ok(None) => return None,
+                Ok(Some((head, tail, omitted))) => {
+                    let body = decode(&head);
+                    let tail = tail.as_deref().map(decode);
+                    if class == Class::Markdown {
+                        PreviewBody::Markdown {
+                            body,
+                            truncated_tail: tail.is_some(),
+                            tail,
+                            truncated_head: omitted > 0,
+                            omitted_bytes: omitted,
+                            total_bytes: meta.size_bytes,
+                        }
+                    } else {
+                        PreviewBody::Text {
+                            body,
+                            truncated_tail: tail.is_some(),
+                            tail,
+                            truncated_head: omitted > 0,
+                            omitted_bytes: omitted,
+                            total_bytes: meta.size_bytes,
+                            language_hint: language_hint(&meta.extension).map(str::to_owned),
+                        }
                     }
                 }
+                Err(_) => PreviewBody::Unavailable {
+                    reason: "Flux could not read this file.".into(),
+                },
             }
-            Err(_) => PreviewBody::Unavailable {
-                reason: "Flux could not read this file.".into(),
-            },
-        },
+        }
+        // QL-4: an archive is metadata only in v1 — straight to QL-10's card,
+        // never to the shell, whose answer is a generic zip glyph.
+        Class::Archive => no_preview(&format!(
+            ".{} archives",
+            if meta.extension.is_empty() {
+                "these"
+            } else {
+                &meta.extension
+            }
+        )),
         // Everything the webview must not decode goes to the shell, and a
         // thumbnail miss falls through to the metadata card (QL-8 → QL-10).
         Class::Image
@@ -668,14 +1120,12 @@ fn render(path: &Path, meta: &FileMeta, class: Class) -> PreviewBody {
         | Class::Unknown
         | Class::Pdf
         | Class::Video
-        | Class::Audio => {
-            match shell_thumbnail(path) {
-                Some(png_data_url) => PreviewBody::Thumbnail { png_data_url },
-                None if meta.extension.is_empty() => no_preview("this file"),
-                None => no_preview(&format!(".{} files", meta.extension)),
-            }
-        }
-    }
+        | Class::Audio => match shell_thumbnail(path, ctx.thumbnail_timeout) {
+            Some(png_data_url) => PreviewBody::Thumbnail { png_data_url },
+            None if meta.extension.is_empty() => no_preview("this file"),
+            None => no_preview(&format!(".{} files", meta.extension)),
+        },
+    })
 }
 
 /// Quick Look's one command (QL-1).
@@ -683,14 +1133,78 @@ fn render(path: &Path, meta: &FileMeta, class: Class) -> PreviewBody {
 /// `async` so the shell's thumbnail extraction — the only branch that can take
 /// seconds — runs on a worker rather than blocking the main thread, which is
 /// what keeps the arrow keys moving while a preview loads (QL-3, PS-15).
+///
+/// `generation` is the selection this read belongs to. A `null` answer means a
+/// newer one arrived while it was in flight; the panel drops it (QL-3).
 #[tauri::command(async)]
-pub fn preview_file(path: String) -> Result<Preview, String> {
-    preview_path(&path)
+pub fn preview_file(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, PreviewState>,
+    path: String,
+    generation: u64,
+) -> Result<Option<Preview>, String> {
+    use tauri::Manager;
+    preview_path(
+        &state,
+        &app.asset_protocol_scope(),
+        &path,
+        generation,
+        THUMBNAIL_TIMEOUT,
+    )
+}
+
+/// PA-55's point 3: the overlay hiding drops every grant this session made.
+/// Called from `hide.ts`, which is the one place a hide is initiated.
+#[tauri::command]
+pub fn revoke_previews(app: tauri::AppHandle, state: tauri::State<'_, PreviewState>) {
+    use tauri::Manager;
+    state.grants.revoke_all(&app.asset_protocol_scope());
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashSet;
+    use std::sync::Arc;
+
+    /// Tauri's scope semantics without Tauri: a forbidden path stays forbidden
+    /// whatever the allowed set says, which is the property PA-55's revocation
+    /// leans on and the one that makes `grant` ask rather than assume.
+    #[derive(Default)]
+    struct MemoryScope {
+        allowed: Mutex<HashSet<PathBuf>>,
+        forbidden: Mutex<HashSet<PathBuf>>,
+    }
+
+    impl AssetScope for MemoryScope {
+        fn allow(&self, path: &Path) {
+            self.allowed.lock().unwrap().insert(path.to_path_buf());
+        }
+        fn forbid(&self, path: &Path) {
+            self.forbidden.lock().unwrap().insert(path.to_path_buf());
+        }
+        fn is_allowed(&self, path: &Path) -> bool {
+            !self.forbidden.lock().unwrap().contains(path)
+                && self.allowed.lock().unwrap().contains(path)
+        }
+    }
+
+    /// The command's arguments, minus the `AppHandle` a unit test has no way to
+    /// build: generation 1, and a thumbnail budget short enough that a machine
+    /// with no shell thumbnail for a fixture does not spend two seconds on it.
+    fn preview_of(path: &Path) -> Preview {
+        let state = PreviewState::default();
+        let scope = MemoryScope::default();
+        preview_path(
+            &state,
+            &scope,
+            &path.to_string_lossy(),
+            1,
+            Duration::from_millis(200),
+        )
+        .unwrap()
+        .expect("nothing supersedes a single read")
+    }
 
     fn temp_dir(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
@@ -708,7 +1222,7 @@ mod tests {
         let dir = temp_dir("small");
         let path = dir.join("small.txt");
         std::fs::write(&path, b"hello").unwrap();
-        let (head, tail, omitted) = read_capped(&path, 5).unwrap();
+        let (head, tail, omitted) = read_capped(&path, 5, &|| false).unwrap().unwrap();
         assert_eq!(head, b"hello");
         assert!(tail.is_none());
         assert_eq!(omitted, 0);
@@ -727,7 +1241,7 @@ mod tests {
         body.extend(vec![b'z'; TAIL_CAP]);
         std::fs::write(&path, &body).unwrap();
 
-        let preview = preview_path(&path.to_string_lossy()).unwrap();
+        let preview = preview_of(&path);
         let PreviewBody::Text {
             body,
             tail,
@@ -792,6 +1306,242 @@ mod tests {
         assert_eq!(classify("", &[0, 1, 2, 3, 4], false), Class::Unknown);
         assert_eq!(classify("", b"", true), Class::Folder);
         assert_eq!(classify("docx", b"PK\x03\x04", false), Class::Opaque);
+        // QL-4: an archive is its own class, and the `.docx` above proves the
+        // extension still wins over the same magic number.
+        assert_eq!(classify("zip", b"PK\x03\x04", false), Class::Archive);
+        assert_eq!(classify("", b"7z\xbc\xaf\x27\x1c", false), Class::Archive);
+    }
+
+    /// QL-4: an archive goes to the metadata card, not to the shell — whose
+    /// answer for a `.zip` is a generic glyph that says nothing.
+    #[test]
+    fn an_archive_is_the_metadata_card() {
+        let dir = temp_dir("archive");
+        let path = dir.join("bundle.zip");
+        std::fs::write(&path, b"PK\x03\x04rest of it").unwrap();
+        let preview = preview_of(&path);
+        let PreviewBody::Unavailable { reason } = preview.body else {
+            panic!("an archive is metadata only in v1");
+        };
+        assert!(reason.contains(".zip"), "{reason}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// QL-11's second image cap. Dimensions come out of the header, so the
+    /// decision is made before anything is decoded.
+    #[test]
+    fn image_dimensions_come_off_the_header() {
+        let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+        png.extend_from_slice(&13u32.to_be_bytes());
+        png.extend_from_slice(b"IHDR");
+        png.extend_from_slice(&20_000u32.to_be_bytes());
+        png.extend_from_slice(&10_000u32.to_be_bytes());
+        assert_eq!(image_pixels(&png), Some(200_000_000));
+        assert!(image_pixels(&png).unwrap() > PIXEL_CAP);
+
+        let mut gif = b"GIF89a".to_vec();
+        gif.extend_from_slice(&640u16.to_le_bytes());
+        gif.extend_from_slice(&480u16.to_le_bytes());
+        assert_eq!(image_pixels(&gif), Some(640 * 480));
+
+        // JPEG: the frame header, reached through the segment chain.
+        let mut jpg = vec![0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x04, 0x00, 0x00];
+        jpg.extend_from_slice(&[0xFF, 0xC0, 0x00, 0x11, 0x08]);
+        jpg.extend_from_slice(&1080u16.to_be_bytes());
+        jpg.extend_from_slice(&1920u16.to_be_bytes());
+        jpg.extend_from_slice(&[0u8; 8]);
+        assert_eq!(image_pixels(&jpg), Some(1920 * 1080));
+
+        // An unrecognised header is not a refusal.
+        assert_eq!(image_pixels(b"not an image at all"), None);
+    }
+
+    /// QL-11: a 100 MP image is described by the shell rather than handed to
+    /// the webview, however few bytes it takes on disk.
+    #[test]
+    fn an_over_cap_image_is_never_handed_to_the_webview() {
+        let dir = temp_dir("pixels");
+        let path = dir.join("enormous.png");
+        let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+        png.extend_from_slice(&13u32.to_be_bytes());
+        png.extend_from_slice(b"IHDR");
+        png.extend_from_slice(&20_000u32.to_be_bytes());
+        png.extend_from_slice(&10_000u32.to_be_bytes());
+        std::fs::write(&path, &png).unwrap();
+        let preview = preview_of(&path);
+        assert!(
+            !matches!(preview.body, PreviewBody::Image { .. }),
+            "200 MP is over QL-11's 100 MP cap: {:?}",
+            preview.body
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// QL-11: an over-cap `.md` gets the same two slices and the same divider a
+    /// `.log` does, rather than a silently amputated document.
+    #[test]
+    fn over_cap_markdown_is_head_and_tail_like_text() {
+        let dir = temp_dir("bigmd");
+        let path = dir.join("book.md");
+        let mut body = vec![b'a'; HEAD_CAP];
+        body.extend(vec![b'm'; 2 * 1024 * 1024]);
+        body.extend(vec![b'z'; TAIL_CAP]);
+        std::fs::write(&path, &body).unwrap();
+
+        let PreviewBody::Markdown {
+            body,
+            tail,
+            truncated_head,
+            truncated_tail,
+            omitted_bytes,
+            ..
+        } = preview_of(&path).body
+        else {
+            panic!("a .md is markdown");
+        };
+        assert!(truncated_head && truncated_tail);
+        assert_eq!(body.len(), HEAD_CAP);
+        assert!(tail.expect("a tail").ends_with('z'));
+        assert_eq!(omitted_bytes, 2 * 1024 * 1024);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// QL-8: the uncached call is bounded, and a shell extension that never
+    /// answers costs the timeout rather than the preview.
+    #[test]
+    fn a_slow_thumbnail_factory_times_out_into_the_card() {
+        let started = std::time::Instant::now();
+        let answer = thumbnail_through(Duration::from_millis(80), || None, || {
+            std::thread::sleep(Duration::from_secs(3));
+            Some("data:image/png;base64,LATE".to_owned())
+        });
+        assert_eq!(answer, None);
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "the timeout, not the extractor, decides how long this takes",
+        );
+
+        // The cache hit never reaches the worker at all.
+        assert_eq!(
+            thumbnail_through(
+                Duration::from_millis(80),
+                || Some("cached".to_owned()),
+                || unreachable!("a cache hit short-circuits the extraction"),
+            ),
+            Some("cached".to_owned()),
+        );
+
+        // And an extractor that answers inside the budget is used.
+        assert_eq!(
+            thumbnail_through(Duration::from_secs(2), || None, || Some("slow".to_owned())),
+            Some("slow".to_owned()),
+        );
+    }
+
+    /// PA-55, part 1: the *configured* scope is the icon cache and nothing
+    /// else. `$HOME/**` served any renderer-side script every file in the
+    /// user's profile, and the asset protocol does not run through this module.
+    #[test]
+    fn the_configured_scope_is_the_icon_cache_alone() {
+        let conf = include_str!("../tauri.conf.json");
+        let json: serde_json::Value = serde_json::from_str(conf).unwrap();
+        let scope = json["app"]["security"]["assetProtocol"]["scope"]
+            .as_array()
+            .expect("an asset protocol scope");
+        let entries: Vec<&str> = scope.iter().filter_map(|v| v.as_str()).collect();
+        assert!(
+            entries.iter().all(|e| e.starts_with("$APPDATA/icons")),
+            "the scope is the icon cache and nothing else: {entries:?}",
+        );
+        for wide in ["$HOME", "$HOME/**", "$DOCUMENT", "$DOWNLOAD", "$PROFILE"] {
+            assert!(
+                !entries.iter().any(|e| e.starts_with(wide)),
+                "{wide} is back in the static scope: {entries:?}",
+            );
+        }
+    }
+
+    /// PA-55, parts 2 and 3: a path Flux was never asked to preview is not
+    /// servable, a previewed one is, and the overlay hiding takes it back.
+    #[test]
+    fn a_grant_is_issued_per_preview_and_dropped_on_hide() {
+        let dir = temp_dir("grants");
+        let previewed = dir.join("holiday.png");
+        let untouched = dir.join("id_rsa");
+        std::fs::write(&previewed, b"\x89PNG\r\n\x1a\n").unwrap();
+        std::fs::write(&untouched, b"-----BEGIN").unwrap();
+
+        let scope = MemoryScope::default();
+        let grants = PreviewGrants::default();
+        assert!(!scope.is_allowed(&untouched), "never asked for, never served");
+
+        assert!(grants.grant(&scope, &previewed));
+        assert!(scope.is_allowed(&previewed));
+        assert!(!scope.is_allowed(&untouched));
+        // Granting the same path twice is one grant, not two.
+        assert!(grants.grant(&scope, &previewed));
+        assert_eq!(grants.live(), 1);
+
+        grants.revoke_all(&scope);
+        assert_eq!(grants.live(), 0);
+        assert!(!scope.is_allowed(&previewed), "the hide took the grant back");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// PA-55, part 3: the ledger is bounded, and the oldest is forbidden — not
+    /// merely dropped — when the 65th arrives.
+    #[test]
+    fn grants_are_bounded_and_the_oldest_is_forbidden() {
+        let scope = MemoryScope::default();
+        let grants = PreviewGrants::default();
+        let paths: Vec<PathBuf> = (0..GRANT_CAP + 1)
+            .map(|i| PathBuf::from(format!("C:\\flux-grants\\{i}.png")))
+            .collect();
+        for path in &paths {
+            grants.grant(&scope, path);
+        }
+        assert_eq!(grants.live(), GRANT_CAP);
+        assert!(scope.forbidden.lock().unwrap().contains(&paths[0]));
+        assert!(!scope.is_allowed(&paths[0]));
+    }
+
+    /// QL-3: twenty results in 200 ms leave at most one completed read. Each
+    /// thread announces its generation before it starts reading, so every read
+    /// but the newest finds itself superseded between the head and the tail.
+    #[test]
+    fn twenty_moves_leave_one_completed_read() {
+        let dir = temp_dir("cancel");
+        let path = dir.join("huge.log");
+        let mut body = vec![b'a'; HEAD_CAP];
+        body.extend(vec![b'z'; TAIL_CAP + 1]);
+        std::fs::write(&path, &body).unwrap();
+
+        let state = Arc::new(PreviewState::default());
+        let start = Arc::new(std::sync::Barrier::new(20));
+        let raw = path.to_string_lossy().into_owned();
+        let done: Vec<_> = (1..=20u64)
+            .map(|generation| {
+                let state = Arc::clone(&state);
+                let start = Arc::clone(&start);
+                let raw = raw.clone();
+                std::thread::spawn(move || {
+                    // The twenty keypresses land first; the reads follow.
+                    state.generations.begin(generation);
+                    start.wait();
+                    let scope = MemoryScope::default();
+                    preview_path(&state, &scope, &raw, generation, Duration::from_millis(200))
+                        .unwrap()
+                        .is_some()
+                })
+            })
+            .collect();
+        let completed = done
+            .into_iter()
+            .map(|handle| handle.join().unwrap())
+            .filter(|read_to_the_end| *read_to_the_end)
+            .count();
+        assert_eq!(completed, 1, "only the newest selection is read to the end");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -820,10 +1570,21 @@ mod tests {
     }
 
     /// A refused path never reaches the disk — the command answers `Err`, and
-    /// no branch below `validate_path` runs.
+    /// no branch below `validate_path` runs. No grant is issued either: PA-55's
+    /// grant sits below the validation, not beside it.
     #[test]
     fn the_command_refuses_a_relative_path() {
-        assert!(preview_file("..\\..\\secrets.env".into()).is_err());
+        let state = PreviewState::default();
+        let scope = MemoryScope::default();
+        assert!(preview_path(
+            &state,
+            &scope,
+            "..\\..\\secrets.env",
+            1,
+            Duration::from_millis(200)
+        )
+        .is_err());
+        assert_eq!(state.grants.live(), 0);
     }
 
     /// The asset URL is the string `convertFileSrc` builds, and the encoding is
@@ -842,7 +1603,7 @@ mod tests {
         let dir = temp_dir("unknown");
         let path = dir.join("thing.psd");
         std::fs::write(&path, [0u8, 1, 2, 3]).unwrap();
-        let preview = preview_path(&path.to_string_lossy()).unwrap();
+        let preview = preview_of(&path);
         assert!(preview.meta.size_bytes == 4);
         assert!(matches!(
             preview.body,
@@ -851,32 +1612,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// PA-55: the scope is the narrowest thing that covers a result row's
-    /// files, and `in_asset_scope` is the backend's copy of it. If one is
-    /// widened and the other is not, images and PDFs outside the scope get a
-    /// URL that 404s into an empty panel — which is exactly what PS-16 forbids.
-    #[test]
-    fn scope_matches_the_home_check() {
-        let conf = include_str!("../tauri.conf.json");
-        let json: serde_json::Value = serde_json::from_str(conf).unwrap();
-        let scope = json["app"]["security"]["assetProtocol"]["scope"]
-            .as_array()
-            .expect("an asset protocol scope");
-        let entries: Vec<&str> = scope.iter().filter_map(|v| v.as_str()).collect();
-        assert!(entries.contains(&"$HOME/**"), "scope was {entries:?}");
-        assert!(
-            entries.iter().all(|e| e.starts_with("$HOME") || e.starts_with("$APPDATA")),
-            "the scope grew a root the backend does not know about: {entries:?}",
-        );
-        if let Some(home) = dirs::home_dir() {
-            assert!(in_asset_scope(&home.join("Documents").join("a.png")));
-            assert!(!in_asset_scope(Path::new("C:\\Windows\\explorer.exe")));
-        }
-    }
-
     #[test]
     fn a_missing_file_is_unavailable_not_an_error() {
-        let preview = preview_path("C:\\flux-does-not-exist\\nope.txt").unwrap();
+        let preview = preview_of(Path::new("C:\\flux-does-not-exist\\nope.txt"));
         assert!(matches!(preview.body, PreviewBody::Unavailable { .. }));
     }
 }

@@ -1,6 +1,7 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import { clearPriorWindow } from "./commands";
+import { revokePreviews } from "./preview";
 
 /**
  * The name Rust emits on every show it performs (see `lib.rs`), reused here as a
@@ -56,6 +57,12 @@ const announce = (visible: boolean) => {
  */
 export const hide = () => {
   announce(false);
+  // PA-55: the asset protocol was opened for each previewed file, and a hidden
+  // overlay is the moment none of those can still be on screen. Fired before
+  // the hide rather than after it, for the same reason the announcement is:
+  // nothing waits on it, and a grant living a moment longer than the panel is
+  // the thing this call exists to prevent.
+  void revokePreviews();
   // FR-1: the recorded paste target belongs to one showing, and this is where
   // every showing ends. Leaving it behind would let a later path that reads it
   // without a showing of its own type into whatever window the user was in the

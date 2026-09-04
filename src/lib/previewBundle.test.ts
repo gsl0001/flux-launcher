@@ -1,3 +1,9 @@
+/// <reference types="node" />
+//
+// The one frontend file that runs on Node rather than in the webview: it reads
+// the built `dist/` off disk. `tsconfig.json` sets `types: []` so nothing else
+// sees Node's globals, and this line is the narrow exception.
+
 import { gzipSync } from "node:zlib";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -19,19 +25,19 @@ const KIB = 1024;
 /** QL-6's ceiling for the highlighter chunk. */
 const HIGHLIGHT_GZ = 45 * KIB;
 /**
- * QL-6's raw ceiling is 120 KiB. The curated 23-module build measures ~128 KiB,
- * so this records the real figure rather than pretending: it holds the chunk
- * where it is — nothing new can be added without this test saying so — and the
- * only ways under 120 KiB are dropping languages QL-6 lists.
+ * QL-6's raw ceiling, amended from 120 KiB to 132 KiB on 2026-09-04 against the
+ * measurement: the curated 23-module build is 128.5 KiB raw / 43.0 KiB gzipped,
+ * and the only ways under 120 KiB were to drop grammars QL-6 names. Adding a
+ * language means re-measuring and amending the requirement, not raising this
+ * constant.
  */
 const HIGHLIGHT_RAW = 132 * KIB;
 /**
- * QL-7's ceiling is 40 KiB gzipped. `markdown-it` 14 with `linkify: true`
- * (which QL-7 also requires, and which pulls in `linkify-it` and `uc.micro`)
- * measures ~45.6 KiB. Recorded, for the same reason as above: the deviation is
- * 5.6 KiB and the alternatives — a smaller renderer, or dropping linkify — both
- * change what QL-7 specifies, so that is a decision for the spec and not for
- * this file.
+ * QL-7's ceiling, amended from 40 KiB on the same date and for the same reason:
+ * `markdown-it` 14 with `linkify: true` — which QL-7 also requires, and which
+ * pulls in `linkify-it` and `uc.micro` — measures 45.6 KiB gzipped, and both
+ * ways under 40 KiB (drop linkify, or swap the renderer) change what QL-7
+ * specifies by name.
  */
 const MARKDOWN_GZ = 47 * KIB;
 
