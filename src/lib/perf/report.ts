@@ -360,6 +360,77 @@ export function breaches(report: PerfReportFile): string[] {
   return out;
 }
 
+/**
+ * SI-95's factor: "a deliberately introduced 2x latency regression in any
+ * source fails the pull request".
+ */
+export const REGRESSION_FACTOR = 2;
+
+/**
+ * Below this, a doubling is not a signal.
+ *
+ * The fastest sources here read in hundredths of a millisecond, and a runner
+ * that is a little busier reads 0.03 ms as 0.07 ms. A value that small cannot
+ * double meaningfully: the second reading is not twice the work, it is the
+ * timer's own grain. 0.5 ms is above every source's observed run-to-run spread
+ * and far below every ceiling, so a real doubling that matters is still caught.
+ * Byte fields have no floor, because nothing weighs half a millisecond.
+ */
+export const REGRESSION_FLOOR_MS = 0.5;
+
+const rose = (baseline: number, candidate: number, unit: PerfField["unit"]): boolean => {
+  if (unit === "ms" && baseline < REGRESSION_FLOOR_MS) return false;
+  return candidate >= baseline * REGRESSION_FACTOR;
+};
+
+/**
+ * Every field and per-source p99 that is at least `REGRESSION_FACTOR` times the
+ * previously promoted report's (SI-95).
+ *
+ * A ceiling alone does not satisfy SI-95. Its acceptance asks that "a
+ * deliberately introduced 2x latency regression in any source fails the pull
+ * request", and the sources run one to two orders of magnitude inside their
+ * budgets: one could double every week for a year before a ceiling noticed.
+ * The run before is the only thing that knows a number doubled, so the tracked
+ * report is read as the baseline and every measured number is compared against
+ * its own previous value.
+ *
+ * A field or a source the baseline does not carry is not a regression: a new
+ * measurement, or one whose harness did not run last time, has nothing to have
+ * risen from, and treating an absent baseline as zero would fail every field
+ * the first time it is measured.
+ */
+export function regressions(candidate: PerfReportFile, baseline: PerfReportFile): string[] {
+  const out: string[] = [];
+  const known = new Set<string>(PERF_FIELDS.map((f) => f.name));
+  for (const [name, measurement] of Object.entries(candidate.fields ?? {}) as Array<
+    [PerfFieldName, Measurement]
+  >) {
+    if (!known.has(name)) continue;
+    const before = baseline.fields?.[name]?.value;
+    if (before === undefined) continue;
+    const field = perfField(name);
+    if (!rose(before, measurement.value, field.unit)) continue;
+    out.push(
+      `${field.requirement}: ${field.label} (${name}) is ${format(measurement.value, field.unit)}, ${(
+        measurement.value / before
+      ).toFixed(1)}x the promoted ${format(before, field.unit)}; a ${REGRESSION_FACTOR}x rise fails the build`,
+    );
+  }
+  const was = new Map((baseline.sources ?? []).map((source) => [source.kind, source.p99]));
+  for (const source of candidate.sources ?? []) {
+    const before = was.get(source.kind);
+    if (before === undefined || source.p99 === undefined) continue;
+    if (!rose(before, source.p99, "ms")) continue;
+    out.push(
+      `SI-84: the ${source.kind} source's p99 is ${source.p99.toFixed(2)} ms, ${(
+        source.p99 / before
+      ).toFixed(1)}x the promoted ${before.toFixed(2)} ms; a ${REGRESSION_FACTOR}x rise fails the build`,
+    );
+  }
+  return out;
+}
+
 export function format(value: number, unit: PerfField["unit"]): string {
   if (unit === "bytes") return `${(value / (1024 * 1024)).toFixed(1)} MB`;
   return `${value.toFixed(2)} ms`;

@@ -925,6 +925,12 @@ This is the report's *"warm the index before the first hotkey, so the first keys
 **SI-95.** *Performance tests in CI.* The benchmarks behind SI-50, SI-84, SI-85 and SI-87 run on every pull request against the synthetic corpus, and a ceiling breach fails the build. A latency regression is a failing test, not a note in a release — the guarantee in recommendation 05 is only worth making if it is enforced mechanically.
 *Acceptance:* a deliberately introduced 2x latency regression in any source fails the pull request.
 
+*Implementation note, 2026-09-04 (T18) - how the regression baseline is taken.* A ceiling alone did not satisfy the acceptance above: every source runs one to two orders of magnitude inside its budget, so a source could double on every pull request for a year and no ceiling would notice. `scripts/perf-gate.mjs` now also compares every measured field and every per-source p99 against the previously promoted numbers and fails with `::error::` on a rise of 2x or more, and `regressions` in `src/lib/perf/report.ts` is where that comparison lives.
+
+The baseline is the committed `perf-report.json`, which is the last run somebody promoted. That is the right file for a developer gating their own bench run with `--local`, where the candidate is `perf-report.local.json`. It is the wrong file inside the `perf` job, because `perf:promote` has already overwritten it with this run's numbers by the time the gate runs; the job therefore copies the tracked report to `perf-baseline.json` before promoting and names it with `--baseline perf-baseline.json`. `perf:promote` runs the same comparison itself, against the tracked report it is about to overwrite, so a doubling stops the promote rather than being written down as the new normal.
+
+A rise is only counted where the baseline value is above a noise floor of **0.5 ms**. The fastest sources read in hundredths of a millisecond, and a busier runner reads 0.03 ms as 0.07 ms: a value that small cannot double meaningfully, and the second reading is the timer's grain rather than twice the work. The floor sits above every source's observed run-to-run spread and far below every ceiling. Byte fields have no floor. A field or a source the baseline does not carry is not a regression, because a measurement taken for the first time has nothing to have risen from.
+
 ---
 
 ## 10. Files this section changes

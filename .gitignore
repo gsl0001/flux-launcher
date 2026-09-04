@@ -37,6 +37,11 @@ src-tauri/gen/schemas/
 # perf:promote` is the one step that turns these numbers into tracked ones.
 perf-report.local.json
 
+# The `perf` job's copy of the tracked report, taken before `perf:promote`
+# overwrites it, so SI-95's gate still has the previously promoted numbers to
+# compare this run against.
+perf-baseline.json
+
 # `perf-report.json` is tracked, deliberately: it is the source `docs/
 # perf-report.md` is generated from, and a tracked rendering of an untracked
 # input is a set of numbers nobody can review and a generator nobody can check

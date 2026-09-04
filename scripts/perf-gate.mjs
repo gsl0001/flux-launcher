@@ -23,9 +23,19 @@
 // numbers, and promoting to read them would dirty two files to answer a
 // question. CI gates the tracked file, after `perf:promote` has put this run's
 // numbers in it.
+//
+// *The regression half (SI-95).* A ceiling is not the whole of "a deliberately
+// introduced 2x latency regression in any source fails the pull request": the
+// sources run one to two orders of magnitude inside their budgets, so one could
+// double every week for a year before a ceiling noticed. So every measured
+// field and per-source p99 is also compared against the previously promoted
+// tracked report, and a rise of `REGRESSION_FACTOR` or more fails. The baseline
+// is the committed `perf-report.json`, which is right for `--local` and wrong
+// inside the `perf` job, where `perf:promote` has already overwritten it, so
+// the job saves the previous file first and names it with `--baseline <path>`.
 import { existsSync, readFileSync } from "node:fs";
 
-import { PERF_FIELDS, breaches } from "../src/lib/perf/report.ts";
+import { PERF_FIELDS, breaches, regressions } from "../src/lib/perf/report.ts";
 import { LOCAL_REPORT, TRACKED_REPORT } from "../src/lib/perf/benchOutput.ts";
 
 const HARNESSES = [...new Set(PERF_FIELDS.map((field) => field.measuredBy))];
@@ -57,6 +67,22 @@ if (!existsSync(path)) {
 const report = JSON.parse(readFileSync(path, "utf8"));
 const found = breaches(report);
 for (const line of found) console.log(`::error::${line}`);
+
+const baselineArg = process.argv.slice(2).indexOf("--baseline");
+const baselineName = baselineArg >= 0 ? process.argv.slice(2)[baselineArg + 1] : TRACKED_REPORT;
+const baselinePath = new URL(`../${baselineName}`, import.meta.url);
+// No baseline is not a failure. A fresh checkout, or a gate run before the
+// first report was ever promoted, has nothing to compare against, and refusing
+// to run would make the first promote impossible.
+let rose = [];
+if (baselineName === name) {
+  console.log(`no regression baseline: ${name} is both the candidate and the baseline`);
+} else if (!existsSync(baselinePath)) {
+  console.log(`no regression baseline: ${baselineName} is not there, so nothing has a previous value`);
+} else {
+  rose = regressions(report, JSON.parse(readFileSync(baselinePath, "utf8")));
+  for (const line of rose) console.log(`::error::SI-95 regression against ${baselineName}: ${line}`);
+}
 
 const measured = (field) => report.fields?.[field.name] !== undefined;
 const missing = PERF_FIELDS.filter((field) => !measured(field));
@@ -104,9 +130,10 @@ for (const field of missing.filter((f) => !produced.includes(f.measuredBy))) {
 }
 
 const emptyRows = (report.sources ?? []).filter((source) => !(source.samples > 0));
-if (found.length > 0 || owed.length > 0 || sourcesOwed || emptyRows.length > 0) process.exit(1);
+if (found.length > 0 || owed.length > 0 || sourcesOwed || emptyRows.length > 0 || rose.length > 0)
+  process.exit(1);
 console.log(
-  `every measured budget is inside its ceiling (${PERF_FIELDS.length - missing.length} of ${PERF_FIELDS.length} fields measured${
+  `every measured budget is inside its ceiling and none doubled against the baseline (${PERF_FIELDS.length - missing.length} of ${PERF_FIELDS.length} fields measured${
     produced.length > 0 ? `; ${produced.join(", ")} required` : "; no harness named, so nothing was required"
   })`,
 );

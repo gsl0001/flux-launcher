@@ -8,8 +8,11 @@ import {
   CLAIM_BLOCK_START,
   PERF_FIELDS,
   PUBLISHED_CLAIMS,
+  REGRESSION_FLOOR_MS,
+  REGRESSION_FACTOR,
   breaches,
   perfField,
+  regressions,
   renderPerfMarkdown,
   summarise,
   withinBudget,
@@ -149,6 +152,84 @@ describe("the perf-report fixture (ST-18, PA-31)", () => {
     const found = breaches(stray);
     expect(found).toHaveLength(1);
     expect(found[0]).toContain("switch_chain_p99");
+  });
+
+  /**
+   * SI-95's acceptance, verbatim: "a deliberately introduced 2x latency
+   * regression in any source fails the pull request". A ceiling alone cannot
+   * catch it: a source that doubles from 0.06 ms to 0.12 ms is still an order
+   * of magnitude inside its budget, and the run before it is the only thing
+   * that knows it doubled.
+   */
+  it("a field or a source that doubled against the baseline fails (SI-95)", () => {
+    const baseline: PerfReportFile = {
+      ...REPORT,
+      fields: { ...REPORT.fields, keystroke_p99: { value: 12, samples: 500, ...STAMP } },
+    };
+    expect(regressions(REPORT, baseline)).toHaveLength(0);
+
+    const doubled: PerfReportFile = {
+      ...baseline,
+      fields: { ...baseline.fields, keystroke_p99: { value: 24, samples: 500, ...STAMP } },
+      sources: [
+        {
+          kind: "app",
+          p50: 0.4,
+          p99: 2.4,
+          samples: 120,
+          budgetMs: SOURCE_BUDGET_MS.app,
+          synchronous: true,
+          ...STAMP,
+        },
+      ],
+    };
+    const found = regressions(doubled, baseline);
+    expect(found).toHaveLength(2);
+    expect(found[0]).toContain("keystroke_p99");
+    expect(found[0]).toContain(`${REGRESSION_FACTOR}x`);
+    expect(found[1]).toContain("app");
+  });
+
+  /** Below the noise floor a doubling is not a signal: a 0.06 ms reading that
+   *  reads 0.12 ms next run has not regressed, it has been measured twice. */
+  it("a doubling below the noise floor is not a regression (SI-95)", () => {
+    const under = REGRESSION_FLOOR_MS / 2;
+    const baseline: PerfReportFile = {
+      ...REPORT,
+      fields: { keystroke_p50: { value: under, samples: 500, ...STAMP } },
+      sources: [
+        {
+          kind: "app",
+          p99: under,
+          samples: 120,
+          budgetMs: SOURCE_BUDGET_MS.app,
+          synchronous: true,
+          ...STAMP,
+        },
+      ],
+    };
+    const doubled: PerfReportFile = {
+      ...baseline,
+      fields: { keystroke_p50: { value: under * 2, samples: 500, ...STAMP } },
+      sources: [
+        {
+          kind: "app",
+          p99: under * 2,
+          samples: 120,
+          budgetMs: SOURCE_BUDGET_MS.app,
+          synchronous: true,
+          ...STAMP,
+        },
+      ],
+    };
+    expect(regressions(doubled, baseline)).toHaveLength(0);
+  });
+
+  /** A field the baseline never measured has nothing to have risen from. A new
+   *  field, or a run the baseline's harness did not make, is not a regression. */
+  it("a field the baseline does not carry is not a regression (SI-95)", () => {
+    const baseline: PerfReportFile = { ...REPORT, fields: {}, sources: [] };
+    expect(regressions(REPORT, baseline)).toHaveLength(0);
   });
 
   /** WS-59's modelled waiting is not a field: see `FIELDS`' own note, and
