@@ -1414,6 +1414,9 @@ static STORE: OnceLock<Mutex<Store>> = OnceLock::new();
 static FLUSHER: OnceLock<Arc<store::Flusher>> = OnceLock::new();
 /// CL-12's hourly prune, and the handle `shutdown` stops it with.
 static PRUNER: OnceLock<Arc<store::Pruner>> = OnceLock::new();
+/// The prune thread itself, so `shutdown` can wait for it the way it waits for
+/// the listener rather than racing a prune that is already under way.
+static PRUNE_THREAD: Mutex<Option<std::thread::JoinHandle<()>>> = Mutex::new(None);
 static EXCLUDE: Mutex<Vec<String>> = Mutex::new(Vec::new());
 /// 05, §4.4's two class switches, read on the listener thread.
 ///
@@ -1514,30 +1517,61 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
     // with the rest of the subsystem.
     let pruner = Arc::new(store::Pruner::new());
     let _ = PRUNER.set(pruner.clone());
-    std::thread::spawn(move || loop {
-        if pruner.wait(std::time::Duration::from_secs(PRUNE_INTERVAL_SECS))
-            == store::Prune::Stopping
-        {
-            return;
-        }
-        let _ = with_store(|s| {
-            s.prune_by_age();
-            let _ = s.flush();
-        });
+    let pruning = std::thread::spawn(move || {
+        prune_loop(
+            &pruner,
+            std::time::Duration::from_secs(PRUNE_INTERVAL_SECS),
+            || {
+                let _ = with_store(|s| {
+                    s.prune_by_age();
+                    let _ = s.flush();
+                });
+            },
+        )
     });
+    *PRUNE_THREAD.lock().unwrap_or_else(|e| e.into_inner()) = Some(pruning);
 
     if let Some(recovery) = recovered {
         // Through `notices` rather than `clipboard://notice`: this runs inside
         // `setup()`, before the webview exists, so an emit here reaches nobody
-        // at all. `raise` is the channel built for exactly that — the tray
-        // tooltip now, and the red strip on the first showing.
-        crate::notices::raise(app, recovery_message(recovery));
+        // at all. `enqueue` rather than `raise` because the tray does not exist
+        // yet either — the tooltip half has nothing to write to at this point,
+        // which is the case `enqueue` documents — so the red strip on the first
+        // showing is the surface this notice gets.
+        crate::notices::enqueue(recovery_message(recovery));
     }
 
     if cfg.clipboard_enabled {
         install_listener();
     }
     Ok(())
+}
+
+/// CL-12's prune thread, with the prune itself as an argument so the loop and
+/// the shutdown handshake have a test that needs no store.
+fn prune_loop(pruner: &store::Pruner, interval: std::time::Duration, mut prune: impl FnMut()) {
+    loop {
+        if pruner.wait(interval) == store::Prune::Stopping {
+            return;
+        }
+        prune();
+    }
+}
+
+/// Waits for the prune thread, the way `remove_listener` waits for the
+/// listener's.
+///
+/// Bounded: the thread is parked on the pruner's condvar, which `stop` has
+/// already woken and which answers `Stopping` from then on, so what is waited
+/// for is at most the one prune pass that was already under way.
+fn join_pruner() {
+    let handle = PRUNE_THREAD
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take();
+    if let Some(handle) = handle {
+        let _ = handle.join();
+    }
 }
 
 /// Everything the clipboard subsystem has to do before the process ends.
@@ -1549,12 +1583,13 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
 /// so nothing captures into a store that is about to be written.
 pub fn shutdown() {
     remove_listener();
-    // Before the final flush: a prune waking up between the flush and the end
-    // of the process would mark the store dirty again with nobody left to
-    // write it.
+    // Before the final flush, and joined rather than merely signalled: a prune
+    // already under way would otherwise mark the store dirty again after the
+    // flush, with nobody left to write it.
     if let Some(pruner) = PRUNER.get() {
         pruner.stop();
     }
+    join_pruner();
     if let Some(flusher) = FLUSHER.get() {
         // Wakes the writer thread out of its debounce so it writes now.
         flusher.stop();
@@ -3350,12 +3385,10 @@ mod tests {
             "Flux could not read its clipboard history; a copy has been kept."
         );
 
-        // The queued half of what `start` raises. Asserted through `enqueue`
-        // rather than `raise` because `raise` also writes the tray tooltip,
-        // and reaching a `TrayIcon` from a unit test drags the whole windowing
-        // runtime into this binary — which then will not start, because the
-        // test harness carries no application manifest for comctl32 v6.
-        crate::notices::take();
+        // The queued half is what `start` raises, and `enqueue` is the whole
+        // of it: the tray does not exist yet when `start` runs, so the tooltip
+        // half has nothing to write to.
+        let _turn = crate::notices::test_turn();
         crate::notices::enqueue(recovery_message(store::Recovery::Undecryptable));
         assert_eq!(
             crate::notices::take().map(|q| q.message),
@@ -3363,6 +3396,56 @@ mod tests {
                 "Flux could not decrypt its clipboard history on this machine; it has been cleared."
                     .to_string()
             )
+        );
+    }
+
+    /// `shutdown` stops the prune thread *and waits for it*, before the final
+    /// flush.
+    ///
+    /// Signalling alone left a prune that was already inside `with_store` free
+    /// to finish after the exit handler had written the index — the store goes
+    /// dirty again with nobody left to write it, which is the copy the user
+    /// deleted coming back on the next start. The loop is exercised through
+    /// the same seam `start` spawns, so what is asserted is the shipped
+    /// handshake and not a replica of it.
+    #[test]
+    fn shutdown_waits_for_the_prune_thread_before_the_last_write() {
+        use std::sync::atomic::AtomicUsize;
+
+        let pruner = Arc::new(store::Pruner::new());
+        let pruned = Arc::new(AtomicUsize::new(0));
+        let inside = Arc::new(std::sync::Barrier::new(2));
+
+        let thread = {
+            let (pruner, pruned, inside) = (pruner.clone(), pruned.clone(), inside.clone());
+            std::thread::spawn(move || {
+                prune_loop(&pruner, std::time::Duration::from_millis(1), || {
+                    // Held long enough that a `stop` without a join would
+                    // return while this pass was still running.
+                    inside.wait();
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                    pruned.fetch_add(1, Ordering::SeqCst);
+                })
+            })
+        };
+
+        inside.wait();
+        pruner.stop();
+        *PRUNE_THREAD.lock().unwrap_or_else(|e| e.into_inner()) = Some(thread);
+        join_pruner();
+
+        // The pass that was under way finished, and nothing can start another:
+        // whatever the final flush writes is the last state of the store.
+        let after_join = pruned.load(Ordering::SeqCst);
+        assert_eq!(after_join, 1);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        assert_eq!(pruned.load(Ordering::SeqCst), after_join);
+        assert!(
+            PRUNE_THREAD
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .is_none(),
+            "the handle is spent, so a second shutdown is not a second join"
         );
     }
 }

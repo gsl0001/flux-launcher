@@ -145,6 +145,7 @@ export function Privacy({ update }: PrivacyProps) {
   const [clip, setClip] = useState<ClipStatus | null>(null);
   const [inventory, setInventory] = useState<DataEntry[] | null>(null);
   const [policy, setPolicy] = useState<NetworkPolicy | null>(null);
+  const [policyFailed, setPolicyFailed] = useState(false);
   const [wiping, setWiping] = useState(false);
   const [saved, setSaved] = useState<string | null>(null);
 
@@ -156,8 +157,18 @@ export function Privacy({ update }: PrivacyProps) {
     dataInventory().then(setInventory, (e) =>
       console.error("flux: could not read the data inventory", e),
     );
-    networkPolicy().then(setPolicy, (e) =>
-      console.error("flux: could not read the network policy", e),
+    networkPolicy().then(
+      (read) => {
+        setPolicy(read);
+        setPolicyFailed(false);
+      },
+      (e) => {
+        console.error("flux: could not read the network policy", e);
+        // Said rather than left as a blank space under the heading: this card
+        // is the answer to "what does Flux talk to", and a card that renders
+        // nothing reads as "nothing" — the one wrong answer it can give.
+        setPolicyFailed(true);
+      },
     );
   }, []);
 
@@ -332,6 +343,16 @@ export function Privacy({ update }: PrivacyProps) {
         {/* `?? []` rather than `policy.outbound`: a frontend newer than the
             build it is talking to would otherwise take the whole Settings page
             down over a field that was not there yet. */}
+        {/* The same three states the inventory above has: reading it, the
+            answer, and a reading that did not happen. */}
+        {policy === null && (
+          <p className="mt-3 text-xs text-[var(--text-tertiary)]">
+            {policyFailed
+              ? "The network policy could not be read, so this list is not the whole answer. Reopen Settings to try again."
+              : "Reading the network policy…"}
+          </p>
+        )}
+
         {policy && (
           <ul className="mt-3 flex list-none flex-col gap-2">
             {(policy.outbound ?? []).map((kind) => (

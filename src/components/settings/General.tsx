@@ -559,6 +559,67 @@ function Switch({
 }
 
 /**
+ * How long the field waits after the last keystroke before it saves.
+ *
+ * The write is what the weather card watches, and the card turns a place name
+ * into a geocoding request. Saving on every keystroke meant "Vancouver" was
+ * nine requests about the user's location, eight of them for names they were
+ * only passing through. Long enough to cover ordinary typing, short enough that
+ * nobody closes Settings before it lands.
+ */
+const PLACE_SAVE_MS = 500;
+
+/**
+ * PR-8's weather location: a controlled field that saves once the typing stops.
+ *
+ * Local state is the field's truth while it is being edited and the config is
+ * the truth otherwise, so a place changed anywhere else still lands here.
+ */
+function WeatherPlace({ config, update }: SectionProps) {
+  const saved = config.weather_place;
+  const [place, setPlace] = useState(saved);
+  // `update`'s identity changes with the config it closes over, including
+  // because of the write below; keeping it out of the deps stops a save from
+  // re-arming its own timer.
+  const write = useRef(update);
+  write.current = update;
+
+  useEffect(() => setPlace(saved), [saved]);
+
+  useEffect(() => {
+    if (place === saved) return;
+    const id = setTimeout(() => void write.current({ weather_place: place }), PLACE_SAVE_MS);
+    return () => clearTimeout(id);
+  }, [place, saved]);
+
+  return (
+    <label className="flex flex-col gap-1.5 border-t border-white/10 pt-4">
+      <span className="text-sm text-[var(--text-primary)]">Weather location</span>
+      {/* A place name rather than coordinates, and nothing is guessed from
+          an IP address: a location lookup the user did not ask for is a
+          network call about them rather than for them. */}
+      <input
+        type="text"
+        value={place}
+        placeholder="Vancouver"
+        onChange={(e) => setPlace(e.target.value)}
+        className="h-10 rounded-lg border border-white/10 bg-black/25 px-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus-visible:border-white/25 focus-visible:outline-none"
+      />
+      {/* PR-8's owner ruling of 2026-09-05: the card's empty state carries
+          this sentence, and it is not enough on its own: it is on screen
+          only while the widget layer is, and it goes the moment a place is
+          set, which happens here rather than on the card. So the hint at
+          the field names both halves of the request and how to stop it, in
+          the privacy statement's own words. */}
+      <span className="text-xs text-[var(--text-secondary)]">
+        A town or city. Flux asks Open-Meteo where that place is and what the weather there is;
+        clearing this box stops both.
+      </span>
+    </label>
+  );
+}
+
+/**
  * The desktop widget layer: whether it is up, and what is on it.
  *
  * Unlike autostart, Flux owns this outright — the config is the truth and the
@@ -566,8 +627,9 @@ function Switch({
  * only if the window agreed. A setting that saved while the panel refused to
  * open would tell the user it was on and show them nothing.
  *
- * The card list and the location write straight through: the panel is watching
- * the same config and redraws itself, so there is nothing to keep in step here.
+ * The card list writes straight through: the panel is watching the same config
+ * and redraws itself, so there is nothing to keep in step here. The location is
+ * the one field that waits, and `WeatherPlace` says why.
  */
 function DesktopWidgets({ config, update }: SectionProps) {
   const notify = useNotify();
@@ -647,29 +709,7 @@ function DesktopWidgets({ config, update }: SectionProps) {
       </div>
 
       {config.widget_cards.includes("weather") && (
-        <label className="flex flex-col gap-1.5 border-t border-white/10 pt-4">
-          <span className="text-sm text-[var(--text-primary)]">Weather location</span>
-          {/* A place name rather than coordinates, and nothing is guessed from
-              an IP address: a location lookup the user did not ask for is a
-              network call about them rather than for them. */}
-          <input
-            type="text"
-            value={config.weather_place}
-            placeholder="Vancouver"
-            onChange={(e) => void update({ weather_place: e.target.value })}
-            className="h-10 rounded-lg border border-white/10 bg-black/25 px-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus-visible:border-white/25 focus-visible:outline-none"
-          />
-          {/* PR-8's owner ruling of 2026-09-05: the card's empty state carries
-              this sentence, and it is not enough on its own: it is on screen
-              only while the widget layer is, and it goes the moment a place is
-              set, which happens here rather than on the card. So the hint at
-              the field names both halves of the request and how to stop it, in
-              the privacy statement's own words. */}
-          <span className="text-xs text-[var(--text-secondary)]">
-            A town or city. Flux asks Open-Meteo where that place is and what the weather
-            there is; clearing this box stops both.
-          </span>
-        </label>
+        <WeatherPlace config={config} update={update} />
       )}
     </div>
   );

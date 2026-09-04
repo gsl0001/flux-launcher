@@ -96,6 +96,10 @@ const CLOCK_MS = 1000;
 /** The weather moves in tens of minutes, so asking more often than that is
  *  someone else's bandwidth spent on nothing. */
 const WEATHER_MS = 15 * 60 * 1000;
+/** How long a changed place name has to hold still before it is asked about.
+ *  A name arriving one character at a time is one request per character, each
+ *  one naming a place the user lives near. */
+const PLACE_SETTLE_MS = 500;
 /** Recent files and the launch strip are read once per card lifetime and then
  *  on this cadence; both are disk work, and neither changes second to second. */
 const FILES_MS = 60 * 1000;
@@ -1743,18 +1747,34 @@ interface Weather {
 export function WeatherCard({ place, expanded }: CardProps & { place: string }) {
   const [weather, setWeather] = useState<Weather | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Whether a reading is on screen, read from inside the catch below. `weather`
+  // itself is the value this effect captured when it was set up, which for a
+  // poll that has been running for an hour is `null` for ever.
+  const showing = useRef(false);
+
+  // The name the requests are made for, once the typing has stopped. Settings
+  // debounces its own write, but the config is also edited elsewhere, and a
+  // place arriving one character at a time is a geocoding request per
+  // character — about where the user lives.
+  const [settled, setSettled] = useState(place);
+  useEffect(() => {
+    // Same value on the first run, so a card that opens with a place already
+    // set asks immediately rather than half a second later.
+    const id = setTimeout(() => setSettled(place), PLACE_SETTLE_MS);
+    return () => clearTimeout(id);
+  }, [place]);
 
   useEffect(() => {
-    if (!place.trim()) return;
+    if (!settled.trim()) return;
     let live = true;
 
     const read = async () => {
       try {
         const found = await fetch(
-          `https://geocoding-api.open-meteo.com/v1/search?count=1&name=${encodeURIComponent(place)}`,
+          `https://geocoding-api.open-meteo.com/v1/search?count=1&name=${encodeURIComponent(settled)}`,
         ).then((r) => r.json());
         const spot = found?.results?.[0];
-        if (!spot) throw new Error(`no place called ${place}`);
+        if (!spot) throw new Error(`no place called ${settled}`);
 
         const data = await fetch(
           `https://api.open-meteo.com/v1/forecast?latitude=${spot.latitude}&longitude=${spot.longitude}` +
@@ -1774,12 +1794,13 @@ export function WeatherCard({ place, expanded }: CardProps & { place: string }) 
           humidityPct: data.current.relative_humidity_2m,
           hours: nextHours(data),
         });
+        showing.current = true;
         setError(null);
       } catch (e) {
         console.error("flux: weather failed", e);
         // The last good reading stays on screen: an hour-old temperature is
         // more use than an error where the temperature used to be.
-        if (live && !weather) setError("Weather unavailable.");
+        if (live && !showing.current) setError("Weather unavailable.");
       }
     };
 
@@ -1789,10 +1810,7 @@ export function WeatherCard({ place, expanded }: CardProps & { place: string }) 
       live = false;
       clearInterval(id);
     };
-    // `weather` is read inside only to decide whether to overwrite a good
-    // reading with an error, and adding it here would restart the timer on
-    // every successful poll.
-  }, [place]);
+  }, [settled]);
 
   if (!place.trim()) {
     return (
