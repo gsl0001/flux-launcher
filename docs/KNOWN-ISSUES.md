@@ -148,6 +148,41 @@ wording finds out what happened to it.
 
 ## Residuals this build ships with
 
+**RL-1, §8.2 — which performance budgets are measured, and where.** The harness
+measures what a headless CI runner can, and no number that is not in
+`perf-report.json` may be published anywhere (QA-3). What is measured where:
+
+| Budget | Measured by | Where |
+| --- | --- | --- |
+| PA-27 keystroke to paint, p50 and p99 | `src/lib/perf/keystroke.bench.test.ts` | CI `perf` job, every pull request |
+| SI-84 per-source p99 | `src/lib/perf/sources.bench.test.ts` | CI `perf` job |
+| SI-85 synchronous total p99 | the same file | CI `perf` job |
+| WS-20 window enumeration on 400 windows | `src-tauri/src/perf/bench.rs` | CI `perf` job |
+| WS-59 switch chain, pure parts | the same file | CI `perf` job |
+| PA-29 cost of taking a memory reading | the same file | CI `perf` job |
+| PA-28 cold invoke, p50 and p99 | `scripts/verify-release.ps1` | release only, on a desk |
+| PA-29 idle working set, UI process tree | the same script | release only, on a desk |
+| Process start to tray icon (§4.1) | not measured | — |
+| Peak working set over 24 h (§8.2 soak) | not measured | — |
+| Idle CPU with hooks installed (WS-59) | not measured | — |
+| Installer size and installed footprint (PA-30) | the `build` job's two weigh-in steps | inert until an MSI exists |
+
+The last four rows are the honest part. PA-28 and PA-29 need a built, installed
+app and a desktop session, so a GitHub runner cannot produce them and the
+`perf` job leaves those fields absent rather than writing a zero; the release
+script fills them and the report says which run measured what. The soak numbers
+and the process-start number have no harness at all yet.
+
+**SI-84 — the app, settings and snippet sources measure over their per-source
+budgets on the SI-85 corpus.** On the largest realistic corpus SI-85 names
+(5,000 apps, 700 settings, 500 snippets), the measured p99s on a developer
+machine are app 6.8 ms against a 4 ms budget, settings 4.6 ms against 4 ms, and
+snippets 3.8 ms against 2 ms. SI-85's own budget — the synchronous sources'
+total for one epoch — is met, at 13.1 ms against 16 ms, which is the budget the
+user actually feels. The gate is armed as SI-95 requires and the fixed CI
+runner is the arbiter: these readings come from a contended machine and the
+per-source numbers are the ones to look at first if the `perf` job is red.
+
 **Elevated windows cannot be switched to.** They are enumerated, ranked and
 badged `Elevated`, and the switch attempts the first four steps of the chain
 and then returns `Refused { Elevated }` with a named message. UIPI is the

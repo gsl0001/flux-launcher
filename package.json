@@ -8,6 +8,10 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "test": "vitest run",
+    "perf:bench": "vitest run --no-file-parallelism src/lib/perf/sources.bench.test.ts src/lib/perf/keystroke.bench.test.ts",
+    "perf:report": "node --experimental-strip-types scripts/perf-report.mjs",
+    "perf:gate": "node --experimental-strip-types scripts/perf-gate.mjs",
+    "perf:fixtures": "node scripts/gen-perf-fixtures.mjs",
     "tauri": "tauri"
   },
   "dependencies": {

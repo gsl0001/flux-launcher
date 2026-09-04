@@ -29,3 +29,8 @@ src-tauri/gen/schemas/
 
 # Parallel build worktrees
 .claude/worktrees/
+
+# The measured performance numbers (QA-2). Written by the benchmarks, attached
+# to the release by CI, and never committed: a checked-in report is a number
+# from somebody's laptop that outlives the build it described.
+perf-report.json
