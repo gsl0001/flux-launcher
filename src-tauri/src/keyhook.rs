@@ -184,7 +184,12 @@ impl Ring {
     /// it, so the retry reads the next one, re-jumping if the producer has run
     /// further ahead in the meantime.
     pub fn pop(&self) -> Option<RawKey> {
-        loop {
+        // A producer landing a push inside every lap would otherwise spin the
+        // worker; the bound is unreachable from a keyboard and only matters at
+        // saturation. On the last lap the entry is returned as-is: the jump
+        // above it has just proved it untorn.
+        const MAX_LAPS: u8 = 4;
+        for lap in 0..MAX_LAPS {
             let head = self.head.load(Ordering::Acquire);
             let mut tail = self.tail.load(Ordering::Relaxed);
             if head == tail {
@@ -205,12 +210,13 @@ impl Ring {
             let key = unsafe { *self.slots[(tail as usize) % RING_SLOTS].get() };
             let overtaken = lapped(self.head.load(Ordering::Acquire), tail);
             self.tail.store(tail.wrapping_add(1), Ordering::Release);
-            if overtaken {
+            if overtaken && lap + 1 < MAX_LAPS {
                 self.dropped.fetch_add(1, Ordering::Relaxed);
                 continue;
             }
             return Some(key);
         }
+        None
     }
 
     pub fn dropped(&self) -> u64 {
@@ -1403,14 +1409,14 @@ mod win {
     /// published one yet, which reads `STOP_REQUESTED` the moment it does and
     /// leaves without pumping at all. There is no third.
     fn stop_hook_thread() {
-        let handle = HOOK_THREAD_HANDLE
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take();
+        let mut slot = HOOK_THREAD_HANDLE.lock().unwrap_or_else(|e| e.into_inner());
         // Before the load, not after: the thread reads this flag right after it
         // publishes the id this load is about, and the two orders are only
-        // exhaustive if each side writes before it reads.
+        // exhaustive if each side writes before it reads. Under the handle lock
+        // so it cannot land on a thread `start_hook_thread` spawns in between.
         STOP_REQUESTED.store(true, Ordering::SeqCst);
+        let handle = slot.take();
+        drop(slot);
         let thread = HOOK_THREAD.load(Ordering::SeqCst);
         if thread != 0 {
             // SAFETY: posting `WM_QUIT` to a thread id; a stale id fails rather

@@ -55,6 +55,8 @@ use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut,
 /// can reach the icon: `audio_devices` puts the new output device in its
 /// tooltip after a cycle (AU-5), and `tray_by_id` is the only way there.
 pub const TRAY_ID: &str = "flux";
+/// The tray tooltip when nothing is being said.
+pub const IDLE_TOOLTIP: &str = "Flux";
 
 /// The combo Flux falls back to when the config holds something unparseable.
 ///
@@ -1315,7 +1317,7 @@ fn wait_then_arm(app: AppHandle, combo: Shortcut) {
         // Either way the starting state is over: a hotkey Flux could not take
         // is a thing Settings fixes, not a thing to keep waiting on.
         if let Some(tray) = app.tray_by_id(TRAY_ID) {
-            let _ = tray.set_tooltip(Some("Flux"));
+            let _ = tray.set_tooltip(Some(IDLE_TOOLTIP));
         }
     });
 }

@@ -95,6 +95,7 @@ pub fn raise<R: Runtime>(app: &tauri::AppHandle<R>, message: impl Into<String>) 
     if let Some(tray) = app.tray_by_id(crate::TRAY_ID) {
         let _ = tray.set_tooltip(Some(format!("Flux — {message}")));
     }
+    *tooltip_owner() = Some(message.clone());
     *queue() = Some(Queued {
         message,
         at_ms: crate::window_store::now_ms(),
@@ -109,10 +110,26 @@ pub fn raise<R: Runtime>(app: &tauri::AppHandle<R>, message: impl Into<String>) 
 /// answering again would otherwise go on telling the user it had not. Only the
 /// tooltip: a queued message is about something the user did and is still owed
 /// on the next showing, whether or not the condition has passed since.
-pub fn clear_tooltip<R: Runtime>(app: &tauri::AppHandle<R>) {
-    if let Some(tray) = app.tray_by_id(crate::TRAY_ID) {
-        let _ = tray.set_tooltip(None::<&str>);
+///
+/// Only the message that asked comes down: a later `raise` owns the tooltip
+/// now, and taking that one down would erase a notice the user has not seen.
+/// What goes back is the app's idle tooltip, not nothing.
+pub fn clear_tooltip<R: Runtime>(app: &tauri::AppHandle<R>, message: &str) {
+    let mut owner = tooltip_owner();
+    if owner.as_deref() != Some(message) {
+        return;
     }
+    *owner = None;
+    drop(owner);
+    if let Some(tray) = app.tray_by_id(crate::TRAY_ID) {
+        let _ = tray.set_tooltip(Some(crate::IDLE_TOOLTIP));
+    }
+}
+
+/// The message whose text the tray tooltip currently shows, if `raise` set it.
+fn tooltip_owner() -> std::sync::MutexGuard<'static, Option<String>> {
+    static OWNER: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+    OWNER.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// Take the queued message, if there is one, and clear the queue.

@@ -99,7 +99,7 @@ fn probe_password(app: &AppHandle) -> bool {
     let probe = inject::probe_focused(inject::UIA_TIMEOUT_MS);
     match inject::note_probe(probe) {
         inject::Report::Wedged => crate::notices::raise(app, inject::PROBER_WEDGED),
-        inject::Report::Recovered => crate::notices::clear_tooltip(app),
+        inject::Report::Recovered => crate::notices::clear_tooltip(app, inject::PROBER_WEDGED),
         inject::Report::Nothing => {}
     }
     probe.is_password()
