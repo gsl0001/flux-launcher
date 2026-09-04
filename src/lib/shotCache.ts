@@ -135,6 +135,11 @@ export function recall(key: string): string | null {
  */
 const askedAt = new Map<string, number>();
 
+/** No window is asked for a picture more often than this, by any caller
+ *  (PA-24). Each capture flashes a yellow border on the window it photographs,
+ *  and the strip and the background sweep both have to respect that. */
+export const RECAPTURE_FLOOR_MS = 2000;
+
 export function markAsked(key: string, when: number): void {
   askedAt.delete(key);
   askedAt.set(key, when);

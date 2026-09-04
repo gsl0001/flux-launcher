@@ -13,6 +13,7 @@ import {
   recall as recallShot,
   remember as rememberShot,
   shotKey,
+  RECAPTURE_FLOOR_MS,
 } from "../lib/shotCache";
 
 /** Wide enough to recognise a window by its content, small enough that a
@@ -33,9 +34,9 @@ const REFRESH_MS = 1000;
  *  showing. */
 const STILL_MS = 60 * 60 * 1000;
 
-/** No window is re-captured more often than this, in either mode (PA-24).
- *  Each capture flashes a yellow border on the window it photographs. */
-export const RECAPTURE_FLOOR_MS = 2000;
+/** Re-exported for the strip's own tests. The floor lives with the timestamps
+ *  it guards, in `shotCache`, because the background sweep answers to it too. */
+export { RECAPTURE_FLOOR_MS };
 
 /**
  * Which windows this pass should photograph.
