@@ -2,7 +2,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::path::Path;
 
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 
 use windows::core::{Interface, HSTRING, PWSTR};
 use windows::Win32::Foundation::SIZE;
@@ -281,7 +281,7 @@ pub fn bitmap_png(bitmap: HBITMAP) -> Option<Vec<u8>> {
 /// Shares `cached_logo`, so an app already indexed costs nothing here.
 #[tauri::command(async)]
 pub fn get_app_logo(app: AppHandle, aumid: String) -> Result<Option<String>, String> {
-    let Some(cache) = app.path().app_data_dir().ok().map(|dir| dir.join("icons")) else {
+    let Some(cache) = crate::datastore::icon_cache_dir(&app) else {
         return Ok(None);
     };
     // Only packaged ids resolve this way. A Win32 session reports something

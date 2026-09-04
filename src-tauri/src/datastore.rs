@@ -23,8 +23,8 @@ use tauri::{AppHandle, Manager};
 pub enum Root {
     /// `%AppData%\com.flux.launcher` — the config and what is keyed to it.
     Roaming,
-    /// `%LocalAppData%\Flux` — thumbnails, stores, logs and crashes. Not the
-    /// icon cache: that one is roaming, see its row.
+    /// `%LocalAppData%\Flux` — thumbnails, stores, logs, crashes and, since
+    /// PA-42, the icon cache.
     Local,
 }
 
@@ -93,11 +93,11 @@ pub const INVENTORY: &[InventoryRow] = &[
     InventoryRow {
         id: "icons",
         what: "App icon cache",
-        // Roaming, not local: `apps.rs`, `recent.rs`, `packaged.rs` and
-        // `windows_list.rs` all resolve it as `app_data_dir()\icons`. PA-42's
-        // move to the local root has not happened, and this row measures where
-        // the cache is rather than where it is going.
-        root: Root::Roaming,
+        // PA-42: local, not roaming. It is a derived cache of another machine's
+        // executables and roaming it synchronised megabytes of PNGs that the
+        // receiving machine could not use. All four resolvers now ask
+        // `icon_cache_dir`, which is also where the one-time move lives.
+        root: Root::Local,
         rel: "icons",
         shape: Shape::Dir,
         wipe: true,
@@ -187,6 +187,75 @@ fn root_dir(app: &AppHandle, root: Root) -> Option<PathBuf> {
     match root {
         Root::Roaming => roaming(app),
         Root::Local => crate::diag::local_root(),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// PA-42: the icon cache moves to the local root
+// ---------------------------------------------------------------------------
+
+/// The icon cache's one true location (§6.2), and the migration onto it.
+///
+/// Every resolver — `apps`, `recent`, `packaged`, `windows_list` — asks here
+/// rather than composing `app_data_dir()\icons` for itself, so there is one
+/// place the path is written down and one place the move had to happen.
+///
+/// The move is copy-then-delete and runs at most once per process: read the
+/// old, write the new, remove the old, in that order, so an interruption
+/// leaves a readable cache at one of the two paths and never at neither. Every
+/// failure is silent and non-fatal — the cache refills itself, which is why
+/// `README.md` can say deleting it is safe.
+pub fn icon_cache_dir(app: &AppHandle) -> Option<PathBuf> {
+    static MIGRATED: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+    let new = crate::diag::local_root()?.join("icons");
+    MIGRATED.get_or_init(|| {
+        if let Some(old) = roaming(app).map(|dir| dir.join("icons")) {
+            migrate_icon_cache(&old, &new);
+        }
+    });
+    Some(new)
+}
+
+/// The body of the above, against two directories the caller names.
+///
+/// A read-only old directory is the second acceptance case: the copy succeeds
+/// (reading is still allowed), the removal fails, and the app starts anyway
+/// with the new location populated — the old one is left where it is rather
+/// than retried on every launch, because a directory that cannot be removed
+/// this run cannot be removed next run either.
+fn migrate_icon_cache(old: &Path, new: &Path) {
+    if !old.is_dir() || new.is_dir() {
+        return;
+    }
+    if let Err(e) = std::fs::create_dir_all(new) {
+        tracing::warn!("flux: could not create the icon cache at its new location: {e}");
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(old) else {
+        return;
+    };
+    let mut copied = 0usize;
+    let mut failed = 0usize;
+    for entry in entries.flatten() {
+        let from = entry.path();
+        if !from.is_file() {
+            continue;
+        }
+        let Some(name) = from.file_name() else {
+            continue;
+        };
+        match std::fs::copy(&from, new.join(name)) {
+            Ok(_) => copied += 1,
+            Err(_) => failed += 1,
+        }
+    }
+    if failed > 0 {
+        tracing::warn!("flux: {failed} icon cache files could not be moved; leaving the old copy");
+        return;
+    }
+    match std::fs::remove_dir_all(old) {
+        Ok(()) => tracing::info!("flux: moved {copied} cached icons to the local data root"),
+        Err(e) => tracing::warn!("flux: the old icon cache could not be removed: {e}"),
     }
 }
 
@@ -569,7 +638,12 @@ mod tests {
             // app data directory, so the runtime's cache and its lock files
             // land beside Flux's stores; they are the runtime's to write and to
             // clear, Flux never reads them, and PR-3's wipe leaves them alone.
-            Root::Roaming => rel == "EBWebView",
+            // `icons`: PA-42's *old* icon cache location. It is claimed by the
+            // `icons` row under the local root now, and a machine that has not
+            // yet had the migration run — or whose old directory could not be
+            // removed — still has one here. It is not an unclaimed store; it is
+            // the same store, at the address this build has stopped writing to.
+            Root::Roaming => rel == "EBWebView" || rel == "icons",
             Root::Local => rel == "flux.exe" || rel == "uninstall.exe",
         }
     }
@@ -742,5 +816,126 @@ mod tests {
         touch(&dir.join("nested").join("b"));
         assert_eq!(dir_bytes(&dir), 2);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // -- PA-42: the icon cache moves to the local root ----------------------
+
+    fn icon_dirs(tag: &str) -> (PathBuf, PathBuf) {
+        let base = std::env::temp_dir().join(format!("flux-icons-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        (
+            base.join("roaming").join("icons"),
+            base.join("local").join("icons"),
+        )
+    }
+
+    /// PA-42's first acceptance: "with a populated old cache present, first run
+    /// leaves the new location populated and the old directory gone".
+    #[test]
+    fn the_icon_cache_moves_and_the_old_directory_goes() {
+        let (old, new) = icon_dirs("moved");
+        std::fs::create_dir_all(&old).expect("a temporary old cache");
+        std::fs::write(old.join("0123456789abcdef.png"), b"a cached icon").expect("written");
+        // The negative cache is a zero-byte file and carries as much meaning as
+        // a PNG does: losing it means every failed extraction is retried.
+        std::fs::write(old.join("fedcba9876543210.png"), b"").expect("written");
+
+        migrate_icon_cache(&old, &new);
+
+        assert!(!old.exists(), "the old directory is gone");
+        assert_eq!(
+            std::fs::read(new.join("0123456789abcdef.png")).expect("moved"),
+            b"a cached icon"
+        );
+        assert_eq!(
+            std::fs::metadata(new.join("fedcba9876543210.png"))
+                .expect("moved")
+                .len(),
+            0,
+            "the negative cache moves with the rest"
+        );
+
+        let _ = std::fs::remove_dir_all(old.parent().and_then(|p| p.parent()).expect("a base"));
+    }
+
+    /// PA-42's second: "with the old directory read-only, first run still
+    /// starts and logs". Copying out of it is still allowed, so the new
+    /// location ends up populated; removing it is not, so the old copy stays
+    /// where it is rather than the run failing.
+    ///
+    /// The undeletable state is produced by holding a file open against
+    /// deletion rather than by setting the read-only attribute, because
+    /// `remove_dir_all` clears that attribute itself on Windows and would
+    /// succeed. A handle nobody will release is also the failure that actually
+    /// happens in the field — an indexer or an AV scanner reading the cache —
+    /// and it is the same class: a file this process cannot delete.
+    #[test]
+    fn an_old_cache_that_cannot_be_removed_is_copied_and_left_alone() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let (old, new) = icon_dirs("undeletable");
+        std::fs::create_dir_all(&old).expect("a temporary old cache");
+        let file = old.join("00000000deadbeef.png");
+        std::fs::write(&file, b"a cached icon").expect("written");
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            // FILE_SHARE_READ and nothing else: another reader may still copy
+            // the bytes out, which is the half of the migration that has to
+            // keep working, but nobody may delete it.
+            .share_mode(1)
+            .open(&file)
+            .expect("the file opens");
+
+        migrate_icon_cache(&old, &new);
+
+        assert!(
+            new.join("00000000deadbeef.png").is_file(),
+            "the new location is populated"
+        );
+        assert!(
+            old.is_dir(),
+            "a directory that could not be removed is left where it is"
+        );
+
+        drop(held);
+        let _ = std::fs::remove_dir_all(old.parent().and_then(|p| p.parent()).expect("a base"));
+    }
+
+    /// The move is once, not once a launch: a cache the user has since emptied
+    /// must not be refilled from an old directory that was left behind.
+    #[test]
+    fn an_existing_new_cache_is_never_overwritten() {
+        let (old, new) = icon_dirs("existing");
+        std::fs::create_dir_all(&old).expect("a temporary old cache");
+        std::fs::create_dir_all(&new).expect("a temporary new cache");
+        std::fs::write(old.join("1111111111111111.png"), b"old").expect("written");
+
+        migrate_icon_cache(&old, &new);
+
+        assert!(
+            !new.join("1111111111111111.png").exists(),
+            "the new location already existed, so nothing was moved into it"
+        );
+        assert!(old.is_dir(), "and the old one is not touched either");
+
+        let _ = std::fs::remove_dir_all(old.parent().and_then(|p| p.parent()).expect("a base"));
+    }
+
+    /// The row and the resolvers have to agree, and the only thing that would
+    /// otherwise notice them drifting apart is a user whose icons stopped
+    /// appearing in Settings → Privacy.
+    #[test]
+    fn the_inventory_row_names_the_root_the_resolver_uses() {
+        let row = INVENTORY
+            .iter()
+            .find(|r| r.id == "icons")
+            .expect("the icon cache has a row");
+        assert_eq!(row.root, Root::Local, "PA-42 moved it off the roaming root");
+        assert_eq!(row.rel, "icons");
+        let root = crate::diag::local_root().expect("a local data root");
+        assert!(
+            root.join(row.rel).ends_with("Flux\\icons"),
+            "the row resolves to the directory `icon_cache_dir` returns"
+        );
     }
 }

@@ -14,6 +14,14 @@ edition = "2021"
 name = "flux_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+# WS-57's synthetic window harness. Not shipped and not linked into the app: a
+# separate binary the integration tests start, so the window store and the focus
+# chain can be driven against real HWNDs. Declared rather than left to cargo's
+# auto-discovery so `--bin flux-testwin` is a name the CI job can rely on.
+[[bin]]
+name = "flux-testwin"
+path = "src/bin/flux-testwin.rs"
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 # The settings catalogue is authored as TOML and compiled to the shipped JSON by

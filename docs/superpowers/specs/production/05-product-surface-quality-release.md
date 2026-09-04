@@ -1725,6 +1725,17 @@ configuration — Flux keeps working, and says how to check for updates manually
 *Acceptance:* with checks off and the network blocked, no error strip, no
 retry storm, no startup delay.
 
+*Implementation note (2026-09-04).* 0.2 ships **no updater**, so there is
+nothing to turn off and the acceptance is met by the absence: nothing is
+asked for, so nothing can fail, retry, or delay startup. Settings therefore
+carries no update section and no update toggle — a control over a check that
+does not exist is worse than no control. Checking for a new version is
+manual: the releases page, against Settings → About → Version. Recorded in
+`docs/KNOWN-ISSUES.md` and as a release step in
+`docs/release/manual-matrix.md`. The updater's origin is already on PA-52's
+allow-list, so the network gate is ready for the real thing.
+
+
 ---
 
 ## 8. Quality bars & release criteria

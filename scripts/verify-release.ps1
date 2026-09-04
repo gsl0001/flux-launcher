@@ -265,3 +265,28 @@ if ($report.PSObject.Properties['generated_at']) {
 
 $report | ConvertTo-Json -Depth 8 | Set-Content -Encoding utf8 $reportPath
 "wrote $reportPath"
+
+# --- WS-60: the manual matrix, printed as a checklist ---
+#
+# The cases the WS-57 harness cannot produce - elevation, packaged apps, a
+# second virtual desktop, a real GPU, a dock, a screen reader. Read out of
+# docs/release/manual-matrix.md rather than repeated here, so there is one
+# table and it is the one the specification is checked against. Everything the
+# harness *can* produce is already gated by CI's `integration` job.
+$matrix = Join-Path $PSScriptRoot '..\docs\release\manual-matrix.md'
+""
+if (Test-Path $matrix) {
+    "WS-60 manual matrix. Tick each row in the release issue, and record a"
+    "skipped row with its reason rather than leaving it blank."
+    ""
+    Get-Content $matrix |
+        Where-Object { $_ -match '^\| \d+ \|' } |
+        ForEach-Object {
+            $cells = $_.Trim('|').Split('|')
+            "  [ ] {0,2}. {1} -> {2}" -f $cells[0].Trim(), $cells[1].Trim(), $cells[2].Trim()
+        }
+    ""
+    "full table, including the rows that are N/A in 0.2: $matrix"
+} else {
+    "WS-60: docs\release\manual-matrix.md is missing; the manual matrix cannot be printed."
+}

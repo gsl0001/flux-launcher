@@ -1261,6 +1261,15 @@ export const crashNotice = () => invoke<CrashNotice>("crash_notice");
 /** Dismissal, so reopening Settings is quiet. */
 export const acknowledgeCrash = (atMs: number) =>
   invoke<void>("acknowledge_crash", { atMs });
+
+/** PA-48's acceptance: panics a worker thread so the crash file, the log line
+ *  and the "the app is still usable" half can be exercised by hand.
+ *
+ *  Registered under `#[cfg(debug_assertions)]`, so in a release build this
+ *  rejects with "command not found" rather than doing anything. Nothing in the
+ *  UI calls it; it is here so the command exists on this side of the bridge
+ *  too, where a developer can reach it from the console. */
+export const debugPanicWorker = () => invoke<string>("debug_panic_worker");
 // ---------------------------------------------------------------------------
 // Snippets — section 04 §3, section 02 SI-16 and SI-17
 // ---------------------------------------------------------------------------

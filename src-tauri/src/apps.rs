@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::{Condvar, Mutex, OnceLock};
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 
 use crate::packaged;
 
@@ -469,7 +469,7 @@ fn build_index_cancellable(
     app: &AppHandle,
     search: Option<&crate::search_gen::Search>,
 ) -> Result<Vec<AppEntry>, String> {
-    let cache = app.path().app_data_dir().map(|dir| dir.join("icons")).ok();
+    let cache = crate::datastore::icon_cache_dir(app);
 
     let mut seen = HashSet::new();
     let mut entries = Vec::new();

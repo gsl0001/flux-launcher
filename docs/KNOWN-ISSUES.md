@@ -183,6 +183,51 @@ user actually feels. The gate is armed as SI-95 requires and the fixed CI
 runner is the arbiter: these readings come from a contended machine and the
 per-source numbers are the ones to look at first if the `perf` job is red.
 
+**PR-9 — there are no update checks to turn off.** 0.2 ships no updater, so
+the requirement's acceptance is met by the absence rather than by a setting:
+with the network blocked there is no error strip, no retry storm and no
+startup delay, because nothing is asked for. Checking for a new version is
+manual — open the releases page for the repository and compare it with
+Settings → About → Version. Settings therefore carries no update section and
+no update toggle; adding one before there is something to check would be a
+control that does nothing. `docs/release/manual-matrix.md` records the
+negative as a release step, and the updater's origin is already on PA-52's
+allow-list (`netpolicy::UPDATER_ORIGIN`) so the network gate is ready for it.
+
+**PA-62 — the reproducibility gate covers the binaries, not the installer.**
+CI's `reproducible` job builds `flux.exe` and `flux-testwin.exe` twice from
+the same commit with `SOURCE_DATE_EPOCH` and `--remap-path-prefix` set and
+compares SHA-256. Two of PA-62's three artefacts are outside that: there is
+no `flux-indexer.exe` in 0.2 (the helper is Horizon 2), and there is no MSI
+to double-build for the same reason, so the WiX output's own determinism is
+untested and lands with signing. Two compiler flags are required and were
+found by measuring: `-Clink-arg=/Brepro`, because the MSVC linker otherwise
+writes a wall-clock timestamp into the PE header, and `-Cdebuginfo=0`,
+because the PDB signature is a fresh GUID per link. The release profile
+carries no debug info, so the second is belt and braces.
+
+**WS-58 — the integration rows run on GitHub-hosted runners, for now.** The
+`integration` job needs an interactive desktop and runs on `windows-latest`,
+which provides one; the existing `#[ignore]`d live-desktop tests are the
+evidence. If it turns out to be flaky there, the recorded fallback is
+`runs-on: [self-hosted, windows, interactive]` rather than deleting rows, and
+the rows themselves are gated on `FLUX_INTEGRATION=1` so they never run by
+accident in the ordinary test job.
+
+**WS-58 — six of its twelve rows have nothing to test yet.** Place, min-size
+window, hung window, monitor move, layout round-trip and layout with a gone
+window all exercise `placement.rs` and `layouts.rs`, which are Horizon 2. The
+harness already carries the flags they need (`--min-size`, `--hang-after`,
+`--at`), so those rows are a test to write and not a harness to build.
+
+**SI-94 — the elevated case cannot be produced by the harness.** `restricted`
+comes from `OpenProcess` being refused, and an unelevated harness cannot be
+refused by itself, so `--elevated-fake` says so on stdout rather than
+pretending. The integration row asserts SI-34's invariant over whatever
+elevated windows the machine happens to have and reports a skip with that
+reason when there are none; the deliberate case is row 1 of WS-60's manual
+matrix.
+
 **Elevated windows cannot be switched to.** They are enumerated, ranked and
 badged `Elevated`, and the switch attempts the first four steps of the chain
 and then returns `Refused { Elevated }` with a named message. UIPI is the

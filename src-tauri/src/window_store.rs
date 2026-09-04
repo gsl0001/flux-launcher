@@ -851,7 +851,7 @@ fn spawn_hook_thread() {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::windows_list::Row;
 
@@ -1131,17 +1131,248 @@ mod tests {
         );
     }
 
-    /// WS-23's acceptance needs the hooks removed at runtime against a real
-    /// desktop, which needs the `flux-testwin.exe` harness WS-57 specifies and
-    /// this branch does not build. Recorded as a named gap rather than left
-    /// unrepresented, so the harness task has somewhere to land.
-    #[test]
-    #[ignore]
-    fn hook_loss_is_recovered_by_the_sweep_within_six_seconds() {
-        unimplemented!(
-            "WS-23 acceptance: needs the WS-57 synthetic-window harness to unhook \
-             at runtime, open a window and assert it appears within 6 s"
+    /// WS-58 and WS-23's desktop-facing rows, gated on `FLUX_INTEGRATION=1`.
+    ///
+    /// A module of their own so one CI job can select every row in the crate
+    /// with `cargo test integration::` and an ordinary `cargo test` selects
+    /// none of them by accident.
+    pub(crate) mod integration {
+        use super::*;
+
+        /// WS-23's acceptance, verbatim: the hooks are removed at runtime, a window
+        /// is opened, and it appears within 6 s because the sweep is the
+        /// correctness backstop rather than an optimisation.
+        ///
+        /// In this file rather than in `tests/windows_integration.rs` because
+        /// unhooking at runtime is something only the module that installed the
+        /// hooks can do: `shutdown` posts `WM_QUIT` to a thread id no other crate
+        /// can see, and `EVENT_TX` is what makes "the hooks are really gone"
+        /// observable rather than assumed.
+        ///
+        /// Gated on `FLUX_INTEGRATION=1` like the rest of WS-58: it needs an
+        /// interactive desktop and it takes over two process-wide `OnceLock`s, so
+        /// it runs in its own CI job and never in an ordinary `cargo test`.
+        #[test]
+        fn hook_loss_is_recovered_by_the_sweep_within_six_seconds() {
+            if !integration_gate() {
+                return;
+            }
+            let (tx, rx) = std::sync::mpsc::sync_channel(EVENT_QUEUE);
+            EVENT_TX
+                .set(tx)
+                .expect("nothing else in this process has started the store");
+            spawn_hook_thread();
+            let installed = Instant::now();
+            while HOOK_THREAD.get().is_none() {
+                assert!(
+                    installed.elapsed() < Duration::from_secs(5),
+                    "the hook thread never installed its hooks"
+                );
+                std::thread::sleep(Duration::from_millis(20));
+            }
+
+            let mut harness = Harness::start();
+            let hooked = harness.spawn(&unique("hookloss-before"), "");
+            assert!(
+                saw(&rx, hooked, Duration::from_secs(5)),
+                "with the hooks installed, a new window is announced by an event"
+            );
+
+            // The loss. `shutdown` ends the hook thread's pump, and the `HookSet`
+            // guard on its stack is what removes the hooks on the way out.
+            shutdown();
+            std::thread::sleep(Duration::from_millis(500));
+            while rx.try_recv().is_ok() {}
+
+            let opened = Instant::now();
+            // `spawn` rather than `create`: waiting for the window to be listed is
+            // the very thing the sweep below has to do, and doing it here first
+            // would make the assertion true before it was tested.
+            let lost = harness.spawn(&unique("hookloss-after"), "");
+            assert!(
+                !saw(&rx, lost, Duration::from_millis(750)),
+                "the hooks are gone; nothing may still be arriving through them"
+            );
+
+            // The backstop. A `Store` filled from a full `EnumWindows` pass on the
+            // overlay-visible cadence is exactly what the pump does once
+            // `sweep_due` says so, minus the icons and the emission.
+            let mut held = Store::new();
+            let mut last_sweep = 0u64;
+            let mut recovered = false;
+            while opened.elapsed() < Duration::from_secs(6) {
+                let now = opened.elapsed().as_millis() as u64;
+                if sweep_due(last_sweep, now, true) || last_sweep == 0 {
+                    last_sweep = now.max(1);
+                    if let Ok(windows) = crate::windows_list::active_windows() {
+                        held.replace_all(windows);
+                    }
+                    if held.contains(lost) {
+                        recovered = true;
+                        break;
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            assert!(
+                recovered,
+                "WS-23: the sweep recovers a window the hooks missed within 6 s \
+                 (took {:?})",
+                opened.elapsed()
+            );
+        }
+
+        /// Whether any event naming `hwnd` reaches the pump's queue inside
+        /// `budget`. Returns as soon as one does, and otherwise waits the budget
+        /// out — which is what makes the negative assertion above mean something.
+        fn saw(rx: &Receiver<EventPair>, hwnd: isize, budget: Duration) -> bool {
+            let deadline = Instant::now() + budget;
+            while Instant::now() < deadline {
+                if let Ok((_, seen)) = rx.recv_timeout(Duration::from_millis(50)) {
+                    if seen == hwnd {
+                        return true;
+                    }
+                }
+            }
+            false
+        }
+    }
+
+    /// WS-58's gate. Shared with the rows in `windows_list` and
+    /// `window_focus`, so there is one spelling of "this needs a desktop".
+    pub(crate) fn integration_gate() -> bool {
+        if std::env::var("FLUX_INTEGRATION").as_deref() == Ok("1") {
+            return true;
+        }
+        println!(
+            "skipped: WS-23's acceptance needs an interactive desktop; set FLUX_INTEGRATION=1"
         );
+        false
+    }
+
+    /// How long a harness window is given to reach `active_windows`. Generous
+    /// against a loaded CI runner and still far under a test timeout.
+    pub(crate) const APPEAR_MS: u64 = 5_000;
+
+    /// The one waiting shape the integration rows use: try, sleep, try again,
+    /// up to a deadline. Written once so no row invents its own timing.
+    pub(crate) fn poll<T>(budget_ms: u64, mut attempt: impl FnMut() -> Option<T>) -> Option<T> {
+        let deadline = Instant::now() + Duration::from_millis(budget_ms);
+        loop {
+            if let Some(found) = attempt() {
+                return Some(found);
+            }
+            if Instant::now() >= deadline {
+                return None;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    /// A title nothing else on the runner's desktop can be holding.
+    pub(crate) fn unique(what: &str) -> String {
+        format!("flux-{what}-{}", std::process::id())
+    }
+
+    /// One reading of the real desktop.
+    pub(crate) fn listed() -> Vec<WindowInfo> {
+        crate::windows_list::active_windows().expect("the desktop enumerates")
+    }
+
+    pub(crate) fn find(hwnd: isize) -> Option<WindowInfo> {
+        listed().into_iter().find(|w| w.hwnd == hwnd)
+    }
+
+    /// The WS-57 harness, and the whole of the protocol its header documents.
+    ///
+    /// `CARGO_BIN_EXE_*` is only defined for tests under `tests/`, and the
+    /// integration rows are in-module because the modules they exercise are not
+    /// `pub` on the library. So the binary is found beside the test binary
+    /// itself — `target/<profile>/deps/` is where a unit-test executable lives,
+    /// and its parent is where `cargo build --bin flux-testwin` puts it.
+    pub(crate) struct Harness {
+        child: std::process::Child,
+        stdin: std::process::ChildStdin,
+        stdout: std::io::BufReader<std::process::ChildStdout>,
+    }
+
+    impl Harness {
+        pub(crate) fn start() -> Self {
+            let exe = std::env::current_exe()
+                .ok()
+                .and_then(|p| Some(p.parent()?.parent()?.join("flux-testwin.exe")))
+                .expect("a test binary has a path");
+            assert!(
+                exe.exists(),
+                "WS-57's harness is not built: run `cargo build --bin flux-testwin` first \
+                 (looked in {})",
+                exe.display()
+            );
+            let mut child = std::process::Command::new(exe)
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .spawn()
+                .expect("the harness starts");
+            let stdin = child.stdin.take().expect("a piped stdin");
+            let stdout = std::io::BufReader::new(child.stdout.take().expect("a piped stdout"));
+            Self {
+                child,
+                stdin,
+                stdout,
+            }
+        }
+
+        /// Sends one command and returns the line it answers with. A `note` is
+        /// the harness talking about itself and is not an answer.
+        pub(crate) fn command(&mut self, line: &str) -> String {
+            use std::io::{BufRead, Write};
+            writeln!(self.stdin, "{line}").expect("the harness is listening");
+            self.stdin.flush().expect("the harness is listening");
+            loop {
+                let mut answer = String::new();
+                let read = self.stdout.read_line(&mut answer).expect("an answer");
+                assert!(read > 0, "the harness died answering `{line}`");
+                let answer = answer.trim().to_string();
+                if !answer.starts_with("note ") {
+                    assert!(!answer.starts_with("error "), "`{line}` -> {answer}");
+                    return answer;
+                }
+            }
+        }
+
+        /// Creates a window and returns its hwnd, once it is one
+        /// `active_windows` can see. Both halves matter: a handle that never
+        /// reaches the list is a harness fault, not a store fault, and every
+        /// row would otherwise misreport it as one.
+        pub(crate) fn create(&mut self, title: &str, flags: &str) -> isize {
+            let hwnd = self.spawn(title, flags);
+            poll(APPEAR_MS, || find(hwnd)).unwrap_or_else(|| {
+                panic!("the harness window `{title}` never reached active_windows")
+            });
+            hwnd
+        }
+
+        /// `create` without the wait, for a window the filter is expected to
+        /// drop — a tool window never arrives, and waiting for it is waiting
+        /// out the whole budget to learn what the assertion already says.
+        pub(crate) fn spawn(&mut self, title: &str, flags: &str) -> isize {
+            let answer = self.command(&format!("create {title} {flags}"));
+            answer
+                .strip_prefix("hwnd ")
+                .and_then(|n| n.parse().ok())
+                .unwrap_or_else(|| panic!("create {title} answered `{answer}`"))
+        }
+    }
+
+    impl Drop for Harness {
+        fn drop(&mut self) {
+            use std::io::Write;
+            let _ = writeln!(self.stdin, "exit");
+            let _ = self.stdin.flush();
+            std::thread::sleep(Duration::from_millis(200));
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
     }
 
     /// WS-23: 5 s while anything is watching, 60 s while nothing is.

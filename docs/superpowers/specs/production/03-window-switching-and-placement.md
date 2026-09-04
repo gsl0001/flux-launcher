@@ -1076,6 +1076,28 @@ CI job on a Windows runner with an interactive session:
 | layout with a gone window | Skipped and reported; the rest restored |
 | hook loss | Hooks removed at runtime; the reconciliation sweep recovers within 6 s |
 
+*Implementation note (2026-09-04).* The rows are **not** `#[ignore]`d. They
+are gated on `FLUX_INTEGRATION=1` instead, because CI has to run exactly
+this set as a job of its own and `--ignored` also selects the
+benchmark-shaped tests that print machine numbers. They live in-module
+(`window_store`, `window_focus`, `windows_list`, each under `mod
+integration`) rather than in `tests/`, because those modules are private on
+the library and the hook-loss row needs internals no other crate can see —
+`shutdown` posts `WM_QUIT` to a thread id, and `EVENT_TX` is what makes
+"the hooks are really gone" observable rather than assumed. One CI job,
+`integration`, runs `cargo test integration:: -- --test-threads=1` on a
+GitHub-hosted `windows-latest` runner, which provides the interactive
+desktop these need; the fallback if that proves flaky is a self-hosted
+label, recorded in `docs/KNOWN-ISSUES.md` rather than left to be
+rediscovered.
+
+Six rows have nothing to test in 0.2: place, min-size window, hung window,
+monitor move, layout round-trip and layout with a gone window are
+`placement.rs` and `layouts.rs`, which are Horizon 2. The harness already
+carries the flags they need. The other six run, and SI-94's
+two-windows-one-process case runs beside them.
+
+
 **WS-59.** A **performance gate** in the same job: enumeration p99 < 25 ms on a
 400-window synthetic desktop; switch p99 < 450 ms; a 20-window layout restore
 < 2 s; idle CPU with hooks installed and the overlay hidden < 0.5 % of one core
@@ -1103,6 +1125,14 @@ harness cannot produce:
 | Multi-DPI drag | A window placed on a 150 % monitor is correct after being dragged there from 100 % |
 | Intel driver conflict | `Ctrl+Alt+Arrow` unavailable → Settings shows it as held; other chords work |
 | Screen readers | NVDA and Narrator read all five WS-50 announcements |
+
+*Implementation note (2026-09-04).* The table above ships as
+`docs/release/manual-matrix.md`, and `scripts/verify-release.ps1` prints it
+as a numbered checklist at the end of its run, so the person doing the
+release has it in front of them. That file also records which rows are N/A
+in 0.2 — every placement and layout row, and the `uiAccess` row, which needs
+a signed binary in a trusted location.
+
 
 ---
 

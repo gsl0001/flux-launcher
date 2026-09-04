@@ -263,6 +263,91 @@ jobs:
           done
           exit $fail
 
+      # WS-49. Flux ships no focus-stealing defence, and the mechanism it
+      # deliberately does not touch is a *system-wide user setting*: writing it
+      # would outlive Flux's process and be invisible in Flux's UI. The
+      # requirement's own acceptance is this grep, so this is the grep.
+      #
+      # The specs are excluded because that is where the reasoning is written
+      # down; the point is that no code path reaches the API.
+      - name: No focus-stealing defence (WS-49)
+        shell: bash
+        run: |
+          hits=$(grep -rn "SPI_SETFOREGROUNDLOCKTIMEOUT" src src-tauri/src scripts \
+                   2>/dev/null || true)
+          if [ -n "$hits" ]; then
+            echo "::error::WS-49: Flux never sets SPI_SETFOREGROUNDLOCKTIMEOUT."
+            echo "$hits"
+            exit 1
+          fi
+          echo "WS-49: no source file names SPI_SETFOREGROUNDLOCKTIMEOUT."
+
+      # PA-54. The capability files are the whole of what the webview is allowed
+      # to ask the backend for, and a permission added in passing is the kind of
+      # change that reviews well and reads badly a year later. So they are
+      # hashed into `src-tauri/capabilities.snapshot.json` and any difference
+      # fails — unless the pull request carries the `capabilities-reviewed`
+      # label, which is the explicit approval the requirement asks for.
+      #
+      # The snapshot lives beside the directory rather than inside it:
+      # `tauri-build` parses every `.json` under `capabilities/` as a capability
+      # and would reject a file of hashes.
+      - name: Capability drift (PA-54)
+        shell: bash
+        env:
+          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: |
+          # Node rather than `sha256sum`, for one reason: git checks these files
+          # out with CRLF on Windows and LF elsewhere, so a hash of the raw bytes
+          # would change with the checkout and fail for a reason that has
+          # nothing to do with permissions. The snapshot records the hash of the
+          # content with carriage returns removed.
+          node -e '
+            const crypto = require("crypto");
+            const fs = require("fs");
+            const path = "src-tauri/capabilities.snapshot.json";
+            const snapshot = JSON.parse(fs.readFileSync(path, "utf8")).files;
+            const dir = "src-tauri/capabilities";
+            const live = fs.readdirSync(dir).filter((f) => f.endsWith(".json"));
+            const hash = (f) =>
+              crypto
+                .createHash("sha256")
+                .update(fs.readFileSync(`${dir}/${f}`, "utf8").split("\r").join(""))
+                .digest("hex");
+            let drifted = false;
+            for (const file of live) {
+              const want = snapshot[file];
+              const got = hash(file);
+              if (!want) {
+                console.log(`::error file=${dir}/${file}::PA-54: ${file} has no row in ${path}.`);
+                drifted = true;
+              } else if (want !== got) {
+                console.log(`::error file=${dir}/${file}::PA-54: ${file} changed (${want} -> ${got}).`);
+                drifted = true;
+              }
+            }
+            for (const file of Object.keys(snapshot)) {
+              if (!live.includes(file)) {
+                console.log(`::error file=${path}::PA-54: ${file} is in the snapshot and not on disk.`);
+                drifted = true;
+              }
+            }
+            if (!drifted) {
+              console.log("PA-54: the capability files match the reviewed snapshot.");
+            }
+            process.exit(drifted ? 1 : 0);
+          ' && exit 0 || true
+
+          if echo "$LABELS" | grep -q '"capabilities-reviewed"'; then
+            echo "::warning::PA-54: capabilities changed, and this pull request"\
+          " carries the capabilities-reviewed label. Update the snapshot in it."
+            exit 0
+          fi
+          echo "::error::PA-54: a capability change needs the"\
+          " \`capabilities-reviewed\` label and an updated snapshot. Say in the PR"\
+          " what permission was added and why the window needs it."
+          exit 1
+
   # PA-61's supply-chain gates, in their own job so a slow advisory fetch does
   # not sit in front of the tests.
   supply-chain:
@@ -432,3 +517,131 @@ jobs:
             echo ""
             echo "No gate. Compare against the base branch's run to see the delta."
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # WS-58's integration rows, in a job of their own because they need a real
+  # interactive desktop: a window station with a visible desktop, a foreground
+  # queue and a compositor. A GitHub-hosted `windows-latest` runner does give
+  # one — the agent runs as a service but in an interactive session, which is
+  # why the existing `#[ignore]`d `lists_the_real_desktop` and
+  # `switches_to_a_real_notepad_window` work there — so the job is *not* gated
+  # on a self-hosted label. If it turns out to be flaky on hosted runners, the
+  # fallback is `runs-on: [self-hosted, windows, interactive]` and a line in
+  # `docs/KNOWN-ISSUES.md`; that is recorded there already so the decision does
+  # not have to be rediscovered.
+  #
+  # Single-threaded, deliberately: every row either takes the foreground or
+  # counts what is on the desktop, and two of those at once is one test
+  # measuring the other's windows.
+  integration:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@d1031067263f94b142dd6c0ce24c5eb9d02d52a0
+        with:
+          toolchain: "1.98.0"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # `tauri-build`'s codegen reads `frontendDist` (`../dist`), so the bundle
+      # has to exist before the crate compiles. `beforeBuildCommand` only runs
+      # under `cargo tauri build`, not under a plain `cargo build`.
+      - name: Build the frontend
+        run: npm run build
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      # WS-57's harness. The integration rows find it beside their own test
+      # binary, so it has to exist before they run.
+      - name: Build the window harness (WS-57)
+        run: cargo build --bin flux-testwin --locked
+        working-directory: src-tauri
+
+      - name: WS-58 integration rows
+        env:
+          FLUX_INTEGRATION: "1"
+        run: 'cargo test --locked integration:: -- --test-threads=1 --nocapture'
+        working-directory: src-tauri
+
+  # PA-62. Two clean builds of the same commit, same pinned toolchain,
+  # `SOURCE_DATE_EPOCH` set, and the unsigned binaries compared by SHA-256.
+  #
+  # Two flags are load-bearing and were found by measuring rather than by
+  # reading: `/Brepro` (the MSVC linker writes a wall-clock timestamp into the
+  # PE header otherwise) and `-Cdebuginfo=0` (the PDB signature is a fresh GUID
+  # per link, and the debug directory in the image points at it). The release
+  # profile carries no debug info anyway; the flag is passed so this job means
+  # the same thing if that ever changes.
+  #
+  # Scope, stated rather than implied: this gates `flux.exe` and
+  # `flux-testwin.exe`. `flux-indexer.exe` does not exist in 0.2 — the helper is
+  # Horizon 2 — and the MSI is not built here for the same reason, so PA-62's
+  # third artefact and its packaging are residuals recorded in
+  # `docs/KNOWN-ISSUES.md`. The frontend bundle is covered by the `build` job
+  # producing it from content-hashed assets; a second `npm run build` here would
+  # compare Vite against itself on the same machine, which proves nothing about
+  # a fresh container.
+  reproducible:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@d1031067263f94b142dd6c0ce24c5eb9d02d52a0
+        with:
+          toolchain: "1.98.0"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # `tauri-build`'s codegen reads `frontendDist` (`../dist`), so the bundle
+      # has to exist before the crate compiles. `beforeBuildCommand` only runs
+      # under `cargo tauri build`, not under a plain `cargo build`.
+      - name: Build the frontend
+        run: npm run build
+
+      - name: Build twice and compare (PA-62)
+        shell: bash
+        working-directory: src-tauri
+        run: |
+          export SOURCE_DATE_EPOCH=$(git log -1 --pretty=%ct)
+          export RUSTFLAGS="--remap-path-prefix=$PWD=/flux -Cdebuginfo=0 -Clink-arg=/Brepro"
+          echo "SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH"
+
+          cargo build --release --locked --bin flux --bin flux-testwin
+          mkdir -p ../first
+          cp target/release/flux.exe target/release/flux-testwin.exe ../first/
+
+          # A clean rebuild of Flux's own crate. The dependency artefacts are
+          # bit-identical inputs either way, and rebuilding the whole graph
+          # twice buys nothing but twenty minutes of runner time.
+          cargo clean --release -p flux
+          cargo build --release --locked --bin flux --bin flux-testwin
+
+          status=0
+          for exe in flux.exe flux-testwin.exe; do
+            a=$(sha256sum "../first/$exe" | cut -d' ' -f1)
+            b=$(sha256sum "target/release/$exe" | cut -d' ' -f1)
+            echo "$exe: $a / $b"
+            if [ "$a" != "$b" ]; then
+              echo "::error::PA-62: $exe is not reproducible. An embedded"\
+          " absolute path or build timestamp is a bug to fix, not a reason to"\
+          " relax the rule."
+              status=1
+            fi
+          done
+          exit $status

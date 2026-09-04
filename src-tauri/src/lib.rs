@@ -1106,6 +1106,10 @@ pub fn run() {
             inject::clear_prior_window,
             #[cfg(debug_assertions)]
             inject::debug_prior_window,
+            // PA-48's acceptance, and unreachable in a shipping build for the
+            // same reason as the line above it.
+            #[cfg(debug_assertions)]
+            diag::debug_panic_worker,
             settings_index::get_settings_index,
             settings_index::open_setting,
             perf::perf_epoch,

@@ -603,6 +603,13 @@ mod tests {
 
         let mut offences = Vec::new();
         for file in files {
+            // `src/bin/` is not shipping Rust: WS-57's `flux-testwin` is a test
+            // harness whose stdout *is* its protocol, and a `tracing` line there
+            // would go to a subscriber it never installs while the integration
+            // tests read nothing.
+            if file.components().any(|c| c.as_os_str() == "bin") {
+                continue;
+            }
             let Ok(text) = std::fs::read_to_string(&file) else {
                 continue;
             };
@@ -634,6 +641,47 @@ mod tests {
             offences.is_empty(),
             "PA-46: `eprintln!`/`println!` goes nowhere in a release build; use `tracing`:\n{}",
             offences.join("\n")
+        );
+    }
+
+    /// PR-4: "the published page and this table are generated from one source."
+    ///
+    /// One source, enforced rather than promised. `docs/threat-model.md` is the
+    /// published page and §7.3 of the specification is the source; this fails
+    /// the build if a row is added, reworded, or — the case PR-4 is actually
+    /// about — has its "residual risk" column softened on one side only.
+    #[test]
+    fn no_threat_row_is_lost_on_the_way_to_the_docs() {
+        fn table(text: &str) -> Vec<String> {
+            let start = text
+                .lines()
+                .position(|l| l.starts_with("| Threat | What Flux does | Residual risk |"))
+                .expect("the threat-model table starts with its header row");
+            text.lines()
+                .skip(start)
+                .take_while(|l| l.starts_with('|'))
+                .map(|l| l.trim().to_string())
+                .collect()
+        }
+
+        let root = repo_root();
+        let spec = std::fs::read_to_string(
+            root.join("docs/superpowers/specs/production/05-product-surface-quality-release.md"),
+        )
+        .expect("section 05 exists");
+        let page = std::fs::read_to_string(root.join("docs/threat-model.md"))
+            .expect("PR-4's published page exists");
+
+        let from_spec = table(&spec);
+        let published = table(&page);
+        assert!(
+            from_spec.len() > 2,
+            "the specification's table has rows to publish"
+        );
+        assert_eq!(
+            published, from_spec,
+            "PR-4: docs/threat-model.md and §7.3 are one table. Copy the rows across \
+             rather than editing one side."
         );
     }
 }
