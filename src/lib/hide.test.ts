@@ -20,16 +20,16 @@ afterEach(() => {
 });
 
 describe("dismissing the overlay", () => {
-  it("revokes the preview grants (PA-55)", async () => {
+  it("clears the preview grant ledger (PA-55)", async () => {
     const { hide, VISIBILITY_EVENT } = await import("./hide");
     const seen: boolean[] = [];
     const listener = (e: Event) => seen.push((e as CustomEvent<boolean>).detail);
     window.addEventListener(VISIBILITY_EVENT, listener);
     try {
       hide();
-      // Announced hidden, and the grants dropped in the same breath.
+      // Announced hidden, and the grant ledger cleared in the same breath.
       expect(seen).toEqual([false]);
-      expect(invoke).toHaveBeenCalledWith("revoke_previews");
+      expect(invoke).toHaveBeenCalledWith("clear_preview_grants");
       await Promise.resolve();
       expect(hideWindow).toHaveBeenCalled();
     } finally {

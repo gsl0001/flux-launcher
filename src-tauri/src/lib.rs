@@ -706,7 +706,7 @@ pub fn run() {
             clipboard::clipboard_set_retention,
             clipboard::clipboard_status,
             preview::preview_file,
-            preview::revoke_previews,
+            preview::clear_preview_grants,
             snippets::snippets_list,
             snippets::snippets_get,
             snippets::snippets_upsert,
