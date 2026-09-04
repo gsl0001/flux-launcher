@@ -1087,6 +1087,42 @@ reach; the lines they match are written by the same path the command reports
 from. The Rust half of that acceptance is an `#[ignore]` test in `hotkeys.rs`
 that pins the budget the live run is graded against.
 
+*Owner rulings (2026-09-04, T14 review).* Three of the implementation's
+departures from the text above are accepted, and one is not.
+
+**`Unbound` is accepted as a fourth state, and PA-35 keeps its three.** PA-35
+classifies *failures*, and a field the user cleared is not one. Reporting a
+cleared row as `Taken` would accuse another app of holding a combination
+nobody asked for. So `Registration` carries five variants, PA-35's three
+failure classifications are unchanged and keep their wording verbatim, and
+`Unbound` is a fifth state that PA-35 never has to name. The launcher having
+no `Unbound` — an empty launcher chord is refused as `Invalid` — is right for
+the reason PA-39 exists: a launcher the user can clear leaves the tray as the
+only way in, and that is a state the product should not offer.
+
+**PA-35's acceptance reads as three classifications, not three `set_hotkey`
+calls.** The acceptance asks for "three tests [that] drive `set_hotkey`", and
+`set_hotkey` cannot be driven from `cargo test`: `RegisterHotKey` binds to the
+calling thread's message queue and a test thread pumps none. The requirement
+is satisfied where the classification is decided — `classify` and `refusal` in
+`hotkeys.rs`, the serde union that carries the three states across the bridge,
+and the Settings snapshots that render their three sentences — with the
+harness-held `Taken` case run live by `scripts/verify-tray.ps1 -HoldHotkey`.
+
+**PA-37's "before Save is pressed" reads as "before the capture commits".**
+There is no Save button on a hotkey row: `HotkeyCapture` commits the chord it
+captures. The warning therefore has to land in `apply`, before any command is
+sent, which is where the `guard` prop puts it — and PA-37's "leaves the
+previous working hotkey in force" is met by sending nothing at all rather than
+by a restore path. Rust refuses the same chord for a frontend that drifts.
+
+**PA-39's acceptance is not met and stands.** It asks that the run "must still
+open the overlay from the tray menu"; `-HoldHotkey` asserts only that the menu
+*offers* Open and Settings and then dismisses it with Escape. An item that
+exists is not an item that works, and the state PA-39 forbids — running and
+unreachable — is exactly the one a dead Open item would produce. The script
+has to click Open and assert the overlay came up before it releases the chord.
+
 ---
 
 ## 6. Configuration & data

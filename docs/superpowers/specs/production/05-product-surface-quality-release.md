@@ -886,6 +886,18 @@ another process holds it, or unbound because registration failed — and the
 unbound states name the fallback (KB-3).
 *Acceptance:* three-state snapshot test.
 
+*Owner ruling (2026-09-04, T14 review).* Four states, not three. ST-3's three
+are the states a *registration* can be in, and they missed the row the user
+switched off: KB-1 ships the OCR shortcut unbound, and a cleared field
+reported as "unbound because another process holds it" accuses an app that
+took nothing. So a row shows **bound** (silent), **switched off** (the user
+cleared it, no fallback offered because there is nothing to repair), or
+**not registered** carrying PA-35's reason for which of its three failures it
+was — which is where ST-3's two unbound-by-failure states live, both offering
+the KB-1 fallback. The snapshot test covers all of them plus the not-yet-known
+state PA-32's index wait creates. The launcher row has no switched-off state
+(01, PA-39).
+
 ### 4.2 Search
 
 | Control | Type | Default | Notes |
