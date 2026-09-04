@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-05T02:00:00Z · branch: feat/production-h1 · last commit: 487b4df_
+_Updated: 2026-09-05T02:00:00Z · branch: feat/production-h1 · last commit: b709881_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -54,15 +54,19 @@ toggle `show_over_fullscreen`, weather hint at the setting; 1020 vitest / 548
 cargo) → SPEC-COMPLIANT; quality review → 11 items (Important: recovery notice
 claims a tooltip with no tray yet → tray stuck on "starting"; weather geocoded
 per keystroke vs the disclosure); fixes MERGED (487b4df via 115aa75; 1068
-vitest / 561 cargo); re-review running (ae1f5e2).
+vitest / 561 cargo) → APPROVED; two non-blocking minors (weather write lost on
+unmount, owner guard across the tray write) → fixer a6f37bc.
 T16 quality fixes MERGED (9a1bf2f, nine commits: shellverbs.rs with
 current_dir / ShellExecuteEx openas / SHOpenFolderAndSelectItems, focus
 visibility, widget timers + coalesced nudges, anchored CSS block parser,
 chord-does-something test, a11y docs generator + CI check; 1063 vitest / 555
-cargo); re-review running (ab59186). Residual: the two transcript docs are
-still written by SearchBar.transcript.test.tsx (needs a render).
+cargo); re-review → 3 Important regressions (StrictMode-dead nudges, flaky
+chord oracle, portal-blind sweep) + transcripts must move → fixer a9f8566.
 T15 spec review → rulings dd5c4c2 (SI-84 budgets STAND; root cause: toResult on
-every corpus item; 10 items incl. gate fails open); fixer a930157 running.
+every corpus item; 10 items incl. gate fails open); fixes MERGED (b709881:
+`fields()` accessor, score-before-materialise, incremental narrowing, gate fails
+closed, PERF_FIELDS card; SI-85 total 45.4→3.03 ms p99, all SI-84 budgets met;
+1071 vitest / 65 bench / 562 cargo); re-check running (a602714).
 T16 spec review → 4 code items + 8 amendments (A–H) MERGED (ebad40e via
 c5925df + 07a8ff0) → SPEC-COMPLIANT; quality review → 12 items (Critical:
 `openTerminalAt` builds a cmd line so a folder named `x&calc` runs calc;
@@ -74,7 +78,9 @@ WS-58) → fixes MERGED (nine items; reproducible flux.exe verified by identical
 hashes, /Brepro in .cargo/config.toml + release debug=0; 1022 vitest / 549
 cargo); PR-4/PR-9 notes applied to 05 → SPEC-COMPLIANT (residual: not
 path-independent until trim-paths stabilises; no golden hash across machines);
-quality review running (a9da538).
+quality review → 15 items (Important: half-failed icon migration permanent;
+wedged harness hangs CI; PA-54 gate misses toml/json5/subdirs; About sentence
+hardcodes 0.2) → fixer a73c1b6.
 T14: DONE — spec-compliant and quality APPROVED (f47ffb2 + c03ae3a: a named
 slot on the launcher's chord reports Taken, not bound).
 NOTE: `Onboarding.steps.test.tsx` "asks with two buttons and pre-selects
