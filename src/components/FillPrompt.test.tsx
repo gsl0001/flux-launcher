@@ -146,3 +146,44 @@ describe("the prompt drives the fill loop (SN-9)", () => {
     expect(seen).toEqual([{}]);
   });
 });
+
+describe("every question is answered exactly once", () => {
+  it("resolves an outstanding question with null when the overlay unmounts", async () => {
+    const { result, unmount } = renderHook(() => useFillPrompt());
+
+    let answer: string | null | undefined;
+    await act(async () => {
+      void result.current.promptFill("name", snippet).then((v) => {
+        answer = v;
+      });
+    });
+    expect(result.current.pending?.name).toBe("name");
+
+    // The overlay goes away with the question still on screen. Without the
+    // cleanup, `runWithFills` would `await` this promise forever, behind a
+    // field that is no longer anywhere the user can reach.
+    unmount();
+    await act(async () => {});
+    expect(answer).toBeNull();
+  });
+
+  it("cancels the first question when a second supersedes it", async () => {
+    const { result } = renderHook(() => useFillPrompt());
+
+    const answers: Array<string | null> = [];
+    await act(async () => {
+      void result.current.promptFill("name", snippet).then((v) => answers.push(v));
+    });
+    await act(async () => {
+      void result.current.promptFill("city", snippet).then((v) => answers.push(v));
+    });
+
+    // The abandoned question resolved with null; only the newest is on screen.
+    expect(answers).toEqual([null]);
+    expect(result.current.pending?.name).toBe("city");
+
+    await act(async () => result.current.submit("London"));
+    expect(answers).toEqual([null, "London"]);
+    expect(result.current.pending).toBeNull();
+  });
+});

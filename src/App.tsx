@@ -23,6 +23,7 @@ import Settings from "./views/Settings";
 import hide from "./lib/hide";
 import {
   resolveViewRequest,
+  stageIsConsumed,
   stageSnippet,
   useOpenView,
   type FluxBranch,
@@ -312,15 +313,16 @@ function App() {
   const pendingView = useRef<FluxView>("overlay");
 
   useOpenView((requested, stage) => {
-    // SN-10 step 2. Written before the action is resolved, because every branch
-    // below either shows the overlay or leaves one up, and both consume it; a
-    // stage that outlives its showing is taken by the next one instead.
-    if (stage?.snippet) stageSnippet(stage.snippet);
     // `isShowing()` rather than the `visible` state: a request can arrive in the
     // gap between a dismissal and the re-render that reports it, and acting on a
     // render-old answer would hide a window already on its way down, eating the
     // keypress. The decision itself is `resolveViewRequest`, which is tested.
     const action = resolveViewRequest(requested, branchRef.current, isShowing());
+    // SN-10 step 2, and only for an action that actually leads to a showing.
+    // `hide` and `ignore` consume nothing, so a stage written on one of those
+    // would wait in the module cell and surface at the next unrelated
+    // Ctrl+Space as a question nobody just asked.
+    if (stage?.snippet && stageIsConsumed(action)) stageSnippet(stage.snippet);
     switch (action.kind) {
       case "pending":
         // Only stored when there is a showing coming to consume it. Writing it

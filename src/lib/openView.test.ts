@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   parseViewRequest,
   resolveViewRequest,
+  stageIsConsumed,
   stageSnippet,
   takeStagedSnippet,
   VIEWS,
@@ -48,6 +49,33 @@ describe("the staged snippet", () => {
   it("is empty when nothing staged one", () => {
     stageSnippet(null);
     expect(takeStagedSnippet()).toBeNull();
+  });
+
+  it("is discarded when the request it arrived on shows nothing", () => {
+    stageSnippet(null);
+
+    // The two requests that put nothing in front of the user.
+    const hide = resolveViewRequest("overlay", "overlay", true);
+    const ignore = resolveViewRequest("overlay", "onboarding", false);
+    expect(hide.kind).toBe("hide");
+    expect(ignore.kind).toBe("ignore");
+
+    for (const action of [hide, ignore]) {
+      expect(stageIsConsumed(action)).toBe(false);
+      if (stageIsConsumed(action)) stageSnippet("sn-1");
+    }
+    // Nothing was staged, so the next unrelated showing opens on the launcher
+    // rather than on a fill prompt for a snippet nobody just asked about.
+    expect(takeStagedSnippet()).toBeNull();
+  });
+
+  it("is kept for the requests that do lead to a showing", () => {
+    const pending = resolveViewRequest("overlay", "loading", false);
+    const switched = resolveViewRequest("settings", "overlay", true);
+    expect(pending.kind).toBe("pending");
+    expect(switched.kind).toBe("switch");
+    expect(stageIsConsumed(pending)).toBe(true);
+    expect(stageIsConsumed(switched)).toBe(true);
   });
 });
 

@@ -302,9 +302,40 @@ pub fn plan(trigger_units: usize, text: &str, cursor_back: usize) -> Vec<Ev> {
     out
 }
 
-/// The same plan, cut into the ≤ 20-event calls SN-10 asks for.
+/// A `KEYEVENTF_UNICODE` event carrying the **first** half of a surrogate pair.
+///
+/// `0xD800..0xDC00` is the high half; the low half that completes it is
+/// `0xDC00..0xE000` and is never the thing that must not end a batch.
+fn is_high_surrogate(ev: Ev) -> bool {
+    matches!(ev, Ev::Unit(u) if (0xD800..0xDC00).contains(&u))
+}
+
+/// The same plan, cut into the ≤ 20-event calls SN-10 asks for, and **never**
+/// cut between the two halves of a surrogate pair.
+///
+/// An astral character — an emoji, a musical symbol, most of CJK Extension B —
+/// is one character sent as two `KEYEVENTF_UNICODE` events, and the receiving
+/// application only recombines them if they arrive together. Split across two
+/// `SendInput` calls, another process's input can land in the gap, and what the
+/// user gets is two replacement glyphs where their snippet said `𝄞`. The fix
+/// costs one event: a batch that would have ended on a high surrogate ends one
+/// short, and the pair leads the next call instead.
 pub fn batches(plan: &[Ev]) -> Vec<&[Ev]> {
-    plan.chunks(MAX_BATCH).collect()
+    let mut out = Vec::new();
+    let mut rest = plan;
+    while !rest.is_empty() {
+        let mut take = MAX_BATCH.min(rest.len());
+        // Only when there is a next batch for the pair to move into: a high
+        // surrogate at the very end of the plan is a lone half already, and
+        // holding it back would send nothing at all.
+        if take < rest.len() && is_high_surrogate(rest[take - 1]) {
+            take = take.saturating_sub(1).max(1);
+        }
+        let (batch, next) = rest.split_at(take);
+        out.push(batch);
+        rest = next;
+    }
+    out
 }
 
 /// The plan for the paste path: erase the trigger, then let `Ctrl+V` do the
@@ -368,6 +399,7 @@ mod win {
     use super::*;
     use std::ffi::c_void;
     use std::sync::mpsc;
+    use std::sync::OnceLock;
     use std::time::Duration;
 
     use windows::Win32::Foundation::{CloseHandle, HANDLE};
@@ -552,22 +584,57 @@ mod win {
         }
     }
 
+    /// The prober's request channel: one long-lived thread, holding one COM
+    /// apartment, answering one question at a time.
+    ///
+    /// A thread per match was a thread per keystroke that completed a trigger,
+    /// and each one paid `CoInitializeEx` before it could ask anything — which
+    /// is most of what SN-11's 20 ms ceiling was being spent on. Worse, a probe
+    /// that timed out left its thread inside an uncancellable COM call with
+    /// nobody waiting for the answer, so a UIA server that had wedged
+    /// accumulated one stuck thread per expansion attempt. One thread wedges
+    /// once: every later request queues behind it, times out, and fails closed,
+    /// which is what SN-11 asks for anyway.
+    fn prober() -> &'static mpsc::Sender<mpsc::Sender<bool>> {
+        static PROBER: OnceLock<mpsc::Sender<mpsc::Sender<bool>>> = OnceLock::new();
+        PROBER.get_or_init(|| {
+            let (tx, rx) = mpsc::channel::<mpsc::Sender<bool>>();
+            let spawned = std::thread::Builder::new()
+                .name("flux-uia-prober".into())
+                .spawn(move || {
+                    // One apartment for the life of the process, rather than
+                    // one per question.
+                    let _guard = crate::actions::ComGuard::new();
+                    while let Ok(reply) = rx.recv() {
+                        // A closed receiver means the caller already gave up and
+                        // failed closed; there is nothing to report to.
+                        let _ = reply.send(probe());
+                    }
+                });
+            if let Err(e) = spawned {
+                // The channel's receiver went with the closure, so every send
+                // below fails and every caller fails closed.
+                tracing::warn!(
+                    "flux: could not start the UIA prober ({e}); expansion will fail closed"
+                );
+            }
+            tx
+        })
+    }
+
     /// SN-11 step 1, fail-closed.
     ///
-    /// The 20 ms ceiling is enforced by running the UIA round-trip on a thread
-    /// of its own and waiting on a channel, because a COM call cannot be
-    /// cancelled: what can be bounded is how long *this* thread waits for it.
-    /// A timeout, an error, a panic and a `true` all mean the same thing here —
-    /// do not expand — which is why every arm but the explicit `Ok(false)`
-    /// returns `true`.
+    /// The 20 ms ceiling is enforced by asking the prober thread and waiting on
+    /// a channel, because a COM call cannot be cancelled: what can be bounded is
+    /// how long *this* thread waits for it. A timeout, an error, a panic, a
+    /// prober that never started and a `true` all mean the same thing here — do
+    /// not expand — which is why every arm but the explicit `Ok(false)` returns
+    /// `true`.
     pub fn focused_is_password(timeout_ms: u64) -> bool {
         let (tx, rx) = mpsc::channel::<bool>();
-        std::thread::spawn(move || {
-            let answer = probe();
-            // A closed receiver means the caller already gave up and failed
-            // closed; there is nothing to report to.
-            let _ = tx.send(answer);
-        });
+        if prober().send(tx).is_err() {
+            return true;
+        }
         // A timeout, a dead prober, a panic: every one of them means the same
         // thing under SN-11, which is why they collapse to one `unwrap_or`.
         rx.recv_timeout(Duration::from_millis(timeout_ms)).unwrap_or(true)
@@ -588,8 +655,10 @@ mod win {
     ///    (`ES_PASSWORD`) actually expose to a client that asks.
     ///
     /// Either one true is a password field, and so is any failure at all.
+    ///
+    /// Called only from the prober thread, which owns the COM apartment these
+    /// interfaces are created in.
     fn probe() -> bool {
-        let _guard = crate::actions::ComGuard::new();
         let result = (|| -> windows::core::Result<bool> {
             // SAFETY: the interface pointers below are `?`-checked before use
             // and dropped at the end of this closure, inside the COM apartment
@@ -735,6 +804,38 @@ mod tests {
         send_plan(&mut sender, &plan).unwrap();
         assert_eq!(sender.seen, plan);
         assert_eq!(sender.calls, vec![20, 20, 5]);
+    }
+
+    /// SN-10's surrogate-pair clause, at the one index where the default
+    /// chunking would have split it: `𝄞` starts at unit 19, so the pair
+    /// straddles the 20-event boundary.
+    #[test]
+    fn a_surrogate_pair_is_never_split_across_two_send_input_calls() {
+        let plan = plan(0, &format!("{}𝄞tail", "x".repeat(19)), 0);
+        assert_eq!(plan.len(), 19 + 2 + 4);
+        let batches = batches(&plan);
+        // The first call stops one short rather than ending on the high half.
+        assert_eq!(batches.iter().map(|b| b.len()).collect::<Vec<_>>(), vec![19, 6]);
+        for batch in &batches {
+            assert!(
+                !is_high_surrogate(*batch.last().unwrap()),
+                "a batch ended on a high surrogate"
+            );
+        }
+        // Cutting differently is still the same stream in the same order.
+        let mut sender = fake();
+        send_plan(&mut sender, &plan).unwrap();
+        assert_eq!(sender.seen, plan);
+    }
+
+    /// A lone high surrogate at the very end is sent rather than held back
+    /// forever: there is no next batch for it to lead.
+    #[test]
+    fn a_trailing_high_surrogate_still_gets_sent() {
+        let plan: Vec<Ev> = (0..20).map(|_| Ev::Unit(0xD83D)).collect();
+        let batches = batches(&plan);
+        assert_eq!(batches.len(), 1);
+        assert_eq!(batches[0].len(), 20);
     }
 
     #[test]
