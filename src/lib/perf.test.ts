@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   CAPACITY,
   Ring,
+  changesValue,
   handshake,
   invoked,
   keystroke,
@@ -17,6 +18,21 @@ afterEach(() => {
   reset();
   vi.useRealTimers();
 });
+
+/** A `requestAnimationFrame` stand-in that fires when told to. */
+function frames() {
+  const queue: Array<() => void> = [];
+  return {
+    schedule: (cb: () => void) => void queue.push(cb),
+    flush: () => {
+      const due = queue.splice(0);
+      for (const cb of due) cb();
+    },
+    get pending() {
+      return queue.length;
+    },
+  };
+}
 
 describe("Ring", () => {
   it("keeps samples oldest first until it is full", () => {
@@ -83,21 +99,6 @@ describe("percentile", () => {
 });
 
 describe("the keystroke timer", () => {
-  /** A `requestAnimationFrame` stand-in that fires when told to. */
-  function frames() {
-    const queue: Array<() => void> = [];
-    return {
-      schedule: (cb: () => void) => void queue.push(cb),
-      flush: () => {
-        const due = queue.splice(0);
-        for (const cb of due) cb();
-      },
-      get pending() {
-        return queue.length;
-      },
-    };
-  }
-
   it("records the delta from the keystroke to the frame after the commit", () => {
     const now = vi.spyOn(performance, "now");
     const raf = frames();
@@ -112,6 +113,95 @@ describe("the keystroke timer", () => {
     expect(report().keystroke_p50).toBe(12);
   });
 
+  /**
+   * PA-27 starts the timer in `keydown`, which fires for navigation keys too.
+   * Arming on those would leave a pending sample that the next real keystroke's
+   * paint closes — reporting however long the user held ↓ as a search latency.
+   */
+  it("arms for keys that change the value and not for the rest", () => {
+    for (const key of ["a", "Z", "1", " ", "é", "字", "Backspace", "Delete"]) {
+      expect(changesValue({ key })).toBe(true);
+    }
+    for (const key of [
+      "ArrowDown",
+      "ArrowUp",
+      "ArrowLeft",
+      "ArrowRight",
+      "Tab",
+      "Escape",
+      "Enter",
+      "Home",
+      "End",
+      "PageDown",
+      "PageUp",
+      "Shift",
+      "Control",
+      "Alt",
+      "Meta",
+      "F5",
+      "CapsLock",
+    ]) {
+      expect(changesValue({ key })).toBe(false);
+    }
+  });
+
+  it("arms for the shortcuts that rewrite the field and not the ones that read it", () => {
+    for (const key of ["v", "x", "z", "y", "V", "Z"]) {
+      expect(changesValue({ key, ctrlKey: true })).toBe(true);
+      expect(changesValue({ key, metaKey: true })).toBe(true);
+    }
+    // Select-all and copy leave the value exactly as it was.
+    for (const key of ["a", "c", "f"]) {
+      expect(changesValue({ key, ctrlKey: true })).toBe(false);
+    }
+  });
+
+  it("leaves no sample when the key was navigation", () => {
+    const now = vi.spyOn(performance, "now");
+    const raf = frames();
+
+    now.mockReturnValue(1000);
+    keystroke({ key: "ArrowDown" });
+    painted(raf.schedule);
+    now.mockReturnValue(1500);
+    raf.flush();
+
+    expect(report().keystroke_samples).toBe(0);
+  });
+
+  /**
+   * The failure this guards: a held ArrowDown arming the timer, then a real
+   * keystroke painting, and the gap between them being reported as latency.
+   */
+  it("measures only from the keystroke that could change the value", () => {
+    const now = vi.spyOn(performance, "now");
+    const raf = frames();
+
+    now.mockReturnValue(1000);
+    keystroke({ key: "ArrowDown" });
+    now.mockReturnValue(9000); // the user held the arrow key for eight seconds
+    keystroke({ key: "a" });
+    painted(raf.schedule);
+    now.mockReturnValue(9007);
+    raf.flush();
+
+    expect(report().keystroke_samples).toBe(1);
+    expect(report().keystroke_p50).toBe(7);
+  });
+
+  it("arms unconditionally when no event is passed", () => {
+    const now = vi.spyOn(performance, "now");
+    const raf = frames();
+
+    now.mockReturnValue(0);
+    keystroke();
+    painted(raf.schedule);
+    now.mockReturnValue(3);
+    raf.flush();
+
+    expect(report().keystroke_p50).toBe(3);
+  });
+
   it("records nothing for a paint with no keystroke behind it", () => {
     const raf = frames();
     painted(raf.schedule);
@@ -122,7 +212,7 @@ describe("the keystroke timer", () => {
 
   it("schedules one frame for a burst of commits, not one each", () => {
     const raf = frames();
-    keystroke(0);
+    keystroke();
     painted(raf.schedule);
     painted(raf.schedule);
     painted(raf.schedule);

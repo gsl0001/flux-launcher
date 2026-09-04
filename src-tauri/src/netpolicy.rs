@@ -281,6 +281,120 @@ mod tests {
         assert!(csp.contains("connect-src 'self' ipc: http://ipc.localhost"));
     }
 
+    /// PA-53 against PA-32: the pre-hydration buffer's script must survive the
+    /// content security policy.
+    ///
+    /// This is the interaction that would otherwise ship broken and be found by
+    /// a user. `script-src 'self'` forbids inline script, and Tauri's nonce
+    /// injection does **not** cover it — `tauri_utils::html::inject_nonce_token`
+    /// only matches `script[src^='http']`, so an inline `<script>` in
+    /// `index.html` is blocked at runtime, in the real build only, with no
+    /// error anywhere a test would look. The keystroke buffer would simply stop
+    /// existing and PA-32 would regress silently.
+    ///
+    /// So the rule is: `index.html` carries no inline script at all.
+    #[test]
+    fn the_document_has_no_inline_script_for_the_csp_to_block() {
+        let html = std::fs::read_to_string(repo_root().join("index.html"))
+            .expect("index.html is at the repo root");
+
+        // Every `<script>` must carry a `src`. An opening tag that reaches `>`
+        // without one is an inline block.
+        let mut at = 0;
+        while let Some(hit) = html[at..].find("<script") {
+            let start = at + hit;
+            let end = start
+                + html[start..]
+                    .find('>')
+                    .expect("an unclosed <script> tag in index.html");
+            let tag = &html[start..end];
+            assert!(
+                tag.contains("src="),
+                "PA-53 blocks inline script, and Tauri does not nonce it: {tag}"
+            );
+            at = end;
+        }
+
+        // And PA-32's two halves are both actually referenced.
+        assert!(
+            html.contains(r#"id="flux-preboot""#),
+            "PA-32: the pre-hydration input is missing from index.html"
+        );
+        assert!(
+            html.contains(r#"<script src="/preboot.js"></script>"#),
+            "PA-32: the buffer's script must be a classic same-origin file — a \
+             module would be deferred past the gap it exists to cover"
+        );
+        assert!(
+            repo_root().join("public").join("preboot.js").exists(),
+            "PA-32: public/preboot.js is missing, so the buffer captures nothing"
+        );
+    }
+
+    /// PA-61: the toolchain is pinned, and the pin is in one place.
+    ///
+    /// `rust-toolchain.toml` is what `rustup` reads and therefore what a
+    /// contributor gets; the CI workflow names the same version because
+    /// `dtolnay/rust-toolchain` needs it inline. Two copies of a version number
+    /// is exactly the drift PA-22 guards against for the release version, so it
+    /// is guarded here too.
+    #[test]
+    fn ci_uses_the_pinned_toolchain() {
+        let root = repo_root();
+        let pinned = std::fs::read_to_string(root.join("rust-toolchain.toml"))
+            .expect("rust-toolchain.toml exists (PA-61)");
+        let channel = pinned
+            .lines()
+            .find_map(|line| line.trim().strip_prefix("channel = "))
+            .map(|v| v.trim().trim_matches('"').to_string())
+            .expect("rust-toolchain.toml names a channel");
+
+        let workflow = std::fs::read_to_string(root.join(".github/workflows/ci.yml"))
+            .expect("the CI workflow exists");
+        for (n, line) in workflow.lines().enumerate() {
+            if let Some(rest) = line.trim().strip_prefix("toolchain: ") {
+                let named = rest.trim().trim_matches('"');
+                assert_eq!(
+                    named,
+                    channel,
+                    "ci.yml line {} pins {named}, rust-toolchain.toml pins {channel}",
+                    n + 1
+                );
+            }
+        }
+        assert!(
+            workflow.contains("toolchain:"),
+            "PA-61: CI must pin the toolchain rather than track `stable`"
+        );
+        assert!(
+            !workflow.contains("rust-toolchain@stable"),
+            "PA-61: CI still tracks `stable` somewhere"
+        );
+        // And the lockfile gate, which is the other half of PA-61's first bullet.
+        assert!(
+            workflow.contains("cargo build --locked"),
+            "PA-61: CI must build with --locked"
+        );
+    }
+
+    /// PA-61's Node pin, on the same terms.
+    #[test]
+    fn ci_reads_the_node_version_from_nvmrc() {
+        let root = repo_root();
+        let nvmrc = std::fs::read_to_string(root.join(".nvmrc")).expect(".nvmrc exists (PA-61)");
+        assert!(
+            nvmrc.trim().starts_with("22"),
+            ".nvmrc pins {}, CI expects 22.x",
+            nvmrc.trim()
+        );
+        let workflow = std::fs::read_to_string(root.join(".github/workflows/ci.yml"))
+            .expect("the CI workflow exists");
+        assert!(
+            workflow.contains("node-version-file: .nvmrc"),
+            "PA-61: CI must read the Node version from .nvmrc rather than repeat it"
+        );
+    }
+
     /// PA-46's ban, checked where CI would otherwise have to grep.
     #[test]
     fn no_shipping_rust_writes_to_a_console_nobody_has() {

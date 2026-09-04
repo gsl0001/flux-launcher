@@ -317,7 +317,22 @@ export const getHotkeyStatus = () => invoke<boolean>("get_hotkey_status");
 
 // Apps and files -----------------------------------------------------------
 
-export const indexApps = () => invoke<AppEntry[]>("index_apps");
+/**
+ * PA-33: stamps a search command with the epoch it belongs to.
+ *
+ * Omits the argument object entirely when there is no generation, rather than
+ * sending `{ generation: undefined }`. Both deserialise to `None` in Rust, but
+ * only the first leaves the call identical to what it was before PA-33 — which
+ * is what makes adding the stamp additive for every existing caller and every
+ * existing test.
+ */
+const searchInvoke = <T>(cmd: string, generation?: number, args?: Record<string, unknown>) =>
+  generation === undefined && args === undefined
+    ? invoke<T>(cmd)
+    : invoke<T>(cmd, { ...args, generation });
+
+export const indexApps = (generation?: number) =>
+  searchInvoke<AppEntry[]>("index_apps", generation);
 
 export const launchApp = (path: string) => invoke<void>("launch_app", { path });
 
@@ -331,7 +346,8 @@ export const runProgram = (path: string, args: string[]) =>
 
 export const openPath = (path: string) => invoke<void>("open_path", { path });
 
-export const getRecentFiles = () => invoke<RecentFile[]>("get_recent_files");
+export const getRecentFiles = (generation?: number) =>
+  searchInvoke<RecentFile[]>("get_recent_files", generation);
 
 // Settings & Control Panel -------------------------------------------------
 
@@ -399,7 +415,8 @@ export const isSettingLaunchError = (e: unknown): e is SettingLaunchError =>
 /** The catalogue, gated to this machine and minus anything this session has
  *  retired (SI-43). The first call probes the OS build, the hardware and
  *  System32, so it is not free. */
-export const getSettingsIndex = () => invoke<SettingEntry[]>("get_settings_index");
+export const getSettingsIndex = (generation?: number) =>
+  searchInvoke<SettingEntry[]>("get_settings_index", generation);
 
 /** Opens one catalogue entry by id (SI-44). Rejects with a
  *  `SettingLaunchError`; the command waits up to ~1.5 s for an exit code, so it
@@ -491,8 +508,13 @@ export const toggleMicMute = () => invoke<boolean>("toggle_mic_mute");
  * Answered from the map the store maintains rather than by enumerating, so a
  * keystroke never pays for an `EnumWindows` pass — see `window_store.rs`, whose
  * measurement is why the store holds a map at all.
+ *
+ * `generation` is PA-33's epoch stamp, carried for the fallback path: an empty
+ * store enumerates, and that is the one call worth abandoning when the
+ * keystroke behind it has already been superseded.
  */
-export const listWindows = () => invoke<WindowInfo[]>("list_windows");
+export const listWindows = (generation?: number) =>
+  searchInvoke<WindowInfo[]>("list_windows", generation);
 
 /**
  * The event the window store emits when its list changed (WS-21, SI-6).
@@ -697,8 +719,8 @@ export interface ClipStatus {
 }
 
 /** Pinned first, then most recently used. An empty query lists everything. */
-export const clipboardList = (query?: string, limit?: number) =>
-  invoke<ClipRow[]>("clipboard_list", { query, limit });
+export const clipboardList = (query?: string, limit?: number, generation?: number) =>
+  searchInvoke<ClipRow[]>("clipboard_list", generation, { query, limit });
 
 export const clipboardGet = (id: string) =>
   invoke<ClipContent>("clipboard_get", { id });

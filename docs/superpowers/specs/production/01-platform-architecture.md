@@ -1248,6 +1248,27 @@ recreated independently and do not count against the main window's budget.
 is hidden, then pressing the hotkey, shows a working overlay; doing it four times
 in five minutes leaves the tray menu functional and the balloon shown.
 
+> **Implementation note — v1 does not fire a balloon, for AU-5's reason.**
+> Giving up announces itself two ways instead: it writes
+> `Flux — the window keeps crashing; see Settings → Diagnostics` into the **tray
+> icon's tooltip**, and emits a **`flux://notice`** event carrying the same text,
+> which is the channel AU-5 already established.
+>
+> The blocker is the same one AU-5 recorded, re-checked against Tauri 2.11.5 for
+> this requirement. `TrayIcon` exposes `set_icon`, `set_tooltip`, `set_title`,
+> `set_visible` and `set_icon_as_template`, and nothing that shows a
+> notification. The Win32 route, `Shell_NotifyIconW` with `NIF_INFO`, needs the
+> `hWnd` and `uID` of an existing tray icon; those live in the `tray-icon` crate
+> (0.24.2) behind private fields, and `with_inner_tray_icon` hands back a
+> `&tray_icon::TrayIcon` that does not expose them either. So a balloon would
+> mean a *second* tray icon created and destroyed around each message, which
+> flickers the tray — rejected there, rejected here.
+>
+> `tauri-plugin-notification` would do it, and remains the upgrade path: one
+> plugin, one capability entry, and both AU-5 and PA-49 get real balloons. It is
+> one decision covering two requirements rather than two, which is why it is
+> parked rather than taken piecemeal.
+
 **PA-50. On next launch after a crash, the user is told once.** A crash file
 newer than the last acknowledged one puts a single dismissible line in Settings —
 not a modal, not a strip over the overlay. Dismissing it records the

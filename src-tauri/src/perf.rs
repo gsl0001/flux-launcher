@@ -48,16 +48,36 @@ pub fn mark_invoke() {
     INVOKE_AT.store(now_us(), Ordering::Relaxed);
 }
 
+/// How old a pending stamp may be and still describe *this* showing.
+///
+/// A hotkey that has not produced a painted overlay within two seconds has
+/// already blown the 200 ms failure threshold by an order of magnitude; whatever
+/// the next showing is, it is not that one. The floor exists because a stamp
+/// that is never consumed would otherwise sit in the atomic indefinitely and be
+/// attributed to some unrelated showing minutes later, reported as a
+/// multi-minute cold invoke.
+const STALE_INVOKE_US: u64 = 2_000_000;
+
 /// Takes the pending invoke stamp, or the current instant when the showing came
 /// from somewhere that is not the hotkey — the tray, or a rebind.
 ///
 /// A tray showing measured against `now` reports a near-zero Rust-side leg and a
 /// frontend leg that is the honest paint cost. That is the truthful reading:
 /// there was no hotkey, so there is no hotkey latency to attribute.
+///
+/// A stamp older than `STALE_INVOKE_US` is discarded the same way, for the same
+/// reason: reporting it would be a number, and a number nobody can act on is
+/// worse than an honest absence.
 pub fn take_invoke() -> u64 {
-    let pending = INVOKE_AT.swap(u64::MAX, Ordering::Relaxed);
-    if pending == u64::MAX {
-        now_us()
+    let now = now_us();
+    resolve_invoke(INVOKE_AT.swap(u64::MAX, Ordering::Relaxed), now)
+}
+
+/// The rule `take_invoke` applies, with the clock passed in so it can be tested
+/// without waiting two seconds.
+fn resolve_invoke(pending: u64, now: u64) -> u64 {
+    if pending == u64::MAX || now.saturating_sub(pending) > STALE_INVOKE_US {
+        now
     } else {
         pending
     }
@@ -310,6 +330,34 @@ mod tests {
         let totals = sum_tree(&procs, 1);
         assert_eq!(totals.webview_bytes, 0);
         assert_eq!(totals.total_bytes, 15);
+    }
+
+    /// A showing with no hotkey behind it — the tray, a rebind — measures from
+    /// now, so its Rust-side leg is zero rather than somebody else's keystroke.
+    #[test]
+    fn a_showing_with_no_pending_hotkey_measures_from_now() {
+        assert_eq!(resolve_invoke(u64::MAX, 5_000), 5_000);
+    }
+
+    /// A fresh stamp is used as it stands.
+    #[test]
+    fn a_recent_stamp_is_the_start_of_the_measurement() {
+        assert_eq!(resolve_invoke(1_000, 1_000 + STALE_INVOKE_US), 1_000);
+    }
+
+    /// The belt to the guard's brace (PA-28).
+    ///
+    /// A stamp nothing consumed — a key release before the fix in `lib.rs`, or a
+    /// hotkey whose showing failed — must not be attributed to the next showing
+    /// minutes later and reported as a multi-minute cold invoke.
+    #[test]
+    fn a_stale_stamp_is_discarded_rather_than_reported() {
+        let now = 10 * STALE_INVOKE_US;
+        assert_eq!(resolve_invoke(1, now), now);
+        // And exactly at the boundary the stamp still counts: the floor is
+        // "older than", not "as old as".
+        assert_eq!(resolve_invoke(now - STALE_INVOKE_US, now), now - STALE_INVOKE_US);
+        assert_eq!(resolve_invoke(now - STALE_INVOKE_US - 1, now), now);
     }
 
     /// The sentinel, not a stamp: a showing with no hotkey behind it must not
