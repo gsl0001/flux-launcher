@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-05T02:00:00Z · branch: feat/production-h1 · last commit: 4e2903b_
+_Updated: 2026-09-05T02:00:00Z · branch: feat/production-h1 · last commit: e677b1c_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -82,7 +82,9 @@ reads the tracked JSON, CI promotes explicitly, build job diff-checks the two
 committed files (they were committed out of sync); + 3 minors → fixes MERGED
 (4e2903b: perf-report.local.json, perf:promote, drift step, scorePool.test.ts,
 pool-vs-registry test; 1098 vitest / 82 bench / 573 cargo; bench runs leave
-the tree clean; perf:report is a no-op diff); re-verification running (a7cbad7).
+the tree clean; perf:report is a no-op diff) → APPROVED. T15: DONE.
+ALL SEVENTEEN TASKS T1–T17 CLOSED. Second whole-implementation review running
+(ad7e1e3, resumed with the first review's coverage table).
 T16 spec review → 4 code items + 8 amendments (A–H) MERGED (ebad40e via
 c5925df + 07a8ff0) → SPEC-COMPLIANT; quality review → 12 items (Critical:
 `openTerminalAt` builds a cmd line so a folder named `x&calc` runs calc;
@@ -110,11 +112,8 @@ order-dependent; hand to the second whole-implementation review.
 Reviewers are now told NOT to edit spec files; amendments come to me.
 
 ## Next steps
-1. As each wave-3 task lands: merge (unions; T15/T17 both add ci.yml jobs, T13/
-   T14 both touch lib.rs in different regions) → spec review → fix loop →
-   quality review → fix loop; remove the worktree.
-2. Second whole-implementation review (resume ad7e1e3) → fix loop.
-3. Delete HANDOVER.md in the final commit.
+1. Second whole-implementation review (resumed ad7e1e3) → fix loop → re-review.
+2. Delete HANDOVER.md in the final commit.
 
 ## Verify
 `npm ci && npm run build && npx tsc --noEmit && npx vitest run --no-file-parallelism`
