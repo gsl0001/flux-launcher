@@ -259,7 +259,16 @@ export function NumberField({
 
   const commit = () => {
     if (text === null) return;
-    const parsed = Number(text.trim());
+    const typed = text.trim();
+    // An emptied field is not an answer. `Number("")` is 0, so without this
+    // clearing the box to retype it committed the minimum the instant focus
+    // left — the value comes back rather than the field deciding for the user.
+    if (typed === "") {
+      setText(null);
+      setNote(null);
+      return;
+    }
+    const parsed = Number(typed);
     setText(null);
     if (!Number.isFinite(parsed)) {
       setNote(`${label} must be a number; it is still ${value}.`);

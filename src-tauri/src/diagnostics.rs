@@ -562,15 +562,27 @@ fn bundle_name() -> String {
 /// writer could not be put in the middle of that.
 ///
 /// `Ok(None)` is a cancelled dialog, which is not an error and must not be
-/// reported as one.
+/// reported as one. Anything else that goes wrong is an `Err` the page shows.
+///
+/// The calling window is handed to the dialog as its owner, so it is modal to
+/// Settings rather than parented to the desktop — where it can fall behind the
+/// window that opened it and leave that window clickable underneath.
 #[tauri::command(async)]
-pub fn pick_bundle_path() -> Result<Option<String>, String> {
+pub fn pick_bundle_path(window: tauri::WebviewWindow) -> Result<Option<String>, String> {
+    let owner = match window.hwnd() {
+        Ok(h) => Some(h.0 as isize),
+        Err(e) => {
+            tracing::warn!("flux: no window handle for the save dialog: {e}");
+            None
+        }
+    };
     Ok(crate::savedialog::save_file(
+        owner,
         "Save diagnostics bundle",
         &bundle_name(),
         "Zip archive",
         "*.zip",
-    )
+    )?
     .map(|p| p.to_string_lossy().to_string()))
 }
 

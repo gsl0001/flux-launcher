@@ -1142,6 +1142,11 @@ export const dataInventory = () => invoke<DataEntry[]>("data_inventory");
 export interface WipeReport {
   removed: string[];
   failed: string[];
+  /**
+   * The defaults the wipe wrote in place of the deleted config. `null` when the
+   * rewrite itself failed, in which case the reason is in `failed`.
+   */
+  config: FluxConfig | null;
 }
 
 export const wipeAllData = () => invoke<WipeReport>("wipe_all_data");

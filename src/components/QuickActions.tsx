@@ -191,7 +191,6 @@ export function QuickActions({ quickToggles, onOpenClipboard }: QuickActionsProp
   const volumeWrite = useRef(0);
   const micWrite = useRef(0);
   const volumeButton = useRef<HTMLButtonElement>(null);
-  const confirmTrigger = useRef<HTMLButtonElement | null>(null);
   const refreshKey = useRefresh();
 
   const poll = useCallback(async () => {
@@ -297,12 +296,13 @@ export function QuickActions({ quickToggles, onOpenClipboard }: QuickActionsProp
     [notify],
   );
 
-  const onPower = (action: QuickAction, button: HTMLButtonElement) => {
+  // Focus returns to whichever control opened the dialog; `ConfirmDialog` does
+  // that for every caller, so there is nothing to remember here.
+  const onPower = (action: QuickAction) => {
     if (!action.confirm) {
       run(action);
       return;
     }
-    confirmTrigger.current = button;
     setConfirming(action);
   };
 
@@ -404,7 +404,7 @@ export function QuickActions({ quickToggles, onOpenClipboard }: QuickActionsProp
             label={action.label}
             caption={action.label}
             d={action.d}
-            onClick={(e) => onPower(action, e.currentTarget)}
+            onClick={() => onPower(action)}
           />
         ))}
 
@@ -415,7 +415,7 @@ export function QuickActions({ quickToggles, onOpenClipboard }: QuickActionsProp
             caption={action.label}
             d={action.d}
             tone="danger"
-            onClick={(e) => onPower(action, e.currentTarget)}
+            onClick={() => onPower(action)}
           />
         ))}
 
@@ -426,7 +426,7 @@ export function QuickActions({ quickToggles, onOpenClipboard }: QuickActionsProp
               label={action.label}
               caption={action.short ?? action.label}
               d={action.d}
-              onClick={(e) => onPower(action, e.currentTarget)}
+              onClick={() => onPower(action)}
             />
           ))}
 
@@ -492,10 +492,7 @@ export function QuickActions({ quickToggles, onOpenClipboard }: QuickActionsProp
               setConfirming(null);
               run(action);
             }}
-            onCancel={() => {
-              setConfirming(null);
-              confirmTrigger.current?.focus();
-            }}
+            onCancel={() => setConfirming(null)}
           />
         )}
       </AnimatePresence>

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 
 import { BUTTON_CLASS } from "./controls";
@@ -41,9 +41,19 @@ export function BundleExport({ label, onOutcome }: BundleExportProps) {
   /** The pending export: a chosen path and the report about to be written. */
   const [pending, setPending] = useState<{ path: string; report: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  /**
+   * The same latch as `busy`, readable in the tick the click happens in.
+   *
+   * `busy` is state: it disables the button on the *next* commit, so a second
+   * activation raised before that — a double press, Space and Enter landing
+   * together — read `false` and opened a second picker over the first. The
+   * whole call, the picker included, is behind this.
+   */
+  const running = useRef(false);
 
   const begin = async () => {
-    if (busy) return;
+    if (running.current) return;
+    running.current = true;
     setBusy(true);
     try {
       const path = await pickBundlePath();
@@ -60,12 +70,14 @@ export function BundleExport({ label, onOutcome }: BundleExportProps) {
           : "The diagnostics bundle could not be prepared.",
       );
     } finally {
+      running.current = false;
       setBusy(false);
     }
   };
 
   const write = async () => {
-    if (!pending) return;
+    if (!pending || running.current) return;
+    running.current = true;
     setBusy(true);
     try {
       // The previewed text, not a fresh reading: ST-16's consent is to the
@@ -81,6 +93,7 @@ export function BundleExport({ label, onOutcome }: BundleExportProps) {
           : "The diagnostics bundle could not be written.",
       );
     } finally {
+      running.current = false;
       setBusy(false);
     }
   };

@@ -24,8 +24,10 @@
 
 use base64::Engine;
 use image::codecs::jpeg::JpegEncoder;
+use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicIsize, AtomicU32, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicIsize, AtomicU8, Ordering};
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use windows::core::Interface;
@@ -101,13 +103,25 @@ static OPEN_SESSIONS: AtomicIsize = AtomicIsize::new(0);
 
 /// Windows that produced no picture at all this session (ST-17's Capture row).
 ///
+/// The hwnds rather than a count of attempts, because the read-out says
+/// *windows*: the live-preview poll asks for the same window several times a
+/// second, so one window Flux cannot capture used to climb the number forever
+/// and a user reading it saw a machine failing thousands of captures a minute.
+///
 /// Process-wide and never reset: "this session" is the run, which is what the
 /// read-out says and what a user comparing it against a bug report means.
-static CAPTURE_FAILURES: AtomicU32 = AtomicU32::new(0);
+static CAPTURE_FAILURES: OnceLock<Mutex<HashSet<isize>>> = OnceLock::new();
+
+fn capture_failures_set() -> &'static Mutex<HashSet<isize>> {
+    CAPTURE_FAILURES.get_or_init(|| Mutex::new(HashSet::new()))
+}
 
 /// ST-17: how many windows the ladder gave up on.
 pub fn capture_failures() -> u32 {
-    CAPTURE_FAILURES.load(Ordering::Relaxed)
+    capture_failures_set()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .len() as u32
 }
 
 /// ST-17: whether this machine has Windows.Graphics.Capture, asked the same way
@@ -244,11 +258,15 @@ fn run_ladder(
         return Some(cached);
     }
 
-    // ST-17's Capture row counts these. Incremented where the ladder gives up
+    // ST-17's Capture row counts these. Recorded where the ladder gives up
     // rather than per refused tier: a window that fell through to a cached
     // still is not a capture failure, and counting tiers would report one for
-    // every machine without WGC.
-    CAPTURE_FAILURES.fetch_add(1, Ordering::Relaxed);
+    // every machine without WGC. A set, so a window polled every second is one
+    // failure rather than one a second.
+    capture_failures_set()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(hwnd);
     tracing::warn!("flux: no thumbnail for {hwnd:#x}: every tier came up empty");
     None
 }
@@ -1156,6 +1174,36 @@ mod tests {
         };
         assert_eq!(run_ladder(&mock, 1, 400, false, "k"), None);
         assert_eq!(*mock.calls.borrow(), ["wgc", "print_window", "recall"]);
+    }
+
+    /// ST-17's read-out says *windows*, and the live-preview poll asks for the
+    /// same window several times a second.
+    #[test]
+    fn one_uncapturable_window_is_one_failure_however_often_it_is_asked_for() {
+        let mock = Mock {
+            wgc: Some(flat()),
+            print_window: Some(flat()),
+            ..Default::default()
+        };
+        // Counted over two hwnds nothing else in this file uses: the set is
+        // process-wide and the suite runs in parallel, so the whole length is
+        // another test's business as much as this one's.
+        let mine = || {
+            capture_failures_set()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .iter()
+                .filter(|h| **h == 0x5101 || **h == 0x5102)
+                .count()
+        };
+
+        for _ in 0..5 {
+            assert_eq!(run_ladder(&mock, 0x5101, 400, false, "a"), None);
+        }
+        assert_eq!(mine(), 1, "five attempts on one window are one failure");
+
+        assert_eq!(run_ladder(&mock, 0x5102, 400, false, "b"), None);
+        assert_eq!(mine(), 2, "a second window is a second failure");
     }
 
     /// The poll's whole job is telling "no frame yet" apart from "this device

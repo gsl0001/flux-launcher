@@ -547,6 +547,7 @@ pub struct Store {
     index: Index,
     budget_bytes: u64,
     max_age_days: Option<u32>,
+    max_items: usize,
     pub counters: Counters,
     /// Set when the index on disk is behind memory; PA-43's debounce writes it.
     dirty: bool,
@@ -645,6 +646,7 @@ impl Store {
             index,
             budget_bytes: budget_bytes.clamp(MIN_BUDGET_BYTES, MAX_BUDGET_BYTES),
             max_age_days,
+            max_items: MAX_ITEMS,
             counters: Counters::default(),
             dirty: false,
             recovered_from_corruption: recovered,
@@ -664,6 +666,14 @@ impl Store {
 
     pub fn set_budget(&mut self, bytes: u64) {
         self.budget_bytes = bytes.clamp(MIN_BUDGET_BYTES, MAX_BUDGET_BYTES);
+        self.enforce_budget();
+    }
+
+    /// CL-12's `clipboard_max_items`. The caller has already clamped it —
+    /// `sanitize` on load, `clipboard_set_retention` on write — so the store
+    /// takes the ceiling it is given.
+    pub fn set_max_items(&mut self, items: usize) {
+        self.max_items = items.max(1);
         self.enforce_budget();
     }
 
@@ -1017,10 +1027,12 @@ impl Store {
     /// exactly the limit would mean evicting on nearly every insert.
     fn enforce_budget(&mut self) {
         let target_bytes = (self.budget_bytes as f64 * (1.0 - HEADROOM)) as u64;
-        let target_items = (MAX_ITEMS as f64 * (1.0 - HEADROOM)) as usize;
+        // Rounded up so a small ceiling — three items, say — still holds three
+        // rather than two.
+        let target_items = (self.max_items as f64 * (1.0 - HEADROOM)).ceil() as usize;
 
         let over_bytes = self.used_bytes() > self.budget_bytes;
-        let over_items = self.index.items.len() > MAX_ITEMS;
+        let over_items = self.index.items.len() > self.max_items;
         if !over_bytes && !over_items {
             return;
         }
@@ -2031,6 +2043,24 @@ mod tests {
         assert_eq!(
             refused.as_deref(),
             Some("you have pinned as much as Flux will hold")
+        );
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn the_item_ceiling_comes_from_the_setting_not_the_constant() {
+        let dir = temp("maxitems");
+        let mut s = Store::open(&dir, DEFAULT_BUDGET_BYTES, None);
+        s.set_max_items(3);
+        let first = s.insert(text("one"), 1000).unwrap();
+        for n in 1..4 {
+            s.insert(text(&format!("item {n}")), 1000 + n).unwrap();
+        }
+
+        assert_eq!(s.len(), 3, "the fourth insert evicts down to the ceiling");
+        assert!(
+            s.get(&first).is_none(),
+            "the oldest row is the one that goes"
         );
         std::fs::remove_dir_all(dir).ok();
     }

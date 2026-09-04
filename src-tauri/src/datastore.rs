@@ -306,7 +306,7 @@ pub fn open_data_folder(app: AppHandle) -> Result<(), String> {
 }
 
 /// What a wipe actually removed, so the page can say it rather than assert it.
-#[derive(Serialize, Clone, Debug, Default)]
+#[derive(Serialize, Clone, Default)]
 pub struct WipeReport {
     /// Inventory rows that existed and are gone.
     pub removed: Vec<String>,
@@ -314,6 +314,10 @@ pub struct WipeReport {
     /// swallowed: "delete everything" that silently left a store behind is the
     /// one failure this button may not have.
     pub failed: Vec<String>,
+    /// The defaults `reset_config` wrote, so the caller can hand them to the
+    /// running app rather than keep rendering the settings it just deleted.
+    /// `None` when the rewrite itself failed — which is in `failed`.
+    pub config: Option<crate::config::FluxConfig>,
 }
 
 /// PR-3: remove every row the table names, then write a fresh default config.
@@ -329,6 +333,12 @@ pub fn wipe_all_data(app: AppHandle) -> Result<WipeReport, String> {
         tracing::warn!("flux: the clipboard store would not close before the wipe: {e}");
     }
 
+    // The tracing sink is still appending to today's log file, so the buffered
+    // lines go to disk before the folder holding them does. What cannot be
+    // removed after that is the file this process has open, which `wipe_dir`
+    // leaves behind by name.
+    crate::diag::flush();
+
     for row in INVENTORY.iter().filter(|r| r.wipe) {
         let Some(path) = resolve(&app, row) else {
             continue;
@@ -337,28 +347,102 @@ pub fn wipe_all_data(app: AppHandle) -> Result<WipeReport, String> {
             Shape::Prefix => prefix_siblings(row.root, &path),
             _ => vec![path],
         };
-        for target in targets {
-            let outcome = if target.is_dir() {
-                std::fs::remove_dir_all(&target)
-            } else if target.exists() {
-                std::fs::remove_file(&target)
-            } else {
-                continue;
-            };
-            match outcome {
-                Ok(()) => report.removed.push(row.what.to_string()),
-                Err(e) => {
-                    tracing::warn!("flux: could not delete {}: {e}", target.display());
-                    report.failed.push(format!("{} — {e}", row.what));
-                }
-            }
-        }
+        wipe_row(row.what, targets, &mut report);
     }
 
     // Last, and unconditionally: PR-3's acceptance is that the data folder is
-    // left holding a freshly written default config and Flux keeps running.
-    reset_config(app)?;
+    // left holding a freshly written default config and Flux keeps running. A
+    // rewrite that failed is reported beside what was deleted rather than
+    // thrown away with it — the deletions happened either way, and the user is
+    // owed the list.
+    match reset_config(app) {
+        Ok(fresh) => report.config = Some(fresh),
+        Err(e) => report.failed.push(format!("Settings — {e}")),
+    }
     Ok(report)
+}
+
+/// Deletes one inventory row's targets and records the outcome once.
+///
+/// Once per *row*, not once per file: the config backups are one row and any
+/// number of siblings, and a page that listed "Config backups" four times
+/// would be reading the user their file count rather than what was deleted.
+fn wipe_row(what: &str, targets: Vec<PathBuf>, report: &mut WipeReport) {
+    let mut removed = false;
+    let mut reasons: Vec<String> = Vec::new();
+    for target in targets {
+        let outcome = if target.is_dir() {
+            wipe_dir(&target)
+        } else if target.exists() {
+            std::fs::remove_file(&target).map_err(|e| e.to_string())
+        } else {
+            continue;
+        };
+        match outcome {
+            Ok(()) => removed = true,
+            Err(e) => {
+                tracing::warn!("flux: could not delete {}: {e}", target.display());
+                reasons.push(e);
+            }
+        }
+    }
+    if removed {
+        report.removed.push(what.to_string());
+    }
+    if !reasons.is_empty() {
+        reasons.dedup();
+        report
+            .failed
+            .push(format!("{what} — {}", reasons.join("; ")));
+    }
+}
+
+/// The name a rotating log file the process still has open would carry.
+fn live_log_name() -> Option<std::ffi::OsString> {
+    crate::diag::current_log_path()?
+        .file_name()
+        .map(|n| n.to_os_string())
+}
+
+/// Removes a directory, and on the one Windows failure that is expected —
+/// the log Flux is writing right now cannot be unlinked while it is open —
+/// removes everything else and says which file was kept.
+fn wipe_dir(dir: &Path) -> Result<(), String> {
+    let first = match std::fs::remove_dir_all(dir) {
+        Ok(()) => return Ok(()),
+        Err(e) => e.to_string(),
+    };
+
+    let Some(live) = live_log_name() else {
+        return Err(first);
+    };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Err(first);
+    };
+    let mut kept = false;
+    for entry in entries.flatten() {
+        if entry.file_name() == live {
+            kept = true;
+            continue;
+        }
+        let path = entry.path();
+        let outcome = if path.is_dir() {
+            std::fs::remove_dir_all(&path)
+        } else {
+            std::fs::remove_file(&path)
+        };
+        if let Err(e) = outcome {
+            return Err(format!("{} — {e}", path.display()));
+        }
+    }
+    if kept {
+        return Err(format!(
+            "everything except {}, which Flux is writing to right now",
+            live.to_string_lossy()
+        ));
+    }
+    // The folder emptied on the second pass; only the directory entry is left.
+    std::fs::remove_dir(dir).map_err(|e| e.to_string())
 }
 
 /// ST-17's Reset row: every setting back to its default, in one write.
@@ -382,6 +466,14 @@ pub fn reset_config(app: AppHandle) -> Result<crate::config::FluxConfig, String>
     }
     let json = serde_json::to_string_pretty(&fresh).map_err(|e| e.to_string())?;
     std::fs::write(&path, json).map_err(|e| e.to_string())?;
+
+    // The file is only the record. Two things hold their own copy of it and
+    // would otherwise keep answering with the settings that were just thrown
+    // away: the clipboard listener's class switches, and the combos registered
+    // with Windows.
+    crate::clipboard::apply_classes(&fresh);
+    crate::rebind_from_config(&app, &fresh);
+
     Ok(fresh)
 }
 
@@ -546,6 +638,46 @@ mod tests {
         // PR-3: everything goes except the config, which comes back as defaults.
         let kept: Vec<&str> = INVENTORY.iter().filter(|r| !r.wipe).map(|r| r.id).collect();
         assert_eq!(kept, vec!["config"]);
+    }
+
+    /// A row with several files on disk — the config backups are the reason
+    /// `Shape::Prefix` exists — is one line in the report, not one per file.
+    #[test]
+    fn a_row_with_many_siblings_is_reported_once() {
+        let dir = std::env::temp_dir().join(format!("flux-wipe-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let siblings: Vec<PathBuf> = [
+            "flux.config.json.bak",
+            "flux.config.json.v1.bak",
+            "flux.config.json.v2.bak",
+        ]
+        .iter()
+        .map(|name| {
+            let path = dir.join(name);
+            touch(&path);
+            path
+        })
+        .collect();
+
+        let mut report = WipeReport::default();
+        wipe_row("Config backups", siblings, &mut report);
+
+        assert_eq!(report.removed, vec!["Config backups".to_string()]);
+        assert!(report.failed.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A row nothing on disk answers to is not "removed" either.
+    #[test]
+    fn a_row_with_nothing_on_disk_is_not_reported_at_all() {
+        let mut report = WipeReport::default();
+        wipe_row(
+            "Launch history",
+            vec![std::env::temp_dir().join("flux-not-a-file-that-exists")],
+            &mut report,
+        );
+        assert!(report.removed.is_empty());
+        assert!(report.failed.is_empty());
     }
 
     #[test]

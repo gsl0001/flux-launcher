@@ -46,12 +46,33 @@ export function resolveHighContrast(name: string | undefined): HighContrast {
  * mechanism that could disagree with the first.
  */
 export function applyHighContrast(root: HTMLElement, name: string | undefined): void {
-  if (resolveHighContrast(name) === "always") {
+  const always = resolveHighContrast(name) === "always";
+  if (always) {
     root.dataset.highContrast = "always";
   } else {
     delete root.dataset.highContrast;
   }
+  // AX-6: the config only arrives after `get_config` resolves, which is a
+  // frame or two after the window is on screen — long enough for a user who
+  // asked for system colours to be shown glass first. `preboot.js` reads this
+  // back and writes the attribute before the first paint. Per-origin, and it
+  // holds one of two words about a display preference.
+  try {
+    if (always) window.localStorage.setItem(HIGH_CONTRAST_KEY, "always");
+    else window.localStorage.removeItem(HIGH_CONTRAST_KEY);
+  } catch {
+    // A window with no storage still paints; it just pays the flash.
+  }
 }
+
+/**
+ * Where `applyHighContrast` leaves the last value for `preboot.js` to find.
+ *
+ * Both sides have to agree on it, and `preboot.js` is a classic script that
+ * cannot import — so the string is repeated there, and this test-visible
+ * constant is what keeps the two honest.
+ */
+export const HIGH_CONTRAST_KEY = "flux.high-contrast";
 
 /**
  * How much of itself the overlay shows while you use it.

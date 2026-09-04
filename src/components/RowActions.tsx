@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 import { motion } from "framer-motion";
 
 import { useMotion } from "../lib/MotionProvider";
@@ -117,6 +117,9 @@ export function RowActions({
 }) {
   const { dropdown } = useMotion();
   const root = useRef<HTMLDivElement>(null);
+  // Stable across renders and unique per mounted menu, so two menus in one
+  // document cannot both point at `item-0`.
+  const menuId = useId();
 
   // Focus moves in on open. Without it the search input keeps the keyboard and
   // the arrow keys below would be fighting the result list for every press.
@@ -130,6 +133,11 @@ export function RowActions({
       tabIndex={-1}
       role="menu"
       aria-label={subject ? `Actions for ${subject}` : "Actions"}
+      // AX-3/KB-6: focus stays on the menu container, so the active entry has
+      // to be named rather than merely styled. `aria-current` was that attempt
+      // and announces nothing here — a screen reader reads the item the menu
+      // points at, and it can only point by id.
+      aria-activedescendant={actions[active] ? `${menuId}-item-${active}` : undefined}
       data-flux-surface=""
       initial={dropdown.initial}
       animate={dropdown.animate}
@@ -173,10 +181,10 @@ export function RowActions({
       {actions.map((action, i) => (
         <button
           key={action.label}
+          id={`${menuId}-item-${i}`}
           type="button"
           role="menuitem"
           tabIndex={-1}
-          aria-current={i === active ? "true" : undefined}
           onMouseEnter={() => onActive(i)}
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => onRun(action)}

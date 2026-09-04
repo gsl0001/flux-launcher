@@ -269,6 +269,27 @@ describe("OB-10 and OB-11, the upgrade path", () => {
     expect(onUpdate.mock.calls[0][0]).toMatchObject({ autostart: false });
   });
 
+  /**
+   * The subset never shows the Pins step either, so the finish write must
+   * leave the strip the user built alone rather than replacing it with the
+   * suggester's idea of it.
+   */
+  it("leaves the existing pins alone in a flow that never asked about them", async () => {
+    const onUpdate = vi.fn(async (_patch: Partial<FluxConfig>) => true);
+    render(
+      <Onboarding
+        config={config({ onboarded: true, pins: ["C:/apps/notes.exe"] })}
+        onUpdate={onUpdate}
+        onFinished={vi.fn()}
+        steps={WHATS_NEW_STEPS}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: `Continue to ${STEPS[6].title}` }));
+    fireEvent.click(await screen.findByRole("button", { name: "Finish setup" }));
+    await waitFor(() => expect(onUpdate).toHaveBeenCalled());
+    expect(onUpdate.mock.calls[0][0]).not.toHaveProperty("pins");
+  });
+
   /** Focus lands on the button that changes nothing, as ConfirmDialog does. */
   it("puts focus on Not now", () => {
     render(<WhatsNew config={config({ onboarded: true })} onSetUp={vi.fn()} onDismiss={vi.fn()} />);

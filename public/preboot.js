@@ -14,6 +14,22 @@
 // `src/lib/preboot.ts` drains this into the real search field on mount and
 // removes the element. Both sides agree on the id and on `window.__fluxPreboot`.
 (function () {
+  // AX-6's forced-colours attribute, before the first paint.
+  //
+  // `App` writes it from the config, which does not arrive until `get_config`
+  // resolves — so a user who asked for system colours saw one frame of glass
+  // every time the overlay opened. The last value is kept in `localStorage`
+  // (`applyHighContrast` writes it; the key is repeated here because a classic
+  // script cannot import) and applied synchronously here. The config is still
+  // the authority: whatever it says overwrites this a moment later.
+  try {
+    if (window.localStorage.getItem("flux.high-contrast") === "always") {
+      document.documentElement.setAttribute("data-high-contrast", "always");
+    }
+  } catch (e) {
+    // No storage in this window; the attribute arrives with the config.
+  }
+
   var buffer = { value: "", drained: false };
   window.__fluxPreboot = buffer;
 

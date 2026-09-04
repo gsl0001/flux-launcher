@@ -1482,13 +1482,13 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
 
     let dir = store_dir(app)?;
     std::fs::create_dir_all(&dir).map_err(|e| format!("could not create {dir:?}: {e}"))?;
-    let opened = Store::open(&dir, cfg.clipboard_budget_bytes, cfg.clipboard_max_age_days);
+    let mut opened = Store::open(&dir, cfg.clipboard_budget_bytes, cfg.clipboard_max_age_days);
+    opened.set_max_items(cfg.clipboard_max_items);
     let recovered = opened.recovered_from_corruption;
     let _ = STORE.set(Mutex::new(opened));
 
     *EXCLUDE.lock().unwrap_or_else(|e| e.into_inner()) = cfg.clipboard_exclude.clone();
-    STORE_IMAGES.store(cfg.clipboard_store_images, Ordering::SeqCst);
-    STORE_FILES.store(cfg.clipboard_store_files, Ordering::SeqCst);
+    apply_classes(&cfg);
 
     let flusher = Arc::new(store::Flusher::new());
     let _ = FLUSHER.set(flusher.clone());
@@ -1836,6 +1836,7 @@ pub fn clipboard_set_retention(
 ) -> Result<(), String> {
     let clear = clear_max_age.unwrap_or(false);
     let mut resolved = None;
+    let mut resolved_items = None;
     update_config(&app, |cfg| {
         if let Some(b) = budget_bytes {
             cfg.clipboard_budget_bytes = b;
@@ -1845,6 +1846,7 @@ pub fn clipboard_set_retention(
         // the file end up at the same place.
         if let Some(n) = max_items {
             cfg.clipboard_max_items = n.clamp(crate::config::CLIPBOARD_MIN_ITEMS, store::MAX_ITEMS);
+            resolved_items = Some(cfg.clipboard_max_items);
         }
         cfg.clipboard_max_age_days =
             resolve_max_age(cfg.clipboard_max_age_days, max_age_days, clear);
@@ -1853,6 +1855,9 @@ pub fn clipboard_set_retention(
     with_store(|s| {
         if let Some(b) = budget_bytes {
             s.set_budget(b);
+        }
+        if let Some(n) = resolved_items {
+            s.set_max_items(n);
         }
         s.set_max_age_days(resolved);
         s.flush()
@@ -1878,9 +1883,18 @@ pub fn clipboard_set_classes(
         if let Some(v) = store_files {
             cfg.clipboard_store_files = v;
         }
-        STORE_IMAGES.store(cfg.clipboard_store_images, Ordering::SeqCst);
-        STORE_FILES.store(cfg.clipboard_store_files, Ordering::SeqCst);
+        apply_classes(cfg);
     })
+}
+
+/// Hands the listener its own copy of the two class switches.
+///
+/// Shared by `clipboard_set_classes`, start-up and PR-3's reset, so a config
+/// that changed underneath the process — a wipe writes a whole fresh one —
+/// cannot leave the listener capturing a class the file says is off.
+pub fn apply_classes(cfg: &crate::config::FluxConfig) {
+    STORE_IMAGES.store(cfg.clipboard_store_images, Ordering::SeqCst);
+    STORE_FILES.store(cfg.clipboard_store_files, Ordering::SeqCst);
 }
 
 /// PR-3's half of the wipe: the store closes itself before the folder goes.

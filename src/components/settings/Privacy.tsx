@@ -18,6 +18,7 @@ import {
   type DataEntry,
   type NetworkPolicy,
 } from "../../lib/commands";
+import type { UseConfig } from "../../lib/useConfig";
 
 /**
  * Settings → Privacy (05, §4.7 and §7).
@@ -131,7 +132,15 @@ const EXPORTED_DIAGNOSTICS = {
   deleteBy: "Delete it",
 } as const;
 
-export function Privacy() {
+interface PrivacyProps {
+  /**
+   * `useConfig().update`. A wipe rewrites the config on disk, so the running
+   * app has to be handed what was written — exactly as ST-17's Reset row does.
+   */
+  update: UseConfig["update"];
+}
+
+export function Privacy({ update }: PrivacyProps) {
   const notify = useNotify();
   const [clip, setClip] = useState<ClipStatus | null>(null);
   const [inventory, setInventory] = useState<DataEntry[] | null>(null);
@@ -174,11 +183,17 @@ export function Privacy() {
    * keeps running. A row that would not go is named rather than swallowed; a
    * button that claimed to delete everything and quietly left a store behind is
    * the one failure this action may not have.
+   *
+   * The defaults Rust wrote are pushed back through `update`, for the reason
+   * ST-17's Reset row does the same: without it the app is still holding the
+   * settings that are no longer on disk, and the next write of any kind — a
+   * pin, an accent — would merge onto them and put the deleted config back.
    */
   const wipe = async () => {
     setWiping(false);
     try {
       const report = await wipeAllData();
+      if (report.config) await update(report.config);
       setSaved(
         report.failed.length > 0
           ? `Deleted ${report.removed.length}. These would not go: ${report.failed.join("; ")}`
