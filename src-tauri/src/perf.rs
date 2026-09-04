@@ -183,6 +183,9 @@ pub struct ProcessStats {
     pub uptime_ms: u64,
     /// PA-22's build metadata, so the panel and the copy block agree.
     pub version: &'static str,
+    /// PA-31's build SHA. `build.rs` sets it; a build from a tarball with no
+    /// git history reports `unknown` rather than failing.
+    pub commit: &'static str,
 }
 
 #[tauri::command]
@@ -192,6 +195,7 @@ pub fn process_stats() -> ProcessStats {
         log_bytes: crate::diag::log_bytes(),
         uptime_ms: now_us() / 1000,
         version: env!("CARGO_PKG_VERSION"),
+        commit: crate::diagnostics::build_sha(),
     }
 }
 

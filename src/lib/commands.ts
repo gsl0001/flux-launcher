@@ -1119,6 +1119,8 @@ export interface ProcessStats {
   log_bytes: number;
   uptime_ms: number;
   version: string;
+  /** PA-31's build SHA, from `build.rs`; `unknown` where there was no git. */
+  commit: string;
 }
 
 export const processStats = () => invoke<ProcessStats>("process_stats");

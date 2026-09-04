@@ -14,6 +14,7 @@ import {
   syncTotalReport,
   type SourceLatency,
 } from "../../lib/perf/sources";
+import { panelReadings, type PerfFieldName } from "../../lib/perf/report";
 import {
   acknowledgeCrash,
   audioDiagnostics,
@@ -51,6 +52,32 @@ import type { UseConfig } from "../../lib/useConfig";
  * ST-18: these are the same instrumentation the site's numbers come from. A
  * number that cannot be substantiated here may not appear there.
  */
+
+/**
+ * The `PERF_FIELDS` this session can actually put a number against.
+ *
+ * Everything else — PA-28's cold invoke p50, PA-30's two sizes, SI-50's helper
+ * and index, PA-31's process-start time — is measured by a harness that is not
+ * a running app, and the card draws each of them with the reason it is absent
+ * rather than with a zero.
+ *
+ * The working set is the live tree rather than PA-29's idle sample; the note
+ * under the card says so, and it is the same quantity read at a different
+ * moment rather than a second definition of it.
+ */
+function measuredNow(
+  perf: PerfReport,
+  syncP99: number | undefined,
+  stats: ProcessStats | null,
+): Partial<Record<PerfFieldName, number>> {
+  return {
+    keystroke_p50: perf.keystroke_p50,
+    keystroke_p99: perf.keystroke_p99,
+    sync_sources_p99: syncP99,
+    cold_invoke_p99: perf.cold_invoke_p99,
+    idle_memory_ui_tree_bytes: stats?.total_bytes,
+  };
+}
 
 /** PA-46's levels. Anything `EnvFilter` accepts works; these are the useful ones. */
 const LOG_LEVELS = [
@@ -208,17 +235,32 @@ export function Diagnostics({ config, update, onRerunOnboarding }: DiagnosticsPr
         }
       >
         <div className="flex flex-col">
-          {/* ST-16's eight readings. A dash rather than a zero where there is
-              no sample yet: "0 ms" is a claim, and an empty ring buffer is not
-              a fast one. */}
-          <Readout label="Keystroke to paint, p50" value={formatMs(perf.keystroke_p50)} />
-          <Readout label="Keystroke to paint, p99" value={formatMs(perf.keystroke_p99)} />
+          {/* ST-18: one row per field in `PERF_FIELDS`, which is the same list
+              the CI harness writes and the generated report renders. Hand-typed
+              rows here were the half of ST-18's acceptance that was not met —
+              two lists of readings that nothing made agree — so adding a budget
+              to the fixture now adds it to this card, and a field this session
+              cannot measure says why rather than showing a zero (RL-1). */}
+          {panelReadings(measuredNow(perf, syncTotal.p99, stats)).map((reading) => (
+            <Readout
+              key={reading.name}
+              label={reading.label}
+              value={reading.value}
+              mono={!reading.absent}
+            />
+          ))}
+          {/* PA-31's remaining readings: the session's sample depth, the two
+              halves of the working set the row above sums, and the log. */}
           <Readout label="Keystroke samples" value={perf.keystroke_samples.toLocaleString()} />
-          <Readout label="Cold invoke, p99" value={formatMs(perf.cold_invoke_p99)} />
           <Readout label="Working set, this process" value={stats ? formatBytes(stats.host_bytes) : "—"} />
           <Readout label="Working set, webview" value={stats ? formatBytes(stats.webview_bytes) : "—"} />
-          <Readout label="Working set, total" value={stats ? formatBytes(stats.total_bytes) : "—"} />
           <Readout label="Log size" value={stats ? formatBytes(stats.log_bytes) : "—"} />
+          {/* PA-31's eighth value: the version and the build SHA together, so a
+              bug report names the build the numbers above came from. */}
+          <Readout
+            label="Build"
+            value={stats ? `${stats.version} (${stats.commit})` : "—"}
+          />
         </div>
         {/* SI-88: p50 and p99 per source, read from the ring buffer the pool
             writes around each `load()`. A source with no samples this session is
@@ -245,8 +287,9 @@ export function Diagnostics({ config, update, onRerunOnboarding }: DiagnosticsPr
           </div>
         )}
         <p className="mt-3 text-xs text-[var(--text-tertiary)]">
-          Measured on this machine, in this session. These are the same numbers any published claim
-          about Flux's speed has to come from.
+          Measured on this machine, in this session, and the working set is read now rather than
+          after ten minutes idle. These are the same fields the release report carries, and the same
+          numbers any published claim about Flux's speed has to come from.
         </p>
       </Card>
 

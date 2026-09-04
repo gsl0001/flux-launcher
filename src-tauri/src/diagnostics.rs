@@ -317,7 +317,7 @@ fn ms(v: Option<f64>) -> String {
 /// `build.rs` sets `FLUX_BUILD_SHA`; a build from a tarball with no git history
 /// reports `unknown` rather than failing, because a source build is a supported
 /// thing to do.
-fn build_sha() -> &'static str {
+pub(crate) fn build_sha() -> &'static str {
     option_env!("FLUX_BUILD_SHA").unwrap_or("unknown")
 }
 

@@ -158,30 +158,93 @@ measures what a headless CI runner can, and no number that is not in
 | SI-84 per-source p99 | `src/lib/perf/sources.bench.test.ts` | CI `perf` job |
 | SI-85 synchronous total p99 | the same file | CI `perf` job |
 | WS-20 window enumeration on 400 windows | `src-tauri/src/perf/bench.rs` | CI `perf` job |
-| WS-59 switch chain, pure parts | the same file | CI `perf` job |
+| WS-59 switch chain, modelled waiting | the same file | CI `perf` job |
 | PA-29 cost of taking a memory reading | the same file | CI `perf` job |
+| §8.2 overlay entrance, end to end | `src/lib/motion.test.ts` | CI `perf` job |
 | PA-28 cold invoke, p50 and p99 | `scripts/verify-release.ps1` | release only, on a desk |
 | PA-29 idle working set, UI process tree | the same script | release only, on a desk |
-| Process start to tray icon (§4.1) | not measured | — |
-| Peak working set over 24 h (§8.2 soak) | not measured | — |
-| Idle CPU with hooks installed (WS-59) | not measured | — |
+| PA-31 process start to tray icon and hotkey | the same script | release only, on a desk |
+| SI-50 helper working set and index size | the same script | there is no helper and no index in 0.2 |
 | Installer size and installed footprint (PA-30) | the `build` job's two weigh-in steps | inert until an MSI exists |
+| Peak working set over 24 h (§8.2 soak) | not measured | — |
+| Idle CPU with hooks installed (§8.2, WS-59) | not measured | — |
+| Layout restore after a display change (WS-30) | not measured | — |
 
-The last four rows are the honest part. PA-28 and PA-29 need a built, installed
-app and a desktop session, so a GitHub runner cannot produce them and the
-`perf` job leaves those fields absent rather than writing a zero; the release
-script fills them and the report says which run measured what. The soak numbers
-and the process-start number have no harness at all yet.
+PA-28, PA-29 and PA-31 need a built, installed app and a desktop session, so a
+GitHub runner cannot produce them: the `perf` job leaves those fields absent
+rather than writing a zero, and the release script fills them. The gate is what
+makes that mechanical rather than a promise. `scripts/perf-gate.mjs` is given
+the harnesses a job actually ran (`--measured-by=vitest-bench,rust-bench` in the
+`perf` job), takes every field those harnesses produce out of `PERF_FIELDS`, and
+**fails on an absent one**; the Rust benchmark panics rather than passing when
+`FLUX_BENCH_REQUIRED=1` and `FLUX_BENCH` is not set. A job that lost its
+environment can no longer be green having measured nothing.
 
-**SI-84 — the app, settings and snippet sources measure over their per-source
-budgets on the SI-85 corpus.** On the largest realistic corpus SI-85 names
-(5,000 apps, 700 settings, 500 snippets), the measured p99s on a developer
-machine are app 6.8 ms against a 4 ms budget, settings 4.6 ms against 4 ms, and
-snippets 3.8 ms against 2 ms. SI-85's own budget — the synchronous sources'
-total for one epoch — is met, at 13.1 ms against 16 ms, which is the budget the
-user actually feels. The gate is armed as SI-95 requires and the fixed CI
-runner is the arbiter: these readings come from a contended machine and the
-per-source numbers are the ones to look at first if the `perf` job is red.
+The last three rows have no harness at all, and each is here for its own reason
+rather than for one shared shrug:
+
+- **Peak working set over 24 hours** needs a soak, which needs a machine left
+  running with Flux on it for a day. Neither CI nor the release script has one.
+- **Idle CPU with hooks installed** needs the same, plus a quiet desktop: 0.5 %
+  of one core measured while anything else is running is a measurement of that
+  other thing. A number from a developer machine would be worse than the blank,
+  because it would be quoted.
+- **Layout restore after a display change** needs monitors attached and detached
+  under the running app, which is a physical act. `flux-testwin` can make
+  windows; it cannot make screens.
+
+**WS-59's switch number is a model, and says so.** The benchmark drives the
+chain against a fake desktop whose `sleep_ms` advances a fake clock, so what is
+reported is the waiting the chain *would* do — 120 ms, two verifying steps at
+three polls thirty milliseconds apart — rather than the wall clock of a few
+branches. Before T15 the fake's clock stood still and `switch_chain_p99` was
+tens of nanoseconds against a 450 ms ceiling: a number no change could move. It
+is still not a switch, because a real switch is dominated by the target process
+deciding to paint; it is now at least a number that regresses when the chain
+grows a step or lengthens a poll.
+
+**PA-29's reading has no ceiling, deliberately.** The cost of *taking* the
+memory reading is measured on every `perf` run and gated by nothing. It used to
+assert against 250 ms, and that number was invented at the keyboard: no clause
+budgets it, and a ceiling nobody wrote down fails a release on a number the spec
+never agreed to. It is reported instead — in `perf-report.json` and in the
+Diagnostics panel — where a regression in it is visible. A ceiling belongs in
+the spec first.
+
+**SI-84 — the app source still measures over its per-source budget, and the
+readings themselves are unresolved.** Three readings of the same harness exist
+and no two agree, which is the first thing to know about all of them.
+
+| Reading | app | settings | snippets | windows | clips | SI-85 total |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| T15, developer machine A | 6.82 | 4.59 | 3.80 | — | — | **13.1** |
+| T15 review, developer machine B | 19.54 | 10.50 | 6.68 | 5.61 | 17.36 | **43.51** |
+| After the T15 fix, machine B | 5.80 | 1.95 | 1.67 | 1.41 | 4.21 | **12.36** |
+| Budget | 4 | 4 | 2 | 4 | 6 | 16 |
+
+All p99, in milliseconds, over 500 epochs of the corpus SI-85 names. The first
+two rows disagree by three times on the same code, so neither is a measurement
+in RL-1's sense, and the first one's "SI-85 is met at 13.1 ms" was never safe to
+rely on. Both are recorded rather than one being dropped, because the
+disagreement is the finding: **no fixed-runner reading of this harness exists
+yet**, and the fixed CI runner remains the arbiter.
+
+The third row is after the fix the T15 ruling asked for. The pool used to build
+a complete row for every corpus item — `toResult` with its verbs, its closures,
+its `dirname` and its formatted tooltip — and only then ask whether the item had
+matched, then score the surviving lead field a second time; at 5,000 apps that
+is 5,000 rows a keystroke to keep fifty. Sources now say what an item matches on
+without building its row, a corpus is lower-cased and tokenised once rather than
+once a keystroke, and a query that extends the previous one re-scores only the
+previous keystroke's survivors. SI-85's total is inside its frame and every
+source but `app` is inside its row.
+
+`app` is over at 5.80 ms against 4 ms, and the residual is the machine rather
+than the source: its per-query p50s on that corpus are 0.09 ms to 1.37 ms, while
+a pure-CPU loop of 1.68 ms on the same box measures p99 4.45 ms and max 6.91 ms.
+At that jitter floor a 4 ms p99 is below what the machine can resolve, which is
+one more way of saying what the two disagreeing readings above already say. The
+gate stays armed as SI-95 requires.
 
 **PR-9 — there are no update checks to turn off.** 0.2 ships no updater, so
 the requirement's acceptance is met by the absence rather than by a setting:
