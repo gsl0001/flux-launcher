@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-05T02:00:00Z · branch: feat/production-h1 · last commit: 6b053fa_
+_Updated: 2026-09-05T02:00:00Z · branch: feat/production-h1 · last commit: 4e2903b_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -79,7 +79,10 @@ provenance, tracked perf-report.json; SI-85 3.37 ms over all seven sources;
 1088 vitest / 73 bench / 573 cargo); re-review → pool half clean; report
 plumbing ruled: benches write untracked perf-report.local.json, perf:report
 reads the tracked JSON, CI promotes explicitly, build job diff-checks the two
-committed files (they were committed out of sync); + 3 minors → fixer a2a1905.
+committed files (they were committed out of sync); + 3 minors → fixes MERGED
+(4e2903b: perf-report.local.json, perf:promote, drift step, scorePool.test.ts,
+pool-vs-registry test; 1098 vitest / 82 bench / 573 cargo; bench runs leave
+the tree clean; perf:report is a no-op diff); re-verification running (a7cbad7).
 T16 spec review → 4 code items + 8 amendments (A–H) MERGED (ebad40e via
 c5925df + 07a8ff0) → SPEC-COMPLIANT; quality review → 12 items (Critical:
 `openTerminalAt` builds a cmd line so a folder named `x&calc` runs calc;
