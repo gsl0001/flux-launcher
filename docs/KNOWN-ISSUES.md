@@ -190,21 +190,37 @@ startup delay, because nothing is asked for. Checking for a new version is
 manual — open the releases page for the repository and compare it with
 Settings → About → Version. Settings therefore carries no update section and
 no update toggle; adding one before there is something to check would be a
-control that does nothing. `docs/release/manual-matrix.md` records the
+control that does nothing. What it does carry is the sentence: the About card
+says under the Version row that Flux 0.2 does not check for updates and how to
+look, because "says how to check for updates manually" is a thing the product
+has to say and not only a thing this file records. `docs/release/manual-matrix.md` records the
 negative as a release step, and the updater's origin is already on PA-52's
 allow-list (`netpolicy::UPDATER_ORIGIN`) so the network gate is ready for it.
 
-**PA-62 — the reproducibility gate covers the binaries, not the installer.**
-CI's `reproducible` job builds `flux.exe` and `flux-testwin.exe` twice from
-the same commit with `SOURCE_DATE_EPOCH` and `--remap-path-prefix` set and
-compares SHA-256. Two of PA-62's three artefacts are outside that: there is
-no `flux-indexer.exe` in 0.2 (the helper is Horizon 2), and there is no MSI
-to double-build for the same reason, so the WiX output's own determinism is
-untested and lands with signing. Two compiler flags are required and were
-found by measuring: `-Clink-arg=/Brepro`, because the MSVC linker otherwise
-writes a wall-clock timestamp into the PE header, and `-Cdebuginfo=0`,
-because the PDB signature is a fresh GUID per link. The release profile
-carries no debug info, so the second is belt and braces.
+**PA-62 — the reproducibility gate covers the binary, not the installer.**
+CI's `reproducible` job builds `flux.exe` twice from the same commit with
+`SOURCE_DATE_EPOCH` set and compares SHA-256. `flux-testwin.exe` was compared
+too and is not any more: WS-57's harness is never bundled, so its bytes are
+not an artefact anyone receives, and gating them made the job slower without
+making a shipped file safer. Two of PA-62's three artefacts are outside the
+gate for a harder reason: there is no `flux-indexer.exe` in 0.2 (the helper is
+Horizon 2), and there is no MSI to double-build for the same reason, so the
+WiX output's own determinism is untested and lands with signing.
+
+Two settings are required and were found by measuring, and both now live with
+the build rather than with the job, so that `cargo tauri build` links the
+binary the gate hashes: `-Clink-arg=/Brepro` in `src-tauri/.cargo/config.toml`,
+because the MSVC linker otherwise writes a wall-clock timestamp into the PE
+header, and `debug = 0` in `[profile.release]`, because the PDB signature is a
+fresh GUID per link. The release profile carried no debug info anyway, so the
+second is belt and braces. The job's old `--remap-path-prefix=$PWD=/flux` is
+gone with them: a `RUSTFLAGS` in the environment *replaces* the configured
+flags rather than adding to them, so keeping it would have dropped `/Brepro`
+from the very build being compared. It made no difference to the comparison —
+both builds run in the same workspace and embed the same absolute path — and
+cargo's own `trim-paths`, which would put it back without an environment
+variable, is unstable in the pinned 1.98 toolchain. So the binary is
+reproducible and not yet path-independent, and that is the residual.
 
 **WS-58 — the integration rows run on GitHub-hosted runners, for now.** The
 `integration` job needs an interactive desktop and runs on `windows-latest`,
@@ -227,6 +243,16 @@ pretending. The integration row asserts SI-34's invariant over whatever
 elevated windows the machine happens to have and reports a skip with that
 reason when there are none; the deliberate case is row 1 of WS-60's manual
 matrix.
+
+The row is `windows_list`'s
+`an_elevated_window_is_kept_and_marked_rather_than_dropped`, and on a
+GitHub-hosted runner it is **permanently** vacuous: nothing on that machine
+runs elevated, so the row passes without asserting anything, every time. It
+is named here rather than left as a green tick, and CI's `integration` job
+greps its stdout for the skip line and raises a `::warning::` annotation
+carrying this same reason. Closing it needs an elevated window on the runner,
+which means the self-hosted fallback above; until then the manual matrix row
+is the evidence.
 
 **Elevated windows cannot be switched to.** They are enumerated, ranked and
 badged `Elevated`, and the switch attempts the first four steps of the chain
