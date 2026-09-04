@@ -7,8 +7,10 @@ import { useVisibility } from "./RefreshProvider";
  *
  * Flux is resident: the window lives for the whole session and is hidden for
  * nearly all of it, so a plain interval on a backend command — `get_stats`
- * shells out to `netsh`, `get_active_apps` walks every top-level window — would
- * keep the machine busy on behalf of a window nobody is looking at. Every
+ * shells out to `netsh` — would keep the machine busy on behalf of a window
+ * nobody is looking at. (The window list used to be one of these; WS-21 moved
+ * it to the store's `flux:windows-changed` event, so `useWindowList` is where
+ * to look for how a list gets refreshed without a clock.) Every
  * showing runs `poll` immediately (a stale reading is the thing this exists to
  * prevent) and then every `intervalMs` until the overlay goes away.
  *
