@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-05T02:00:00Z · branch: feat/production-h1 · last commit: a61c712_
+_Updated: 2026-09-05T02:00:00Z · branch: feat/production-h1 · last commit: f47ffb2_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -45,8 +45,17 @@ T13 MERGED (58c0570; buildResults union: per-source timing records on the
 past-deadline exit); spec review running (abea5e4).
 T16 MERGED (a61c712; 1012 vitest / 526 cargo; contrast matrix, keys.json,
 focus trap, KB-8 alternates, Esc bug fixed); spec review running (a91be94).
-T17 DONE in its worktree (a120dd3, five commits 21e0b77…3b1e21f: flux-testwin,
-integration suite, PA-42/48/54/62, PR-4/7/9) — merge pending.
+T17 MERGED (f017902; unions in KNOWN-ISSUES + verify-release.ps1); spec review
+running (a61a811).
+T13 spec review → 4 code items + 4 amendments (applied 11e71e4: SI-87 warm on
+show, PA-38 toggle ships, ST-12 note repaired, PR-8 disclosure at the setting);
+fixer a441727 running.
+T15 spec review → rulings dd5c4c2 (SI-84 budgets STAND; root cause: toResult on
+every corpus item; 10 items incl. gate fails open); fixer a930157 running.
+T16 spec review → 4 code items + 8 amendments (A–H); fixer af288c9 running,
+also applying the amendments.
+T14 quality fixes MERGED (f47ffb2 via 496e1b9; 1017 vitest / 545 cargo);
+re-review running (adcd602).
 NOTE: `Onboarding.steps.test.tsx` "asks with two buttons and pre-selects
 neither" failed once under the full suite and passed alone and on a rerun —
 order-dependent; hand to the second whole-implementation review.
