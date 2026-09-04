@@ -57,6 +57,18 @@ export interface FluxConfig {
   /** The user's own `/commands`. Built-ins ship in `customCommands.ts` and are
    *  not stored, so this holds only what somebody actually wrote. */
   commands: CustomCommand[];
+  /** Whether Flux keeps a clipboard history at all. Off until the user says
+   *  otherwise: the listener is not installed while this is false. */
+  clipboard_enabled: boolean;
+  /** The byte budget the history is kept under. Clamped to 128 MiB..8 GiB on
+   *  load as well as in the UI. */
+  clipboard_budget_bytes: number;
+  /** An age limit in days, or null for "until I delete it". */
+  clipboard_max_age_days: number | null;
+  /** Exe base names whose copies are never recorded. Lower-case, no paths. */
+  clipboard_exclude: string[];
+  /** The global shortcut that opens the clipboard view directly. */
+  clipboard_hotkey: string;
 }
 
 export type AppKind = "win32" | "packaged";
@@ -372,3 +384,122 @@ export const getNotes = () => invoke<Notes>("get_notes");
 /** Writes the whole list. Safe as a whole-blob write, unlike the config:
  *  exactly one window ever draws this file. */
 export const setNotes = (notes: Notes) => invoke<void>("set_notes", { notes });
+
+// Clipboard history --------------------------------------------------------
+// The backend of the `//` clipboard view. Capture is off until
+// `clipboardSetCapture(true)`, and nothing an app marked as excluded ever
+// reaches these calls — the filtering happens before a payload is fetched.
+
+/** One row of the clipboard list. Deliberately light: the full text and the
+ *  full-size image stay on disk until `clipboardGet` asks for them. */
+export interface ClipRow {
+  id: string;
+  created_ms: number;
+  last_used_ms: number;
+  use_count: number;
+  pinned: boolean;
+  /** The exe that owned the clipboard, base name only. Often absent. */
+  source_exe: string | null;
+  source_title: string | null;
+  /** Which payload classes this item carries: "text" | "rich" | "files" |
+   *  "image". They are independent — a copy from Word has three. */
+  kinds: string[];
+  /** The first ~240 characters, for the row. Never the whole payload. */
+  preview: string;
+  files: string[] | null;
+  /** A `data:image/jpeg;base64,…` thumbnail, when there is an image class. */
+  thumb: string | null;
+  width: number | null;
+  height: number | null;
+  bytes: number;
+  /** A size cap or the capture deadline fired: badge the row, refuse paste. */
+  truncated: boolean;
+  /** A payload went missing or will not decrypt: the row reads "content
+   *  unavailable" and paste is refused. */
+  unavailable: boolean;
+}
+
+/** The whole of one item, for Quick Look and for paste. */
+export interface ClipContent {
+  id: string;
+  text: string | null;
+  /** "html" | "rtf", when there is a rich class. */
+  rich_kind: string | null;
+  rich: string | null;
+  files: string[] | null;
+  /** `data:image/png;base64,…` at full size; absent when only the thumbnail
+   *  was kept. */
+  image: string | null;
+  truncated: boolean;
+  unavailable: boolean;
+}
+
+export interface ClipCounters {
+  captured: number;
+  deduped: number;
+  dropped_by_marker: number;
+  dropped_by_source: number;
+  dropped_self_write: number;
+  dropped_lock_busy: number;
+  truncated_by_deadline: number;
+  lock_hold_max_ms: number;
+  lock_hold_over_target: number;
+  lock_hold_over_ceiling: number;
+  evicted: number;
+  full_of_pins: boolean;
+}
+
+export interface ClipStatus {
+  enabled: boolean;
+  items: number;
+  pinned: number;
+  used_bytes: number;
+  pinned_bytes: number;
+  budget_bytes: number;
+  /** Clipboard-change messages handled since start. */
+  updates: number;
+  counters: ClipCounters;
+  /** Whether Windows' own Win+V history is on, so Settings can say so. Flux
+   *  never changes it. */
+  windows_history: boolean | null;
+}
+
+/** Pinned first, then most recently used. An empty query lists everything. */
+export const clipboardList = (query?: string, limit?: number) =>
+  invoke<ClipRow[]>("clipboard_list", { query, limit });
+
+export const clipboardGet = (id: string) =>
+  invoke<ClipContent>("clipboard_get", { id });
+
+/** Rejects with "you have pinned as much as Flux will hold" past the pinned
+ *  ceiling. Pinned items are never evicted. */
+export const clipboardPin = (id: string, pinned: boolean) =>
+  invoke<void>("clipboard_pin", { id, pinned });
+
+export const clipboardDelete = (id: string) =>
+  invoke<void>("clipboard_delete", { id });
+
+/** Deletes everything, pinned items included. Confirm before calling. */
+export const clipboardClear = () => invoke<void>("clipboard_clear");
+
+/** Puts an item back on the clipboard and marks the write as Flux's own so it
+ *  is not re-captured. Returning focus and sending Ctrl+V are the caller's.
+ *  `plainText` writes text only. */
+export const clipboardWrite = (id: string, plainText?: boolean) =>
+  invoke<void>("clipboard_write", { id, plainText });
+
+/** Turns capture on or off within one event-loop turn, and optionally deletes
+ *  everything already stored in the same action. */
+export const clipboardSetCapture = (enabled: boolean, deleteExisting?: boolean) =>
+  invoke<void>("clipboard_set_capture", { enabled, deleteExisting });
+
+/** Exe base names — no paths, no globs; anything else is dropped. */
+export const clipboardSetExclusions = (exclude: string[]) =>
+  invoke<void>("clipboard_set_exclusions", { exclude });
+
+export const clipboardSetRetention = (
+  budgetBytes?: number,
+  maxAgeDays?: number | null,
+) => invoke<void>("clipboard_set_retention", { budgetBytes, maxAgeDays });
+
+export const clipboardStatus = () => invoke<ClipStatus>("clipboard_status");
