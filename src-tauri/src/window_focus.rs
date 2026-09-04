@@ -929,4 +929,163 @@ mod tests {
             "{elapsed}ms exceeds the WS-6 ceiling"
         );
     }
+
+    /// WS-58's switching rows, driven by WS-57's harness.
+    ///
+    /// Gated on `FLUX_INTEGRATION=1`; see `window_store::tests::integration`
+    /// for why the gate is an environment variable rather than `#[ignore]`.
+    /// Run single-threaded: every row here takes the foreground, and two of
+    /// those at once is a test measuring the other test's window.
+    mod integration {
+        use super::*;
+        use crate::window_store::tests::{
+            find, integration_gate, listed, poll, unique, Harness, APPEAR_MS,
+        };
+        use std::time::Instant;
+
+        fn resolve(key: &str) -> Option<isize> {
+            listed()
+                .into_iter()
+                .find(|w| w.identity_key == key)
+                .map(|w| w.hwnd)
+        }
+
+        /// "Focus verified within 450 ms; `last_focused_at` advanced."
+        #[test]
+        fn switch_focuses_a_harness_window_inside_the_budget() {
+            if !integration_gate() {
+                return;
+            }
+            let mut harness = Harness::start();
+            let hwnd = harness.create(&unique("switch"), "");
+
+            let started = Instant::now();
+            let outcome = switch(&Live::new(), hwnd).expect("the window is live");
+            let took = started.elapsed().as_millis() as u64;
+
+            assert!(
+                matches!(outcome, SwitchOutcome::Focused { .. }),
+                "an ordinary unelevated window switches: {outcome:?}"
+            );
+            assert!(
+                took <= SWITCH_BUDGET_MS,
+                "{took}ms exceeds WS-6's {SWITCH_BUDGET_MS}ms ceiling"
+            );
+
+            // WS-2: the store owns `last_focused_at`, and a switch Flux
+            // performed is MRU immediately rather than a hook round-trip later
+            // (SI-10) — which is what `switch_to_window` does with the outcome.
+            //
+            // `now_ms` is monotonic from the first call in the process, which
+            // in a test binary is this line — so the reading is taken first and
+            // the assertion is "after that", not "non-zero". In the app the
+            // epoch is minutes old by the time anything is switched to.
+            let before = crate::window_store::now_ms();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            crate::window_store::record_foreground(hwnd);
+            let mut windows = listed();
+            crate::window_store::stamp_from_store(&mut windows);
+            let row = windows
+                .into_iter()
+                .find(|w| w.hwnd == hwnd)
+                .expect("the window is still listed");
+            assert!(
+                row.last_focused_at > before,
+                "the switch advanced last_focused_at: {} is not after {before}",
+                row.last_focused_at
+            );
+        }
+
+        /// "Restored and foreground."
+        #[test]
+        fn switching_a_minimized_window_restores_it() {
+            if !integration_gate() {
+                return;
+            }
+            let mut harness = Harness::start();
+            let hwnd = harness.create(&unique("restore"), "--minimized");
+            assert!(
+                find(hwnd).expect("listed").minimized,
+                "the harness put it up minimized"
+            );
+
+            let outcome = switch(&Live::new(), hwnd).expect("the window is live");
+            assert!(
+                matches!(outcome, SwitchOutcome::Focused { .. }),
+                "a minimized window is restored and focused: {outcome:?}"
+            );
+            assert!(
+                poll(APPEAR_MS, || find(hwnd).filter(|w| !w.minimized)).is_some(),
+                "the window is no longer minimized after the switch"
+            );
+        }
+
+        /// "Harness window killed between list and focus → one red strip, list
+        /// refreshed." The red strip is `WINDOW_GONE`, which is the only error
+        /// the frontend treats as "your list is stale" (WS-13).
+        #[test]
+        fn a_handle_killed_between_list_and_focus_reports_the_window_as_gone() {
+            if !integration_gate() {
+                return;
+            }
+            let mut harness = Harness::start();
+            let title = unique("stale");
+            let hwnd = harness.create(&title, "--class FluxStale");
+            let key = find(hwnd)
+                .expect("listed before the close")
+                .identity_key
+                .clone();
+
+            harness.command(&format!("close {title}"));
+            assert!(
+                poll(APPEAR_MS, || find(hwnd).is_none().then_some(())).is_some(),
+                "the closed window leaves the list"
+            );
+
+            // Nothing else on the desktop carries this key, so WS-13's second
+            // chance finds nothing and the user is told rather than left
+            // guessing.
+            let result = switch_resolving(Live::new, hwnd, Some(&key), resolve);
+            assert_eq!(
+                result.err().as_deref(),
+                Some(WINDOW_GONE),
+                "a handle with no replacement is the one case that reaches the strip"
+            );
+        }
+
+        /// "Killed and recreated with the same class/exe → focused silently."
+        #[test]
+        fn a_window_recreated_with_the_same_identity_is_re_resolved_silently() {
+            if !integration_gate() {
+                return;
+            }
+            let mut harness = Harness::start();
+            let first = unique("reres-a");
+            let second = unique("reres-b");
+            let old = harness.create(&first, "--class FluxReresolve");
+            let key = find(old).expect("listed").identity_key.clone();
+
+            harness.command(&format!("close {first}"));
+            assert!(
+                poll(APPEAR_MS, || find(old).is_none().then_some(())).is_some(),
+                "the closed window leaves the list"
+            );
+            let new = harness.create(&second, "--class FluxReresolve");
+            assert_ne!(new, old, "the replacement is a different handle");
+            assert_eq!(
+                find(new).expect("listed").identity_key,
+                key,
+                "WS-41: the identity survives the recreation"
+            );
+
+            let switched = switch_resolving(Live::new, old, Some(&key), resolve)
+                .expect("the replacement is focused rather than reported gone");
+            assert_eq!(switched.hwnd, new, "the replacement came forward");
+            assert!(
+                matches!(switched.outcome, SwitchOutcome::Focused { .. }),
+                "silently: {:?}",
+                switched.outcome
+            );
+        }
+    }
 }

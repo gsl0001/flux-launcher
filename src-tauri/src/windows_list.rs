@@ -1137,4 +1137,105 @@ mod tests {
             );
         }
     }
+
+    /// WS-58's enumeration rows and SI-94's, driven by WS-57's harness.
+    ///
+    /// Gated on `FLUX_INTEGRATION=1`; see `window_store::tests::integration`
+    /// for why the gate is an environment variable rather than `#[ignore]`.
+    mod integration {
+        use crate::window_store::tests::{find, integration_gate, listed, unique, Harness};
+        use crate::windows_list::WindowInfo;
+
+        /// "Exactly the harness windows that should be kept are kept": an
+        /// ordinary top-level window is listed, a `WS_EX_TOOLWINDOW` one is
+        /// not, and a minimized one is — WS-15's size rule must not drop a
+        /// window Windows has parked off-screen at -32000.
+        #[test]
+        fn enumerate_keeps_exactly_the_harness_windows_that_should_be_kept() {
+            if !integration_gate() {
+                return;
+            }
+            let mut harness = Harness::start();
+            let ordinary = harness.create(&unique("ordinary"), "");
+            let minimized = harness.create(&unique("minimized"), "--minimized");
+            let tool = harness.spawn(&unique("tool"), "--tool");
+
+            let windows = listed();
+            let held = |hwnd: isize| windows.iter().any(|w| w.hwnd == hwnd);
+            assert!(held(ordinary), "an ordinary top-level window is listed");
+            assert!(held(minimized), "WS-15 does not drop a minimized window");
+            assert!(!held(tool), "WS-14 drops a tool window");
+
+            let row = windows
+                .iter()
+                .find(|w| w.hwnd == ordinary)
+                .expect("asserted above");
+            assert!(!row.title.trim().is_empty(), "a listed window has a title");
+            assert!(!row.identity_key.is_empty(), "and a durable identity");
+            assert_eq!(
+                row.class_name, "FluxTestWin",
+                "the harness class survives the read"
+            );
+        }
+
+        /// SI-94: "two windows of one process produce two entries with distinct
+        /// HWNDs and the same `app_key`" — `identity_key` in this build's
+        /// vocabulary (WS-41).
+        #[test]
+        fn two_windows_of_one_process_are_two_entries_with_one_identity() {
+            if !integration_gate() {
+                return;
+            }
+            let mut harness = Harness::start();
+            let one = harness.create(&unique("pair-a"), "--class FluxPair");
+            let two = harness.create(&unique("pair-b"), "--class FluxPair");
+            assert_ne!(one, two);
+
+            let a = find(one).expect("the first is listed");
+            let b = find(two).expect("the second is listed");
+            assert_eq!(a.pid, b.pid, "one process");
+            assert_eq!(a.identity_key, b.identity_key, "one identity");
+            assert_ne!(a.title, b.title, "two rows the user can tell apart");
+        }
+
+        /// SI-34's elevated window, as far as a harness can reach it.
+        ///
+        /// An unelevated harness cannot be refused
+        /// `PROCESS_QUERY_LIMITED_INFORMATION` by itself, so `restricted`
+        /// cannot be produced to order — `--elevated-fake` says so rather than
+        /// pretending. What is asserted instead is the invariant SI-34 changed,
+        /// over whatever elevated windows the machine happens to have: such a
+        /// window is *kept*, with an empty `exe` and `restricted` set, rather
+        /// than dropped for having no readable image path. The case where one
+        /// is deliberately on screen is WS-60's manual matrix.
+        #[test]
+        fn an_elevated_window_is_kept_and_marked_rather_than_dropped() {
+            if !integration_gate() {
+                return;
+            }
+            let restricted: Vec<WindowInfo> =
+                listed().into_iter().filter(|w| w.restricted).collect();
+            if restricted.is_empty() {
+                println!(
+                    "skipped: no elevated window on this desktop. SI-34's live case is \
+                     WS-60's manual matrix row `Elevated Task Manager, unelevated Flux`."
+                );
+                return;
+            }
+            for window in restricted {
+                assert!(
+                    window.exe.is_empty(),
+                    "SI-34: a restricted window's image path is not readable, so it is empty"
+                );
+                assert!(
+                    !window.title.trim().is_empty(),
+                    "it survived the filter because its title is readable"
+                );
+                assert!(
+                    !window.identity_key.is_empty(),
+                    "and it still has an identity, keyed on the class"
+                );
+            }
+        }
+    }
 }
