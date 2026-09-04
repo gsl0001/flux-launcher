@@ -794,6 +794,30 @@ pub fn get_active_apps(app: AppHandle, generation: Option<u64>) -> Result<Vec<Wi
 mod tests {
     use super::*;
 
+    /// The opening of the line the elevated integration row prints when it
+    /// finds nothing to assert over, and the string CI's `integration` job
+    /// greps its output for to raise the annotation that says the row was
+    /// vacuous. Written once, because the two halves are useless apart: a
+    /// reworded message and an unchanged grep is a permanently vacuous row
+    /// passing quietly, which is the exact thing the annotation exists to stop.
+    const ELEVATED_SKIP: &str = "skipped: no elevated window";
+
+    /// So the pair above cannot drift. `include_str!` rather than a read, so a
+    /// moved or renamed workflow is a compile error rather than a test that
+    /// quietly stops checking anything.
+    #[test]
+    fn ci_greps_for_the_line_the_elevated_row_prints() {
+        const CI: &str = include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../.github/workflows/ci.yml"
+        ));
+        assert!(
+            CI.contains(&format!("grep -q '{ELEVATED_SKIP}'")),
+            "the integration job no longer greps for `{ELEVATED_SKIP}`, so a vacuous \
+             SI-34 row would pass without its annotation"
+        );
+    }
+
     pub fn facts(title: &str) -> WindowFacts {
         WindowFacts {
             visible: true,
@@ -1351,8 +1375,9 @@ mod tests {
                 listed().into_iter().filter(|w| w.restricted).collect();
             if restricted.is_empty() {
                 println!(
-                    "skipped: no elevated window on this desktop. SI-34's live case is \
-                     WS-60's manual matrix row `Elevated Task Manager, unelevated Flux`."
+                    "{} on this desktop. SI-34's live case is WS-60's manual matrix row \
+                     `Elevated Task Manager, unelevated Flux`.",
+                    super::ELEVATED_SKIP
                 );
                 return;
             }

@@ -264,8 +264,10 @@ negative as a release step, and the updater's origin is already on PA-52's
 allow-list (`netpolicy::UPDATER_ORIGIN`) so the network gate is ready for it.
 
 **PA-62 — the reproducibility gate covers the binary, not the installer.**
-CI's `reproducible` job builds `flux.exe` twice from the same commit with
-`SOURCE_DATE_EPOCH` set and compares SHA-256. `flux-testwin.exe` was compared
+CI's `reproducible` job builds `flux.exe` twice from the same commit and
+compares SHA-256. It used to export `SOURCE_DATE_EPOCH` as well; nothing in
+the toolchain reads it, and an export that looks like the reason two builds
+match is an invitation to delete the setting that is. `flux-testwin.exe` was compared
 too and is not any more: WS-57's harness is never bundled, so its bytes are
 not an artefact anyone receives, and gating them made the job slower without
 making a shipped file safer. Two of PA-62's three artefacts are outside the
