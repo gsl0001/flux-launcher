@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-05T05:10Z · branch: feat/production-h1 · last commit: 4ab019e_
+_Updated: 2026-09-05T05:50Z · branch: feat/production-h1 · last commit: 136f8d2_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -18,7 +18,11 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
 - T10 platform: spec fixes MERGED (47cff70; PA-32 warm start + preboot buffer,
   PA-33 generation, PA-51 zip bundle, PA-49 per-window budgets, toolchain pins,
   CHANGELOG.md); re-review → 4 small items, fixed by the controller (c973403,
-  8dff08d); SPEC-COMPLIANT. Quality review running (adda49d). Worktree removed.
+  8dff08d); SPEC-COMPLIANT. Quality → 1 critical (scrub_profile slices with
+  lowercase offsets: verified panic + username leak) + 7 (rotation sort order,
+  perf.ts timer snapshot + staleness, buffered sink, tokenised CSP tests, size
+  gates moved into the build job, clippy/fmt gates); fresh implementer a1bef73
+  fixing in a new worktree.
   NOTE: PA-46 guard test now forbids `eprintln!` in shipping Rust — use tracing.
 - T3 windows MERGED (b2c27d6 + 4d0d376): WindowInfo, WinEvent store, verified
   focus chain `switch_to_window`, window source, SI-75 wired. Spec review → 10
