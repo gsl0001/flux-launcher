@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-05T08:30Z · branch: feat/production-h1 · last commit: f67fa84_
+_Updated: 2026-09-05T09:20Z · branch: feat/production-h1 · last commit: 4dfe17f_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -43,13 +43,11 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
   applied to snippets too, `VIEW_CLIPBOARD` hotkey view, `notices.rs` shared
   channel + aged queued strip + snippet drain. Spec review running (acfe271).
   Worktree removed.
-- T8 Quick Look: spec fixes MERGED (abf095c; runtime asset grants, PA-53 media/
-  frame, QL items); re-review running (a6dc910) with a PA-55 ruling pending on
-  Tauri's permanent `forbid_file`. Worktree removed.
-- T3: SPEC-COMPLIANT (c8b74d9). Quality → 2 critical (store clone per event +
-  lock across icon I/O; every windows-changed emission restarts the epoch and
-  kills the settle freeze) + 10; fresh implementer aa22e33 fixing in a new
-  worktree (the original T3 worktree was removed).
+- T8 Quick Look: spec fixes MERGED (abf095c); re-review → 2 left (PA-55 ruled
+  allow-only: Tauri's forbid_file is permanent and broke re-preview; QL-1 eye click
+  must select its row); fresh implementer a0790f3 fixing. PA-55 rewritten (4dfe17f).
+- T3: quality fixes MERGED (a63b792; 437 cargo / 801 vitest); quality re-review
+  running (a19d522). Worktree removed.
 - T11 product surface MERGED (0adc7ec); spec review → 18 items (dead Save-bundle
   button: missing `path` arg; Advanced rows dropped; no high contrast;
   set_current_view never called; wipe-all only clears clipboard; Maximum entries
