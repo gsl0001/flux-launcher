@@ -415,7 +415,8 @@ Tauri's `TrayIcon` nor the `tray-icon` crate under it exposes a flash or a
 balloon. The message goes to the two surfaces that exist instead: the tray
 tooltip now, and the red strip on the next showing that succeeds. The rest of
 PA-38 ships, including the "Show over full-screen games" setting on
-Settings → General.
+Settings → General, and the guard exempts an explicit Settings request so that
+setting stays reachable from the tray while a game is running (PA-39).
 
 **There is no Flux file index.** File search uses the Windows Search index and
 the recent-files list. Settings → Search → Index health says so in as many

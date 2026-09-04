@@ -1097,6 +1097,10 @@ show; the tray icon flashes once and a log line is written. A Settings option,
 2026-09-05 to ship in 0.2 rather than be deferred).
 Borderless-fullscreen — which is what most modern games actually use — reports
 neither state and is unaffected: the overlay shows normally over it.
+An explicit request for the Settings view is exempt from the guard, because the
+switch that turns the guard off is a row on Settings → General and a held
+Settings request would leave Flux running and unreachable, which is the state
+PA-39 forbids.
 *Acceptance:* with a known exclusive-fullscreen D3D sample running, the hotkey
 does not switch modes and does not minimize the sample; with the setting on, the
 overlay shows. Borderless-fullscreen is asserted to be unaffected in both
@@ -1229,6 +1233,11 @@ open the overlay from the tray menu"; `-HoldHotkey` asserts only that the menu
 exists is not an item that works, and the state PA-39 forbids — running and
 unreachable — is exactly the one a dead Open item would produce. The script
 has to click Open and assert the overlay came up before it releases the chord.
+
+*Met, 2026-09-04 (T17).* `scripts/verify-tray.ps1 -HoldHotkey` now invokes the
+tray menu's Open item and waits for the `overlay shown` line in the JSONL log
+before releasing the chord, and it fails loudly when the menu carries no Open
+item. PA-39's acceptance reads as met.
 
 ---
 
