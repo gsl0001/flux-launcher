@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-04T22:10Z · branch: feat/production-h1 · last commit: e4709d5_
+_Updated: 2026-09-04T22:40Z · branch: feat/production-h1 · last commit: be24454_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -54,7 +54,8 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
 5. Delete HANDOVER.md in the final commit.
 
 ## Verify
-`npx tsc --noEmit && npx vitest run` and `cd src-tauri && cargo test`
+`npm ci && npm run build && npx tsc --noEmit && npx vitest run` and `cd src-tauri && cargo test`
+(the bundle-size tests read `dist/`; CI now builds before vitest — be24454)
 
 ## Gotchas
 - Never register any `Win+…` chord (WS-31). Launcher default stays Ctrl+Space (KB-1).
