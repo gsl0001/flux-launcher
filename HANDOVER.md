@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-04T11:00:00Z · branch: feat/production-h1 · last commit: 47bcb6e_
+_Updated: 2026-09-04T11:00:00Z · branch: feat/production-h1 · last commit: a5cfefa_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -27,16 +27,15 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
   observations for T12: ring exactly-full slot race (reserve a slot), unbounded
   `stop_hook_thread` join (store HOOK_THREAD after hook install), `POLL_MS` can
   rise to ~100 ms, wedged UIA prober is silent (strip after N timeouts).
-- T6 clipboard mode MERGED (773 vitest / 417 cargo on its base): `//` mode,
-  clip source, paste via verified focus return with FR-2 hide-first ordering
-  applied to snippets too, `VIEW_CLIPBOARD` hotkey view, `notices.rs` shared
-  channel + aged queued strip + snippet drain. Spec review → 8 items (Space Quick
-  Look on clips, FR-2/CL-18 message with window title, CL-21 `windows_clipboard`
-  id, FR-4 tooltip note, CL-11 Truncated badge, CL-19 disabled ⌃↵ cell, CL-17
-  ordering amendment, SI-14 source-app icon); implementer adaebd5 fixing.
-- T8 Quick Look: final fixes MERGED (3665b90: PA-55 allow-only ledger, QL-1 eye
-  selects its row; 810 vitest / 453 cargo). Spec re-check SPEC-COMPLIANT;
-  quality review running (a42fc6a). Worktree removed.
+- T6 clipboard mode: spec fixes MERGED (a5cfefa; 824 vitest / 455 cargo) — Space
+  Quick Look on clips, title in the FR-2 message, `windows_clipboard`, badges,
+  ⌃↵ cell, SI-14 icons, FR-4/CL-17 spec notes. Spec re-review running (acfe271);
+  quality review next. Worktree removed.
+- T8 Quick Look: spec-compliant. Quality review → 13 items (CRITICAL: markdown
+  link href reaches `cmd /C start`; TOCTOU text cap; folder cap after full sort;
+  `//./` device path; 1 MiB sync highlight; no cancel before shell thumbnail;
+  ledger clear re-allows → drop clear; UTF-16 tail; onError; tests); implementer
+  ad17b5b fixing in a worktree.
 - T3: DONE — spec-compliant and quality APPROVED (a63b792).
 - T11 product surface MERGED (0adc7ec); spec review → 18 items (dead Save-bundle
   button: missing `path` arg; Advanced rows dropped; no high contrast;
