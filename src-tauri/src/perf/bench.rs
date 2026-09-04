@@ -398,10 +398,16 @@ fn merge_report(fields: &[(&str, f64, usize)]) {
 }
 
 /// WS-20's ceiling: a full enumeration on a 400-window desktop, p99 < 25 ms.
+///
+/// WS-59's 450 ms is deliberately not a constant here. It used to be, asserted
+/// against `switch_samples`' output, and that assertion was a constant compared
+/// to a ceiling: the fake clock produces the same 120 ms of modelled waiting on
+/// every run, so it could not fail for any reason a code change would cause,
+/// and it read as a gated switch budget when the only real one is the WS-58
+/// integration row in `window_focus.rs`. What the model *can* fail on is a
+/// change to the constants it is derived from, and
+/// `the_switch_chain_bench_matches_its_two_constants` below is that check.
 const ENUMERATION_BUDGET_MS: f64 = 25.0;
-/// WS-59's ceiling for a switch, which the chain's modelled waiting is a floor
-/// for.
-const SWITCH_BUDGET_MS: f64 = 450.0;
 
 #[test]
 fn flux_bench() {
@@ -456,12 +462,10 @@ fn flux_bench() {
         enum_p99 < ENUMERATION_BUDGET_MS,
         "WS-20: enumeration p99 {enum_p99:.4} ms is over the {ENUMERATION_BUDGET_MS} ms budget"
     );
-    assert!(
-        switch_p99 < SWITCH_BUDGET_MS,
-        "WS-59: the switch chain would wait {switch_p99:.4} ms, over the {SWITCH_BUDGET_MS} ms budget"
-    );
-    // `stats_p99` is deliberately not asserted: see `process_stats_samples`.
-    assert!(stats_p99 >= 0.0);
+    // `switch_p99` is deliberately not asserted against WS-59's 450 ms: see
+    // `ENUMERATION_BUDGET_MS`' note. `stats_p99` is not asserted either: see
+    // `process_stats_samples`.
+    assert!(switch_p99 > 0.0 && stats_p99 >= 0.0);
 }
 
 /// The harness itself, checked in the ordinary test run.

@@ -951,14 +951,20 @@ mod tests {
         /// waiting against a fake clock, not a measurement of a switch, and a
         /// budget with no measurement behind it is not a gated budget.
         ///
-        /// The best of three is what absorbs a shared, oversubscribed hosted
-        /// runner. A switch that is slow because something else on the box is
-        /// compiling is not a slow switch, and one attempt would make this row
-        /// a coin toss; three attempts of which the fastest must be inside the
-        /// budget still fails on a chain that is genuinely over it, because a
-        /// chain that waits out its polls waits them out every time. All three
+        /// The **median of five** is what absorbs a shared, oversubscribed
+        /// hosted runner. A switch that is slow because something else on the
+        /// box is compiling is not a slow switch, and one attempt would make
+        /// this row a coin toss.
+        ///
+        /// It was the best of three, and a minimum is the wrong statistic to
+        /// gate on: it passes whenever *any* attempt gets a clean run, so a
+        /// chain that had become slow for most users would still be green off
+        /// its one lucky attempt. A median has to have three of five attempts
+        /// inside the budget to pass, which is a claim about the typical switch
+        /// rather than about the best one this machine can produce, and it
+        /// still tolerates two attempts landing under a busy runner. All five
         /// are printed, so a run that only just passed says so.
-        const ATTEMPTS: usize = 3;
+        const ATTEMPTS: usize = 5;
 
         fn resolve(key: &str) -> Option<isize> {
             listed()
@@ -968,8 +974,8 @@ mod tests {
         }
 
         /// "Focus verified within 450 ms; `last_focused_at` advanced." Both
-        /// halves are asserted here, and WS-59's 450 ms is gated on the best of
-        /// `ATTEMPTS` real switches.
+        /// halves are asserted here, and WS-59's 450 ms is gated on the median
+        /// of `ATTEMPTS` real switches.
         #[test]
         fn switch_focuses_a_harness_window_inside_the_budget() {
             if !integration_gate() {
@@ -1010,14 +1016,18 @@ mod tests {
                 );
             }
 
-            let best = *timings.iter().min().expect("ATTEMPTS is not zero");
+            let mut sorted = timings.clone();
+            sorted.sort_unstable();
+            // `ATTEMPTS` is odd, so this is the middle one and not a mean of
+            // two: a duration nothing measured is not a switch that happened.
+            let median = sorted[ATTEMPTS / 2];
             println!(
                 "WS-59 switch: {timings:?} ms over {ATTEMPTS} attempts; \
-                 best {best} ms against the {SWITCH_BUDGET_MS} ms budget"
+                 median {median} ms against the {SWITCH_BUDGET_MS} ms budget"
             );
             assert!(
-                best <= SWITCH_BUDGET_MS,
-                "WS-59: the fastest of {ATTEMPTS} real switches took {best} ms, \
+                median <= SWITCH_BUDGET_MS,
+                "WS-59: the median of {ATTEMPTS} real switches was {median} ms, \
                  over the {SWITCH_BUDGET_MS} ms budget (all of them: {timings:?})"
             );
 
