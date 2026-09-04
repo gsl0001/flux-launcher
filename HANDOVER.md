@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-04T11:00:00Z · branch: feat/production-h1 · last commit: b31870b_
+_Updated: 2026-09-04T11:00:00Z · branch: feat/production-h1 · last commit: 60c1013_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -15,10 +15,8 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
   T5 clipboard (b00b9df), T9 audio/toggles (96ed58f). Tree: 472 vitest / 214 cargo.
 
 ## In progress
-- T10 platform: quality fixes MERGED (b31870b; 810 vitest / 452 cargo; clippy -D
-  warnings + fmt gate now in CI, crate-wide `cargo fmt` landed — in-flight
-  worktrees must merge and re-fmt). Quality re-review running (a8f869a).
-  Worktree removed.
+- T10: DONE — spec-compliant and quality APPROVED (b31870b + 9b69a7b flush-on-exit,
+  60c1013). CI now gates clippy -D warnings + fmt; crate-wide `cargo fmt` landed.
 - T3 windows MERGED (b2c27d6 + 4d0d376): WindowInfo, WinEvent store, verified
   focus chain `switch_to_window`, window source, SI-75 wired. Spec review → 10
   items (WS-17 UWP fallback, SI-32 badges dead in prod, SI-28 runProgram, WS-6
@@ -36,9 +34,9 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
   Look on clips, FR-2/CL-18 message with window title, CL-21 `windows_clipboard`
   id, FR-4 tooltip note, CL-11 Truncated badge, CL-19 disabled ⌃↵ cell, CL-17
   ordering amendment, SI-14 source-app icon); implementer adaebd5 fixing.
-- T8 Quick Look: spec fixes MERGED (abf095c); re-review → 2 left (PA-55 ruled
-  allow-only: Tauri's forbid_file is permanent and broke re-preview; QL-1 eye click
-  must select its row); fresh implementer a0790f3 fixing. PA-55 rewritten (4dfe17f).
+- T8 Quick Look: final fixes MERGED (3665b90: PA-55 allow-only ledger, QL-1 eye
+  selects its row; 810 vitest / 453 cargo). Spec re-check running (ad52afb);
+  quality review next. Worktree removed.
 - T3: DONE — spec-compliant and quality APPROVED (a63b792).
 - T11 product surface MERGED (0adc7ec); spec review → 18 items (dead Save-bundle
   button: missing `path` arg; Advanced rows dropped; no high contrast;
