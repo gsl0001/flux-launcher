@@ -336,12 +336,73 @@ export const setConfig = (cfg: FluxConfig) => invoke<void>("set_config", { cfg }
 export const setHotkey = (hotkey: string) => invoke<void>("set_hotkey", { hotkey });
 
 /**
- * Whether the shortcut is actually live, as opposed to what the config asks
- * for. The two differ whenever the registration was lost — another app held the
- * combo at startup — and only this says so; `get_config` reports the request,
- * not the outcome.
+ * What a registration attempt came to (PA-35), and the four states ST-3 tells
+ * apart: bound, unbound because the user cleared it, and the two ways a
+ * registration can fail — a string Flux cannot parse, a combination another app
+ * holds, or one Windows keeps for itself.
+ *
+ * The same words as `Registration` in `src-tauri/src/hotkeys.rs`, which
+ * serialises them lowercase; `the_states_serialise_as_the_frontend_union` is the
+ * test on that side.
  */
-export const getHotkeyStatus = () => invoke<boolean>("get_hotkey_status");
+export type HotkeyState = "registered" | "unbound" | "invalid" | "taken" | "reserved";
+
+export interface HotkeyStatus {
+  state: HotkeyState;
+  /** PA-35's message, absent for the two states with nothing to explain. */
+  reason?: string;
+}
+
+/**
+ * What state the launcher shortcut is actually in, as opposed to what the
+ * config asks for. The two differ whenever the registration was lost — another
+ * app held the combo at startup — and only this says so; `get_config` reports
+ * the request, not the outcome.
+ *
+ * `null` means nothing is known yet: the registration waits for the app index
+ * (PA-32), and a shortcut is never shown in a state it is not in.
+ */
+export const getHotkeyStatus = () => invoke<HotkeyStatus | null>("get_hotkey_status");
+
+/**
+ * PA-37 and WS-31: combinations Flux may never register.
+ *
+ * Every `Win` chord, because WS-31 forbids the whole family as a default and as
+ * a fallback, plus the shell's own reserved set. Mirrored from
+ * `RESERVED_CHORDS` in `src-tauri/src/hotkeys.rs` because PA-37 wants the
+ * warning *before* the user commits, and a round trip to Rust to be told the
+ * chord is refused is a commit.
+ */
+const RESERVED_CHORDS = ["Ctrl+Alt+Delete", "Ctrl+Shift+Escape"];
+
+/** A chord in a form two spellings of the same keys agree on. */
+const canonicalChord = (chord: string) => {
+  const parts = chord
+    .split("+")
+    .map((token) => token.trim().toLowerCase())
+    .map((token) => (token === "del" ? "delete" : token === "esc" ? "escape" : token))
+    .map((token) => (token === "control" ? "ctrl" : token))
+    .filter(Boolean);
+  const key = parts.pop() ?? "";
+  return [...parts.sort(), key].join("+");
+};
+
+const WINDOWS_KEYS = new Set(["win", "super", "meta", "cmd", "command"]);
+
+/** PA-37: the combination is one Flux may not register, warned about on the
+ *  field rather than after a save that cannot land. */
+export const isReservedChord = (chord: string) =>
+  chord.split("+").some((token) => WINDOWS_KEYS.has(token.trim().toLowerCase())) ||
+  RESERVED_CHORDS.some((reserved) => canonicalChord(reserved) === canonicalChord(chord));
+
+/** PA-35's wording, the same strings Rust returns, for the states the frontend
+ *  decides on its own before anything is committed. */
+export const HOTKEY_REASON: Record<Exclude<HotkeyState, "registered" | "unbound">, string> = {
+  invalid: "That is not a shortcut Flux understands.",
+  taken:
+    "Another app already owns this shortcut. Flux cannot take it while that app is running.",
+  reserved: "Windows keeps this shortcut for itself. Pick another.",
+};
 
 /**
  * The slot names of the shortcuts that are not the launcher's (KB-1).
@@ -372,13 +433,15 @@ export const setNamedHotkey = (slot: HotkeySlot, hotkey: string) =>
   invoke<void>("set_named_hotkey", { slot, hotkey });
 
 /**
- * Which named slots own a live registration right now (KB-3, ST-3).
+ * What state each named slot is in, keyed by slot (KB-3, ST-3, PA-35).
  *
- * A slot absent from the list is unbound, which Settings shows inline with the
- * KB-1 fallback beside it; a shortcut is never left looking bound when it is
+ * A slot absent from the map has not been attempted yet; one whose state is not
+ * `registered` is unbound, which Settings shows inline with the reason and the
+ * KB-1 fallback beside it. A shortcut is never left looking bound when it is
  * not.
  */
-export const namedHotkeyStatus = () => invoke<string[]>("named_hotkey_status");
+export const namedHotkeyStatus = () =>
+  invoke<Record<string, HotkeyStatus>>("named_hotkey_status");
 
 // Apps and files -----------------------------------------------------------
 

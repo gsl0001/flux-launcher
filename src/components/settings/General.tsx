@@ -11,15 +11,18 @@ import { formatHotkey } from "../../lib/hotkey";
 import { useNotify } from "../../lib/notify";
 import {
   getHotkeyStatus,
+  isReservedChord,
   namedHotkeyStatus,
   setHotkey,
   setNamedHotkey,
   setWidgets,
   syncWidgets,
+  HOTKEY_REASON,
   HOTKEY_SLOT,
   type AppEntry,
   type FluxConfig,
   type HotkeySlot,
+  type HotkeyStatus,
 } from "../../lib/commands";
 import type { UseConfig } from "../../lib/useConfig";
 
@@ -143,7 +146,12 @@ function Autostart({ config, update }: SectionProps) {
 }
 
 /**
- * Says so when a shortcut in the config owns no key.
+ * Says so when a shortcut in the config owns no key (ST-3).
+ *
+ * Three states, told apart: bound says nothing, a shortcut the user switched
+ * off says it is off, and one Flux could not register carries PA-35's reason
+ * for which of the three failures it was. Lumping the last two together would
+ * report a deliberately cleared field as a shortcut somebody stole.
  *
  * Always mounted, and never hidden while silent. The live region has to exist
  * before it has anything to say — a `role="status"` inserted together with its
@@ -156,18 +164,20 @@ function Autostart({ config, update }: SectionProps) {
  * The text names its own shortcut: a live-region announcement arrives with none
  * of the page around it.
  */
-function RegistrationNote({
+export function RegistrationNote({
   label,
-  registered,
+  status,
 }: {
   label: string;
-  registered: boolean | undefined;
+  status: HotkeyStatus | undefined;
 }) {
   return (
     <p role="status" className="mt-2 text-xs text-amber-200/75 empty:mt-0">
-      {registered === false
-        ? `The ${label} is not registered — Windows gave that combination to another app. Pick a different one.`
-        : ""}
+      {status === undefined || status.state === "registered"
+        ? ""
+        : status.state === "unbound"
+          ? `The ${label} is switched off — no keys open it.`
+          : `The ${label} is not registered — ${status.reason ?? ""}`}
     </p>
   );
 }
@@ -227,7 +237,7 @@ function ShortcutRow({
   hotkey,
   slot,
   fallback,
-  registered,
+  status,
   onCommit,
   onSettled,
 }: {
@@ -236,11 +246,15 @@ function ShortcutRow({
   hotkey: string;
   slot?: HotkeySlot;
   fallback: string;
-  registered: boolean | undefined;
+  status: HotkeyStatus | undefined;
   onCommit: (hotkey: string) => Promise<boolean>;
   onSettled: () => void;
 }) {
   const [busy, setBusy] = useState(false);
+  /** Nothing to offer an alternative to while the row is bound, and nothing to
+   *  repair on a row the user switched off themselves. */
+  const failed =
+    status !== undefined && status.state !== "registered" && status.state !== "unbound";
 
   /** KB-3's one-click alternative: rebinds live, with no restart. */
   const useFallback = async () => {
@@ -263,11 +277,12 @@ function ShortcutRow({
         hint={hint}
         hotkey={hotkey}
         slot={slot}
+        guard={reservedGuard}
         onCommit={onCommit}
         onSettled={onSettled}
       />
-      <RegistrationNote label={label} registered={registered} />
-      {registered === false && (
+      <RegistrationNote label={label} status={status} />
+      {failed && (
         <button type="button" disabled={busy} onClick={() => void useFallback()} className={BUTTON_CLASS}>
           Use {formatHotkey(fallback)} instead
         </button>
@@ -276,13 +291,27 @@ function ShortcutRow({
   );
 }
 
+/**
+ * PA-37: the field refuses a reserved combination before anything is committed.
+ *
+ * On the field rather than after the save, which is the requirement's own
+ * emphasis — `Win+Space` looks healthy right up until Windows declines to hand
+ * it over, and a warning that arrives after the previous shortcut has been
+ * released is a warning about a fait accompli. Rust refuses it too
+ * (`classify`); this is the half that happens in time to be useful.
+ */
+export function reservedGuard(chord: string): string | null {
+  return isReservedChord(chord) ? HOTKEY_REASON.reserved : null;
+}
+
 export function General({ config, update, apps }: GeneralProps) {
-  // `null` until the first read answers — and after a failed one. A note only
-  // appears on a definite false, so an unknown state never accuses a working
-  // shortcut of being taken.
-  const [status, setStatus] = useState<boolean | null>(null);
-  /** Which named slots hold a registration; `null` until the first read. */
-  const [namedBound, setNamedBound] = useState<string[] | null>(null);
+  // `null` until the first read answers — and after a failed one, and while
+  // Rust has not attempted the registration yet (PA-32 waits for the app
+  // index). A note only appears on a definite state, so an unknown one never
+  // accuses a working shortcut of being taken.
+  const [status, setStatus] = useState<HotkeyStatus | null>(null);
+  /** What state each named slot is in; `null` until the first read. */
+  const [namedStatus, setNamedStatus] = useState<Record<string, HotkeyStatus> | null>(null);
 
   // Nothing orders the answers: the read from mount can land after a rebind's
   // and reinstate what the rebind just changed.
@@ -309,7 +338,7 @@ export function General({ config, update, apps }: GeneralProps) {
     // so all of KB-1's rows are re-read after any of them settles.
     namedHotkeyStatus().then(
       (slots) => {
-        if (seq === reads.current) setNamedBound(slots);
+        if (seq === reads.current) setNamedStatus(slots);
       },
       (e) => {
         console.error("flux: could not read which shortcuts are registered", e);
@@ -338,8 +367,10 @@ export function General({ config, update, apps }: GeneralProps) {
               hotkey={String(config[row.field] ?? "")}
               slot={row.slot}
               fallback={row.fallback}
-              registered={
-                row.slot === undefined ? (status ?? undefined) : namedBound?.includes(row.slot)
+              status={
+                row.slot === undefined
+                  ? (status ?? undefined)
+                  : (namedStatus?.[row.slot] ?? undefined)
               }
               onCommit={(hotkey) => update({ [row.field]: hotkey } as Partial<FluxConfig>)}
               onSettled={refreshStatus}

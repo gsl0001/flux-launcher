@@ -55,6 +55,16 @@ interface HotkeyCaptureProps {
    * combination another Flux shortcut already holds and names it (ST-2).
    */
   slot?: HotkeySlot;
+  /**
+   * PA-37's pre-commit check: returns why this chord may not be used, or
+   * `null` to let it through.
+   *
+   * Runs before anything is released, which is the point of it — a reserved
+   * combination that reaches Rust is refused there too, but by then the field
+   * has already asked for a rebind and the warning is about something that has
+   * happened rather than something about to.
+   */
+  guard?: (hotkey: string) => string | null;
   /** Persists the accepted combo; `false` means the write did not land. */
   onCommit: (hotkey: string) => Promise<boolean>;
   /**
@@ -75,6 +85,7 @@ export function HotkeyCapture({
   hint,
   hotkey,
   slot,
+  guard,
   onCommit,
   onSettled,
 }: HotkeyCaptureProps) {
@@ -103,6 +114,16 @@ export function HotkeyCapture({
   const apply = useCallback(
     async (next: string) => {
       setArming(false);
+
+      // PA-37, and before the old combo is released: a reserved chord is
+      // refused here, so the working shortcut the user already has stays in
+      // force and the field says which chord it will not take.
+      const refused = guard?.(next);
+      if (refused) {
+        setStatus({ tone: "error", text: `${formatHotkey(next)} — ${refused}` });
+        return;
+      }
+
       // Picking the combo already in the config still goes to Rust. Rust treats
       // "already registered" as a no-op that costs microseconds, but it checks
       // the plugin rather than the config — so when startup lost the combo to
@@ -155,7 +176,7 @@ export function HotkeyCapture({
             },
       );
     },
-    [label, hotkey, slot, onCommit, onSettled],
+    [label, hotkey, slot, guard, onCommit, onSettled],
   );
 
   useEffect(() => {
