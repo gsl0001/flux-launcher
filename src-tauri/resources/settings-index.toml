@@ -16,13 +16,13 @@
 #   type      ms-settings | cpl-canonical | cpl-file | shell-folder
 #   invoke    the URI, canonical name, `.cpl[,,tab]`, or `shell:` path
 #   title     the human title, and the row's name
-#   group     one of the 14 groups in GROUPS (build.rs); picks the glyph
+#   group     one of the 14 groups in GROUPS (src/catalogue.rs); picks the glyph
 #   path      breadcrumb for the subtitle; defaults to [group, title]
 #   aliases   full alternative titles, matched at FULL weight (SI-38)
 #   keywords  single words, matched at KEYWORD_WEIGHT = 0.7 (SI-38)
 #   minBuild  inclusive OS build floor; default 0 = every supported build
 #   maxBuild  exclusive OS build ceiling; omitted = no upper bound
-#   requires  capability predicates from the closed set in build.rs (SI-41)
+#   requires  capability predicates from PREDICATES (src/catalogue.rs), SI-41
 #
 # Build numbers used here: 17763 = Windows 10 1809, 19045 = Windows 10 22H2,
 # 22000 = Windows 11 21H2 (the first Windows 11 build), 22621/22631 = 22H2/23H2,
@@ -374,7 +374,7 @@ invoke = "ms-settings:typing"
 title = "Typing"
 group = "Devices"
 aliases = ["autocorrect", "spell check"]
-keywords = ["typing", "spelling", "autocorrect", "keyboard"]
+keywords = ["typing", "spelling", "keyboard"]
 
 [[entry]]
 id = "ms-settings.usb"
@@ -430,7 +430,7 @@ invoke = "ms-settings:easeofaccess-colorfilter"
 title = "Color filters"
 group = "Accessibility"
 aliases = ["colour filters", "colour blindness filter", "grayscale"]
-keywords = ["color", "filter", "colorblind", "grayscale", "invert"]
+keywords = ["color", "filter", "colorblind", "invert"]
 
 [[entry]]
 id = "ms-settings.easeofaccess-colorfilter-adaptivecolorlink"
@@ -580,7 +580,7 @@ type = "ms-settings"
 invoke = "ms-settings:family-group"
 title = "Family group"
 group = "Accounts"
-aliases = ["family settings", "child account settings"]
+aliases = ["family settings", "child account settings", "parental controls"]
 keywords = ["family", "child", "parental", "safety"]
 
 # ------------------------------------------------------------------ Gaming --
@@ -785,7 +785,7 @@ invoke = "ms-settings:network-wifi"
 title = "Wi-Fi"
 group = "Network"
 aliases = ["wifi", "wireless network"]
-keywords = ["wifi", "wireless", "network", "connect"]
+keywords = ["wireless", "network", "connect"]
 
 [[entry]]
 id = "ms-settings.wifi-provisioning"
@@ -804,7 +804,7 @@ invoke = "ms-settings:personalization-background"
 title = "Background"
 group = "Personalization"
 aliases = ["change my wallpaper", "desktop background", "wallpaper"]
-keywords = ["wallpaper", "background", "desktop", "picture", "slideshow"]
+keywords = ["background", "desktop", "picture", "slideshow"]
 
 [[entry]]
 id = "ms-settings.personalization-start-places"
@@ -993,7 +993,7 @@ invoke = "ms-settings:privacy-activityhistory"
 title = "Activity history"
 group = "Privacy"
 aliases = ["clear my activity history", "timeline"]
-keywords = ["activity", "history", "timeline", "clear"]
+keywords = ["activity", "history", "clear"]
 
 [[entry]]
 id = "ms-settings.privacy-advertisingid"
@@ -1110,7 +1110,7 @@ invoke = "ms-settings:privacy-feedback"
 title = "Diagnostics & feedback"
 group = "Privacy"
 aliases = ["telemetry", "diagnostic data", "feedback frequency"]
-keywords = ["telemetry", "diagnostic", "feedback", "data"]
+keywords = ["diagnostic", "feedback", "data"]
 
 [[entry]]
 id = "ms-settings.privacy-broadfilesystemaccess"
@@ -1468,7 +1468,7 @@ invoke = "ms-settings:deviceencryption"
 title = "Device encryption"
 group = "System"
 aliases = ["bitlocker", "turn on device encryption"]
-keywords = ["encryption", "bitlocker", "device", "drive"]
+keywords = ["encryption", "device", "drive"]
 
 [[entry]]
 id = "ms-settings.energyrecommendations"
@@ -1486,7 +1486,7 @@ invoke = "ms-settings:quiethours"
 title = "Focus assist"
 group = "System"
 aliases = ["do not disturb", "focus", "quiet hours"]
-keywords = ["focus", "disturb", "quiet", "notification"]
+keywords = ["disturb", "quiet", "notification"]
 
 [[entry]]
 id = "ms-settings.display-advancedgraphics"
@@ -1574,7 +1574,7 @@ invoke = "ms-settings:remotedesktop"
 title = "Remote Desktop"
 group = "System"
 aliases = ["enable remote desktop", "rdp"]
-keywords = ["remote", "desktop", "rdp", "connection"]
+keywords = ["remote", "desktop", "connection"]
 
 [[entry]]
 id = "ms-settings.phone"
@@ -1871,7 +1871,7 @@ invoke = "ms-settings:windowsdefender"
 title = "Windows Security"
 group = "Update & security"
 aliases = ["windows defender", "virus & threat protection", "antivirus"]
-keywords = ["defender", "security", "antivirus", "virus", "firewall"]
+keywords = ["defender", "security", "virus", "firewall"]
 
 [[entry]]
 id = "ms-settings.windowsinsider"
@@ -2088,8 +2088,11 @@ type = "cpl-canonical"
 invoke = "Microsoft.ParentalControls"
 title = "Family Safety"
 group = "Control Panel"
-aliases = ["parental controls"]
 keywords = ["family", "parental", "child", "safety"]
+# The Control Panel item was retired with the move to the Microsoft Family
+# Safety service; `parental controls` moved to ms-settings.family-group, which
+# is where it still resolves.
+maxBuild = 19041
 
 [[entry]]
 id = "cpl.filehistory"
@@ -2124,7 +2127,9 @@ invoke = "Microsoft.HomeGroup"
 title = "HomeGroup"
 group = "Control Panel"
 keywords = ["homegroup", "share", "network"]
-maxBuild = 19045
+# Removed in Windows 10 1803; 19045 was wrong and offered it on every
+# supported build.
+maxBuild = 17134
 
 [[entry]]
 id = "cpl.indexingoptions"
@@ -2228,6 +2233,7 @@ title = "Pen and Touch"
 group = "Control Panel"
 aliases = ["flicks", "handwriting settings"]
 keywords = ["pen", "touch", "flick", "handwriting"]
+requires = ["touch"]
 
 [[entry]]
 id = "cpl.personalization"
@@ -2343,6 +2349,7 @@ title = "Tablet PC Settings"
 group = "Control Panel"
 aliases = ["calibrate the screen for pen or touch input"]
 keywords = ["tablet", "calibrate", "pen", "touch"]
+requires = ["touch"]
 
 [[entry]]
 id = "cpl.taskbar"
@@ -2385,6 +2392,9 @@ invoke = "Microsoft.WindowsAnytimeUpgrade"
 title = "Windows Anytime Upgrade"
 group = "Control Panel"
 keywords = ["upgrade", "edition", "anytime"]
+# A Windows 7/8 item; gone by Windows 10, where edition upgrades moved to
+# ms-settings:activation.
+maxBuild = 10240
 
 [[entry]]
 id = "cpl.windowsdefender"
@@ -2418,6 +2428,8 @@ invoke = "Microsoft.PortableWorkspaceCreator"
 title = "Windows To Go"
 group = "Control Panel"
 keywords = ["portable", "workspace", "usb", "togo"]
+# Deprecated in Windows 10 1903 and removed in 2004.
+maxBuild = 19041
 
 [[entry]]
 id = "cpl.windowsupdate"
@@ -2450,7 +2462,7 @@ type = "cpl-file"
 invoke = "powercfg.cpl,,3"
 title = "Power Options (advanced)"
 group = "Control Panel"
-path = ["System", "Power & sleep", "Advanced settings"]
+path = ["Control Panel", "Power Options", "Advanced settings"]
 aliases = [
   "usb selective suspend",
   "hard disk sleep",
@@ -2580,6 +2592,7 @@ title = "Pen and Touch — Flicks"
 group = "Control Panel"
 aliases = ["pen flicks", "flick gestures"]
 keywords = ["flick", "pen", "gesture", "touch"]
+requires = ["pen"]
 
 [[entry]]
 id = "cplfile.tabletpc.handwriting"
@@ -2589,6 +2602,7 @@ title = "Pen and Touch — Handwriting"
 group = "Control Panel"
 aliases = ["handwriting personalization", "teach the recognizer my handwriting"]
 keywords = ["handwriting", "recognition", "pen", "ink"]
+requires = ["pen"]
 
 [[entry]]
 id = "cplfile.timedate"
@@ -2773,6 +2787,7 @@ invoke = "tabletpc.cpl"
 title = "Tablet PC Settings (applet)"
 group = "Control Panel"
 keywords = ["tablet", "pen", "touch", "calibrate"]
+requires = ["touch"]
 
 [[entry]]
 id = "cplfile.irprops"
@@ -2838,7 +2853,7 @@ type = "shell-folder"
 invoke = "shell:Startup"
 title = "Startup folder"
 group = "Apps"
-aliases = ["run a program at login", "startup folder"]
+aliases = ["run a program at login"]
 keywords = ["startup", "login", "autostart", "boot"]
 
 [[entry]]
@@ -2891,7 +2906,7 @@ invoke = "shell:MyComputerFolder"
 title = "This PC"
 group = "System"
 aliases = ["my computer", "drives"]
-keywords = ["computer", "drives", "thispc"]
+keywords = ["computer", "thispc"]
 
 [[entry]]
 id = "shell.downloads"

@@ -147,7 +147,6 @@ export const settingsSource: ResultSource<SettingEntry> = {
     kind: "setting",
     title: entry.title,
     subtitle: settingSubtitle(entry),
-    icon: entry.glyph,
     searchText: [entry.title, ...entry.aliases, ...entry.keywords],
     // SI-38: a query token must be a prefix of a whole word of the field. The
     // catalogue is ~325 rows of short, generic English sharing a pool with a
@@ -160,6 +159,11 @@ export const settingsSource: ResultSource<SettingEntry> = {
       ...entry.keywords.map(() => KEYWORD_WEIGHT),
     ],
     primary: () => open(entry),
+    // SI-11: a category glyph, drawn by `AppIcon`, not an image path. It goes
+    // in `meta.glyph` and not in `icon`, which is a PNG path or data URL that
+    // `convertFileSrc` would turn into an asset-protocol request for a file
+    // that does not exist.
+    meta: { glyph: entry.glyph },
     // KB-8: a setting has a Ctrl+Enter verb and no Shift+Enter verb.
     alternates: {
       ctrl: {

@@ -8,7 +8,8 @@ import {
   settingSubtitle,
   settingsSource,
 } from "./settings";
-import type { SettingEntry } from "../commands";
+import { isSettingLaunchError, type SettingEntry } from "../commands";
+import { SETTING_GLYPHS } from "../kinds";
 
 const invoked: Array<{ cmd: string; args: unknown }> = [];
 
@@ -97,12 +98,18 @@ describe("the settings source", () => {
     expect(row.weights).toHaveLength(row.searchText.length);
   });
 
-  it("carries a title, a subtitle and a glyph for every row (SI-11)", () => {
+  it("carries a title, a subtitle and a drawn glyph for every row (SI-11)", () => {
     for (const entry of [powerAdvanced, powerSleep]) {
       const row = settingsSource.toResult(entry);
       expect(row.title).toBe(entry.title);
       expect(row.subtitle).toBeTruthy();
-      expect(row.icon).toBe(entry.glyph);
+      // The glyph is a name `AppIcon` draws, so it belongs in `meta.glyph`.
+      // Putting it in `icon` made `convertFileSrc` turn "controlpanel" into an
+      // asset-protocol URL, which the scope blocks — every settings row then
+      // rendered a letter avatar after a failed request.
+      expect(row.meta?.glyph).toBe(entry.glyph);
+      expect(row.icon).toBeUndefined();
+      expect(SETTING_GLYPHS).toContain(entry.glyph);
     }
   });
 
@@ -171,6 +178,23 @@ describe("the settings source", () => {
     expect(settingLaunchMessage(powerSleep, new Error("bridge is gone"))).toBe(
       "Power & sleep could not be opened.",
     );
+  });
+
+  it("falls back to the generic sentence for a reason this build does not know", () => {
+    // A newer backend adding a fourth `LaunchError` arm used to satisfy the
+    // type guard on `typeof reason === "string"` and then fall out of the
+    // `switch` with no arm, so the user read `Error: undefined`.
+    for (const reason of ["elevation-required", "", "failed "]) {
+      expect(
+        settingLaunchMessage(powerSleep, { reason, id: powerSleep.id, detail: "who knows" }),
+        reason,
+      ).toBe("Power & sleep could not be opened.");
+    }
+
+    expect(isSettingLaunchError({ reason: "elevation-required", id: "x" })).toBe(false);
+    expect(isSettingLaunchError({ reason: "failed", id: "x" })).toBe(true);
+    expect(isSettingLaunchError("a plain string")).toBe(false);
+    expect(isSettingLaunchError(null)).toBe(false);
   });
 
   it("offers one Ctrl+Enter alternate, which copies the command (SI-11, KB-8)", async () => {

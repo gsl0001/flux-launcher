@@ -1,5 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 
+import type { SettingGlyph } from "./kinds";
+
 import type { CustomCommand } from "./customCommands";
 import type { Usage } from "./frecency";
 
@@ -249,8 +251,11 @@ export interface SettingEntry {
   type: SettingKind;
   title: string;
   group: string;
-  /** One of the fourteen category glyphs — never an extracted shell icon. */
-  glyph: string;
+  /** One of the fourteen category glyphs — never an extracted shell icon.
+   *  Typed as the union `AppIcon` has geometry for; `settings_index.rs` only
+   *  ever emits a name from `GROUPS`, and a Rust test holds the two lists
+   *  together. */
+  glyph: SettingGlyph;
   /** Breadcrumb for the subtitle, e.g. `["System", "Power & sleep"]`. */
   path: string[];
   /** Full alternative titles; matched at full weight (SI-38). */
@@ -274,14 +279,24 @@ export interface SettingLaunchError {
   retired?: boolean;
 }
 
+/** The reasons this build knows how to describe. Narrowed to the literals
+ *  rather than to `string`: an unrecognised reason must fall out of the guard
+ *  and take the generic message, not fall through a `switch` that has no arm
+ *  for it and leave the user reading `Error: undefined`. */
+const LAUNCH_REASONS: readonly SettingLaunchError["reason"][] = [
+  "unknown-setting",
+  "rejected",
+  "failed",
+];
+
 /** True for the shape `open_setting` rejects with. A bridge rejection is
  *  `unknown` and may be anything — a serde failure crosses as a plain string —
- *  so the reason is checked rather than assumed. */
+ *  so the reason is checked against the closed list rather than assumed. */
 export const isSettingLaunchError = (e: unknown): e is SettingLaunchError =>
   typeof e === "object" &&
   e !== null &&
   "reason" in e &&
-  typeof (e as { reason: unknown }).reason === "string";
+  (LAUNCH_REASONS as readonly unknown[]).includes((e as { reason: unknown }).reason);
 
 /** The catalogue, gated to this machine and minus anything this session has
  *  retired (SI-43). The first call probes the OS build, the hardware and

@@ -6,6 +6,7 @@ import {
   WEB_KEY,
   kindPrior,
   type ResultKind,
+  type RowGlyph,
 } from "./kinds";
 import { allCommands, matchCommands, parseSlash, type CustomCommand } from "./customCommands";
 import { commandSource } from "./sources/customCommands";
@@ -27,8 +28,9 @@ export interface Result {
   title?: string;
   icon: string | null;
   /** Rows that are not apps and have no image draw this instead of a letter
-   *  avatar: `folder` for a recent folder, `command` for a `/command` row. */
-  glyph?: "folder" | "command";
+   *  avatar: `folder` for a recent folder, `command` for a `/command` row, or a
+   *  `setting` row's category glyph (SI-11). */
+  glyph?: RowGlyph;
   /** Set on apps only — the value stored in `config.pins`. */
   pinPath?: string;
   run: () => void | Promise<void>;

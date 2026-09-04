@@ -64,6 +64,51 @@ export const WEB_KEY = "web";
 export const KNOWN_PREFIXES: readonly string[] = KEY_PREFIXES;
 
 /**
+ * The category glyphs a `setting` row can draw (SI-11: a per-category glyph
+ * from a fixed set of fourteen, not an extracted shell icon).
+ *
+ * These names are produced by Rust: `GROUPS` in `src-tauri/src/catalogue.rs`
+ * maps each of the fourteen groups to exactly one of them, and every catalogue
+ * entry carries the result. They are literals here rather than a JSON import
+ * because the union is what stops `AppIcon` being handed a name it has no path
+ * for; `every_glyph_is_one_the_frontend_can_draw` in `settings_index.rs` is the
+ * check that the two lists still agree.
+ */
+export const SETTING_GLYPHS = [
+  "account",
+  "apps",
+  "devices",
+  "accessibility",
+  "gaming",
+  "network",
+  "personalization",
+  "privacy",
+  "search",
+  "sound",
+  "system",
+  "time",
+  "update",
+  "controlpanel",
+] as const;
+
+export type SettingGlyph = (typeof SETTING_GLYPHS)[number];
+
+/**
+ * Every drawn stand-in a row can ask for instead of an icon image.
+ *
+ * `folder` and `command` predate the settings catalogue and are unchanged; the
+ * fourteen category glyphs join them rather than sitting in a parallel field,
+ * because `AppIcon` already answers exactly one question — "there is no PNG,
+ * so what should I draw?" — and two fields asking it would let a row set both.
+ */
+export type RowGlyph = "folder" | "command" | SettingGlyph;
+
+/** True for a glyph name `AppIcon` has geometry for. Narrows the `string` that
+ *  crosses the bridge on `SettingEntry.glyph` before it reaches a row. */
+export const isSettingGlyph = (value: string): value is SettingGlyph =>
+  (SETTING_GLYPHS as readonly string[]).includes(value);
+
+/**
  * The tiebreak, and the only ordering kind is allowed outside SI-66's prior
  * (SI-67). Lower sorts first. It replaces `KIND_ORDER` and keeps its documented
  * property: kind is the weakest signal in the stack, applied to genuine ties and

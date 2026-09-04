@@ -21,15 +21,16 @@ pub const TYPES: [&str; 4] = ["ms-settings", "cpl-canonical", "cpl-file", "shell
 /// The capability predicates an entry may require (SI-41). Closed and small on
 /// purpose — every predicate is a runtime probe someone has to write, and an
 /// open set turns the catalogue into a scripting surface.
-pub const PREDICATES: [&str; 7] = [
-    "battery",
-    "bluetooth",
-    "touch",
-    "pen",
-    "multi-monitor",
-    "domain-joined",
-    "hyper-v",
-];
+///
+/// SI-41 also names `multi-monitor` and `hyper-v`. They are deliberately absent:
+/// no page in the documented reference needs either, so the probes for them were
+/// code nothing ever ran — and the `hyper-v` one was a guess (does `vmms.exe`
+/// exist?) that no test could justify. Naming a predicate here that answers
+/// `false` because nobody wrote its probe is worse than not naming it: the
+/// entry silently disappears. As it stands, an entry asking for one fails the
+/// build with `unknown predicate`, which is the signal to write the probe. Add
+/// the name and the probe together, in `Capabilities` and `satisfies`.
+pub const PREDICATES: [&str; 5] = ["battery", "bluetooth", "touch", "pen", "domain-joined"];
 
 /// The fourteen groups, and the glyph each one draws (SI-11).
 ///
@@ -106,8 +107,16 @@ struct AuthoredFile {
     entries: Vec<Authored>,
 }
 
-/// One compiled entry. Every field is present and explicit, which is what the
-/// runtime loader and the frontend both read (SI-37).
+/// One compiled entry.
+///
+/// `build.rs` always *writes* every field, which is what SI-37's schema
+/// describes. Reading is deliberately more forgiving: everything a human would
+/// not want to type by hand carries `#[serde(default)]`, because the same type
+/// parses the SI-40 user overlay, and an overlay file is hand-written. Without
+/// the defaults, `settings-index.user.json` needed all eleven fields — including
+/// `glyph`, which is derived, and `path`, which is a breadcrumb — and one
+/// missing field discarded that entry silently. `fill_derived` puts back what
+/// can be derived, so the smallest useful overlay entry is five fields.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Entry {
     pub id: String,
@@ -116,19 +125,39 @@ pub struct Entry {
     pub invoke: String,
     pub title: String,
     pub group: String,
-    /// Derived from `group`; never authored.
+    /// Derived from `group`; never authored, and filled in when absent.
+    #[serde(default)]
     pub glyph: String,
     /// Breadcrumb for the subtitle. Defaults to `[group, title]`.
+    #[serde(default)]
     pub path: Vec<String>,
     /// Full alternative titles, matched at full weight (SI-38).
+    #[serde(default)]
     pub aliases: Vec<String>,
     /// Single words, matched at 0.7 weight (SI-38).
+    #[serde(default)]
     pub keywords: Vec<String>,
-    #[serde(rename = "minBuild")]
+    #[serde(default, rename = "minBuild")]
     pub min_build: u32,
-    #[serde(rename = "maxBuild")]
+    #[serde(default, rename = "maxBuild")]
     pub max_build: Option<u32>,
+    #[serde(default)]
     pub requires: Vec<String>,
+}
+
+impl Entry {
+    /// Fills in the two fields that follow from the others. Idempotent, and a
+    /// no-op for anything `build.rs` produced, which always carries both.
+    pub fn fill_derived(&mut self) {
+        if self.glyph.is_empty() {
+            if let Some(glyph) = glyph_for(&self.group) {
+                self.glyph = glyph.to_string();
+            }
+        }
+        if self.path.is_empty() {
+            self.path = vec![self.group.clone(), self.title.clone()];
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -155,8 +184,20 @@ pub fn validate_invoke(kind: &str, invoke: &str) -> Result<(), String> {
             if page.is_empty() {
                 return Err("ms-settings: with no page".into());
             }
+            // No `&`: the metacharacter sweep above rejects it for every type
+            // before this runs, so listing it here only pretended to allow
+            // something. That is the right call rather than exempting
+            // `ms-settings` from the sweep — the URI does reach `ShellExecuteW`
+            // rather than a shell, but it is also the one field a user's
+            // overlay file can set, and a single allow-list is easier to be
+            // sure of than one with an exception in it. The consequence is
+            // documented rather than hidden: a catalogued `ms-settings:` URI
+            // may carry **one** query parameter (`?cameraId=…`,
+            // `?endpointId=…`, `?registeredAUMID=…` — every parameterised page
+            // the reference documents takes exactly one), and a page needing
+            // two would have to be launched some other way.
             let ok = page.chars().all(|c| {
-                c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '?' | '=' | '&' | '%')
+                c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '?' | '=' | '%')
             });
             if !ok {
                 return Err(format!("`{page}` is not a valid ms-settings page"));
@@ -231,6 +272,9 @@ fn check(entry: &Entry) -> Result<(), String> {
     if glyph_for(&entry.group).is_none() {
         return Err(format!("{}: unknown group `{}`", entry.id, entry.group));
     }
+    if entry.glyph.is_empty() {
+        return Err(format!("{}: no glyph, and none could be derived", entry.id));
+    }
     if let Some(bad) = entry
         .requires
         .iter()
@@ -260,24 +304,22 @@ fn check(entry: &Entry) -> Result<(), String> {
 
 #[allow(dead_code)]
 fn lift(a: Authored) -> Entry {
-    let glyph = glyph_for(&a.group).unwrap_or("system").to_string();
-    let path = a
-        .path
-        .unwrap_or_else(|| vec![a.group.clone(), a.title.clone()]);
-    Entry {
+    let mut entry = Entry {
         id: a.id,
         kind: a.kind,
         invoke: a.invoke,
         title: a.title,
         group: a.group,
-        glyph,
-        path,
+        glyph: String::new(),
+        path: a.path.unwrap_or_default(),
         aliases: a.aliases,
         keywords: a.keywords,
         min_build: a.min_build,
         max_build: a.max_build,
         requires: a.requires,
-    }
+    };
+    entry.fill_derived();
+    entry
 }
 
 /// Whole-catalogue rules: unique ids, and no alias reachable from two different
@@ -347,7 +389,10 @@ pub fn sanitize(entries: Vec<Entry>) -> (Vec<Entry>, Vec<String>) {
     let mut kept = Vec::with_capacity(entries.len());
     let mut errors = Vec::new();
     let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
-    for entry in entries {
+    for mut entry in entries {
+        // A hand-written overlay entry omits the derived fields; a shipped one
+        // already has them and this changes nothing.
+        entry.fill_derived();
         match check(&entry) {
             Err(e) => errors.push(e),
             Ok(()) if !seen.insert(entry.id.clone()) => {
