@@ -1,0 +1,850 @@
+//! Putting text into somebody else's window: the plan, the exclusions, and the
+//! one place that talks to `SendInput` (section 04, FR-2 to FR-5, SN-10 to
+//! SN-12).
+//!
+//! # What is here and what is section 03's
+//!
+//! FR-2 says focus return is **section 03's verified switch chain (WS-5) and
+//! not a second implementation**. [`return_to_prior`] is the only function in
+//! Flux's snippet path that reaches the foreground, and it is a thin wrapper
+//! over `window_focus::switch_to_window` — WS-5's chain, WS-6's verification
+//! and its 450 ms ceiling — that maps the typed outcome onto FR-2 step 4's
+//! wording. It re-implements none of it, and it passes `identity_key: None`
+//! on purpose: WS-13 must not re-resolve a paste target, because a paste has
+//! to land in the window the user was actually in and never in a look-alike.
+//!
+//! FR-1 (recording the pre-overlay foreground window) has no owner in section
+//! 03's window store, which keeps a per-hwnd MRU ledger rather than a
+//! per-showing record, so [`record_prior`] is it: one HWND, written by the
+//! show path before the overlay takes the foreground and cleared when it is
+//! used.
+//!
+//! # Why the planning is separated from the sending
+//!
+//! Every rule with a number — the 512-unit strategy boundary, the backspace
+//! count in UTF-16 code units, the ≤ 20-event batches, the caret walk-back — is
+//! a pure function over data here, and the Windows call is a thin sink at the
+//! bottom. That is what makes SN-10's "assert the exact event sequence" and
+//! SN-12's "assert the boundary at exactly 512" tests that run on any machine
+//! rather than desktop tests nobody runs.
+
+use std::sync::atomic::{AtomicIsize, Ordering};
+
+/// SN-12's boundary, in UTF-16 code units. At or below it Flux types; above it
+/// Flux pastes.
+pub const SENDINPUT_MAX_UNITS: usize = 512;
+
+/// SN-10: one `SendInput` call per batch of at most this many events, in order,
+/// with no sleeps between them.
+pub const MAX_BATCH: usize = 20;
+
+/// FR-3: how long the target is given to settle after the foreground came back,
+/// before anything is typed into it.
+pub const SETTLE_MS: u64 = 30;
+
+/// SN-11: the ceiling on the UI Automation password probe. Exceeded means
+/// "assume password field", never "assume it is fine".
+pub const UIA_TIMEOUT_MS: u64 = 20;
+
+/// SN-12: how long the clipboard-paste path waits for the paste to be observed
+/// before restoring what was there.
+pub const PASTE_OBSERVE_MS: u64 = 250;
+
+// ---------------------------------------------------------------------------
+// FR-1 — the prior window
+// ---------------------------------------------------------------------------
+
+/// The foreground window at the moment the overlay was summoned.
+///
+/// `0` is "nothing recorded". A raw atomic rather than a struct behind a mutex
+/// because the show path writes it on the main thread and the expansion worker
+/// reads it, and an HWND is a word.
+static PRIOR: AtomicIsize = AtomicIsize::new(0);
+
+/// FR-1, called from the show path **before** the overlay takes the foreground.
+///
+/// ponytail: one HWND, not the PID and exe path FR-1 also asks for. The exe is
+/// wanted for two things — FR-4's "could not paste into Notepad" wording and
+/// SN-11's deny-list — and both re-derive it from the HWND at the moment they
+/// need it, which is also the moment it is true. Section 03's window store
+/// keeps the full record; when it lands this becomes a read of that.
+pub fn record_prior(hwnd: isize) {
+    PRIOR.store(hwnd, Ordering::SeqCst);
+}
+
+pub fn clear_prior() {
+    PRIOR.store(0, Ordering::SeqCst);
+}
+
+pub fn prior() -> Option<isize> {
+    match PRIOR.load(Ordering::SeqCst) {
+        0 => None,
+        h => Some(h),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// FR-2 — the seam T3 replaces
+// ---------------------------------------------------------------------------
+
+/// Brings the window the user was in back to the foreground (FR-2).
+///
+/// **This is the one line T3 replaces.** WS-5's chain adds the `IsWindow`
+/// guard, the `AttachThreadInput`/`BringWindowToTop`/`SetForegroundWindow`
+/// sequence, WS-6's poll-and-verify and its 450 ms ceiling, and returns a
+/// `SwitchOutcome`. Until it exists, this calls the unverified
+/// `windows_list::focus_window` and reports its error, which is the same
+/// contract — `Ok` means "believed focused", `Err(String)` is user-facing — at
+/// a weaker guarantee.
+///
+/// Note what is deliberately *not* here: FR-2's step 1 (hiding the overlay
+/// first) belongs to the caller on the frontend, because the awaited
+/// `HIDE_SETTLED_EVENT` is `src/lib/hide.ts`'s and Rust has no business
+/// half-implementing it; and WS-13's re-resolution by `identity_key` must
+/// never apply to a paste, because a paste has to land in the window the user
+/// was actually in and never in a look-alike.
+pub fn return_to_prior(hwnd: isize) -> Result<(), String> {
+    // FR-2 step 3: WS-5's chain in full, with WS-6's verification and its
+    // 450 ms ceiling. `identity_key` is `None` deliberately — WS-13's
+    // re-resolution by identity must **not** apply to a paste, because a paste
+    // has to land in the window the user was actually in and never in a
+    // look-alike that happens to share its key.
+    //
+    // This is the only call in the snippet path that reaches the foreground.
+    match crate::window_focus::switch_to_window(hwnd, None)? {
+        // FR-2 step 4.
+        crate::window_focus::SwitchOutcome::Focused { .. } => Ok(()),
+        crate::window_focus::SwitchOutcome::Refused { reason } => Err(match reason {
+            // FR-5's case, reached through the switch chain rather than the
+            // integrity comparison: same fact, and WS-9 saw it first.
+            crate::window_focus::RefusedReason::Elevated => {
+                "Windows blocks Flux from switching back to that window because it runs as administrator"
+                    .to_string()
+            }
+            crate::window_focus::RefusedReason::NotResponding => {
+                "the window you were in has stopped responding".to_string()
+            }
+            crate::window_focus::RefusedReason::Unknown => {
+                "could not switch back to the window you were in".to_string()
+            }
+        }),
+        crate::window_focus::SwitchOutcome::TimedOut { .. } => {
+            Err("could not switch back to the window you were in".to_string())
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// FR-5 — integrity levels
+// ---------------------------------------------------------------------------
+
+/// The mandatory-label RIDs that matter. Named rather than inlined because the
+/// comparison below is the whole of FR-5 and a bare `0x3000` explains nothing.
+pub const RID_MEDIUM: u32 = 0x2000;
+pub const RID_HIGH: u32 = 0x3000;
+
+/// FR-5: whether Windows will refuse Flux's synthetic input at this target.
+///
+/// UIPI blocks input sent *up* the integrity ladder and allows it sideways and
+/// down, so the test is strictly greater — a medium-integrity Flux may type
+/// into another medium-integrity app, and may not type into an elevated one.
+pub fn injection_blocked(target_rid: u32, own_rid: u32) -> bool {
+    target_rid > own_rid
+}
+
+/// FR-5's specific message, which exists so the user is told the actual reason
+/// rather than the generic SendInput failure.
+pub fn elevated_message(exe: &str) -> String {
+    format!("Windows blocks Flux from typing into {exe} because it runs as administrator")
+}
+
+// ---------------------------------------------------------------------------
+// SN-11 — exclusions
+// ---------------------------------------------------------------------------
+
+/// SN-11's shipped deny-list: CL-8's password managers, plus the remote and
+/// virtual sessions where synthetic input arrives out of order or not at all.
+pub fn default_exclude() -> Vec<String> {
+    let mut list = crate::config::default_clipboard_exclude();
+    for exe in [
+        "mstsc.exe",
+        "vmconnect.exe",
+        "VirtualBoxVM.exe",
+        "vmware.exe",
+    ] {
+        list.push(exe.to_string());
+    }
+    list
+}
+
+/// SN-11's "Disable in terminals" preset — the one-click exclusion that is the
+/// mitigation for terminals being allowed by default.
+pub fn terminal_preset() -> Vec<String> {
+    [
+        "WindowsTerminal.exe",
+        "powershell.exe",
+        "cmd.exe",
+        "conhost.exe",
+        "wt.exe",
+        "alacritty.exe",
+        "wezterm-gui.exe",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect()
+}
+
+/// Base-name comparison, case-insensitive, over a full path or a bare name.
+///
+/// A path is reduced to its last component rather than matched whole, because
+/// the list is documented as exe base names and a user who typed a path into it
+/// should still get the behaviour they meant.
+fn base_name(path: &str) -> String {
+    path.rsplit(['\\', '/'])
+        .next()
+        .unwrap_or(path)
+        .to_ascii_lowercase()
+}
+
+/// SN-11 steps 2 and 3: the deny-list, or the allow-list when the user has
+/// switched to it.
+///
+/// An **empty allow-list excludes everything**, which is the only reading that
+/// is not a trap: a user who turns on "only in these apps" and has not yet
+/// named one has said where expansion may happen, and the answer is nowhere.
+pub fn app_excluded(exe: &str, list: &[String], is_allowlist: bool) -> bool {
+    let name = base_name(exe);
+    let listed = list.iter().any(|entry| base_name(entry) == name);
+    if is_allowlist {
+        !listed
+    } else {
+        listed
+    }
+}
+
+// ---------------------------------------------------------------------------
+// SN-10 and SN-12 — the plan
+// ---------------------------------------------------------------------------
+
+/// One synthetic input event, in Flux's own vocabulary.
+///
+/// `Unit` is a single UTF-16 code unit sent with `KEYEVENTF_UNICODE`, so an
+/// astral character is two of these — which is also why the backspace count is
+/// in code units (SN-10's surrogate-pair clause).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ev {
+    Backspace,
+    Left,
+    Unit(u16),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Strategy {
+    /// SN-12: `KEYEVENTF_UNICODE`, no clipboard mutation.
+    Type,
+    /// SN-12: set the clipboard, `Ctrl+V`, put the clipboard back.
+    Paste,
+}
+
+/// SN-12's choice, with its one override.
+///
+/// The boundary is `<=`: a body of exactly 512 units is typed. And a clipboard
+/// that **could not be saved** downgrades to typing whatever the length,
+/// because SN-12 would rather send eight thousand events than destroy a
+/// clipboard it cannot put back.
+pub fn strategy(body_units: usize, clipboard_saved: bool) -> Strategy {
+    if body_units <= SENDINPUT_MAX_UNITS || !clipboard_saved {
+        Strategy::Type
+    } else {
+        Strategy::Paste
+    }
+}
+
+/// SN-10 steps 3 to 5, as data.
+///
+/// `trigger_units` is the trigger's length in UTF-16 code units and is `0` on
+/// the overlay path, where nothing was typed to erase. `cursor_back` is
+/// `Resolved::cursor_back()`. The delimiter a `word_boundary` match consumed is
+/// deliberately **not** counted: SN-10 says the delimiter is left alone.
+pub fn plan(trigger_units: usize, text: &str, cursor_back: usize) -> Vec<Ev> {
+    let mut out = Vec::with_capacity(trigger_units + text.len() + cursor_back);
+    out.extend(std::iter::repeat_n(Ev::Backspace, trigger_units));
+    out.extend(text.encode_utf16().map(Ev::Unit));
+    out.extend(std::iter::repeat_n(Ev::Left, cursor_back));
+    out
+}
+
+/// The same plan, cut into the ≤ 20-event calls SN-10 asks for.
+pub fn batches(plan: &[Ev]) -> Vec<&[Ev]> {
+    plan.chunks(MAX_BATCH).collect()
+}
+
+/// The plan for the paste path: erase the trigger, then let `Ctrl+V` do the
+/// body. The caret walk-back still applies, because `{cursor}` is a property of
+/// the resolved text and not of how it arrived.
+pub fn paste_plan(trigger_units: usize, cursor_back: usize) -> (Vec<Ev>, Vec<Ev>) {
+    (
+        std::iter::repeat_n(Ev::Backspace, trigger_units).collect(),
+        std::iter::repeat_n(Ev::Left, cursor_back).collect(),
+    )
+}
+
+// ---------------------------------------------------------------------------
+// The sink
+// ---------------------------------------------------------------------------
+
+/// `SendInput`, abstracted so the partial-send branch is testable.
+///
+/// The contract copies the real call's: the return is how many events were
+/// accepted, and a short return means the stream was blocked part-way — by UIPI
+/// or by another process holding the input desktop.
+pub trait Sender {
+    fn send(&mut self, batch: &[Ev]) -> usize;
+    /// FR-3's `Ctrl` down, `V` down, `V` up, `Ctrl` up as one batch of four.
+    fn send_paste_chord(&mut self) -> usize;
+    /// Best-effort release of both keys after a short chord send, copying
+    /// `actions.rs::win_chord`.
+    fn release_chord(&mut self);
+}
+
+pub const BLOCKED: &str = "SendInput was blocked (UIPI or another app is holding input)";
+
+/// Sends a whole plan, stopping at the first short batch.
+pub fn send_plan(sender: &mut impl Sender, plan: &[Ev]) -> Result<(), String> {
+    for batch in batches(plan) {
+        if sender.send(batch) != batch.len() {
+            return Err(BLOCKED.into());
+        }
+    }
+    Ok(())
+}
+
+/// FR-3's synthetic Ctrl+V, with the partial-send handling spelled out.
+pub fn send_paste_chord(sender: &mut impl Sender) -> Result<(), String> {
+    if sender.send_paste_chord() != 4 {
+        sender.release_chord();
+        return Err(BLOCKED.into());
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Windows
+// ---------------------------------------------------------------------------
+
+#[cfg(windows)]
+pub use win::{focused_is_password, foreground_exe, own_integrity, process_integrity, WinSender};
+
+#[cfg(windows)]
+mod win {
+    use super::*;
+    use std::ffi::c_void;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    use windows::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows::Win32::Security::{GetTokenInformation, TokenIntegrityLevel, TOKEN_QUERY};
+    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
+    use windows::Win32::System::Threading::{
+        GetCurrentProcess, OpenProcess, OpenProcessToken, QueryFullProcessImageNameW,
+        PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    use windows::Win32::UI::Accessibility::{
+        CUIAutomation, IUIAutomation, IUIAutomationLegacyIAccessiblePattern,
+        UIA_EditControlTypeId, UIA_LegacyIAccessiblePatternId,
+    };
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS,
+        KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, VIRTUAL_KEY, VK_BACK, VK_CONTROL, VK_LEFT, VK_V,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+
+    fn key(vk: VIRTUAL_KEY, scan: u16, flags: KEYBD_EVENT_FLAGS) -> INPUT {
+        INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: vk,
+                    wScan: scan,
+                    dwFlags: flags,
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
+            },
+        }
+    }
+
+    /// One `Ev` as the one or two `INPUT`s it really is.
+    fn inputs_for(ev: Ev) -> [INPUT; 2] {
+        match ev {
+            Ev::Backspace => [
+                key(VK_BACK, 0, KEYBD_EVENT_FLAGS(0)),
+                key(VK_BACK, 0, KEYEVENTF_KEYUP),
+            ],
+            Ev::Left => [
+                key(VK_LEFT, 0, KEYBD_EVENT_FLAGS(0)),
+                key(VK_LEFT, 0, KEYEVENTF_KEYUP),
+            ],
+            Ev::Unit(u) => [
+                key(VIRTUAL_KEY(0), u, KEYEVENTF_UNICODE),
+                key(VIRTUAL_KEY(0), u, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP),
+            ],
+        }
+    }
+
+    pub struct WinSender;
+
+    impl Sender for WinSender {
+        fn send(&mut self, batch: &[Ev]) -> usize {
+            let mut inputs: Vec<INPUT> = Vec::with_capacity(batch.len() * 2);
+            for ev in batch {
+                inputs.extend_from_slice(&inputs_for(*ev));
+            }
+            // SAFETY: `inputs` is a live, correctly sized slice of `INPUT`, and
+            // the size argument is the type's own.
+            let sent = unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) } as usize;
+            // Two `INPUT`s per `Ev`; a short send is reported in `Ev`s so the
+            // caller's arithmetic matches the plan it handed over.
+            sent / 2
+        }
+
+        fn send_paste_chord(&mut self) -> usize {
+            let batch = [
+                key(VK_CONTROL, 0, KEYBD_EVENT_FLAGS(0)),
+                key(VK_V, 0, KEYBD_EVENT_FLAGS(0)),
+                key(VK_V, 0, KEYEVENTF_KEYUP),
+                key(VK_CONTROL, 0, KEYEVENTF_KEYUP),
+            ];
+            // SAFETY: as above.
+            unsafe { SendInput(&batch, std::mem::size_of::<INPUT>() as i32) as usize }
+        }
+
+        fn release_chord(&mut self) {
+            let batch = [
+                key(VK_V, 0, KEYEVENTF_KEYUP),
+                key(VK_CONTROL, 0, KEYEVENTF_KEYUP),
+            ];
+            // SAFETY: as above. Best effort by design — the return is ignored
+            // because there is nothing useful to do about a failed release.
+            unsafe {
+                SendInput(&batch, std::mem::size_of::<INPUT>() as i32);
+            }
+        }
+    }
+
+    /// The integrity RID of a process token, or `None` when it cannot be read.
+    ///
+    /// `None` is not "assume medium": every caller treats an unknown target as
+    /// unblocked, because refusing to type on the strength of a failed token
+    /// read would break expansion on every machine where the read is denied.
+    /// The `SendInput` failure is still there as the backstop.
+    fn token_integrity(handle: HANDLE) -> Option<u32> {
+        // SAFETY: `handle` is a live process handle; the token is closed below,
+        // and `GetTokenInformation` is called first for the size and then for
+        // the bytes, which is its documented two-call protocol.
+        unsafe {
+            let mut token = HANDLE::default();
+            OpenProcessToken(handle, TOKEN_QUERY, &mut token).ok()?;
+            let mut needed = 0u32;
+            let _ = GetTokenInformation(token, TokenIntegrityLevel, None, 0, &mut needed);
+            if needed == 0 {
+                let _ = CloseHandle(token);
+                return None;
+            }
+            let mut buf = vec![0u8; needed as usize];
+            let ok = GetTokenInformation(
+                token,
+                TokenIntegrityLevel,
+                Some(buf.as_mut_ptr() as *mut c_void),
+                needed,
+                &mut needed,
+            )
+            .is_ok();
+            let _ = CloseHandle(token);
+            if !ok {
+                return None;
+            }
+            // TOKEN_MANDATORY_LABEL is a SID_AND_ATTRIBUTES whose SID's last
+            // sub-authority is the integrity RID.
+            let label = &*(buf.as_ptr() as *const windows::Win32::Security::TOKEN_MANDATORY_LABEL);
+            let sid = label.Label.Sid;
+            let count = *windows::Win32::Security::GetSidSubAuthorityCount(sid);
+            if count == 0 {
+                return None;
+            }
+            Some(*windows::Win32::Security::GetSidSubAuthority(
+                sid,
+                (count - 1) as u32,
+            ))
+        }
+    }
+
+    pub fn own_integrity() -> Option<u32> {
+        // SAFETY: the pseudo-handle from `GetCurrentProcess` needs no close.
+        token_integrity(unsafe { GetCurrentProcess() })
+    }
+
+    pub fn process_integrity(pid: u32) -> Option<u32> {
+        // SAFETY: the handle is closed on every path out.
+        unsafe {
+            let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+            let rid = token_integrity(handle);
+            let _ = CloseHandle(handle);
+            rid
+        }
+    }
+
+    /// The foreground window's exe path and pid — FR-4's wording and SN-11's
+    /// deny-list both need it, and both want it at the moment they ask.
+    pub fn foreground_exe() -> Option<(String, u32)> {
+        // SAFETY: a null foreground window fails the pid check below; the
+        // process handle is closed on every path.
+        unsafe {
+            let hwnd = GetForegroundWindow();
+            if hwnd.0.is_null() {
+                return None;
+            }
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            if pid == 0 {
+                return None;
+            }
+            let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+            let mut buf = vec![0u16; 1024];
+            let mut len = buf.len() as u32;
+            let queried = QueryFullProcessImageNameW(
+                handle,
+                PROCESS_NAME_WIN32,
+                windows::core::PWSTR(buf.as_mut_ptr()),
+                &mut len,
+            );
+            let _ = CloseHandle(handle);
+            queried.ok()?;
+            Some((String::from_utf16_lossy(&buf[..len as usize]), pid))
+        }
+    }
+
+    /// SN-11 step 1, fail-closed.
+    ///
+    /// The 20 ms ceiling is enforced by running the UIA round-trip on a thread
+    /// of its own and waiting on a channel, because a COM call cannot be
+    /// cancelled: what can be bounded is how long *this* thread waits for it.
+    /// A timeout, an error, a panic and a `true` all mean the same thing here —
+    /// do not expand — which is why every arm but the explicit `Ok(false)`
+    /// returns `true`.
+    pub fn focused_is_password(timeout_ms: u64) -> bool {
+        let (tx, rx) = mpsc::channel::<bool>();
+        std::thread::spawn(move || {
+            let answer = probe();
+            // A closed receiver means the caller already gave up and failed
+            // closed; there is nothing to report to.
+            let _ = tx.send(answer);
+        });
+        // A timeout, a dead prober, a panic: every one of them means the same
+        // thing under SN-11, which is why they collapse to one `unwrap_or`.
+        rx.recv_timeout(Duration::from_millis(timeout_ms)).unwrap_or(true)
+    }
+
+    /// MSAA's `STATE_SYSTEM_PROTECTED` — the bit a legacy edit control sets to
+    /// say it is a password box, for the controls that never learned to publish
+    /// UIA's own property.
+    const STATE_SYSTEM_PROTECTED: u32 = 0x0020_0000;
+
+    /// Both of SN-11's checks, in one round trip.
+    ///
+    /// 1. `IsPasswordAttribute` — `CurrentIsPassword`, the modern property.
+    /// 2. An `Edit` whose **legacy accessible state** carries
+    ///    `STATE_SYSTEM_PROTECTED`. A control type of `Edit` alone proves
+    ///    nothing — that is every text box there is — so it is only consulted
+    ///    together with the protected bit, which is what Win32 password edits
+    ///    (`ES_PASSWORD`) actually expose to a client that asks.
+    ///
+    /// Either one true is a password field, and so is any failure at all.
+    fn probe() -> bool {
+        let _guard = crate::actions::ComGuard::new();
+        let result = (|| -> windows::core::Result<bool> {
+            // SAFETY: the interface pointers below are `?`-checked before use
+            // and dropped at the end of this closure, inside the COM apartment
+            // the guard opened.
+            unsafe {
+                let automation: IUIAutomation =
+                    CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)?;
+                let element = automation.GetFocusedElement()?;
+                if element.CurrentIsPassword()?.as_bool() {
+                    return Ok(true);
+                }
+                if element.CurrentControlType()? != UIA_EditControlTypeId {
+                    return Ok(false);
+                }
+                let legacy: IUIAutomationLegacyIAccessiblePattern =
+                    element.GetCurrentPatternAs(UIA_LegacyIAccessiblePatternId)?;
+                Ok(legacy.CurrentState()? & STATE_SYSTEM_PROTECTED != 0)
+            }
+        })();
+        // A UIA failure is a UIA failure, and SN-11 says fail closed.
+        result.unwrap_or(true)
+    }
+}
+
+#[cfg(not(windows))]
+pub fn focused_is_password(_timeout_ms: u64) -> bool {
+    true
+}
+
+#[cfg(not(windows))]
+pub fn foreground_exe() -> Option<(String, u32)> {
+    None
+}
+
+#[cfg(not(windows))]
+pub fn own_integrity() -> Option<u32> {
+    None
+}
+
+#[cfg(not(windows))]
+pub fn process_integrity(_pid: u32) -> Option<u32> {
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A `SendInput` that accepts everything, and records what it was given.
+    #[derive(Default)]
+    struct Fake {
+        seen: Vec<Ev>,
+        calls: Vec<usize>,
+        chord: usize,
+        released: usize,
+        /// Accept at most this many events in total; the rest short-return.
+        budget: Option<usize>,
+        /// What the chord call returns.
+        chord_accepts: usize,
+    }
+
+    impl Sender for Fake {
+        fn send(&mut self, batch: &[Ev]) -> usize {
+            let take = match self.budget {
+                None => batch.len(),
+                Some(left) => {
+                    let take = batch.len().min(left);
+                    self.budget = Some(left - take);
+                    take
+                }
+            };
+            self.seen.extend_from_slice(&batch[..take]);
+            self.calls.push(batch.len());
+            take
+        }
+        fn send_paste_chord(&mut self) -> usize {
+            self.chord += 1;
+            self.chord_accepts
+        }
+        fn release_chord(&mut self) {
+            self.released += 1;
+        }
+    }
+
+    fn fake() -> Fake {
+        Fake {
+            chord_accepts: 4,
+            ..Default::default()
+        }
+    }
+
+    // --- SN-10 -----------------------------------------------------------
+
+    #[test]
+    fn the_plan_is_erase_then_type_then_walk_back() {
+        // `;addr` → "12 Acacia{cursor}" resolved as "12 Acacia" with the caret
+        // after "12 " — three units back.
+        let plan = plan(5, "abc", 2);
+        assert_eq!(
+            plan,
+            vec![
+                Ev::Backspace,
+                Ev::Backspace,
+                Ev::Backspace,
+                Ev::Backspace,
+                Ev::Backspace,
+                Ev::Unit(b'a' as u16),
+                Ev::Unit(b'b' as u16),
+                Ev::Unit(b'c' as u16),
+                Ev::Left,
+                Ev::Left,
+            ]
+        );
+    }
+
+    #[test]
+    fn a_surrogate_pair_in_the_trigger_is_two_backspaces() {
+        // SN-10: the count is UTF-16 code units, so 🙂 costs two.
+        let trigger = ";\u{1F642}";
+        assert_eq!(trigger.encode_utf16().count(), 3);
+        let plan = plan(trigger.encode_utf16().count(), "", 0);
+        assert_eq!(plan.len(), 3);
+        assert!(plan.iter().all(|e| *e == Ev::Backspace));
+    }
+
+    #[test]
+    fn an_astral_body_character_is_two_unicode_events() {
+        let plan = plan(0, "\u{1F642}", 0);
+        assert_eq!(plan, vec![Ev::Unit(0xD83D), Ev::Unit(0xDE42)]);
+    }
+
+    #[test]
+    fn the_overlay_path_erases_nothing() {
+        assert!(!plan(0, "hi", 0).contains(&Ev::Backspace));
+    }
+
+    #[test]
+    fn batches_are_at_most_twenty_events_and_keep_their_order() {
+        let plan = plan(0, &"x".repeat(45), 0);
+        let batches = batches(&plan);
+        assert_eq!(batches.iter().map(|b| b.len()).collect::<Vec<_>>(), vec![20, 20, 5]);
+        let mut sender = fake();
+        send_plan(&mut sender, &plan).unwrap();
+        assert_eq!(sender.seen, plan);
+        assert_eq!(sender.calls, vec![20, 20, 5]);
+    }
+
+    #[test]
+    fn a_short_batch_stops_the_send_and_reports_it() {
+        let plan = plan(0, &"x".repeat(45), 0);
+        let mut sender = Fake {
+            budget: Some(25),
+            ..fake()
+        };
+        assert_eq!(send_plan(&mut sender, &plan).unwrap_err(), BLOCKED);
+        // The first full batch went, the second was short, the third never ran.
+        assert_eq!(sender.calls, vec![20, 20]);
+    }
+
+    #[test]
+    fn the_paste_path_erases_the_trigger_and_still_walks_the_caret_back() {
+        let (erase, back) = paste_plan(4, 3);
+        assert_eq!(erase.len(), 4);
+        assert_eq!(back, vec![Ev::Left, Ev::Left, Ev::Left]);
+    }
+
+    // --- FR-3 ------------------------------------------------------------
+
+    #[test]
+    fn a_partial_chord_releases_both_keys_and_errors() {
+        let mut sender = Fake {
+            chord_accepts: 2,
+            ..Default::default()
+        };
+        assert_eq!(send_paste_chord(&mut sender).unwrap_err(), BLOCKED);
+        assert_eq!(sender.released, 1);
+    }
+
+    #[test]
+    fn a_whole_chord_releases_nothing_extra() {
+        let mut sender = fake();
+        send_paste_chord(&mut sender).unwrap();
+        assert_eq!(sender.released, 0);
+    }
+
+    // --- SN-12 -----------------------------------------------------------
+
+    #[test]
+    fn the_strategy_boundary_is_exactly_512() {
+        assert_eq!(strategy(511, true), Strategy::Type);
+        assert_eq!(strategy(512, true), Strategy::Type);
+        assert_eq!(strategy(513, true), Strategy::Paste);
+    }
+
+    #[test]
+    fn an_unsaveable_clipboard_downgrades_to_typing_however_long_the_body() {
+        assert_eq!(strategy(100_000, false), Strategy::Type);
+    }
+
+    // --- SN-11 -----------------------------------------------------------
+
+    #[test]
+    fn the_deny_list_matches_base_names_case_insensitively() {
+        let list = vec!["mstsc.exe".to_string()];
+        assert!(app_excluded("C:\\Windows\\System32\\MSTSC.EXE", &list, false));
+        assert!(app_excluded("mstsc.exe", &list, false));
+        assert!(!app_excluded("C:\\Windows\\notepad.exe", &list, false));
+    }
+
+    #[test]
+    fn the_allow_list_inverts_the_answer_and_an_empty_one_excludes_everything() {
+        let list = vec!["code.exe".to_string()];
+        assert!(!app_excluded("C:\\x\\code.exe", &list, true));
+        assert!(app_excluded("C:\\x\\notepad.exe", &list, true));
+        assert!(app_excluded("C:\\x\\code.exe", &[], true));
+    }
+
+    #[test]
+    fn the_defaults_carry_the_password_managers_and_the_remote_sessions() {
+        let d = default_exclude();
+        assert!(d.iter().any(|e| e == "1password.exe"));
+        for exe in ["mstsc.exe", "vmconnect.exe", "VirtualBoxVM.exe", "vmware.exe"] {
+            assert!(d.iter().any(|e| e == exe), "missing {exe}");
+        }
+    }
+
+    #[test]
+    fn terminals_are_not_excluded_by_default_and_the_preset_is_exactly_seven() {
+        let d = default_exclude();
+        for exe in terminal_preset() {
+            assert!(
+                !d.iter().any(|e| e.eq_ignore_ascii_case(&exe)),
+                "{exe} must be allowed by default (SN-11)"
+            );
+        }
+        assert_eq!(
+            terminal_preset(),
+            vec![
+                "WindowsTerminal.exe",
+                "powershell.exe",
+                "cmd.exe",
+                "conhost.exe",
+                "wt.exe",
+                "alacritty.exe",
+                "wezterm-gui.exe",
+            ]
+        );
+    }
+
+    // --- FR-5 ------------------------------------------------------------
+
+    #[test]
+    fn injection_is_blocked_only_upwards() {
+        assert!(injection_blocked(RID_HIGH, RID_MEDIUM));
+        assert!(!injection_blocked(RID_MEDIUM, RID_MEDIUM));
+        assert!(!injection_blocked(RID_MEDIUM, RID_HIGH));
+    }
+
+    #[test]
+    fn the_elevated_message_names_the_exe() {
+        assert!(elevated_message("taskmgr.exe").contains("taskmgr.exe"));
+        assert!(elevated_message("taskmgr.exe").contains("administrator"));
+    }
+
+    // --- FR-1 ------------------------------------------------------------
+
+    #[test]
+    fn the_prior_window_is_recorded_and_cleared() {
+        record_prior(0x1234);
+        assert_eq!(prior(), Some(0x1234));
+        clear_prior();
+        assert_eq!(prior(), None);
+    }
+
+    /// A real expansion into Notepad. Desktop-only, per §3.4's acceptance.
+    #[test]
+    #[ignore = "desktop: needs a foreground Notepad"]
+    fn expands_into_notepad() {
+        #[cfg(windows)]
+        {
+            let plan = plan(0, "flux snippet test", 0);
+            let mut sender = WinSender;
+            send_plan(&mut sender, &plan).expect("SendInput should reach Notepad");
+        }
+    }
+}

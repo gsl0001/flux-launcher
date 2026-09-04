@@ -1,8 +1,9 @@
-import type { AppEntry, RecentFile, WindowInfo } from "../commands";
+import type { AppEntry, RecentFile, Snippet, WindowInfo } from "../commands";
 import { appSource } from "./apps";
 import { recentSource } from "./recents";
 import { createActionSource } from "./actions";
 import { settingsSource } from "./settings";
+import { snippetSource } from "./snippets";
 import { toolSource, type ToolEntry } from "./tools";
 import { windowSource } from "./windows";
 import type { AnySource } from "./types";
@@ -13,6 +14,13 @@ export { toolKey, toolSource, type ToolEntry } from "./tools";
 export { commandSource } from "./customCommands";
 export { settingsSource } from "./settings";
 export { createActionSource } from "./actions";
+export {
+  snippetKey,
+  snippetSource,
+  snippetSubtitle,
+  snippetTitle,
+  type SnippetDeps,
+} from "./snippets";
 export {
   collapseWindowGroups,
   windowKey,
@@ -63,6 +71,22 @@ export interface SourceDeps {
    * keep the shipped default.
    */
   keepCommsDevice?: boolean;
+  /**
+   * The snippet store (SI-17), already loaded by the view.
+   *
+   * A dep rather than a fetch inside the source, for `keepCommsDevice`'s
+   * reason: the list crosses the bridge once per showing, and a source that
+   * fetched it per epoch would be a round-trip per keystroke (SI-85). Optional
+   * so the existing call sites keep compiling; omitted, the source asks the
+   * backend itself.
+   */
+  snippets?: Snippet[];
+  /**
+   * How the overlay asks for one of SN-3's named fills. Resolving to `null`
+   * cancels. Absent — as in every test pool — a snippet with an unfilled name
+   * reports what it needs instead of expanding blind.
+   */
+  promptFill?: (name: string, snippet: Snippet) => Promise<string | null>;
 }
 
 /**
@@ -95,12 +119,16 @@ export function defaultSources(deps: SourceDeps): AnySource[] {
     // a setting: a module-level singleton would be built before the config was
     // read and would never see it change.
     createActionSource(undefined, deps.keepCommsDevice ?? false),
+    // SI-16, SI-17. Registered unconditionally: SN-8 gates the *hook*, not the
+    // overlay path, and the overlay path is a complete feature on its own — so
+    // unlike the clipboard there is no setting under which this source should
+    // be absent from the pool.
+    snippetSource(deps.snippets, { promptFill: deps.promptFill }),
 
     // The rest of Horizon 1 plugs in here. Each is one `push`, and nothing
     // below this comment changes when they land:
     //
     //   T5  fileIndexSource(queryFiles)             — SI-12, SI-45…SI-59
-    //   T7  snippetSource(snippets, expand)         — SI-16, SI-17
     //
     // Clipboard entries never join this array: CL-16 keeps them behind
     // clipboard mode, and SI-13 says a disabled source is not registered at all
