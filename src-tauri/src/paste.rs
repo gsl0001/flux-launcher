@@ -124,11 +124,17 @@ fn refusal(exe: &str, pid: u32) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Mutex;
+
+    /// `inject`'s prior-window record is process-wide; the tests that touch it
+    /// take turns.
+    static PRIOR_LOCK: Mutex<()> = Mutex::new(());
 
     /// FR-1: a showing that recorded nothing has nowhere to paste, and says so
     /// rather than pasting into whatever happens to be in front.
     #[test]
     fn a_showing_with_no_prior_window_refuses() {
+        let _guard = PRIOR_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         inject::clear_prior();
         assert_eq!(prior_window(), None);
         assert_eq!(
@@ -139,6 +145,7 @@ mod tests {
 
     #[test]
     fn the_prior_window_is_reported_to_the_frontend() {
+        let _guard = PRIOR_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         inject::record_prior(0x1234, "Untitled - Notepad".into());
         assert_eq!(prior_window(), Some(0x1234));
         inject::clear_prior();
@@ -148,6 +155,7 @@ mod tests {
     /// and the message says so and names the window FR-2 step 4 named.
     #[test]
     fn a_failed_switch_tells_the_user_to_paste_it_themselves() {
+        let _guard = PRIOR_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         inject::record_prior(0x1234, "Notepad".into());
         let reason = format!("could not switch back to {}", inject::prior_title(0x1234));
         assert_eq!(
