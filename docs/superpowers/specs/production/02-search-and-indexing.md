@@ -843,7 +843,7 @@ working.
 **SI-86.** *Cancellation.* SI-76, restated as a performance requirement: no source may hold CPU or an IPC slot for a superseded epoch. Every async source is cancellable and cancellation is observable in tests.
 *Acceptance:* covered by the test in SI-76.
 
-**SI-87.** *Warm before the first hotkey.* Every source implements `warm()` and it is invoked at tray start, not at first overlay show. The overlay may not display an "Indexing…" state (`indexingRow()` in `buildResults.ts`) for any source whose `warm()` has resolved. Readiness targets from process start:
+**SI-87.** *Warm before the first query.* Every source implements `warm()` and it is invoked when a showing is announced, before that showing's first query, not on the keystroke path and not at tray start. The overlay may not display an "Indexing…" state (`indexingRow()` in `buildResults.ts`) for any source whose `warm()` has resolved. *Amended 2026-09-05, T13 review.* This requirement said "at tray start", written before SI-19 settled where the action source's COM round-trips belong. A warm at tray start would take those round-trips minutes or hours before the showing that needs them and hold a stale device list ever after, which is what `ACTION_CACHE_MS` exists to prevent; a warm on show takes them while the overlay is drawing, the same gap SI-19 already claims for enumeration. The readiness targets below are measured from the announcement of a showing for every source whose `warm()` the show path calls; sources kept warm by an event rather than by `warm()` (the windows snapshot, via `flux:windows-changed`, SI-6) keep their from-process-start figures. Readiness targets:
 
 | Source | Ready within |
 | --- | --- |
@@ -857,7 +857,7 @@ working.
 | Semantic model | lazy, never at warm |
 
 This is the report's *"warm the index before the first hotkey, so the first keystroke is never dropped"* — the exact Start-menu failure users describe.
-*Acceptance:* an integration test starts the tray process, waits for the readiness event, invokes the hotkey and types one character, and asserts no `hint` row is rendered and the first keystroke is present in the query.
+*Acceptance:* an integration test announces a showing, waits for `warmSources` to resolve, invokes the hotkey and types one character, and asserts no `hint` row is rendered and the first keystroke is present in the query.
 
 **SI-88.** *Instrumentation.* Every source records per-query latency into a ring buffer of the last 500 queries, exposed to Settings → Advanced (ST-17) and to the published performance numbers section 05 gates on (QA-40). The numbers shown are measured, never estimated.
 *Acceptance:* Settings renders measured p50/p99 per source, and a test asserts the values are read from the ring buffer rather than from constants.

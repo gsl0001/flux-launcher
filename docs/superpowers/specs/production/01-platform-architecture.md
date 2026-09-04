@@ -1092,7 +1092,9 @@ user's session.
 Rule: before showing, `SHQueryUserNotificationState` is queried. If the state is
 `QUNS_RUNNING_D3D_FULL_SCREEN` or `QUNS_PRESENTATION_MODE`, the overlay does not
 show; the tray icon flashes once and a log line is written. A Settings option,
-**"Show over full-screen games"**, defaults to off and disables this guard.
+**"Show over full-screen games"**, defaults to off and disables this guard
+(`show_over_fullscreen` in the config, a row on Settings → General; ruled
+2026-09-05 to ship in 0.2 rather than be deferred).
 Borderless-fullscreen — which is what most modern games actually use — reports
 neither state and is unaffected: the overlay shows normally over it.
 *Acceptance:* with a known exclusive-fullscreen D3D sample running, the hotkey

@@ -1042,8 +1042,7 @@ many collided and which Espanso variables were mapped or taken literally, and
 never overwrites without asking.
 *Acceptance:* an Espanso fixture and a Flux-JSON fixture import with the
 reported counts and mapping report; a file of the wrong shape is refused with a
-named reason and writes nothing; no `.alfredsnippets` or Raycast importer exists
-
+named reason and writes nothing; no `.alfredsnippets` or Raycast importer exists in the build.
 *Implementation note, 2026-09-04, T13 final review — the export half.* The
 import had its tests and the export had none, and what it did was create an
 object URL, click a synthetic link and call `revokeObjectURL` in the same tick.
@@ -1057,7 +1056,6 @@ and `save_diagnostics_bundle` already use: `pick_snippets_export_path` returns
 crosses the bridge and back. Three tests: the path the picker returned is the
 path the writer was handed, a cancelled picker writes nothing and says nothing,
 and a failed write names Rust's reason.
-in the build.
 
 *Rejected alternative — importing clipboard history from Ditto/CopyQ.*
 Rejected. Snippets are authored content a user owns and wants to carry; a
@@ -1719,6 +1717,8 @@ The card is off in the shipped default (`widget_cards` is clock and meters),
 `weather_place` is empty, and the card renders "Set a location in Settings"
 and the sentence naming Open-Meteo until one is set. A request nobody asked
 for would not have been admissible at any wording.
+
+*Owner ruling, 2026-09-05, where the third kind is disclosed.* The weather card's empty state carries the sentence, and that is the disclosure a user meets before any request is possible. It is not sufficient on its own: the empty state is visible only while the widget layer is on screen and disappears the moment a place is set, and the place is typed on Settings → General, not on the card. The field's hint on Settings → General must therefore also name both halves of the request and how to stop it, in the statement's own words: the place lookup, the forecast, and that clearing the place ends both.
 
 **PR-9.** Update checks can be turned off, and turning them off is a supported
 configuration — Flux keeps working, and says how to check for updates manually.
