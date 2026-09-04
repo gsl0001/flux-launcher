@@ -224,10 +224,10 @@ fn emit(app: &AppHandle) {
     match crate::windows_list::list_windows_for(app) {
         // WS-53: a background failure stays on stderr. The red strip is for
         // things the user just did.
-        Err(e) => eprintln!("flux: window sweep failed: {e}"),
+        Err(e) => tracing::warn!("flux: window sweep failed: {e}"),
         Ok(windows) => {
             if let Err(e) = app.emit(WINDOWS_CHANGED_EVENT, windows) {
-                eprintln!("flux: could not emit {WINDOWS_CHANGED_EVENT}: {e}");
+                tracing::warn!("flux: could not emit {WINDOWS_CHANGED_EVENT}: {e}");
             }
         }
     }
@@ -298,14 +298,14 @@ fn spawn_hook_thread() {
                 )
             };
             if hook.is_invalid() {
-                eprintln!("flux: could not install the WinEvent hook {first:#x}..{last:#x}");
+                tracing::warn!("flux: could not install the WinEvent hook {first:#x}..{last:#x}");
             } else {
                 hooks.push(hook);
             }
         }
         if hooks.is_empty() {
             // The sweep still runs, so the list is correct and merely slower.
-            eprintln!("flux: no WinEvent hooks installed; falling back to the sweep");
+            tracing::warn!("flux: no WinEvent hooks installed; falling back to the sweep");
             return;
         }
 
