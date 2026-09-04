@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-05T02:00:00Z · branch: feat/production-h1 · last commit: bb3dad1_
+_Updated: 2026-09-05T02:00:00Z · branch: feat/production-h1 · last commit: e431107_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -85,7 +85,11 @@ cargo); PR-4/PR-9 notes applied to 05 → SPEC-COMPLIANT (residual: not
 path-independent until trim-paths stabilises; no golden hash across machines);
 quality review → 15 items (Important: half-failed icon migration permanent;
 wedged harness hangs CI; PA-54 gate misses toml/json5/subdirs; About sentence
-hardcodes 0.2) → fixer a73c1b6.
+hardcodes 0.2) → fixes MERGED (9657a29, nine commits; integration rows 8→13;
+1076 vitest / 572 cargo) + my e431107 (the min-size row failed here: an
+unchanged SetWindowPos never re-queries WM_GETMINMAXINFO; masked by a stale
+target/debug/flux-testwin.exe — build the harness before the rows); re-review
+running (a9da538).
 T14: DONE — spec-compliant and quality APPROVED (f47ffb2 + c03ae3a: a named
 slot on the launcher's chord reports Taken, not bound).
 NOTE: `Onboarding.steps.test.tsx` "asks with two buttons and pre-selects
