@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-04T19:00:00Z · branch: feat/production-h1 · last commit: 5a5729f_
+_Updated: 2026-09-04T20:00:00Z · branch: feat/production-h1 · last commit: b0a825f_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -25,21 +25,22 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
   overwrites pins; wipe leaves stale config in memory; hotkey lock-order
   inversion; ConfirmDialog focus return; KB-6 aria-activedescendant; dialog
   owner/cancel; wipe report; capture counter; empty number field; high-contrast
-  flash; failure-path tests); implementer a5e4443 fixing in a worktree.
+  flash; failure-path tests); fixes MERGED (b0a825f via 4f99d96; 902 vitest /
+  493 cargo). Quality re-review running (a575ae5). Worktree removed.
 
 ## In progress
-Tree green at e6fbc2d: 887 vitest / 489 cargo, clippy + fmt clean. T12 prep
+Tree green at b0a825f: 902 vitest / 493 cargo, clippy + fmt clean. T12 prep
 MERGED (6290b69: ring reserves a slot, HOOK_THREAD stored after install,
 POLL_MS 100 ms, prober strikes → notice, anyone_watching per tick, flatten
 wire-shape test, WidgetWindow flake root-caused 22 s → 2 s, RECONCILIATION
 PA-55 rows). T12-prep quality review → 5 items (Medium: HOOK_THREAD published
 after install opens a stop-before-publish hang → PeekMessageW + publish before
 install; ring lap check; FALLBACK_POLL_MS 4; dead prober strikes; tooltip clear
-+ wording); implementer ae78166 fixing. Waiting on it and T11 quality fixes
-(a5e4443).
++ wording); implementer ae78166 fixing. Waiting on it and the T11 quality re-review
+(a575ae5).
 
 ## Next steps
-1. Merge T11 quality fixes → re-review (same reviewer a575ae5).
+1. T11 quality re-review → fix loop if needed.
 2. Merge T12-prep fixes → re-review (reviewer a666025).
 3. T12 remainder: README/known issues/CHANGELOG; PA-12: set `bundle.targets` to `["msi"]` in
    tauri.conf.json and delete PR-2's top-level `*.exe` skip in datastore.rs;
