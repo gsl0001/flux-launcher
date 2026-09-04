@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-05T02:00:00Z · branch: feat/production-h1 · last commit: b709881_
+_Updated: 2026-09-05T02:00:00Z · branch: feat/production-h1 · last commit: eb9d053_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -66,7 +66,10 @@ T15 spec review → rulings dd5c4c2 (SI-84 budgets STAND; root cause: toResult o
 every corpus item; 10 items incl. gate fails open); fixes MERGED (b709881:
 `fields()` accessor, score-before-materialise, incremental narrowing, gate fails
 closed, PERF_FIELDS card; SI-85 total 45.4→3.03 ms p99, all SI-84 budgets met;
-1071 vitest / 65 bench / 562 cargo); re-check running (a602714).
+1071 vitest / 65 bench / 562 cargo) → SPEC-COMPLIANT (amendments eb9d053);
+quality review running (a7cbad7) with three residuals folded in (narrowing
+needs an equivalence test; fuzzy.ts has a literal NUL byte; README allowlist
+matches figures without context).
 T16 spec review → 4 code items + 8 amendments (A–H) MERGED (ebad40e via
 c5925df + 07a8ff0) → SPEC-COMPLIANT; quality review → 12 items (Critical:
 `openTerminalAt` builds a cmd line so a folder named `x&calc` runs calc;
