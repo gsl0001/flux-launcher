@@ -976,6 +976,11 @@ shell. Wording is fixed:
 
 Announcements fire before the overlay hides, because a live region on an unmounted
 tree announces nothing.
+
+*Implemented 2026-09-05, T16, in its switch half.* The two switch wordings are
+announced through the overlay's polite region (`src/components/SearchBar.tsx`).
+The three placement and layout wordings have no verb in this build, because
+WS-29 and the layout profiles are Horizon 2, and they land with them.
 *Acceptance:* NVDA and Narrator each read the announcement for a switch, a
 placement and a layout restore.
 

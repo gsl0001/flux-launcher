@@ -699,7 +699,7 @@ used; `Win` is never bound in-overlay.
 | `Enter` | primary action for the row's kind — see KB-8 |
 | `Shift+Enter` | alternate action — see KB-8 |
 | `Ctrl+Enter` | reveal/inspect action — see KB-8 |
-| `Ctrl+C` | copy the row's canonical text — a file's path, a setting's `ms-settings:` URI or `.cpl` command (SI-11, SI-12) |
+| `Ctrl+C` | copy the row's canonical text — a file's path, a setting's `ms-settings:` URI or `.cpl` command (SI-11, SI-12). `Ctrl+C` is bare and stands aside for a selection: with text selected in the query, the field's own copy is what the user is asking for, so the row's canonical text is copied only when the selection is empty |
 | `Space` | types a space unless KB-9's condition holds, in which case it opens Quick Look — KB-9 is the rule and this row does not restate it |
 | `Tab` | opens the actions menu for the highlighted row |
 | `Alt+1`–`Alt+9` | launches the *pin* in that slot, not the nth result — the digit shortcuts never change meaning |
@@ -723,15 +723,15 @@ implement the verbs.
 | Kind | `Enter` | `Shift+Enter` | `Ctrl+Enter` |
 | --- | --- | --- | --- |
 | `app`, running | **switch to its window** (in practice 02 suppresses the app row and offers the window instead — SI-20) | launch a new instance (SI-28) | open the install folder |
-| `app`, not running | launch | launch elevated (UAC prompt) | open the install folder |
-| `window` | focus that window — 03's verified chain, WS-5 | launch a new instance of its app (SI-28) | place it (opens the placement menu, WS-29) |
+| `app`, not running | launch | launch elevated (UAC prompt) — deferred: needs a Rust `runas` verb | open the install folder |
+| `window` | focus that window — 03's verified chain, WS-5 | launch a new instance of its app (SI-28) | place it (opens the placement menu, WS-29) — deferred with WS-29, Horizon 2 |
 | `setting` | open the page/applet (SI-44) | — | copy the `ms-settings:` URI or `.cpl` command (SI-11) |
 | `file` | open with the default app | open with… (picker) | reveal in Explorer |
 | `file`, a folder | open in Explorer | open a terminal there | copy the path |
 | `clip` (clipboard mode only) | paste into the prior window (CL-18) | copy to the clipboard without pasting (CL-17) | paste as plain text (CL-19) |
 | `snippet` | insert into the prior window (SN-9) | edit the snippet in Settings (SI-17, ST-9) | copy the body |
 | `action`, and `tool` as a command | run | — | — |
-| `tool`, the web-search fallback | search in the default browser | search in a private window | copy the URL |
+| `tool`, the web-search fallback | search in the default browser | search in a private window — not bound; see the note below | copy the URL |
 
 **Closing a window is not on this table**, deliberately: 03's non-goal 6 rules
 out destructive actions on foreign windows from a fuzzy result row, and an
@@ -741,7 +741,7 @@ earlier draft of this section bound `Shift+Enter` to it.
 temp filesystem; every cell tested, and a test asserts no binding invokes a
 close-window verb.
 
-*Implemented 2026-09-04, T16, with one cell open.* The three Explorer verbs —
+*Implemented 2026-09-04, T16, with three cells open.* The three Explorer verbs —
 reveal, "open with…", a terminal in a folder — are `run_program` with an
 argument (`src/lib/sources/shell.ts`), which is what Explorer's own context menu
 runs, rather than a Rust command each. **`tool`, the web-search fallback,
@@ -752,7 +752,11 @@ that opens an ordinary window, and the in-app help says so too (KB-12), so the
 page and the product still agree. `Ctrl+Enter` on that row copies the URL.
 The app row's `Shift+Enter` is "launch a new instance" for both its states; the
 "launch elevated" half of the not-running row needs a Rust verb and is not in
-this build either.
+this build either. The third open cell is the `window` row's `Ctrl+Enter`:
+placement is Horizon 2 and no part of it is in this build
+(`src/lib/sources/windows.ts`), so the row carries no `ctrl` alternate and
+`lib/keys.json` shows `—`. It is open because the verb has not been built,
+not because the binding was declined, and it closes with WS-29.
 
 **KB-9. The space bar rule.** Space is ambiguous — it is both a word separator
 and Quick Look. The resolution: **Space previews only when it cannot be part of
@@ -845,6 +849,15 @@ Arrowing announces the highlighted option's full accessible name (AX-7). No
 announcement is produced by a keystroke that does not change state.
 *Acceptance:* NVDA and Narrator transcripts captured for the sequence
 `hotkey → c o d e → ↓ ↓ → Space → Esc → Esc` match a recorded expectation.
+
+*Implemented 2026-09-05, T16, across two files.*
+`SearchBar.transcript.test.tsx` records the field, the arrowing and the
+announcements into `docs/a11y/transcript-kb13.md`. The `Space` that opens the
+preview and the `Esc` that closes it are driven in
+`src/views/Overlay.escape.test.tsx` instead, because the preview panel is owned
+by the view rather than by the search card. The recorded expectation therefore
+covers five of the sequence's seven steps; the other two are asserted
+behaviourally.
 
 **KB-14.** Mode changes (clipboard, selection actions, add-mode) are announced
 through a polite live region as `"Clipboard history. 412 items."` and the input's
@@ -1388,12 +1401,26 @@ makes the outcome the thing that is heard.
 non-text UI indicator 3:1) across the full matrix of 3 surfaces × the dim range
 × 6 accents × the wallpaper extremes (pure black, pure white, a mid-grey and a
 saturated photograph), measured by compositing the real stack, as `theme.css`
-already does. **The one known failure — tertiary text on `glass` at dim 0.5 over
-a pure white wallpaper, at 3.08:1 — is resolved by ST-13's dim floor of 0.60 for
-glass, not by changing the text tier.**
+already does. **The known failures are both on the tertiary text tier over a
+pure white wallpaper, and ST-13's dim floors resolve both without changing the
+tier.**
+
+*Amended 2026-09-05, T16, once the matrix was enumerated rather than sampled:
+the 3.08:1 figure this paragraph used to quote no longer describes the build.
+The panel fill became near-opaque after that measurement was taken, so tertiary
+on `glass` over pure white now measures 4.97:1 at dim 0.5 and 5.08:1 at ST-13's
+0.60 floor: the glass floor is margin, not the fix. The failure the enumeration
+actually found is tertiary on `minimal`, which is 1.04:1 undimmed and 4.33:1 at
+the 0.75 floor that shipped, and is resolved by ST-13's `minimal` floor of 0.80
+at 4.72:1. Every figure is in `docs/a11y/contrast-matrix.md`.*
+
 *Acceptance:* the contrast fixture is extended to enumerate the full matrix and
-runs in CI; zero cells below their bar. The Known Issues entry for this is
-deleted from `README.md` as part of the same change.
+runs in CI; zero cells below their bar. The enumeration is 6,060 cells: 3
+surfaces × 4 wallpapers × each surface's dim steps from its ST-13 floor to 1.0
+in 0.05 increments × 6 accents × 10 roles, plus the opaque popover's 60.
+`docs/a11y/contrast-matrix.md` records the worst cell of each surface ×
+wallpaper × role, 130 rows. The Known Issues entry for this is deleted from
+`README.md` as part of the same change.
 
 **AX-5. Reduced motion.** `MotionConfig reducedMotion="user"` continues to
 govern, and every new surface (preview panel, mode chips, selection chip,
@@ -1460,8 +1487,11 @@ visible mouse equivalent, and every interactive target is at least **24 × 24 CS
 px** (WCAG 2.2 AA, 2.5.8), with 44 × 44 preferred for primary controls. The
 existing 32 px rail buttons and 24 px switches pass; anything smaller is
 enlarged or given an enlarged hit area.
-*Acceptance:* an automated sweep of the rendered DOM measuring every element
-with a click handler; zero below 24 px in either axis.
+*Acceptance:* an automated sweep of the rendered DOM finding every element with
+a click handler and asserting that each one is focusable or names its keyboard
+equivalent; plus a measurement pass against the running app, since the suite's
+DOM has no layout — zero below 24 px in either axis, recorded with the manual
+matrix.
 
 *Implemented 2026-09-04, T16, in halves.* The sweep is
 `src/lib/a11y/sweep.ts`, and it finds the click handlers the only way that
