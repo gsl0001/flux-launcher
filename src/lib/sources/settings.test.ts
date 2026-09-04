@@ -1,14 +1,26 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 
-import { KEYWORD_WEIGHT, settingKey, settingSubtitle, settingsSource } from "./settings";
+import {
+  KEYWORD_WEIGHT,
+  settingKey,
+  settingLaunchMessage,
+  settingSubtitle,
+  settingsSource,
+} from "./settings";
 import type { SettingEntry } from "../commands";
 
 const invoked: Array<{ cmd: string; args: unknown }> = [];
+
+/** Set by a test to make the next `open_setting` reject with it. */
+let launchRejection: unknown = null;
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: (cmd: string, args?: unknown) => {
     invoked.push({ cmd, args });
     if (cmd === "get_settings_index") return Promise.resolve([powerAdvanced]);
+    if (cmd === "open_setting" && launchRejection) {
+      return Promise.reject(launchRejection);
+    }
     return Promise.resolve();
   },
 }));
@@ -39,6 +51,7 @@ const powerSleep: SettingEntry = {
 
 beforeEach(() => {
   invoked.length = 0;
+  launchRejection = null;
 });
 
 describe("the settings source", () => {
@@ -90,8 +103,60 @@ describe("the settings source", () => {
     await settingsSource.toResult(powerAdvanced).primary();
 
     expect(invoked).toEqual([
-      { cmd: "launch_setting", args: { id: "cplfile.powercfg.advanced" } },
+      { cmd: "open_setting", args: { id: "cplfile.powercfg.advanced" } },
     ]);
+  });
+
+  it("rethrows a failed launch so the overlay's notify path reports it (SI-43)", async () => {
+    launchRejection = {
+      reason: "failed",
+      id: powerAdvanced.id,
+      detail: "control.exe exited with 1",
+      retired: true,
+    };
+
+    await expect(settingsSource.toResult(powerAdvanced).primary()).rejects.toThrow(
+      /will not be offered again this session/,
+    );
+  });
+
+  it("names the failure precisely, and says when the row is gone for good", () => {
+    expect(
+      settingLaunchMessage(powerAdvanced, {
+        reason: "failed",
+        id: powerAdvanced.id,
+        detail: "control.exe exited with 1",
+        retired: true,
+      }),
+    ).toBe(
+      "Power Options (advanced) could not be opened (control.exe exited with 1); " +
+        "it will not be offered again this session.",
+    );
+
+    expect(
+      settingLaunchMessage(powerSleep, { reason: "failed", id: powerSleep.id, retired: false }),
+    ).toBe("Power & sleep could not be opened.");
+
+    expect(
+      settingLaunchMessage(powerSleep, { reason: "unknown-setting", id: powerSleep.id }),
+    ).toBe("Power & sleep is no longer in the settings catalogue.");
+
+    expect(
+      settingLaunchMessage(powerSleep, {
+        reason: "rejected",
+        id: powerSleep.id,
+        detail: "invoke contains the shell metacharacter '&'",
+      }),
+    ).toBe(
+      "Power & sleep was refused before launching " +
+        "(invoke contains the shell metacharacter '&').",
+    );
+
+    // A rejection that is not the typed shape at all — a bridge or serde
+    // failure — still says something rather than printing `[object Object]`.
+    expect(settingLaunchMessage(powerSleep, new Error("bridge is gone"))).toBe(
+      "Power & sleep could not be opened.",
+    );
   });
 
   it("offers one Ctrl+Enter alternate, which copies the command (SI-11, KB-8)", async () => {

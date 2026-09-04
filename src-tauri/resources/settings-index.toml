@@ -2555,6 +2555,42 @@ aliases = ["scroll lines per notch", "horizontal scrolling"]
 keywords = ["wheel", "scroll", "lines"]
 
 [[entry]]
+id = "cplfile.main.hardware"
+type = "cpl-file"
+invoke = "main.cpl,,4"
+title = "Mouse — Hardware"
+group = "Control Panel"
+aliases = ["mouse device properties", "which mouse is connected"]
+keywords = ["mouse", "hardware", "device", "driver"]
+
+[[entry]]
+id = "cplfile.intl.location"
+type = "cpl-file"
+invoke = "intl.cpl,,1"
+title = "Region — Location"
+group = "Control Panel"
+aliases = ["home location", "change my country or region"]
+keywords = ["location", "country", "region", "home"]
+
+[[entry]]
+id = "cplfile.tabletpc.flicks"
+type = "cpl-file"
+invoke = "tabletpc.cpl,,1"
+title = "Pen and Touch — Flicks"
+group = "Control Panel"
+aliases = ["pen flicks", "flick gestures"]
+keywords = ["flick", "pen", "gesture", "touch"]
+
+[[entry]]
+id = "cplfile.tabletpc.handwriting"
+type = "cpl-file"
+invoke = "tabletpc.cpl,,2"
+title = "Pen and Touch — Handwriting"
+group = "Control Panel"
+aliases = ["handwriting personalization", "teach the recognizer my handwriting"]
+keywords = ["handwriting", "recognition", "pen", "ink"]
+
+[[entry]]
 id = "cplfile.timedate"
 type = "cpl-file"
 invoke = "timedate.cpl"
