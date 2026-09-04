@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-04T22:30:00Z · branch: feat/production-h1 · last commit: b53dd7e_
+_Updated: 2026-09-04T23:30:00Z · branch: feat/production-h1 · last commit: b53dd7e_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -29,13 +29,14 @@ handle lock, owner-checked tooltip clear + IDLE_TOOLTIP, bounded pop retry
 docs/KNOWN-ISSUES.md / CHANGELOG 0.2.0 / Overlay re-indent; 9af777e PA-12
 MSI-only + 0.2.0 bump); the real-root walk tolerates the two executables a
 pre-0.2 NSIS install left in %LocalAppData%\Flux (an exe is never a store);
-docs review running (aaf63f9).
+docs review → 10 text corrections (seven onboarding steps, spec/KNOWN-ISSUES
+passages still saying the exe skip was deleted, SN-9 entry, widget layer in
+README, 0.1.0 changelog section); docs fixer a016aca in a worktree. Final
+whole-implementation review running (ad7e1e3).
 
 ## Next steps
-1. Docs review → fix loop if needed (spec sentences in 01 PA-12 / 05 §7.2 may
-   still say the exe skip was deleted — align with the tolerance).
-2. Final whole-implementation review (one Opus reviewer over master..HEAD:
-   spec coverage table by requirement id, cross-task seams, CI parity).
+1. Merge docs fixes → re-check with the docs reviewer (aaf63f9).
+2. Final review verdict → fix loop → re-review.
 3. Delete HANDOVER.md in the final commit.
 
 ## Verify
