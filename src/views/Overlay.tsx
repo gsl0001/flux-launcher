@@ -13,7 +13,7 @@ import SystemRings from "../components/SystemRings";
 import ToolsGrid from "../components/ToolsGrid";
 import WorkspaceBar from "../components/WorkspaceBar";
 import { AllAppsView, FilesView, WorkspacesView } from "../components/WorkbenchTabs";
-import useVisiblePoll from "../lib/useVisiblePoll";
+import useWindowList from "../lib/useWindowList";
 import { resolveLayout } from "../lib/appearance";
 import { useRefresh } from "../lib/RefreshProvider";
 import { useMotion } from "../lib/MotionProvider";
@@ -21,13 +21,12 @@ import { MAX_PINS } from "../lib/limits";
 import type { PreviewTarget } from "../lib/preview";
 import type { UseConfig } from "../lib/useConfig";
 import {
-  getActiveApps,
   getRecentFiles,
   getUsage,
   indexApps,
-  type ActiveApp,
   type AppEntry,
   type FluxConfig,
+  type WindowInfo,
   type CustomCommand,
   type RecentFile,
   type Usage,
@@ -42,9 +41,6 @@ import {
  * two Start Menu scans per showing), and both the active-apps strip and the
  * workspace bar — which skips whatever is already up — want the window list.
  */
-
-/** How often the open-window list is re-read while the overlay is on screen. */
-const ACTIVE_APPS_POLL_MS = 4000;
 
 /** The workbench's sections. Settings is not one — it swaps the whole view. */
 export type WorkbenchTab = "workbench" | "apps" | "workspaces" | "files";
@@ -262,6 +258,7 @@ function CommandSheet({
   commands,
   recents,
   recentsLoaded,
+  windows,
   usage,
   indexing,
   query,
@@ -278,6 +275,9 @@ function CommandSheet({
   commands: CustomCommand[];
   recents: RecentFile[];
   recentsLoaded: boolean;
+  /** The sheet drops the windows *strip*, not the windows: switch-don't-launch
+   *  is the pool's, and typing a window's name is how the sheet reaches it. */
+  windows: WindowInfo[];
   usage: Usage;
   indexing: boolean;
   query: string;
@@ -311,6 +311,7 @@ function CommandSheet({
           apps={apps}
           commands={commands}
           recents={recents}
+          windows={windows}
           usage={usage}
           indexing={indexing}
           query={query}
@@ -400,7 +401,6 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
   const [recents, setRecents] = useState<RecentFile[]>([]);
   const [recentsLoaded, setRecentsLoaded] = useState(false);
   const [usage, setUsage] = useState<Usage>({});
-  const [activeApps, setActiveApps] = useState<ActiveApp[]>([]);
   const [query, setQuery] = useState("");
   const [addMode, setAddMode] = useState(false);
   const [tab, setTab] = useState<WorkbenchTab>("workbench");
@@ -469,20 +469,11 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
   // the strip that pictures the shortcut only renders on the search tab.
   usePinHotkeys(config.pins, apps, indexing);
 
-  const refreshActiveApps = useCallback(async () => {
-    setActiveApps(await getActiveApps());
-  }, []);
-
-  const pollActiveApps = useCallback(async () => {
-    try {
-      await refreshActiveApps();
-    } catch (e) {
-      console.error("flux: active apps poll failed", e);
-      throw e; // rethrown on purpose: stops the loop until the next showing
-    }
-  }, [refreshActiveApps]);
-
-  useVisiblePoll(pollActiveApps, ACTIVE_APPS_POLL_MS);
+  // WS-21: the window store's `flux:windows-changed` event, not a poll. The
+  // 4 s sweep this replaces walked every top-level window on a clock whether or
+  // not anything had changed, was up to four seconds stale, and could not
+  // produce `last_focused_at` at all.
+  const { windows: activeApps, refresh: refreshActiveApps } = useWindowList();
 
   const toggleAdd = useCallback(() => {
     setAddMode((on) => !on);
@@ -540,6 +531,7 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
           commands={config.commands ?? []}
           recents={recents}
           recentsLoaded={recentsLoaded}
+          windows={activeApps}
           usage={usage}
           indexing={indexing}
           query={query}
@@ -635,6 +627,7 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
                 apps={apps}
                 commands={config.commands ?? []}
                 recents={recents}
+                windows={activeApps}
                 usage={usage}
                 indexing={indexing}
                 query={query}

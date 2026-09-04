@@ -892,7 +892,6 @@
       "keywords": [
         "typing",
         "spelling",
-        "autocorrect",
         "keyboard"
       ],
       "minBuild": 0,
@@ -1041,7 +1040,6 @@
         "color",
         "filter",
         "colorblind",
-        "grayscale",
         "invert"
       ],
       "minBuild": 0,
@@ -1438,7 +1436,8 @@
       ],
       "aliases": [
         "family settings",
-        "child account settings"
+        "child account settings",
+        "parental controls"
       ],
       "keywords": [
         "family",
@@ -1974,7 +1973,6 @@
         "wireless network"
       ],
       "keywords": [
-        "wifi",
         "wireless",
         "network",
         "connect"
@@ -2020,7 +2018,6 @@
         "wallpaper"
       ],
       "keywords": [
-        "wallpaper",
         "background",
         "desktop",
         "picture",
@@ -2508,7 +2505,6 @@
       "keywords": [
         "activity",
         "history",
-        "timeline",
         "clear"
       ],
       "minBuild": 0,
@@ -2813,7 +2809,6 @@
         "feedback frequency"
       ],
       "keywords": [
-        "telemetry",
         "diagnostic",
         "feedback",
         "data"
@@ -3770,7 +3765,6 @@
       ],
       "keywords": [
         "encryption",
-        "bitlocker",
         "device",
         "drive"
       ],
@@ -3817,7 +3811,6 @@
         "quiet hours"
       ],
       "keywords": [
-        "focus",
         "disturb",
         "quiet",
         "notification"
@@ -4059,7 +4052,6 @@
       "keywords": [
         "remote",
         "desktop",
-        "rdp",
         "connection"
       ],
       "minBuild": 0,
@@ -4861,7 +4853,6 @@
       "keywords": [
         "defender",
         "security",
-        "antivirus",
         "virus",
         "firewall"
       ],
@@ -5429,9 +5420,7 @@
         "Control Panel",
         "Family Safety"
       ],
-      "aliases": [
-        "parental controls"
-      ],
+      "aliases": [],
       "keywords": [
         "family",
         "parental",
@@ -5439,7 +5428,7 @@
         "safety"
       ],
       "minBuild": 0,
-      "maxBuild": null,
+      "maxBuild": 19041,
       "requires": []
     },
     {
@@ -5533,7 +5522,7 @@
         "network"
       ],
       "minBuild": 0,
-      "maxBuild": 19045,
+      "maxBuild": 17134,
       "requires": []
     },
     {
@@ -5817,7 +5806,9 @@
       ],
       "minBuild": 0,
       "maxBuild": null,
-      "requires": []
+      "requires": [
+        "touch"
+      ]
     },
     {
       "id": "cpl.personalization",
@@ -6142,7 +6133,9 @@
       ],
       "minBuild": 0,
       "maxBuild": null,
-      "requires": []
+      "requires": [
+        "touch"
+      ]
     },
     {
       "id": "cpl.taskbar",
@@ -6256,7 +6249,7 @@
         "anytime"
       ],
       "minBuild": 0,
-      "maxBuild": null,
+      "maxBuild": 10240,
       "requires": []
     },
     {
@@ -6347,7 +6340,7 @@
         "togo"
       ],
       "minBuild": 0,
-      "maxBuild": null,
+      "maxBuild": 19041,
       "requires": []
     },
     {
@@ -6401,8 +6394,8 @@
       "group": "Control Panel",
       "glyph": "controlpanel",
       "path": [
-        "System",
-        "Power & sleep",
+        "Control Panel",
+        "Power Options",
         "Advanced settings"
       ],
       "aliases": [
@@ -6757,7 +6750,9 @@
       ],
       "minBuild": 0,
       "maxBuild": null,
-      "requires": []
+      "requires": [
+        "pen"
+      ]
     },
     {
       "id": "cplfile.tabletpc.handwriting",
@@ -6782,7 +6777,9 @@
       ],
       "minBuild": 0,
       "maxBuild": null,
-      "requires": []
+      "requires": [
+        "pen"
+      ]
     },
     {
       "id": "cplfile.timedate",
@@ -7292,7 +7289,9 @@
       ],
       "minBuild": 0,
       "maxBuild": null,
-      "requires": []
+      "requires": [
+        "touch"
+      ]
     },
     {
       "id": "cplfile.irprops",
@@ -7448,8 +7447,7 @@
         "Startup folder"
       ],
       "aliases": [
-        "run a program at login",
-        "startup folder"
+        "run a program at login"
       ],
       "keywords": [
         "startup",
@@ -7590,7 +7588,6 @@
       ],
       "keywords": [
         "computer",
-        "drives",
         "thispc"
       ],
       "minBuild": 0,

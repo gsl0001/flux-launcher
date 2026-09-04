@@ -407,7 +407,7 @@ pub fn index_apps(app: AppHandle) -> Result<Vec<AppEntry>, String> {
             icon: app.icon,
             kind: AppKind::Packaged,
         })),
-        Err(e) => eprintln!("flux: could not list Store apps ({e}); Start Menu apps only"),
+        Err(e) => tracing::warn!("flux: could not list Store apps ({e}); Start Menu apps only"),
     }
 
     // Sorted after the merge so the two sources interleave rather than reading

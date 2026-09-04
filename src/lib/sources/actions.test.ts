@@ -363,7 +363,12 @@ describe("the registered action source (AU-3)", () => {
     expect((await headphonesRow()).alternates).toBeUndefined();
   });
 
-  it("reaches the bridge for its rows", () => {
-    expect(invoked).toContain("list_audio_devices");
+  it("reaches the bridge for its rows", async () => {
+    // Its own `load`, and its own slice of the log: reading `invoked` as it
+    // stood after the tests above made this pass on their traffic rather than
+    // on anything it did itself.
+    const before = invoked.length;
+    await registry().load();
+    expect(invoked.slice(before)).toContain("list_audio_devices");
   });
 });

@@ -1,0 +1,370 @@
+/**
+ * The `window` kind's source: every open top-level window as a ranked row.
+ *
+ * Spec 02 SI-5–SI-10 and SI-20–SI-34, spec 03 WS-3 and WS-5. This is the
+ * report's top recommendation made mechanical — *switch, don't launch* — so the
+ * rules that matter live here rather than being spread through the pool:
+ * what a window row matches on (SI-23), what it is worth (SI-10), when several
+ * windows of one app collapse to one row (SI-25–SI-27) and what pressing Enter
+ * does (WS-5).
+ *
+ * The pool still owns ranking, the +2 kind prior, the quota and the freeze
+ * machine. What is here is only what is true of windows.
+ */
+
+import {
+  launchApp as launchAppCommand,
+  switchToWindow,
+  type AppEntry,
+  type WindowInfo,
+  type WindowSwitchOutcome,
+} from "../commands";
+import { score as matchScore } from "../fuzzy";
+import { appKey } from "../frecency";
+import { keyFor } from "../kinds";
+import type { ResultRowSpec, ResultSource, ScoredRow } from "./types";
+
+/** SI-10: a window inherits its owning app's history, damped. */
+export const WINDOW_INHERIT = 0.85;
+
+/** SI-10: the frontmost window scores +4, the second +3, the fifth nothing. */
+export const windowMruBonus = (z: number) => Math.max(0, 4 - z);
+
+/** SI-20: a window row wins unless the app row beats it by more than this. */
+export const SWITCH_MARGIN = 6;
+
+/** SI-26: one word-boundary bonus, which is what `fuzzy.ts` pays for a match
+ *  that starts a word — so a promotion means the title genuinely says
+ *  something the collapsed row does not. */
+export const TITLE_PROMOTE_MARGIN = 8;
+
+/** SI-27: *"If I write teams, I want to get a single result."* */
+export const MAX_PROMOTED_WINDOWS = 3;
+
+/** SI-23's weights. Title first, then the app name, then the executable's base
+ *  name — the best of the three, never their sum. */
+export const FIELD_WEIGHTS = [1, 0.95, 0.85];
+
+/**
+ * SI-7's `win:` namespace: the executable, lowercased, and the handle.
+ *
+ * Valid only for the lifetime of one snapshot generation, which is why nothing
+ * is ever *recorded* under it — a launch from a window row is recorded under
+ * the owning app's key instead (SI-10).
+ */
+export const windowKey = (w: WindowInfo) =>
+  keyFor("window", `${w.exe.toLowerCase()}#0x${w.hwnd.toString(16)}`);
+
+/**
+ * Which app a window belongs to (SI-5's `app_key`).
+ *
+ * Resolved against the index the overlay already holds: a packaged app matches
+ * on AUMID, a win32 app on its shortcut target. `null` for a portable exe, an
+ * app with no Start Menu shortcut, or an elevated process whose path could not
+ * be read — SI-22 is explicit that a window must never depend on the index to
+ * appear.
+ */
+export function resolveAppKey(w: WindowInfo, apps: AppEntry[]): string | null {
+  const match = apps.find((app) =>
+    app.kind === "packaged"
+      ? w.aumid !== null && app.target.toLowerCase() === w.aumid.toLowerCase()
+      : w.exe !== "" && app.target.toLowerCase() === w.exe.toLowerCase(),
+  );
+  return match ? appKey(match.path) : null;
+}
+
+/** The app's display name, or the executable's base name when it is not in the
+ *  index (SI-22). Empty for a restricted window, whose exe could not be read. */
+export function appNameFor(w: WindowInfo, apps: AppEntry[]): string {
+  const key = resolveAppKey(w, apps);
+  const match = key ? apps.find((app) => appKey(app.path) === key) : undefined;
+  return match?.name ?? w.exe_name;
+}
+
+/**
+ * SI-8: `Foo — Google Chrome` renders as `Foo`.
+ *
+ * Only when the suffix duplicates the app name the subtitle already carries;
+ * a title that merely contains a dash keeps every character of it, because the
+ * dash in `report-3 - final` is not a separator.
+ */
+export function displayTitle(title: string, appName: string): string {
+  const trimmed = title.trim();
+  if (!appName) return trimmed;
+  for (const dash of [" — ", " - ", " – ", " | "]) {
+    const suffix = `${dash}${appName}`;
+    if (trimmed.toLowerCase().endsWith(suffix.toLowerCase())) {
+      const head = trimmed.slice(0, -suffix.length).trim();
+      // A window titled exactly the app name has nothing left to say.
+      if (head) return head;
+    }
+  }
+  return trimmed;
+}
+
+/** The state tokens a row's subtitle carries after the app name (SI-8, SI-30,
+ *  SI-32, SI-34, WS-11). Order is fixed so two rows read the same way. */
+export function badges(
+  w: WindowInfo,
+  { monitors = 1, windows = 1 }: { monitors?: number; windows?: number } = {},
+): string[] {
+  const out: string[] = [];
+  if (w.minimized) out.push("Minimized");
+  // SI-34: enumerated, ranked, badged — and refused with a reason when the
+  // switch is attempted, never hidden and never silently failed.
+  if (w.restricted) out.push("Elevated");
+  // WS-11: `on_current_desktop` is the whole of what Flux knows. Desktops are
+  // not numbered because `GetWindowDesktopId` is an opaque GUID and numbering
+  // them would mean the undocumented interface this spec permanently refuses.
+  if (w.on_current_desktop === false) out.push("Another desktop");
+  // SI-32: only when there is more than one screen, because "Display 1" on a
+  // laptop is noise.
+  if (monitors > 1 && w.monitor[2] > 0) out.push(`Display ${monitorLabel(w)}`);
+  if (offScreen(w)) out.push("Off-screen");
+  if (windows > 1) out.push(`${windows} windows`);
+  return out;
+}
+
+/** A window whose frame intersects no monitor — the multi-monitor wake
+ *  scramble (SI-32). A minimized window is parked off-screen by Windows and is
+ *  not this. */
+export const offScreen = (w: WindowInfo) =>
+  !w.minimized && w.monitor[2] === 0 && w.monitor[3] === 0;
+
+/** `\\.\DISPLAY2` → `2`, and anything else falls back to the device name. */
+export function monitorLabel(w: WindowInfo): string {
+  const digits = /DISPLAY(\d+)/i.exec(w.monitor_id);
+  return digits ? digits[1] : w.monitor_id;
+}
+
+/** The group several windows of one app collapse into (SI-27): the resolved
+ *  app key, falling back to the lowercased exe path — never the pid, because
+ *  Chromium runs one process per site-instance. */
+export const groupKeyFor = (w: WindowInfo, apps: AppEntry[]) =>
+  resolveAppKey(w, apps) ?? w.exe.toLowerCase() ?? "";
+
+export interface WindowSourceDeps {
+  /** The app index, for the SI-5 join. Windows appear with or without it. */
+  apps: AppEntry[];
+  /** How many monitors are attached, which decides the SI-32 badge. */
+  monitors?: number;
+  /** SI-25: group keys the user has expanded with `→`. */
+  expandedGroups?: ReadonlySet<string>;
+  /** Injected so the source is testable without a Tauri bridge. */
+  switchTo?: (hwnd: number, identityKey: string) => Promise<WindowSwitchOutcome>;
+  launchApp?: (path: string) => void | Promise<void>;
+  runProgram?: (path: string) => void | Promise<void>;
+}
+
+/**
+ * The sentence behind a refused switch (WS-52).
+ *
+ * Every `Refused` outcome reaches the red strip. A `Result::Ok` that did not
+ * change the desktop is a bug, not a degraded success, so the source throws
+ * rather than resolving — `SearchBar`'s one notify path is what the user sees.
+ */
+export function switchMessage(title: string, outcome: WindowSwitchOutcome): string | null {
+  switch (outcome.outcome) {
+    case "focused":
+      return null;
+    case "timedOut":
+      return `${title} did not come to the front in time.`;
+    case "refused":
+      switch (outcome.reason) {
+        case "elevated":
+          // WS-9's wording: the reason is Windows', not Flux's, and saying so
+          // is what stops this reading as a bug in the launcher.
+          return `Windows will not let Flux switch to ${title} — it runs with administrator rights.`;
+        case "notResponding":
+          return `${title} is not responding.`;
+        case "unknown":
+          return `${title} would not come to the front; it is flashing in the taskbar.`;
+      }
+  }
+}
+
+/**
+ * SI-25–SI-27, as a pure function over this source's scored rows.
+ *
+ * An app with two or more matching windows becomes one row for its
+ * most-recently-focused window, subtitled `N windows`, plus at most three
+ * *title-distinct* promotions — a window whose own title beats the collapsed
+ * row by a word-boundary bonus is a different answer, not another copy of the
+ * same one. `→` on the row puts every window back.
+ */
+export function collapseWindowGroups(
+  scored: ScoredRow[],
+  expanded: ReadonlySet<string> = new Set(),
+): ScoredRow[] {
+  const groups = new Map<string, ScoredRow[]>();
+  const out: ScoredRow[] = [];
+  for (const entry of scored) {
+    const key = entry.row.window?.group;
+    if (!key) {
+      out.push(entry);
+      continue;
+    }
+    const bucket = groups.get(key);
+    if (bucket) bucket.push(entry);
+    else groups.set(key, [entry]);
+  }
+
+  for (const [key, bucket] of groups) {
+    if (bucket.length === 1) {
+      out.push(bucket[0]);
+      continue;
+    }
+    // Lowest z first: that is the most-recently-focused window, and it is what
+    // the collapsed row represents and what its Enter focuses.
+    const byZ = [...bucket].sort((a, b) => (a.row.window?.z ?? 0) - (b.row.window?.z ?? 0));
+    if (expanded.has(key)) {
+      out.push(
+        ...byZ.map((entry) => ({
+          ...entry,
+          row: { ...entry.row, window: { ...entry.row.window!, indented: true } },
+        })),
+      );
+      continue;
+    }
+    const [head, ...rest] = byZ;
+    out.push({
+      ...head,
+      row: {
+        ...head.row,
+        detail: withCount(head.row.detail, bucket.length),
+        window: { ...head.row.window!, groupSize: bucket.length },
+      },
+    });
+    // SI-26 measures the *title* alone: a promotion has to be earned by the
+    // window's own identity, not by the app name every sibling shares.
+    const promoted = rest
+      .filter((entry) => (entry.row.leadFieldScore ?? 0) >= head.score + TITLE_PROMOTE_MARGIN)
+      .sort((a, b) => (b.row.leadFieldScore ?? 0) - (a.row.leadFieldScore ?? 0))
+      .slice(0, MAX_PROMOTED_WINDOWS);
+    out.push(...promoted);
+  }
+  return out;
+}
+
+/** Appends `N windows` to a subtitle that already names the app. */
+const withCount = (detail: string, count: number) =>
+  detail ? `${detail} · ${count} windows` : `${count} windows`;
+
+/**
+ * The source itself.
+ *
+ * `load` answers from the array the overlay already holds — the window store
+ * keeps it warm through `flux:windows-changed` (SI-6), so a keystroke never
+ * pays for an enumeration.
+ */
+export function windowSource(
+  windows: WindowInfo[],
+  deps: WindowSourceDeps,
+): ResultSource<WindowInfo> {
+  const apps = deps.apps;
+  const monitors = deps.monitors ?? 1;
+  const switchTo = deps.switchTo ?? ((hwnd, key) => switchToWindow(hwnd, key));
+  const launch = deps.launchApp ?? launchAppCommand;
+
+  return {
+    kind: "window",
+
+    load: async () => windows,
+
+    toResult: (w) => {
+      const appName = appNameFor(w, apps);
+      const key = resolveAppKey(w, apps);
+      const title = displayTitle(w.title, appName);
+      const subtitle = [appName, ...badges(w, { monitors })].filter(Boolean).join(" · ");
+
+      const spec: ResultRowSpec = {
+        key: windowKey(w),
+        kind: "window",
+        title,
+        subtitle,
+        icon: w.icon ?? undefined,
+        // SI-23: title, then the app name, then the executable's base name —
+        // and never the full path, so `local` must not find Slack (SI-24).
+        searchText: [w.title, appName, w.exe_name],
+        weights: FIELD_WEIGHTS,
+        primary: async () => {
+          // WS-5, WS-7: the overlay is still up, which is what makes step 4 of
+          // the chain work; `SearchBar` hides only after this resolves.
+          const outcome = await switchTo(w.hwnd, w.identity_key);
+          const message = switchMessage(title, outcome);
+          if (message) throw new Error(message);
+        },
+        // KB-8: `Shift+Enter` launches a new instance (SI-28). `Ctrl+Enter` is
+        // the placement menu (WS-29), which is Horizon 2 and therefore absent
+        // rather than offered as something that would do nothing.
+        alternates: newInstance(w, apps, launch, deps.runProgram),
+        meta: {
+          tooltip: w.exe ? `${w.title}\n${w.exe}` : w.title,
+          // SI-7 and SI-10: a window has no history of its own and never
+          // accrues one. It inherits 0.85× its app's, plus the z-order bonus,
+          // and a launch from this row is recorded under the app's key.
+          frecency: {
+            key,
+            scale: WINDOW_INHERIT,
+            bonus: windowMruBonus(w.z_order),
+          },
+          window: {
+            hwnd: w.hwnd,
+            z: w.z_order,
+            group: groupKeyFor(w, apps),
+            identityKey: w.identity_key,
+            minimized: w.minimized,
+          },
+        },
+      };
+      return spec;
+    },
+
+    /** SI-25–SI-27 need the whole scored set, which `toResult` never sees. */
+    refine: (scored) => collapseWindowGroups(scored, deps.expandedGroups),
+  };
+}
+
+/**
+ * SI-28: `Shift+Enter` starts a new instance of the owning app.
+ *
+ * When the app is not in the index the window's own executable is re-run; when
+ * even that is unavailable — an elevated process whose path could not be read —
+ * the modifier is absent rather than offered as something that fails.
+ */
+function newInstance(
+  w: WindowInfo,
+  apps: AppEntry[],
+  launch: (path: string) => void | Promise<void>,
+  runProgram?: (path: string) => void | Promise<void>,
+) {
+  const key = resolveAppKey(w, apps);
+  const app = key ? apps.find((entry) => appKey(entry.path) === key) : undefined;
+  if (app) {
+    return {
+      shift: {
+        label: `Launch a new ${app.name} window`,
+        run: async () => {
+          await launch(app.path);
+        },
+      },
+    };
+  }
+  if (w.exe && runProgram) {
+    return {
+      shift: {
+        label: `Run ${w.exe_name}`,
+        run: async () => {
+          await runProgram(w.exe);
+        },
+      },
+    };
+  }
+  return undefined;
+}
+
+/** The title-only score SI-26 promotes on, exported so the pool can stamp it
+ *  onto a row before `refine` sees it. */
+export const titleScore = (needle: string, w: WindowInfo) => matchScore(needle, w.title) ?? 0;
+
+export default windowSource;

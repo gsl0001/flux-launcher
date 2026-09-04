@@ -77,7 +77,7 @@ pub fn load(path: &Path) -> Notes {
         Ok(bytes) => bytes,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Notes::default(),
         Err(e) => {
-            eprintln!("flux: could not read {path:?} ({e}); starting with an empty list");
+            tracing::warn!("flux: could not read {path:?} ({e}); starting with an empty list");
             return Notes::default();
         }
     };
@@ -88,7 +88,7 @@ pub fn load(path: &Path) -> Notes {
     let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
 
     serde_json::from_str(text).map(sanitize).unwrap_or_else(|e| {
-        eprintln!("flux: {path:?} is not valid notes JSON ({e}); starting with an empty list");
+        tracing::warn!("flux: {path:?} is not valid notes JSON ({e}); starting with an empty list");
         back_up(path);
         Notes::default()
     })
@@ -108,7 +108,7 @@ fn back_up(path: &Path) {
         return;
     }
     if let Err(e) = std::fs::copy(path, &backup) {
-        eprintln!("flux: failed to keep a copy of the unreadable notes: {e}");
+        tracing::warn!("flux: failed to keep a copy of the unreadable notes: {e}");
     }
 }
 
@@ -180,7 +180,7 @@ fn keep_a_copy(path: &Path) {
     let mut name = path.as_os_str().to_owned();
     name.push(".last");
     if let Err(e) = std::fs::copy(path, PathBuf::from(name)) {
-        eprintln!("flux: could not keep a copy of the list before emptying it: {e}");
+        tracing::warn!("flux: could not keep a copy of the list before emptying it: {e}");
     }
 }
 

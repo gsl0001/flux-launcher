@@ -5,7 +5,8 @@ import Card from "./Card";
 import hide from "../lib/hide";
 import { useMotion } from "../lib/MotionProvider";
 import { useNotify } from "../lib/notify";
-import { focusWindow, type ActiveApp } from "../lib/commands";
+import { switchToWindow, type WindowInfo } from "../lib/commands";
+import { switchMessage } from "../lib/sources/windows";
 
 /**
  * The windows that are open right now, as a strip you can switch to.
@@ -17,7 +18,7 @@ import { focusWindow, type ActiveApp } from "../lib/commands";
  */
 
 interface ActiveAppsProps {
-  apps: ActiveApp[];
+  apps: WindowInfo[];
   /** Re-reads the list; used when a handle turns out to be stale. */
   onRefresh: () => void;
   /** Puts the caret in the search bar, so "Search apps ›" starts a search. */
@@ -28,19 +29,32 @@ export function ActiveApps({ apps, onRefresh, onFocusSearch }: ActiveAppsProps) 
   const { hoverLift, hoverTransition, tapPress, tapTransition } = useMotion();
   const notify = useNotify();
 
-  const focus = async (app: ActiveApp) => {
+  const focus = async (app: WindowInfo) => {
     try {
-      await focusWindow(app.hwnd);
+      // WS-5: the verified chain, and WS-13's re-resolution by identity — a
+      // window that was closed and reopened between the last refresh and this
+      // click is the same window as far as the user is concerned.
+      const outcome = await switchToWindow(app.hwnd, app.identity_key);
+      // WS-8: a switch that did not change the desktop is a failure, not a
+      // degraded success, and it is named rather than left as a card that did
+      // nothing when clicked.
+      const message = switchMessage(app.title, outcome);
+      if (message) {
+        notify(message);
+        return;
+      }
     } catch (e) {
-      // The window closed between the last poll and this click. Hiding would
-      // dismiss Flux for nothing, so the strip is refreshed instead and the
-      // dead card disappears under the cursor — which on its own looks like
+      // WindowGone, with no window of the same identity to fall back on. Hiding
+      // would dismiss Flux for nothing, so the strip is refreshed instead and
+      // the dead card disappears under the cursor — which on its own looks like
       // the card was never there, so the reason is said out loud too.
       console.error("flux: could not focus window", app.title, e);
       notify(`${app.title} could not be brought to the front — that window has closed.`);
       onRefresh();
       return;
     }
+    // WS-7: the overlay hides *after* the switch verified, never before. Flux's
+    // ownership of the foreground is what makes step 4 of the chain work.
     hide();
   };
 

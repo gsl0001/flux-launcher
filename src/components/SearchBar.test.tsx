@@ -13,6 +13,8 @@ import SearchBar from "./SearchBar";
 import { MotionProvider } from "../lib/MotionProvider";
 import type { AppEntry, CustomCommand, RecentFile } from "../lib/commands";
 import type { AnySource } from "../lib/sources";
+import { SETTLE_MS } from "../lib/resultList";
+import { windowFixture } from "../lib/__fixtures__/window";
 
 const calls = vi.hoisted(() => ({ list: [] as Array<{ cmd: string; args: Record<string, unknown> }> }));
 
@@ -20,6 +22,18 @@ vi.mock("@tauri-apps/api/core", () => ({
   invoke: async (cmd: string, args: Record<string, unknown> = {}) => {
     calls.list.push({ cmd, args });
     return null;
+  },
+}));
+
+/** The store's change event, held so a test can fire it (SI-6, SI-75). */
+const events = vi.hoisted(() => ({
+  handlers: new Map<string, (event: { payload: unknown }) => void>(),
+}));
+
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: async (name: string, handler: (event: { payload: unknown }) => void) => {
+    events.handlers.set(name, handler);
+    return () => events.handlers.delete(name);
   },
 }));
 
@@ -126,6 +140,19 @@ describe("slash mode", () => {
 });
 
 /**
+ * Lets the in-memory sources resolve without advancing the clock.
+ *
+ * `advanceTimersByTimeAsync(0)` rather than a hand-counted stack of
+ * `Promise.resolve()`s: it drains the microtask queue to exhaustion, so a
+ * pipeline that grows one more `then` does not silently stop being flushed.
+ */
+const flush = async () => {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(0);
+  });
+};
+
+/**
  * A source that answers at a chosen point on the fake clock.
  *
  * `setTimeout` rather than a manual deferred, so `vi.advanceTimersByTime` is
@@ -189,14 +216,6 @@ describe("the settle, on a fake clock (SI-91, SI-74)", () => {
 
   const late = [{ key: "win:c:\\tea.exe#0x1", title: "tea" }];
 
-  /** Lets the in-memory sources resolve without advancing the clock. */
-  const flush = async () => {
-    await act(async () => {
-      await Promise.resolve();
-      await Promise.resolve();
-    });
-  };
-
   it("re-sorts a source that arrives at 200 ms, before the settle", async () => {
     showTea([arrivingAt(200, late)]);
     await flush();
@@ -257,13 +276,6 @@ describe("Tab and → are commitments (SI-74, PA-34)", () => {
 
   const late = [{ key: "win:c:\\tea.exe#0x1", title: "tea" }];
 
-  const flush = async () => {
-    await act(async () => {
-      await Promise.resolve();
-      await Promise.resolve();
-    });
-  };
-
   const freezesOn = async (key: string) => {
     showTea([arrivingAt(200, late)]);
     await flush();
@@ -289,14 +301,234 @@ describe("Tab and → are commitments (SI-74, PA-34)", () => {
   });
 });
 
+/**
+ * SI-75, end to end: the store says a window is gone, and the frozen list says
+ * so *where the row already is*.
+ *
+ * `markStale` and its ordering guarantees are unit-tested in
+ * `lib/resultList.test.ts`; what this adds is the wiring — that the component
+ * really does subscribe to `flux:windows-changed` (SI-6) and really does mark
+ * rather than rebuild. Removing the row would shift every row below it under a
+ * cursor already sitting on one of them, which is the exact defect the freeze
+ * exists to fix.
+ */
 describe("stale rows in the rendered list (SI-75)", () => {
-  // `markStale` and its ordering guarantees are unit-tested in
-  // `lib/resultList.test.ts`; what is missing is the signal that a window has
-  // gone, which is T3's `SetWinEventHook` subscription (SI-6). The hook point
-  // is marked `TODO(T3)` in `SearchBar.tsx`.
-  it.todo(
-    "SI-75: an integration test freezes a list, closes the window backing row 2, and asserts rows 3-8 keep their indices and the selection does not move — T3",
+  // Eight windows of eight different programs, so the SI-25 collapse leaves
+  // each one its own row and the list is the eight rows LIMITS.total allows.
+  const desk = Array.from({ length: 8 }, (_, i) =>
+    windowFixture({
+      hwnd: 0x100 + i,
+      z_order: i,
+      title: `tea ${i}`,
+      exe: `C:\\prog${i}\\tea${i}.exe`,
+      exe_name: `tea${i}`,
+      class_name: `Class${i}`,
+    }),
   );
+
+  const showDesk = () =>
+    render(
+      <MotionProvider name="instant">
+        <SearchBar
+          apps={[]}
+          commands={[]}
+          recents={[]}
+          windows={desk}
+          usage={{}}
+          indexing={false}
+          query="tea"
+          onQueryChange={() => {}}
+          addMode={false}
+          onPin={() => {}}
+          onOpenSettings={() => {}}
+          inputRef={createRef<HTMLInputElement>()}
+        />
+      </MotionProvider>,
+    );
+
+  const selectedName = () =>
+    screen.queryAllByRole("option").find((row) => row.getAttribute("aria-selected") === "true")
+      ?.textContent ?? null;
+
+  it("dims the row whose window closed and moves nothing else", async () => {
+    showDesk();
+    await waitFor(() => expect(rowNames().length).toBe(8));
+
+    // Commitment: the selection moves to row 2, which freezes the list.
+    const input = screen.getByRole("combobox");
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    const before = rowNames();
+    const selectedBefore = selectedName();
+    // Which window actually backs row 2 is the ranker's business, so it is read
+    // off the rendered row rather than assumed.
+    const gone = desk.find((w) => before[1].includes(w.title))!;
+    await act(async () => {
+      events.handlers.get("flux:windows-changed")?.({
+        payload: desk.filter((w) => w.hwnd !== gone.hwnd),
+      });
+    });
+
+    // Rows 3-8 keep their indices, the selection has not moved, and the row is
+    // still there — dimmed, not removed.
+    expect(rowNames()).toEqual(before);
+    expect(selectedName()).toBe(selectedBefore);
+    const row = screen.queryAllByRole("option")[1].querySelector("button")!;
+    expect(row.className).toContain("opacity-50");
+  });
+
+  it("reports a stale row rather than launching something else", async () => {
+    showDesk();
+    await waitFor(() => expect(rowNames().length).toBe(8));
+    fireEvent.keyDown(screen.getByRole("combobox"), { key: "ArrowDown" });
+
+    await act(async () => {
+      const gone = desk.find((w) => rowNames()[1].includes(w.title))!;
+      events.handlers.get("flux:windows-changed")?.({
+        payload: desk.filter((w) => w.hwnd !== gone.hwnd),
+      });
+    });
+
+    const stale = desk.find((w) => rowNames()[1].includes(w.title))!;
+    expect(stale).toBeDefined();
+    const before = calls.list.length;
+    fireEvent.click(screen.queryAllByRole("option")[1].querySelector("button")!);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(calls.list.length).toBe(before);
+  });
+});
+
+/**
+ * SI-70's collapse, through the component (quality review).
+ *
+ * `Teams` is exactly one app's name, so the list collapses to that row and the
+ * footer offers `→`. What the review caught is what happens next: a late source
+ * appending under a footer that still claims one row, and `→` starting an epoch
+ * that threw away the freeze it had just taken.
+ */
+describe("the collapsed row and its footer (SI-70)", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  const collapsing: AppEntry[] = [
+    { name: "Teams", path: "C:\\teams.exe", target: "C:\\teams.exe", icon: null, kind: "win32" },
+    { name: "Teams Classic", path: "C:\\tc.exe", target: "C:\\tc.exe", icon: null, kind: "win32" },
+    { name: "Steam", path: "C:\\steam.exe", target: "C:\\steam.exe", icon: null, kind: "win32" },
+  ];
+
+  const showCollapsed = (extra: AnySource[] = [], apps: AppEntry[] = collapsing) =>
+    render(
+      <MotionProvider name="instant">
+        <SearchBar
+          apps={apps}
+          commands={[]}
+          recents={[]}
+          usage={{}}
+          indexing={false}
+          query="teams"
+          onQueryChange={() => {}}
+          addMode={false}
+          onPin={() => {}}
+          onOpenSettings={() => {}}
+          inputRef={createRef<HTMLInputElement>()}
+          extraSources={extra}
+        />
+      </MotionProvider>,
+    );
+
+  const footer = () => screen.queryByText(/press → for all/);
+
+  it("shows the footer while the list really is one row", async () => {
+    showCollapsed();
+    await flush();
+
+    expect(rowNames()).toHaveLength(1);
+    expect(footer()).not.toBeNull();
+  });
+
+  it("drops the footer once a late row has appended beneath it", async () => {
+    // A second row named exactly `Teams` arriving late is SI-71's ambiguity
+    // turning up after the collapse: the list stops collapsing, and the rows it
+    // was hiding appear below the frozen one.
+    showCollapsed([arrivingAt(300, [{ key: "win:c:\\teams.exe#0x1", title: "Teams" }])]);
+    await flush();
+    expect(rowNames()).toHaveLength(1);
+    expect(footer()).not.toBeNull();
+
+    // Settles at 250 ms, then the window row lands at 300 ms.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
+
+    expect(rowNames().length).toBeGreaterThan(1);
+    // A footer reading "1 of 4" over a four-row list is a lie the user can see.
+    expect(footer()).toBeNull();
+  });
+
+  it("drops the footer when the collapsed row itself stops matching", async () => {
+    // The frozen prefix keeps a row the later pass no longer carries (PA-34),
+    // so that row keeps the `collapsedOf` it was painted with. Rows appending
+    // below it must not leave a footer promising a one-row list — this is the
+    // path where the row's own metadata cannot correct it.
+    const view = showCollapsed();
+    await flush();
+    expect(footer()).not.toBeNull();
+
+    // Settle, so the collapsed row is committed and will be kept rather than
+    // replaced by the pass that no longer carries it.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SETTLE_MS);
+    });
+
+    // Same query, new props: an epoch the query did not start, so the freeze
+    // and the committed row survive it.
+    view.rerender(
+      <MotionProvider name="instant">
+        <SearchBar
+          apps={[collapsing[1]]}
+          commands={[]}
+          recents={[]}
+          usage={{}}
+          indexing={false}
+          query="teams"
+          onQueryChange={() => {}}
+          addMode={false}
+          onPin={() => {}}
+          onOpenSettings={() => {}}
+          inputRef={createRef<HTMLInputElement>()}
+          extraSources={[]}
+        />
+      </MotionProvider>,
+    );
+    await flush();
+
+    expect(rowNames().length).toBeGreaterThan(1);
+    expect(footer()).toBeNull();
+  });
+
+  it("expands on → without dropping the freeze it just took", async () => {
+    showCollapsed([arrivingAt(300, [{ key: "win:c:\\teams.exe#0x1", title: "Teams — General" }])]);
+    await flush();
+
+    fireEvent.keyDown(screen.getByRole("combobox"), { key: "ArrowRight" });
+    await flush();
+
+    // The expansion is the ordinary ranked list for the same query.
+    const expanded = rowNames();
+    expect(expanded.length).toBeGreaterThan(1);
+    expect(expanded[0]).toContain("Teams");
+    expect(footer()).toBeNull();
+
+    // And the freeze survived the epoch the expansion started: the window row
+    // outranks every app row here, and it still appends last.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
+    const after = rowNames();
+    expect(after.slice(0, expanded.length)).toEqual(expanded);
+    expect(after[after.length - 1]).toContain("Teams — General");
+  });
 });
 
 /**

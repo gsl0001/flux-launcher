@@ -3,11 +3,14 @@ import { describe, expect, it } from "vitest";
 import { buildResults } from "./buildResults";
 import { appSource, defaultSources, recentSource, settingsSource, toolKey, toolSource } from "./sources";
 import { createActionSource } from "./sources/actions";
+import { snippetSource } from "./sources/snippets";
 import type { ToggleGroup } from "./commands";
 import type { ToolEntry } from "./sources";
 import type { ResultKind } from "./kinds";
 import type { SettingEntry } from "./commands";
-import type { AppEntry, RecentFile } from "./commands";
+import type { AppEntry, RecentFile, Snippet, WindowInfo } from "./commands";
+import { windowFixture } from "./__fixtures__/window";
+import { windowSource } from "./sources/windows";
 import type { Usage } from "./frecency";
 import appsFixture from "./__fixtures__/apps.json";
 import usageFixture from "./__fixtures__/usage.json";
@@ -95,6 +98,9 @@ interface Golden {
   /** Defaults to the 230-app corpus. */
   apps?: AppEntry[];
   recents?: RecentFile[];
+  /** The open windows the pool is asked about (SI-5). Empty by default, which
+   *  is what keeps every pre-T3 row in this table answering as it did. */
+  windows?: WindowInfo[];
   topName?: string;
   topKind?: ResultKind;
   rowCount?: number;
@@ -119,6 +125,66 @@ const TEAMS: AppEntry[] = [
  *  Settings` is the one tool name no installed app can collide with. */
 const TOOLS: ToolEntry[] = [
   { key: toolKey("flux-settings"), name: "Flux Settings", detail: "Flux", run: () => {}, keepOpen: true },
+];
+
+/**
+ * A desk with Chrome open (SI-20, SI-25, SI-26).
+ *
+ * The corpus's `target` is its `path`, so a window joins it by carrying that
+ * value as its `exe` — the join itself is exercised properly in
+ * `sources/windows.test.ts`; what this fixture is for is the *ranking*.
+ */
+const CHROME_WINDOWS: WindowInfo[] = [
+  "New Tab - Google Chrome",
+  "Inbox — Gmail",
+  "Docs - Google Chrome",
+  "Flux — GitHub",
+  "Maps - Google Chrome",
+  "Calendar - Google Chrome",
+].map((title, i) =>
+  windowFixture({
+    hwnd: 0x100 + i,
+    z_order: i,
+    title,
+    exe: "Chrome",
+    exe_name: "chrome",
+    class_name: "Chrome_WidgetWin_1",
+  }),
+);
+
+/**
+ * Two snippets, so the `snippet` kind has golden rows of its own (SI-16).
+ *
+ * `Signature` carries the trigger `sig` and `Address` does not, which is what
+ * makes the pair test SI-16's claim rather than just the presence of a row: a
+ * query that is a trigger has to reach the snippet whose trigger it is, and a
+ * query that is a name has to reach the snippet by name at the same weight.
+ */
+const SNIPPETS: Snippet[] = [
+  {
+    id: "sn-signature",
+    trigger: "sig",
+    name: "Signature",
+    body: "Kind regards,\nAda",
+    case_sensitive: false,
+    word_boundary: true,
+    enabled: true,
+    created_ms: NOW,
+    last_used_ms: 0,
+    use_count: 0,
+  },
+  {
+    id: "sn-address",
+    trigger: "",
+    name: "Address",
+    body: "12 Acacia Avenue",
+    case_sensitive: false,
+    word_boundary: true,
+    enabled: true,
+    created_ms: NOW,
+    last_used_ms: 0,
+    use_count: 0,
+  },
 ];
 
 const GOLDEN: Golden[] = [
@@ -167,10 +233,44 @@ const GOLDEN: Golden[] = [
     topName: "Teams",
   },
   {
+    query: "sig",
+    why: "SI-16 — a trigger typed in full reaches its snippet, at full weight",
+    topName: "Signature",
+    topKind: "snippet",
+  },
+  {
+    query: "signature",
+    why: "SI-16 — and so does the name, which is the other half of the max-of-fields rule",
+    topName: "Signature",
+    topKind: "snippet",
+  },
+  {
     query: "a",
     why: "CL-16 — clipboard entries are not in the general pool at any query length",
     recents: REPORTS,
     maxOfKind: { kind: "clip", cap: 0 },
+  },
+  {
+    query: "chrome",
+    why: "SI-20 — the window wins and the app row is suppressed: switch, don't launch",
+    windows: CHROME_WINDOWS,
+    topKind: "window",
+    maxOfKind: { kind: "window", cap: 1 },
+  },
+  {
+    query: "gmail",
+    why: "SI-26 — the title-distinct Chrome window is its own row",
+    windows: CHROME_WINDOWS,
+    topName: "Inbox — Gmail",
+    topKind: "window",
+  },
+  {
+    query: "notepad",
+    why: "SI-21 — an app with no open window keeps its ordinary row",
+    windows: CHROME_WINDOWS,
+    topName: "Notepad",
+    topKind: "app",
+    maxOfKind: { kind: "window", cap: 0 },
   },
 ];
 
@@ -226,12 +326,14 @@ const goldenPool = ({
   query,
   apps: over,
   recents = [],
+  windows = [],
   tools = TOOLS,
 }: {
   query: string;
   why?: string;
   apps?: AppEntry[];
   recents?: RecentFile[];
+  windows?: WindowInfo[];
   tools?: ToolEntry[];
 }) =>
   buildResults({
@@ -240,10 +342,17 @@ const goldenPool = ({
     // catalogue's collisions for two commits (SI-38).
     sources: [
       appSource(over ?? apps, () => {}),
+      windowSource(windows, {
+        apps: over ?? apps,
+        switchTo: async () => ({ outcome: "focused", steps: 4 }),
+      }),
       toolSource(tools),
       recentSource(recents, () => {}),
       settings,
       actions,
+      // No `promptFill`: nothing in this file presses Enter, and a pool that
+      // could prompt would be a pool that could block.
+      snippetSource(SNIPPETS),
     ],
     usage,
     now: NOW,
@@ -280,6 +389,7 @@ describe("golden queries (SI-90)", () => {
       tools: [],
       launchApp: () => {},
       openPath: () => {},
+      snippets: [],
     }).map((source) => source.kind);
     // CL-16: never registered, and never in the pool — which is itself a claim
     // the table has to keep making.
@@ -294,7 +404,6 @@ describe("golden queries (SI-90)", () => {
     expect([...mustCover].filter((kind) => !covered.has(kind))).toEqual([]);
   });
 
-  it.todo("SI-90: chrome / gmail / notepad — window rows, SI-20 switch-don't-launch — T3");
   it.todo("SI-90: ext:pdf invoice — a file row with the quota lifted, SI-55 — T6 query grammar");
   it.todo("SI-90: a (clipboard mode) — zero rows and the keep-typing hint, SI-15 — T5 clip source");
 });

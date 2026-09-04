@@ -1,5 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 
+import type { SettingGlyph } from "./kinds";
+import type { PerfReport } from "./perf";
+
 import type { CustomCommand } from "./customCommands";
 import type { Usage } from "./frecency";
 
@@ -15,6 +18,10 @@ export interface Workspace {
 }
 
 export interface FluxConfig {
+  /** Which shape the file on disk is in (PA-40). Rust migrates on load, so what
+   *  arrives here is always the current schema — or a higher one, which means
+   *  the user ran a newer build and `setConfig` will refuse to save. */
+  schema: number;
   onboarded: boolean;
   hotkey: string;
   accent: string;
@@ -97,6 +104,19 @@ export interface FluxConfig {
   /** Quick Look's opt-out from KB-9 (QL-1). Off by default: Space types a
    *  space unless it cannot be part of the query. On, Space always previews. */
   quicklook_space_always: boolean;
+
+  // Snippets — section 04, SN-8 and SN-11.
+  /** Whether the trigger hook is installed at all (SN-8). Off by default and
+   *  deliberately so: the overlay path is a complete feature without it, and
+   *  PA-19 sanctions the one `WH_KEYBOARD_LL` in the product only on the
+   *  condition that the user turned it on knowing what it is. */
+  snippets_expand_enabled: boolean;
+  /** Exe base names expansion never fires in (SN-11). Terminals are *not* here
+   *  by default; Settings offers a one-click "Disable in terminals" preset. */
+  snippets_exclude: string[];
+  /** Flips the list above into an allow-list: expand only in the exes it names.
+   *  An empty allow-list therefore means nowhere. */
+  snippets_exclude_is_allowlist: boolean;
 }
 
 export type AppKind = "win32" | "packaged";
@@ -154,22 +174,103 @@ export interface AudioState {
   mic_muted: boolean;
 }
 
-export interface ActiveApp {
+/**
+ * One top-level window as Flux knows it (WS-1).
+ *
+ * Field-for-field the Rust `windows_list::WindowInfo`: `isize`/`u32` as
+ * `number`, `Option<T>` as `T | null`. Produced by the window store, never
+ * constructed ad hoc — everything here is either read in one enumeration pass
+ * or maintained across passes, and mixing the two is how `last_focused_at` ends
+ * up meaning "when we last looked".
+ */
+export interface WindowInfo {
+  /** Identity for the lifetime of the window, and only that. Windows recycles
+   *  handles, so nothing that outlives a session may key on it — see
+   *  `identity_key` for the durable form. */
   hwnd: number;
-  title: string;
+  pid: number;
+  /** Full path of the process that owns the *content*: for a UWP window the app
+   *  rather than ApplicationFrameHost.exe (WS-17). Empty for a restricted
+   *  process whose image path could not be read (SI-34). */
   exe: string;
-  icon: string | null;
-  /** Minimized windows are listed but never captured — there is nothing on
-   * screen to copy — so the grid labels them instead of showing a thumbnail. */
-  minimized: boolean;
+  /** Base name without the extension — what SI-23 matches on, and never the
+   *  path (SI-24). */
+  exe_name: string;
+  /** AppUserModelID where the window has one: the most stable identity Windows
+   *  offers, and what joins a window to a packaged app. */
+  aumid: string | null;
+  title: string;
+  /** Stable for a window's whole life, and the only thing that tells a Terminal
+   *  window from its find dialog. Part of `identity_key` for that reason. */
+  class_name: string;
+  /** The display device name of the monitor holding the window — stable across
+   *  a topology change, which an HMONITOR is not. */
+  monitor_id: string;
   /** The visible frame: x, y, width, height in virtual-desktop physical px.
    *  Meaningless while `minimized` — Windows parks those off-screen. */
   rect: [number, number, number, number];
-  /** The monitor holding the window, same space and shape. Its origin matches
-   *  `currentMonitor()`'s `position`, which is how the overlay keeps each
-   *  screen to its own windows. */
+  /** The rect Win32 actually positions, same space. Kept beside `rect` because
+   *  the delta between them is the invisible resize border and is per-window
+   *  rather than a constant (WS-35). */
+  window_rect: [number, number, number, number];
+  /** The monitor holding the window, same space and shape as `rect`. Its origin
+   *  matches `currentMonitor()`'s `position`, which is how the overlay keeps
+   *  each screen to its own windows. */
   monitor: [number, number, number, number];
+  minimized: boolean;
+  maximized: boolean;
+  /** DWM says it is not on screen. On the current desktop that is a suspended
+   *  UWP ghost, which never reaches here; on another it is a real window
+   *  (WS-12). */
+  cloaked: boolean;
+  /** `null` when `IVirtualDesktopManager` was unavailable — treated as `true`. */
+  on_current_desktop: boolean | null;
+  /** Opaque desktop GUID, for grouping only. Never interpreted or named. */
+  desktop_id: string | null;
+  /** The owning process refused to be opened — elevated or protected. Listed
+   *  and ranked anyway, badged `Elevated`, and refused with a reason rather
+   *  than silently failed (SI-34, WS-9). */
+  restricted: boolean;
+  /** Monotonic ms since Flux started, of the last foreground event naming this
+   *  window; 0 for one never seen focused this session (WS-2). */
+  last_focused_at: number;
+  /** 0 = topmost among kept windows, ascending. `EnumWindows` order, which is
+   *  z-order and therefore approximate MRU (SI-10). */
+  z_order: number;
+  /** Durable identity for cross-session matching and for re-resolving a handle
+   *  that went stale under the user (WS-13, WS-41). */
+  identity_key: string;
+  icon: string | null;
 }
+
+/**
+ * The pre-WS-1 name. Kept as an alias for the consumers that only ever wanted
+ * a handle, a title and a rect — the active-apps strip and the widget layer —
+ * so WS-1 is one type change rather than a sweep through every one of them.
+ *
+ * @deprecated Use `WindowInfo`.
+ */
+export type ActiveApp = WindowInfo;
+
+/**
+ * What a switch did (WS-8).
+ *
+ * A typed outcome rather than `void`, because "a `Result::Ok` that did not
+ * actually change the desktop is a bug, not a degraded success": an elevated
+ * window that refused and a window that came forward must not look the same to
+ * the caller.
+ */
+/* Named for its subject rather than `SwitchOutcome`: audio already owns that
+ * name in this module (AU-3), and two unrelated things called the same thing
+ * is worse than one of them saying what it is about. */
+export type WindowSwitchOutcome =
+  | { outcome: "focused"; steps: number }
+  /** The window still exists and is probably flashing in the taskbar. */
+  | { outcome: "refused"; reason: RefusedReason }
+  /** The 450 ms ceiling was reached with nothing ruled out (WS-6). */
+  | { outcome: "timedOut"; steps: number };
+
+export type RefusedReason = "elevated" | "notResponding" | "unknown";
 
 export type ActionId =
   | "lock"
@@ -252,8 +353,11 @@ export interface SettingEntry {
   type: SettingKind;
   title: string;
   group: string;
-  /** One of the fourteen category glyphs — never an extracted shell icon. */
-  glyph: string;
+  /** One of the fourteen category glyphs — never an extracted shell icon.
+   *  Typed as the union `AppIcon` has geometry for; `settings_index.rs` only
+   *  ever emits a name from `GROUPS`, and a Rust test holds the two lists
+   *  together. */
+  glyph: SettingGlyph;
   /** Breadcrumb for the subtitle, e.g. `["System", "Power & sleep"]`. */
   path: string[];
   /** Full alternative titles; matched at full weight (SI-38). */
@@ -277,14 +381,24 @@ export interface SettingLaunchError {
   retired?: boolean;
 }
 
+/** The reasons this build knows how to describe. Narrowed to the literals
+ *  rather than to `string`: an unrecognised reason must fall out of the guard
+ *  and take the generic message, not fall through a `switch` that has no arm
+ *  for it and leave the user reading `Error: undefined`. */
+const LAUNCH_REASONS: readonly SettingLaunchError["reason"][] = [
+  "unknown-setting",
+  "rejected",
+  "failed",
+];
+
 /** True for the shape `open_setting` rejects with. A bridge rejection is
  *  `unknown` and may be anything — a serde failure crosses as a plain string —
- *  so the reason is checked rather than assumed. */
+ *  so the reason is checked against the closed list rather than assumed. */
 export const isSettingLaunchError = (e: unknown): e is SettingLaunchError =>
   typeof e === "object" &&
   e !== null &&
   "reason" in e &&
-  typeof (e as { reason: unknown }).reason === "string";
+  (LAUNCH_REASONS as readonly unknown[]).includes((e as { reason: unknown }).reason);
 
 /** The catalogue, gated to this machine and minus anything this session has
  *  retired (SI-43). The first call probes the OS build, the hardware and
@@ -375,9 +489,33 @@ export const toggleMicMute = () => invoke<boolean>("toggle_mic_mute");
 
 // Windows ------------------------------------------------------------------
 
-export const getActiveApps = () => invoke<ActiveApp[]>("get_active_apps");
+export const listWindows = () => invoke<WindowInfo[]>("list_windows");
 
-/** Rejects when the handle no longer belongs to a live window. */
+/** @deprecated The pre-WS-1 name for `listWindows`, kept for one release. */
+export const getActiveApps = listWindows;
+
+/**
+ * The event the window store emits when its list changed (WS-21, SI-6).
+ *
+ * Half of a contract with `window_store.rs`, whose own test pins the same
+ * literal; a rename on one side alone stops the list refreshing. The payload is
+ * the new list, so a subscriber that only wants the windows need not call
+ * `listWindows` again.
+ */
+export const WINDOWS_CHANGED_EVENT = "flux:windows-changed";
+
+/**
+ * Switch to a window through the verified chain (WS-5), re-resolving a handle
+ * that went stale under the user by `identity_key` (WS-13).
+ *
+ * Rejects only with `WindowGone`, which is the one error meaning "your list is
+ * stale"; everything else comes back as a `SwitchOutcome` the caller reports.
+ */
+export const switchToWindow = (hwnd: number, identityKey?: string) =>
+  invoke<WindowSwitchOutcome>("switch_to_window", { hwnd, identityKey: identityKey ?? null });
+
+/** The pre-WS-5 name, which discards the outcome. Rejects when the handle no
+ *  longer belongs to a live window. */
 export const focusWindow = (hwnd: number) => invoke<void>("focus_window", { hwnd });
 
 /**
@@ -594,10 +732,22 @@ export const clipboardSetCapture = (enabled: boolean, deleteExisting?: boolean) 
 export const clipboardSetExclusions = (exclude: string[]) =>
   invoke<void>("clipboard_set_exclusions", { exclude });
 
+/**
+ * Each setting is left alone unless it is named. Passing no `maxAgeDays` means
+ * "not saying" rather than "no limit" — saving the budget alone used to wipe
+ * the age policy — so clearing it is `clearMaxAge: true`, which is the
+ * "Until I delete it" option.
+ */
 export const clipboardSetRetention = (
   budgetBytes?: number,
-  maxAgeDays?: number | null,
-) => invoke<void>("clipboard_set_retention", { budgetBytes, maxAgeDays });
+  maxAgeDays?: number,
+  clearMaxAge?: boolean,
+) =>
+  invoke<void>("clipboard_set_retention", {
+    budgetBytes,
+    maxAgeDays,
+    clearMaxAge,
+  });
 
 export const clipboardStatus = () => invoke<ClipStatus>("clipboard_status");
 
@@ -732,3 +882,134 @@ export interface ToggleDiagnostic {
 
 export const togglesDiagnostics = () =>
   invoke<ToggleDiagnostic[]>("toggles_diagnostics");
+
+// -- Diagnostics (PA-31, PA-49, PA-50, PA-51) -------------------------------
+
+/** PA-29's memory reading and the rest of what Settings → Diagnostics shows.
+ *  Private working set, summed over `flux.exe` and its `msedgewebview2.exe`
+ *  children — attributing only the host would report about a third of it. */
+export interface ProcessStats {
+  host_bytes: number;
+  webview_bytes: number;
+  total_bytes: number;
+  process_count: number;
+  log_bytes: number;
+  uptime_ms: number;
+  version: string;
+}
+
+export const processStats = () => invoke<ProcessStats>("process_stats");
+
+/** PA-51's Markdown block, ready for the clipboard. The perf numbers are passed
+ *  *in* because their ring buffers live here — see `lib/perf.ts`. */
+export const copyDiagnostics = (perf: PerfReport) =>
+  invoke<string>("copy_diagnostics", { perf });
+
+/** PA-51's "Open log folder". */
+export const openLogFolder = () => invoke<void>("open_log_folder");
+
+/** PA-46's live log-level change: "info", "debug", "trace", or any
+ *  `EnvFilter` directive. Takes effect without a restart. */
+export const setLogLevel = (level: string) =>
+  invoke<void>("set_log_level", { level });
+
+/** PA-50: whether there is a crash the user has not been told about. */
+export interface CrashNotice {
+  at_ms: number;
+  unacknowledged: boolean;
+  count: number;
+}
+
+export const crashNotice = () => invoke<CrashNotice>("crash_notice");
+
+/** Dismissal, so reopening Settings is quiet. */
+export const acknowledgeCrash = (atMs: number) =>
+  invoke<void>("acknowledge_crash", { atMs });
+// ---------------------------------------------------------------------------
+// Snippets — section 04 §3, section 02 SI-16 and SI-17
+// ---------------------------------------------------------------------------
+
+/** One snippet, exactly as `snippets.rs` stores it. */
+export interface Snippet {
+  id: string;
+  /** What you type to fire it. Empty = overlay-only, no hook involvement. */
+  trigger: string;
+  /** Human name, shown in the overlay list; falls back to the trigger. */
+  name: string;
+  body: string;
+  case_sensitive: boolean;
+  /** Fire only after a delimiter, so `addr` inside `readdress` does not. */
+  word_boundary: boolean;
+  enabled: boolean;
+  created_ms: number;
+  last_used_ms: number;
+  use_count: number;
+}
+
+/** What the Espanso importer changed, per snippet (SN-4). */
+export interface SnippetImportNote {
+  trigger: string;
+  note: string;
+}
+
+export interface SnippetImportReport {
+  imported: number;
+  skipped: number;
+  notes: SnippetImportNote[];
+}
+
+/**
+ * The result of asking to expand (SN-9, SN-10).
+ *
+ * `needsFill` is not a failure: SN-3's named placeholders are prompted for, one
+ * at a time, in order of first appearance, and the overlay answers by calling
+ * again with `fills`. Modelling the question as a successful outcome is what
+ * keeps it out of the notify channel, which is for things that went wrong.
+ */
+export type ExpandOutcome =
+  | { outcome: "expanded"; chars: number }
+  | { outcome: "needsFill"; names: string[] }
+  | { outcome: "excluded"; reason: string }
+  | { outcome: "copied" };
+
+export const snippetsList = () => invoke<Snippet[]>("snippets_list");
+
+export const snippetsGet = (id: string) =>
+  invoke<Snippet | null>("snippets_get", { id });
+
+/** Create or update. Rejects on SN-1's trigger collision and SN-2's bounds,
+ *  with the message the editor shows inline. */
+export const snippetsUpsert = (snippet: Snippet) =>
+  invoke<Snippet>("snippets_upsert", { snippet });
+
+export const snippetsDelete = (id: string) =>
+  invoke<void>("snippets_delete", { id });
+
+/** SN-4: the stored shape, as a string for the user to save. */
+export const snippetsExport = () => invoke<string>("snippets_export");
+
+/** SN-4: accepts a Flux export or an Espanso `.yml`, and reports the mapping. */
+export const snippetsImport = (text: string) =>
+  invoke<SnippetImportReport>("snippets_import", { text });
+
+/**
+ * SN-9's primary verb: resolve, return focus to the window the user was in
+ * (FR-2), and type or paste the body there.
+ *
+ * The overlay must already have hidden and awaited `HIDE_SETTLED_EVENT` before
+ * calling this — FR-2 step 1 is the frontend's, because the awaited event is.
+ */
+export const snippetsExpand = (id: string, fills?: Record<string, string>) =>
+  invoke<ExpandOutcome>("snippets_expand", { id, fills });
+
+/** SN-9's `Ctrl+Enter`: the resolved body on the clipboard, nothing typed. */
+export const snippetsCopy = (id: string, fills?: Record<string, string>) =>
+  invoke<ExpandOutcome>("snippets_copy", { id, fills });
+
+/** SN-11's one-click "Disable in terminals"; returns the new exclusion list. */
+export const snippetsTerminalPreset = () =>
+  invoke<string[]>("snippets_terminal_preset");
+
+/** The one-line message §3.4 queues for the next showing, taken once. */
+export const snippetsTakeNotice = () =>
+  invoke<string | null>("snippets_take_notice");

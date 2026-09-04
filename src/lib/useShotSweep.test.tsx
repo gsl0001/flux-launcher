@@ -4,16 +4,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import useShotSweep from "./useShotSweep";
 import { asked, forgetAll, remember, shotKey } from "./shotCache";
+import { windowFixture } from "./__fixtures__/window";
+import type { WindowInfo } from "./commands";
 
 const calls = vi.hoisted(() => ({ captured: [] as number[] }));
 const overlay = vi.hoisted(() => ({ visible: false }));
 const desktop = vi.hoisted(() => ({
-  windows: [] as Array<Record<string, unknown>>,
+  windows: [] as WindowInfo[],
 }));
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: async (cmd: string, args: Record<string, unknown> = {}) => {
-    if (cmd === "get_active_apps") return desktop.windows;
+    if (cmd === "list_windows") return desktop.windows;
     if (cmd === "capture_window") {
       calls.captured.push(args.hwnd as number);
       return `data:image/jpeg;base64,shot-${args.hwnd}`;
@@ -28,16 +30,13 @@ function Sweeper() {
   return null;
 }
 
-const win = (hwnd: number, over: Record<string, unknown> = {}) => ({
-  hwnd,
-  title: `Window ${hwnd}`,
-  exe: `C:\\app${hwnd}.exe`,
-  icon: null,
-  minimized: false,
-  rect: [0, 0, 800, 600],
-  monitor: [0, 0, 1920, 1080],
-  ...over,
-});
+const win = (hwnd: number, over: Partial<WindowInfo> = {}) =>
+  windowFixture({
+    hwnd,
+    title: `Window ${hwnd}`,
+    exe: `C:\\app${hwnd}.exe`,
+    ...over,
+  });
 
 beforeEach(() => {
   calls.captured.length = 0;

@@ -1,6 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { buildResults, dirname, LIMITS, POOL_CANDIDATES } from "./buildResults";
+import {
+  buildResults,
+  dirname,
+  LIMITS,
+  POOL_CANDIDATES,
+  QueryAborted,
+  weigh,
+} from "./buildResults";
 import { score as matchScore } from "./fuzzy";
 import { boost } from "./frecency";
 import { KIND_TIEBREAK, kindPrior, type ResultKind } from "./kinds";
@@ -758,3 +765,154 @@ describe("score composition (SI-65)", () => {
 // "a setting and an app compete on score alone (SI-1)" in
 // `ranking.fixture.test.ts`, which runs it against the real 230-app corpus and
 // the shipped settings catalogue rather than against hand-built rows.
+
+describe("a source that throws (quality review)", () => {
+  const angry: AnySource = {
+    kind: "setting",
+    load: async () => {
+      throw new Error("get_settings_index: backend not ready");
+    },
+    toResult: () => ({
+      key: "set:never",
+      kind: "setting",
+      title: "never",
+      searchText: ["never"],
+      primary: async () => {},
+    }),
+  };
+
+  it("does not take the epoch down with it", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const rows = await build({ query: "note", apps: [app("Notepad")], extra: [angry] });
+
+    expect(rows.map((r) => r.name)).toEqual(["Notepad"]);
+    expect(logged).toHaveBeenCalledWith(
+      "flux: search source failed",
+      "setting",
+      expect.any(Error),
+    );
+    logged.mockRestore();
+  });
+
+  it("names the failing source, so a silent one is not mistaken for an empty one", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    // Every source fails: the pool is empty, which is a different thing from
+    // "nothing matched", and the log is the only place that difference lives.
+    await buildResults({
+      query: "note",
+      sources: [angry],
+      usage: {},
+      now: NOW,
+      openPath: () => {},
+    });
+
+    expect(logged).toHaveBeenCalledTimes(1);
+    logged.mockRestore();
+  });
+
+  it("still throws for a superseded epoch, which is not a failure", async () => {
+    const controller = new AbortController();
+    const pending = buildResults({
+      query: "note",
+      sources: [angry],
+      usage: {},
+      now: NOW,
+      openPath: () => {},
+      signal: controller.signal,
+    });
+    controller.abort();
+
+    await expect(pending).rejects.toBeInstanceOf(QueryAborted);
+  });
+
+  it("does not log a source that rejected only because its epoch was superseded", async () => {
+    // Sources that honour the signal reject with an AbortError on cancel; that
+    // is the pool doing its job, not a failure to name.
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const controller = new AbortController();
+    const obedient: AnySource = {
+      kind: "app",
+      load: (signal?: AbortSignal) =>
+        new Promise((_, reject) => {
+          signal?.addEventListener("abort", () => reject(signal.reason));
+        }),
+      toResult: () => {
+        throw new Error("never reached");
+      },
+    };
+    const pending = buildResults({
+      query: "note",
+      sources: [obedient],
+      usage: {},
+      now: NOW,
+      openPath: () => {},
+      signal: controller.signal,
+    });
+    controller.abort();
+
+    await expect(pending).rejects.toBeInstanceOf(QueryAborted);
+    expect(logged).not.toHaveBeenCalled();
+    logged.mockRestore();
+  });
+});
+
+describe("field weights are monotone (quality review)", () => {
+  it("never lets a sub-1 weight raise a score", () => {
+    // `score()` goes negative on a long name whose length penalty outweighs a
+    // thin match, and a negative times 0.7 is larger than the negative. That
+    // let a keyword outrank a title on identical text.
+    for (const raw of [-30, -12, -1, 0, 1, 25]) {
+      for (const weight of [0.2, 0.7, 1]) {
+        expect(weigh(raw, weight)).toBeLessThanOrEqual(raw);
+      }
+    }
+  });
+
+  it("ranks a title above a keyword of identical text", async () => {
+    // A scattered match in a long name: two matched characters far apart, at no
+    // word boundary, and a length penalty on top — `score("zq", long)` is -6.
+    const long = "xxxzxxxxxxxxxxxxxxxxxxxxxxxxxxqxxx";
+    const rows = await build({
+      query: "zq",
+      extra: [
+        fakeSource("setting", [
+          // The same text, matched as a title at 1.0 and as a keyword at 0.7.
+          { key: "set:title", title: "T", searchText: [long], weights: [1] },
+          { key: "set:keyword", title: "K", searchText: [long], weights: [0.7] },
+        ]),
+      ],
+    });
+
+    // -6 * 0.7 is -4.2, which is *larger* than -6: unguarded, the keyword won.
+    expect(rows.map((r) => r.key)).toEqual(["set:title", "set:keyword"]);
+  });
+});
+
+describe("the collapse footer counts what → will show (SI-70)", () => {
+  it("counts the quota'd and capped list, not the whole pool", async () => {
+    const [row] = await build({
+      query: "report",
+      apps: [app("report", "C:\\r.exe")],
+      // 40 files, of which the quota admits 3.
+      recents: Array.from({ length: 40 }, (_, i) =>
+        file(`report-${i}.txt`, `C:\\Docs\\report-${i}.txt`),
+      ),
+    });
+
+    expect(row.collapsedOf).toBeDefined();
+    // 1 app + 3 files, not 1 + 40.
+    expect(row.collapsedOf).toBe(4);
+
+    const expandedRows = await build({
+      query: "report",
+      expanded: true,
+      apps: [app("report", "C:\\r.exe")],
+      recents: Array.from({ length: 40 }, (_, i) =>
+        file(`report-${i}.txt`, `C:\\Docs\\report-${i}.txt`),
+      ),
+    });
+    expect(expandedRows).toHaveLength(row.collapsedOf!);
+  });
+});

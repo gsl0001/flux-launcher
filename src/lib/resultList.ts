@@ -40,7 +40,21 @@ export const emptyList = (epoch = 0): ListModel => ({
  * question changed and the old answer's order is no longer a commitment to
  * anything (PA-34).
  */
-export function startEpoch(model: ListModel, epoch: number): ListModel {
+export function startEpoch(
+  model: ListModel,
+  epoch: number,
+  /**
+   * Keep the rows and the freeze — for an epoch the *query* did not start.
+   *
+   * `→` expanding a collapsed row (SI-70) is a new epoch for the same question,
+   * and so is a source list or a usage map arriving as a new prop. Neither is a
+   * keystroke, so neither may drop a commitment the user has already made: the
+   * expansion's extra rows append below the row under the cursor, exactly as a
+   * late arrival does. Clearing here is only right when the question changed.
+   */
+  { keepList = false }: { keepList?: boolean } = {},
+): ListModel {
+  if (keepList) return { ...model, epoch };
   return { epoch, state: "fluid", rows: [], committed: 0, selectedKey: model.selectedKey };
 }
 
@@ -74,11 +88,36 @@ export function receive(model: ListModel, epoch: number, ranked: Result[]): List
   return {
     ...model,
     rows,
-    // The settle can fire before any source answered, which freezes an empty
-    // list; the first rows to arrive then still need something selected.
-    selectedKey: model.selectedKey ?? rows[0]?.key ?? null,
+    // Everything now rendered is committed, so the *next* arrival appends below
+    // it rather than re-ranking among the rows the user is already reading.
+    // SI-73's words are "appended below the last rendered row, in their own
+    // ranked order among themselves": the rows of one batch rank against each
+    // other, and the batch after that goes below them. Without this, a second
+    // late source could slot itself between two rows already on screen — which
+    // is the defect this module exists to prevent, one paint later.
+    committed: rows.length,
+    selectedKey: anchor(model.selectedKey, rows),
   };
 }
+
+/**
+ * The key the cursor should sit on, given the rows that now exist.
+ *
+ * A frozen list can hold a key that no row carries: the settle fires before any
+ * source answers, freezing an empty list with `committed: 0`, and the first
+ * arrival then appends under a selection that points at nothing. Left alone,
+ * `selectedIndex` returns -1, the reticle falls back to row 0, and the next
+ * `↓` jumps to row 1 — the cursor skips a row on its first move, which is the
+ * defect the freeze exists to prevent wearing a different hat.
+ *
+ * Re-anchoring to the first row is safe precisely because it only fires when
+ * the key is absent: a selection that still exists is never moved, which is the
+ * guarantee PA-34 actually makes.
+ */
+const anchor = (selectedKey: string | null, rows: Result[]): string | null => {
+  if (selectedKey !== null && rows.some((row) => row.key === selectedKey)) return selectedKey;
+  return rows[0]?.key ?? null;
+};
 
 /**
  * Commitment or settle, whichever came first (SI-74). The entire currently
@@ -138,7 +177,9 @@ export function selectEdge(model: ListModel, edge: "first" | "last"): ListModel 
  */
 export function markStale(model: ListModel, keys: Iterable<string>): ListModel {
   const gone = new Set(keys);
-  if (gone.size === 0) return model;
+  // A window closing somewhere else on the desktop is not news to a list that
+  // is not showing it, and a new model object would repaint every row.
+  if (!model.rows.some((row) => gone.has(row.key) && !row.stale)) return model;
   return {
     ...model,
     rows: model.rows.map((row) => (gone.has(row.key) ? { ...row, stale: true } : row)),

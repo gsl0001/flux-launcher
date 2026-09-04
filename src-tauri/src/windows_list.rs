@@ -1,74 +1,204 @@
 use serde::Serialize;
 use std::ffi::c_void;
 use tauri::{AppHandle, Manager};
-use windows::core::{BOOL, PWSTR};
+use windows::core::{BOOL, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT};
 use windows::Win32::Graphics::Dwm::{
     DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS,
 };
 use windows::Win32::Graphics::Gdi::{
-    GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITORINFOEXW, MONITOR_DEFAULTTONEAREST,
 };
+use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
 use windows::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
 };
+use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
+use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow};
+use windows::Win32::UI::Shell::{IVirtualDesktopManager, VirtualDesktopManager};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
-    GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, SetForegroundWindow, ShowWindow,
-    GWL_EXSTYLE, SW_RESTORE, WS_EX_TOOLWINDOW,
+    EnumWindows, FindWindowExW, GetAncestor, GetClassNameW, GetWindowLongPtrW, GetWindowRect,
+    GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsZoomed,
+    GA_ROOTOWNER, GWL_EXSTYLE, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
 };
 
 // ponytail: icon cards not DWM thumbnails, upgrade path DwmRegisterThumbnail
 
-/// One top-level window. `hwnd` is the identity the frontend hands back to
-/// `focus_window`; two windows of the same program are two entries.
-#[derive(Serialize, Clone, Debug)]
-pub struct ActiveApp {
+/// One top-level window as Flux knows it (WS-1).
+///
+/// Produced by the enumeration pass and, for the two fields that are maintained
+/// across passes (`last_focused_at`, `z_order`), by the window store — mixing
+/// the two sources is how `last_focused_at` ends up meaning "when we last
+/// looked".
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct WindowInfo {
+    /// Identity for the lifetime of the window, and only that. Windows recycles
+    /// handles, so nothing outside a single session may key on it — see
+    /// `identity_key` for the durable form.
     pub hwnd: isize,
-    pub title: String,
+    pub pid: u32,
+    /// Full image path of the process that owns the *content*. For a UWP window
+    /// this is the app, not ApplicationFrameHost.exe (WS-17). Empty for a
+    /// restricted process whose image path could not be read (SI-34).
     pub exe: String,
-    pub icon: Option<String>,
-    /// Minimized windows are listed but never captured — `PrintWindow` has
-    /// nothing on screen to copy — so the grid labels them instead.
-    pub minimized: bool,
-    /// The visible frame as x, y, width, height in virtual-desktop physical
-    /// pixels. Meaningless for a minimized window (Windows parks those at
-    /// -32000), which the frontend never places spatially anyway.
+    /// Base name without extension: "msedge", "WindowsTerminal". Precomputed
+    /// because 02 matches against it on every keystroke (SI-23).
+    pub exe_name: String,
+    /// AppUserModelID where the window has one. The most stable identity
+    /// Windows offers, and the first key layout matching tries.
+    pub aumid: Option<String>,
+    pub title: String,
+    /// Win32 class name. Cheap, stable across a window's life, and the only
+    /// thing that distinguishes a Terminal window from its find dialog.
+    pub class_name: String,
+    /// Stable id of the monitor holding the window — the display device name
+    /// rather than an HMONITOR, which is not stable across topology changes.
+    pub monitor_id: String,
+    /// Visible frame (DWMWA_EXTENDED_FRAME_BOUNDS), x/y/w/h, virtual-desktop
+    /// physical pixels. Meaningless while `minimized`.
     pub rect: [i32; 4],
-    /// The monitor holding the window, same space and shape as `rect` — its
-    /// origin matches what Tauri's `currentMonitor()` reports as `position`.
+    /// The window rect Win32 actually positions (GetWindowRect), same space.
+    /// Kept alongside `rect` because placement math must convert between them
+    /// and the delta is per-window, not a constant (WS-35).
+    pub window_rect: [i32; 4],
+    /// The full rect of the monitor holding the window, same space and shape as
+    /// `rect` — the active-apps strip lays tiles out against it.
     pub monitor: [i32; 4],
+    pub minimized: bool,
+    pub maximized: bool,
+    /// DWM says it is not on screen: a suspended UWP app, or a window on
+    /// another virtual desktop. The two are told apart by `on_current_desktop`
+    /// (WS-12).
+    pub cloaked: bool,
+    /// `IVirtualDesktopManager::IsWindowOnCurrentVirtualDesktop`. `None` when
+    /// the interface is unavailable or the call failed — treated as `true`.
+    pub on_current_desktop: Option<bool>,
+    /// Opaque desktop GUID from `GetWindowDesktopId`, for grouping only. Flux
+    /// never interprets, names, orders or creates these.
+    pub desktop_id: Option<String>,
+    /// The owning process refused `PROCESS_QUERY_LIMITED_INFORMATION`, which in
+    /// practice means elevated or protected. Drives WS-9's refusal and the
+    /// `Elevated` badge 02 renders (SI-34).
+    pub restricted: bool,
+    /// Monotonic ms since Flux started, of the last `EVENT_SYSTEM_FOREGROUND`
+    /// naming this window. 0 for a window never seen focused this session.
+    pub last_focused_at: u64,
+    /// 0 = topmost in the current z-order among kept windows, ascending. The
+    /// enumeration order `EnumWindows` already gives, materialised so 02 can
+    /// use it as a tiebreak without re-deriving it (SI-10).
+    pub z_order: u32,
+    /// Durable identity for layout profiles and cross-session MRU (WS-41).
+    pub identity_key: String,
+    pub icon: Option<String>,
 }
 
 /// Everything the keep/drop decision needs, read off a window in one pass.
 /// Split out as plain data so the predicate below is testable without windows.
 #[derive(Debug, Clone)]
-struct WindowFacts {
-    visible: bool,
-    tool_window: bool,
-    cloaked: bool,
-    title: String,
-    pid: u32,
+pub struct WindowFacts {
+    pub visible: bool,
+    pub tool_window: bool,
+    /// `WS_EX_APPWINDOW` — the style that puts an owned window in Alt-Tab
+    /// anyway (WS-14).
+    pub ex_appwindow: bool,
+    /// `GetAncestor(hwnd, GA_ROOTOWNER) == hwnd` (WS-14).
+    pub root_owner_is_self: bool,
+    pub cloaked: bool,
+    /// `None` when `IVirtualDesktopManager` is unavailable — treated as `true`.
+    pub on_current_desktop: Option<bool>,
+    pub class_name: String,
+    pub title: String,
+    pub pid: u32,
+    /// Visible frame size in physical px (WS-15).
+    pub width: i32,
+    pub height: i32,
 }
 
-/// The Alt-Tab-ish filter: a real, on-screen, titled window belonging to some
-/// other process. Cloaked windows are the UWP ghosts — suspended store apps keep
-/// visible, titled top-level windows around forever and DWM is the only thing
-/// that knows they are not on screen.
-fn keep_window(facts: &WindowFacts, self_pid: u32) -> bool {
-    facts.visible
-        && !facts.tool_window
-        && !facts.cloaked
-        && !facts.title.trim().is_empty()
-        && facts.pid != 0
-        && facts.pid != self_pid
+/// Classes that are never a switchable window (WS-16). One `const`, each entry
+/// named, because a denylist without provenance is a list nobody dares change.
+pub const CLASS_DENYLIST: &[&str] = &[
+    "Progman",                  // the desktop's Program Manager window
+    "WorkerW",                  // the wallpaper host the desktop spawns beside it
+    "Shell_TrayWnd",            // the taskbar
+    "Shell_SecondaryTrayWnd",   // the taskbar on every other monitor
+    "Windows.UI.Core.CoreWindow", // a UWP core window promoted to top level
+    "ApplicationManager_DesktopShellWindow", // the shell's app manager surface
+    "Windows.UI.Composition.DesktopWindowContentBridge", // XAML islands in shell surfaces
+    "EdgeUiInputTopWndClass",   // the legacy edge-gesture input sink
+    "MultitaskingViewFrame",    // Task View
+];
+
+/// The class UWP apps are hosted in, whose owning process is
+/// `ApplicationFrameHost.exe` rather than the app (WS-17).
+pub const UWP_FRAME_CLASS: &str = "ApplicationFrameWindow";
+
+/// The child of a UWP frame that belongs to the app's own process (WS-17).
+pub const UWP_CORE_CLASS: &str = "Windows.UI.Core.CoreWindow";
+
+/// The Alt-Tab filter: a real, on-screen, titled window belonging to some other
+/// process, that is its own root owner (WS-14–WS-20).
+///
+/// Cloaked is not a blanket drop any more (WS-12): a cloaked window on the
+/// current desktop is a suspended UWP ghost and is dropped, while a cloaked
+/// window on *another* virtual desktop is a real window the user can switch to
+/// and is kept, badged. `None` from the virtual-desktop interface means "we do
+/// not know", which is treated as the current desktop and therefore a ghost —
+/// the pre-WS-12 behaviour, so a machine without the interface loses nothing it
+/// had.
+pub fn keep_window(facts: &WindowFacts, self_pid: u32) -> bool {
+    if !facts.visible || facts.tool_window {
+        return false;
+    }
+    // WS-14: its own root owner, or an owned window that asked for Alt-Tab.
+    if !facts.root_owner_is_self && !facts.ex_appwindow {
+        return false;
+    }
+    if CLASS_DENYLIST.contains(&facts.class_name.as_str()) {
+        return false;
+    }
+    // WS-15: a 1x1 message sink is visible and titled and is not a window.
+    if facts.width < MIN_WINDOW_PX || facts.height < MIN_WINDOW_PX {
+        // A minimized window has no meaningful frame, so the size rule cannot
+        // apply to it — Windows parks those at -32000 with a zero-ish rect.
+        if !(facts.width == 0 && facts.height == 0) {
+            return false;
+        }
+    }
+    if facts.cloaked && facts.on_current_desktop.unwrap_or(true) {
+        return false;
+    }
+    facts.pid != 0 && facts.pid != self_pid && !facts.title.trim().is_empty()
+}
+
+/// Below this, in either dimension, a window is a message sink (WS-15).
+pub const MIN_WINDOW_PX: i32 = 8;
+
+/// The durable identity a layout profile matches against (WS-41), without the
+/// ordinal discriminator — that is the store's, because it needs the whole set.
+pub fn identity_key(aumid: Option<&str>, exe: &str, class_name: &str) -> String {
+    match aumid {
+        Some(id) if !id.is_empty() => format!("{id}|{class_name}"),
+        _ => format!("{}|{class_name}", exe.to_lowercase()),
+    }
+}
+
+/// `C:\Program Files\...\Code.exe` → `Code`. Base name, extension dropped —
+/// SI-24 matches on this and never on the path, so `local` must not find Slack.
+pub fn exe_base_name(exe: &str) -> String {
+    exe.rsplit(['\\', '/'])
+        .next()
+        .unwrap_or(exe)
+        .rsplit_once('.')
+        .map(|(stem, _)| stem)
+        .unwrap_or_else(|| exe.rsplit(['\\', '/']).next().unwrap_or(exe))
+        .to_string()
 }
 
 /// Reads the two cheap local flags first and gives up on anything they already
 /// rule out. EnumWindows yields several hundred handles every time the overlay
 /// opens and most of them are invisible, so the DWM round-trip and the title
 /// copy — the only calls here that leave the process — are paid for by the
-/// handful of windows that can still survive the filter.
+/// handful of windows that can still survive the filter (WS-20).
 ///
 /// The cloak query stays ahead of the title fetch: `GetWindowTextW` sends
 /// WM_GETTEXT to another process and blocks if that process is hung, so a
@@ -78,27 +208,58 @@ fn window_facts(hwnd: HWND) -> WindowFacts {
     // window that died in between, reporting zero/false rather than faulting.
     unsafe {
         let visible = IsWindowVisible(hwnd).as_bool();
-        let tool_window = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 != 0;
+        let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
+        let tool_window = ex & WS_EX_TOOLWINDOW.0 != 0;
+        let ex_appwindow = ex & WS_EX_APPWINDOW.0 != 0;
         if !visible || tool_window {
             return WindowFacts {
                 visible,
                 tool_window,
+                ex_appwindow,
+                root_owner_is_self: false,
                 cloaked: false,
+                on_current_desktop: None,
+                class_name: String::new(),
                 title: String::new(),
                 pid: 0,
+                width: 0,
+                height: 0,
             };
         }
 
+        // Class name next: still local, and it is what drops the denylist and
+        // routes the UWP frame resolution below.
+        let class_name = window_class(hwnd);
+        let root_owner_is_self = GetAncestor(hwnd, GA_ROOTOWNER) == hwnd;
+        let frame = frame_rect(hwnd);
+
         let mut pid = 0u32;
         GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        let cloaked = is_cloaked(hwnd);
         WindowFacts {
             visible,
             tool_window,
-            cloaked: is_cloaked(hwnd),
+            ex_appwindow,
+            root_owner_is_self,
+            cloaked,
+            // Only asked for when it can change the answer: the interface is a
+            // COM call and every non-cloaked window is on some desktop anyway.
+            on_current_desktop: if cloaked { on_current_desktop(hwnd) } else { None },
+            class_name,
             title: window_title(hwnd),
             pid,
+            width: frame[2],
+            height: frame[3],
         }
     }
+}
+
+use windows::Win32::UI::WindowsAndMessaging::IsWindowVisible;
+
+unsafe fn window_class(hwnd: HWND) -> String {
+    let mut buf = [0u16; 256];
+    let len = unsafe { GetClassNameW(hwnd, &mut buf) };
+    String::from_utf16_lossy(&buf[..len.max(0) as usize])
 }
 
 /// A failed DWM query means "not cloaked" — the attribute is unsupported on some
@@ -116,6 +277,35 @@ unsafe fn is_cloaked(hwnd: HWND) -> bool {
     queried.is_ok() && cloaked != 0
 }
 
+/// The one virtual-desktop surface Flux touches (WS-11): the two documented
+/// read-only methods, and never `MoveWindowToDesktop`.
+///
+/// A fresh instance per call rather than a cached one: the manager is
+/// apartment-bound, this is called from both the enumeration and the store
+/// thread, and creating it is cheap next to the DWM round-trip that precedes it.
+fn virtual_desktop_manager() -> Option<IVirtualDesktopManager> {
+    // SAFETY: CoCreateInstance either yields a live interface or an error; the
+    // caller may be on a thread with no apartment, which is an error, not UB.
+    unsafe { CoCreateInstance(&VirtualDesktopManager, None, CLSCTX_ALL).ok() }
+}
+
+fn on_current_desktop(hwnd: HWND) -> Option<bool> {
+    let manager = virtual_desktop_manager()?;
+    // SAFETY: `hwnd` is a live top-level window; the call writes only its out
+    // parameter and reports a failure for a window that died in between.
+    unsafe { manager.IsWindowOnCurrentVirtualDesktop(hwnd).ok() }.map(|b| b.as_bool())
+}
+
+fn desktop_id(hwnd: HWND) -> Option<String> {
+    let manager = virtual_desktop_manager()?;
+    // SAFETY: as above — an opaque GUID out parameter, or an error.
+    let guid = unsafe { manager.GetWindowDesktopId(hwnd).ok()? };
+    if guid == windows::core::GUID::zeroed() {
+        return None;
+    }
+    Some(format!("{guid:?}"))
+}
+
 unsafe fn window_title(hwnd: HWND) -> String {
     let len = unsafe { GetWindowTextLengthW(hwnd) };
     if len <= 0 {
@@ -128,9 +318,10 @@ unsafe fn window_title(hwnd: HWND) -> String {
     String::from_utf16_lossy(&buf[..copied.max(0) as usize])
 }
 
-/// Full image path for `pid`, or `None` when the process refuses to be opened —
-/// elevated and protected processes do, and they are simply left out of the list.
-fn exe_path(pid: u32) -> Option<String> {
+/// Full image path for `pid`, or `None` when the process refuses to be opened.
+/// Elevated and protected processes do; SI-34 keeps those windows anyway, with
+/// `restricted: true` and an empty `exe`.
+pub fn exe_path(pid: u32) -> Option<String> {
     // SAFETY: the handle is closed on every path out, including the failed query.
     unsafe {
         let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
@@ -145,6 +336,39 @@ fn exe_path(pid: u32) -> Option<String> {
         let _ = CloseHandle(handle);
         queried.ok()?;
         Some(String::from_utf16_lossy(&buf[..len as usize]))
+    }
+}
+
+/// The AUMID a window declares, from its shell property store (WS-17).
+fn window_aumid(hwnd: HWND) -> Option<String> {
+    // SAFETY: the store is released by `Drop`; both calls report an error for a
+    // window that has no property store rather than faulting.
+    unsafe {
+        let store: IPropertyStore = SHGetPropertyStoreForWindow(hwnd).ok()?;
+        let value = store.GetValue(&PKEY_AppUserModel_ID).ok()?;
+        let text = value.to_string();
+        if text.is_empty() || text == "Empty" {
+            return None;
+        }
+        Some(text)
+    }
+}
+
+/// The pid that owns a UWP frame's *content* (WS-17).
+///
+/// `ApplicationFrameWindow` belongs to ApplicationFrameHost.exe; the app itself
+/// lives in a `Windows.UI.Core.CoreWindow` child. A suspended app has no such
+/// child, which is the caller's cue to keep whatever `exe` it already had.
+fn uwp_content_pid(frame: HWND) -> Option<u32> {
+    // SAFETY: FindWindowExW tolerates a dead parent and returns an error; the
+    // pid query writes only to our local.
+    unsafe {
+        let mut class: Vec<u16> = UWP_CORE_CLASS.encode_utf16().collect();
+        class.push(0);
+        let child = FindWindowExW(Some(frame), None, PCWSTR(class.as_ptr()), None).ok()?;
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(child, Some(&mut pid));
+        (pid != 0).then_some(pid)
     }
 }
 
@@ -171,23 +395,46 @@ fn frame_rect(hwnd: HWND) -> [i32; 4] {
     [r.left, r.top, r.right - r.left, r.bottom - r.top]
 }
 
+/// The rect Win32 positions, which is not the one the user perceives (WS-35).
+fn positioned_rect(hwnd: HWND) -> [i32; 4] {
+    let mut r = RECT::default();
+    // SAFETY: tolerates a dead window, leaving the zeroed default.
+    unsafe {
+        let _ = GetWindowRect(hwnd, &mut r);
+    }
+    [r.left, r.top, r.right - r.left, r.bottom - r.top]
+}
+
 /// The full rect of the monitor nearest the window — nearest rather than
-/// intersecting, so a window straddling two screens still belongs somewhere.
-fn monitor_rect(hwnd: HWND) -> [i32; 4] {
-    let mut info = MONITORINFO {
-        cbSize: size_of::<MONITORINFO>() as u32,
+/// intersecting, so a window straddling two screens still belongs somewhere —
+/// and that monitor's stable device name.
+fn monitor_facts(hwnd: HWND) -> ([i32; 4], String) {
+    let mut info = MONITORINFOEXW {
+        monitorInfo: MONITORINFO {
+            cbSize: size_of::<MONITORINFOEXW>() as u32,
+            ..Default::default()
+        },
         ..Default::default()
     };
     // SAFETY: MONITOR_DEFAULTTONEAREST guarantees a live monitor handle even
-    // for a stale hwnd, and the info query only writes to our struct.
+    // for a stale hwnd, and the info query only writes to our struct. The cast
+    // is the documented MONITORINFOEX contract: `cbSize` says which it is.
     unsafe {
         let mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
-        if !GetMonitorInfoW(mon, &mut info).as_bool() {
-            return [0, 0, 0, 0];
+        if !GetMonitorInfoW(mon, (&raw mut info).cast::<MONITORINFO>()).as_bool() {
+            return ([0, 0, 0, 0], String::new());
         }
     }
-    let r = info.rcMonitor;
-    [r.left, r.top, r.right - r.left, r.bottom - r.top]
+    let r = info.monitorInfo.rcMonitor;
+    let name_len = info
+        .szDevice
+        .iter()
+        .position(|&c| c == 0)
+        .unwrap_or(info.szDevice.len());
+    (
+        [r.left, r.top, r.right - r.left, r.bottom - r.top],
+        String::from_utf16_lossy(&info.szDevice[..name_len]),
+    )
 }
 
 /// EnumWindows hands each top-level window to this; `lparam` is the `Vec` below.
@@ -209,7 +456,14 @@ fn enumerate_hwnds() -> Result<Vec<isize>, String> {
 
 /// The list without icons. Kept separate so it can be exercised in a test that
 /// has no `AppHandle` (and therefore no icon cache directory).
-fn active_windows() -> Result<Vec<ActiveApp>, String> {
+pub fn active_windows() -> Result<Vec<WindowInfo>, String> {
+    // `IVirtualDesktopManager` (WS-11) and `SHGetPropertyStoreForWindow` (WS-17)
+    // are both COM, and this runs on a Tauri command thread and on the store's
+    // pump thread — neither of which has an apartment of its own. Without this
+    // both calls come back `CO_E_NOTINITIALIZED`, which is indistinguishable
+    // from "this window has no AUMID and is on this desktop": the enumeration
+    // would still succeed and quietly lose two fields.
+    let _com = crate::actions::ComGuard::new();
     let self_pid = std::process::id();
     let mut out = Vec::new();
     for hwnd in enumerate_hwnds()? {
@@ -218,72 +472,103 @@ fn active_windows() -> Result<Vec<ActiveApp>, String> {
         if !keep_window(&facts, self_pid) {
             continue;
         }
-        let Some(exe) = exe_path(facts.pid) else {
-            continue;
+
+        // WS-17: a UWP frame's content belongs to the app, not the host.
+        let content_pid = if facts.class_name == UWP_FRAME_CLASS {
+            uwp_content_pid(handle).unwrap_or(facts.pid)
+        } else {
+            facts.pid
         };
-        out.push(ActiveApp {
+        let exe = exe_path(content_pid);
+        // SI-34: an unreadable image path is elevated or protected, and the
+        // window is kept rather than dropped.
+        let restricted = exe.is_none();
+        let exe = exe.unwrap_or_default();
+        let aumid = window_aumid(handle);
+        let (monitor, monitor_id) = monitor_facts(handle);
+
+        out.push(WindowInfo {
             hwnd,
-            title: facts.title,
+            pid: content_pid,
+            exe_name: exe_base_name(&exe),
+            identity_key: identity_key(aumid.as_deref(), &exe, &facts.class_name),
             exe,
-            icon: None,
+            aumid,
+            title: facts.title,
+            class_name: facts.class_name,
+            monitor_id,
+            rect: frame_rect(handle),
+            window_rect: positioned_rect(handle),
+            monitor,
             // SAFETY: `handle` survived the filter above, so it was live a moment
             // ago; a window closed since reports false rather than faulting.
             minimized: unsafe { IsIconic(handle) }.as_bool(),
-            rect: frame_rect(handle),
-            monitor: monitor_rect(handle),
+            maximized: unsafe { IsZoomed(handle) }.as_bool(),
+            cloaked: facts.cloaked,
+            on_current_desktop: facts.on_current_desktop,
+            desktop_id: if facts.cloaked { desktop_id(handle) } else { None },
+            restricted,
+            // Maintained by the store, which stamps them over this snapshot
+            // (WS-2); an enumeration on its own knows neither.
+            last_focused_at: 0,
+            z_order: 0,
+            icon: None,
         });
+    }
+    // WS-2 / SI-5: `EnumWindows` order is z-order, so the index is the rank.
+    for (i, entry) in out.iter_mut().enumerate() {
+        entry.z_order = i as u32;
     }
     Ok(out)
 }
 
-#[tauri::command(async)]
-pub fn get_active_apps(app: AppHandle) -> Result<Vec<ActiveApp>, String> {
+/// The enumeration plus icons, which is what the frontend asks for.
+pub fn list_windows_for(app: &AppHandle) -> Result<Vec<WindowInfo>, String> {
     let cache = app.path().app_data_dir().map(|dir| dir.join("icons")).ok();
-    let mut apps = active_windows()?;
+    let mut windows = active_windows()?;
+    crate::window_store::stamp_from_store(&mut windows);
     if let Some(cache) = cache {
-        for entry in &mut apps {
+        for entry in &mut windows {
+            if entry.exe.is_empty() {
+                continue;
+            }
             // Shared with the app index, so the second window of a program hits
             // the PNG the first one already extracted.
             entry.icon = crate::apps::cache_icon(&entry.exe, &cache);
         }
     }
-    Ok(apps)
+    Ok(windows)
 }
 
-/// Brings `hwnd` forward, un-minimizing it first.
-///
-/// `SetForegroundWindow` can be refused outright by the foreground lock and
-/// there is no error to report when it is — the window flashes in the taskbar
-/// instead. In practice the overlay hides right after this call, which releases
-/// the foreground and lets the switch through.
 #[tauri::command(async)]
-pub fn focus_window(hwnd: isize) -> Result<(), String> {
-    let handle = HWND(hwnd as *mut c_void);
-    // SAFETY: every call is checked against a live window first; a stale handle
-    // fails the `IsWindow` guard rather than reaching user32.
-    unsafe {
-        if !IsWindow(Some(handle)).as_bool() {
-            return Err(format!("window {hwnd} no longer exists"));
-        }
-        if IsIconic(handle).as_bool() {
-            let _ = ShowWindow(handle, SW_RESTORE);
-        }
-        let _ = SetForegroundWindow(handle);
-    }
-    Ok(())
+pub fn list_windows(app: AppHandle) -> Result<Vec<WindowInfo>, String> {
+    list_windows_for(&app)
+}
+
+/// The pre-WS-1 name, kept as a deprecated alias for one release so a stale
+/// frontend build does not hard-fail (WS-1).
+#[tauri::command(async)]
+pub fn get_active_apps(app: AppHandle) -> Result<Vec<WindowInfo>, String> {
+    list_windows_for(&app)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn facts(title: &str) -> WindowFacts {
+    pub fn facts(title: &str) -> WindowFacts {
         WindowFacts {
             visible: true,
             tool_window: false,
+            ex_appwindow: false,
+            root_owner_is_self: true,
             cloaked: false,
+            on_current_desktop: None,
+            class_name: "Notepad".to_string(),
             title: title.to_string(),
             pid: 1234,
+            width: 800,
+            height: 600,
         }
     }
 
@@ -293,7 +578,7 @@ mod tests {
     }
 
     #[test]
-    fn drops_hidden_tool_and_cloaked_windows() {
+    fn drops_hidden_and_tool_windows() {
         let hidden = WindowFacts {
             visible: false,
             ..facts("Notepad")
@@ -302,14 +587,9 @@ mod tests {
             tool_window: true,
             ..facts("Notepad")
         };
-        let ghost = WindowFacts {
-            cloaked: true,
-            ..facts("Mail")
-        };
 
         assert!(!keep_window(&hidden, 999), "invisible windows are not apps");
         assert!(!keep_window(&tool, 999), "tool windows are not apps");
-        assert!(!keep_window(&ghost, 999), "cloaked UWP ghosts are not apps");
     }
 
     #[test]
@@ -331,22 +611,150 @@ mod tests {
         assert!(!keep_window(&orphan, 999));
     }
 
+    /// WS-14: the Alt-Tab rule. An owned palette is dropped unless it asked to
+    /// be in Alt-Tab itself.
+    #[test]
+    fn drops_owned_satellite_windows_unless_they_ask_for_alt_tab() {
+        let palette = WindowFacts {
+            root_owner_is_self: false,
+            ..facts("Tools")
+        };
+        assert!(!keep_window(&palette, 999));
+
+        let promoted = WindowFacts {
+            ex_appwindow: true,
+            ..palette
+        };
+        assert!(
+            keep_window(&promoted, 999),
+            "WS_EX_APPWINDOW is the documented opt back in"
+        );
+    }
+
+    /// WS-15: a framework's 1x1 message sink is visible, titled and not a window.
+    #[test]
+    fn drops_zero_and_near_zero_size_windows() {
+        let sink = WindowFacts {
+            width: 1,
+            height: 1,
+            ..facts("Sink")
+        };
+        assert!(!keep_window(&sink, 999));
+
+        let thin = WindowFacts {
+            width: 400,
+            height: 4,
+            ..facts("Strip")
+        };
+        assert!(!keep_window(&thin, 999));
+
+        let minimized = WindowFacts {
+            width: 0,
+            height: 0,
+            ..facts("Parked")
+        };
+        assert!(
+            keep_window(&minimized, 999),
+            "a minimized window has no frame to measure and must survive"
+        );
+    }
+
+    /// WS-16: the shell's own windows are visible and titled forever.
+    #[test]
+    fn drops_the_denylisted_shell_classes() {
+        for class in CLASS_DENYLIST {
+            let shell = WindowFacts {
+                class_name: (*class).to_string(),
+                ..facts("Program Manager")
+            };
+            assert!(!keep_window(&shell, 999), "{class} is not a switchable window");
+        }
+    }
+
+    /// WS-12: cloaked is no longer a blanket drop. The split is by desktop.
+    #[test]
+    fn cloaked_on_this_desktop_is_a_ghost_and_on_another_is_a_window() {
+        let ghost = WindowFacts {
+            cloaked: true,
+            on_current_desktop: Some(true),
+            ..facts("Mail")
+        };
+        assert!(!keep_window(&ghost, 999), "a suspended UWP app is not switchable");
+
+        let elsewhere = WindowFacts {
+            cloaked: true,
+            on_current_desktop: Some(false),
+            ..facts("Notepad")
+        };
+        assert!(
+            keep_window(&elsewhere, 999),
+            "a window on desktop 2 is switchable and badged"
+        );
+
+        let unknown = WindowFacts {
+            cloaked: true,
+            on_current_desktop: None,
+            ..facts("Mail")
+        };
+        assert!(
+            !keep_window(&unknown, 999),
+            "no answer from the interface means the pre-WS-12 behaviour"
+        );
+    }
+
+    /// SI-34: an elevated window's exe is unreadable, and it is still listed.
+    /// The filter never sees the exe at all, which is the point — the drop used
+    /// to happen after it, in `active_windows`.
+    #[test]
+    fn the_filter_does_not_depend_on_a_readable_exe() {
+        assert!(keep_window(&facts("Task Manager"), 999));
+    }
+
+    #[test]
+    fn identity_prefers_the_aumid_and_falls_back_to_the_lowercased_exe() {
+        assert_eq!(
+            identity_key(Some("Microsoft.WindowsTerminal_8wekyb"), "C:\\X.exe", "CASCADIA"),
+            "Microsoft.WindowsTerminal_8wekyb|CASCADIA"
+        );
+        assert_eq!(
+            identity_key(None, "C:\\Program Files\\Code.exe", "Chrome_WidgetWin_1"),
+            "c:\\program files\\code.exe|Chrome_WidgetWin_1"
+        );
+        // WS-41: stable across a title change, distinct across a class change.
+        assert_ne!(
+            identity_key(None, "C:\\X.exe", "Cascadia"),
+            identity_key(None, "C:\\X.exe", "CascadiaFind")
+        );
+    }
+
+    #[test]
+    fn exe_base_name_drops_the_directory_and_the_extension() {
+        assert_eq!(exe_base_name("C:\\Program Files\\Code.exe"), "Code");
+        assert_eq!(exe_base_name("chrome.exe"), "chrome");
+        assert_eq!(exe_base_name(""), "");
+    }
+
     /// Reads the real desktop, so it is opt-in: `cargo test -- --ignored`.
     #[test]
     #[ignore]
     fn lists_the_real_desktop() {
-        let apps = active_windows().unwrap();
+        let windows = active_windows().unwrap();
 
-        println!("found {} active windows", apps.len());
-        for app in &apps {
-            println!("  {:#x}  {}  [{}]", app.hwnd, app.title, app.exe);
+        println!("found {} active windows", windows.len());
+        for w in &windows {
+            println!("  {:#x}  z{}  {}  [{}]", w.hwnd, w.z_order, w.title, w.exe);
         }
 
-        assert!(!apps.is_empty(), "some window should be open while testing");
-        for app in &apps {
-            assert!(!app.title.trim().is_empty(), "every entry needs a title");
-            assert!(!app.exe.is_empty(), "every entry needs an exe path");
-            assert!(app.hwnd != 0, "every entry needs a real hwnd");
+        assert!(!windows.is_empty(), "some window should be open while testing");
+        for w in &windows {
+            assert!(!w.title.trim().is_empty(), "every entry needs a title");
+            assert!(w.hwnd != 0, "every entry needs a real hwnd");
+            assert!(!w.class_name.is_empty(), "every entry needs a class name");
+            assert!(!w.identity_key.is_empty(), "every entry needs an identity");
+            assert!(
+                w.restricted || !w.exe.is_empty(),
+                "only a restricted window may have no exe"
+            );
         }
     }
 }

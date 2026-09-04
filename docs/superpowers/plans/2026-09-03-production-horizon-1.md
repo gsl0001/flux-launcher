@@ -38,8 +38,8 @@ git worktree; the controller merges them. Waves are sequential.
 | T7 Snippets | SN-1…SN-18 | T2, T3 |
 | T8 Quick Look | QL-1…QL-14, KB-9 | T2 |
 | T10 Instrumentation, logging, CSP, config schema | PA-28…PA-32, PA-40, PA-46, PA-53, clipboard flush-on-exit | T2 |
-| T11 Settings IA + onboarding | ST-*, OB-* (Horizon-1 rows only), the "Live window previews" toggle (PA-24 / 05 §4.3), hotkey registration for clipboard + audio cycle (KB-1) | all above |
-| T12 README, known issues, final review | QA-40, RL-1 | all above |
+| T11 Settings IA + onboarding | ST-*, OB-* (Horizon-1 rows only), the "Live window previews" toggle (PA-24 / 05 §4.3), hotkey registration for audio cycle (KB-1; clipboard hotkey is T6's), the Settings → Diagnostics panel (ST-16: PA-31 perf readouts, PA-50 crash line, PA-46 log-level toggle, T9's audio/toggle diagnostics), `flux://notice` listener if T6 did not add it, quick-toggle tiles + 2 s visible poll (QT-1) | all above |
+| T12 README, known issues, final review; fix the pre-existing `WidgetWindow.test.tsx` "opens on a press, and closes on the next one" flake (~1 in 5, in isolation); T4 leftovers — `settings.ts` `copy` docstring/test, three tautological assertions in `settings.test.ts`, TOML header note on single-word aliases and the `(applet)` suffix rule; CI `cargo clippy -D warnings` + `cargo fmt --check` gate once T10's CI lands | QA-40, RL-1 | all above |
 
 ## Definition of done per task
 
