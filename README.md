@@ -182,8 +182,9 @@ the collapsed one.
 The windows are transparent, undecorated, shadowless, always at the bottom of
 the z-order, kept out of the taskbar and never focused, which is what makes them
 furniture rather than apps (`src-tauri/src/widgets.rs`). A card is dragged by
-the grip at its head and sized by the corner at its foot, and both are saved per
-card in physical pixels. A saved position that no longer lands on any screen is
+the grip at its head and sized by the corner at its foot; the position is saved
+per card in physical pixels and the size as a scale multiplier on the card's
+drawn size. A saved position that no longer lands on any screen is
 treated as no position and the card goes back in the default column, so
 unplugging a monitor cannot hide a widget. The set of open windows is
 reconciled from the config rather than opened and closed call by call, and the

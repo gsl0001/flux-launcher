@@ -228,9 +228,10 @@ two layouts all arrived in this line of work and are still in 0.2.0.
 - **Cards you can handle.** A card is dragged by the grip at its head, sized by
   the corner at its foot, and opens on a click to a second reading: the clock to
   a month calendar, the meters to the quantities behind the percentages, the
-  weather to a six-hour strip. Position and scale are saved per card in physical
-  pixels, because this webview lays out about 1.22x finer than Windows reports
-  and a logical round trip clipped the card.
+  weather to a six-hour strip. Position is saved per card in physical pixels,
+  because this webview lays out about 1.22x finer than Windows reports and a
+  logical round trip clipped the card; size is saved as a scale multiplier on
+  the card's drawn size.
 - **Nine cards.** Clock, system meters, weather, recents and a launch strip of
   pinned apps, then sound and now-playing, reminders and to-dos, workspaces, and
   a tools card. The launch strip is icons and a plus, with a green dot on a
