@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-04T11:00:00Z · branch: feat/production-h1 · last commit: f2c9e04_
+_Updated: 2026-09-04T16:30:00Z · branch: feat/production-h1 · last commit: df92a4d_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -10,51 +10,41 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
 
 ## Done
 - Mission Control removed; spec + research committed (55cc12d)
-- WAVE 1 COMPLETE — every task spec-compliant and quality-approved:
-  T2 pool (64f6993), T1 capture (bfef4c6), T4 settings (merged before 16b37a8),
-  T5 clipboard (b00b9df), T9 audio/toggles (96ed58f). Tree: 472 vitest / 214 cargo.
+- WAVE 1 — T1 capture, T2 pool, T4 settings, T5 clipboard, T9 audio/toggles:
+  all spec-compliant and quality-approved.
+- WAVE 2 approved: T3 windows (a63b792), T7 snippets (faf8018), T10 platform
+  (b31870b + 9b69a7b + 60c1013; CI gates clippy -D warnings + fmt), T8 Quick
+  Look (f2c9e04 + 8c911b9; Pane/ClipPane `usePaneScroll` dedup landed after).
+- T6 clipboard mode: spec-compliant (a5cfefa, paste race serialized 4d807d6);
+  quality fixes merged (3a01bc6); re-review's critical — LAST_VIEW held across
+  `show_overlay` deadlocks against the synchronous `set_current_view` — fixed
+  with a dedicated `SHOWING` mutex (df92a4d).
+- T11 product surface: spec fixes merged (9c4019f); re-review rulings in spec
+  (6cbbc01); six code items merged (193d301: previewed bytes written, inventory
+  rows + real walk, KB-1 `Ctrl+Alt+Shift+[`/`]` halves fallback, AX-7 order,
+  OB-8 in the sheet layout).
 
 ## In progress
-- T10: DONE — spec-compliant and quality APPROVED (b31870b + 9b69a7b flush-on-exit,
-  60c1013). CI now gates clippy -D warnings + fmt; crate-wide `cargo fmt` landed.
-- T3 windows MERGED (b2c27d6 + 4d0d376): WindowInfo, WinEvent store, verified
-  focus chain `switch_to_window`, window source, SI-75 wired. Spec review → 10
-  items (WS-17 UWP fallback, SI-32 badges dead in prod, SI-28 runProgram, WS-6
-  ceiling at step 7, WS-2 amend, WS-21/22 measure-then-decide, WS-13/23 tests,
-  WS-1 monitor_id TODO, four deviations to record, SI-33/WS-11 reconciliation);
-  implementer a2679f3 fixing (worktree).
-- T7: DONE — spec-compliant and quality APPROVED (faf8018). Four non-blocking
-  observations for T12: ring exactly-full slot race (reserve a slot), unbounded
-  `stop_hook_thread` join (store HOOK_THREAD after hook install), `POLL_MS` can
-  rise to ~100 ms, wedged UIA prober is silent (strip after N timeouts).
-- T6 clipboard mode: spec fixes MERGED (a5cfefa; 824 vitest / 455 cargo) — Space
-  Quick Look on clips, title in the FR-2 message, `windows_clipboard`, badges,
-  ⌃↵ cell, SI-14 icons, FR-4/CL-17 spec notes. Spec re-review SPEC-COMPLIANT (paste test race
-  serialized, 4d807d6); quality review → 10 items (notice wiped by
-  the showing, unbounded clip fetch → `clipboard_preview`, hideAndSettle id +
-  timeout, tautological test, record_prior race, announce ids, surrogate cut,
-  notices put-back); implementer a563801 fixing. Pane/ClipPane scroll dedup
-  PARKED until T8's QuickLook rewrite lands. Worktree removed.
-- T8: DONE — spec-compliant and quality APPROVED (f2c9e04; raw hint hidden for
-  an over-cap markdown head). Pane/ClipPane scroll dedup PARKED until T6 lands.
-- T3: DONE — spec-compliant and quality APPROVED (a63b792).
-- T11 product surface: spec fixes MERGED (9c4019f; 868 vitest / 469 cargo) —
-  bundle picker, high contrast, Advanced rows, ST-2 named conflicts, wipe-all,
-  data inventory, CL-9 turn-off panel, sources switches, OB-8/OB-11, SN-2.
-  Spec re-review → 6 code items (ST-16 previewed bytes written, PR-2 two
-  inventory rows + real walk, KB-1 halves fallback → Ctrl+Alt+Shift+[ ], AX-7
-  order, OB-8 in sheet layout); rulings in spec (6cbbc01); implementer a693af9
-  fixing. Quality review after. Worktree removed.
+Tree green at df92a4d: 887 vitest / 483 cargo, clippy -D warnings + fmt clean,
+no worktrees. Waiting on: T6 final re-verification (three small fixes) and the
+T11 spec re-check of the six items. T11 quality review has not been run yet.
 
 ## Next steps
-1. As each wave-2 task lands: merge → spec review → fix loop → quality review →
-   fix loop (same reviewer agents via SendMessage where they exist).
-2. T12 README/known issues/final review + the parked minors in the plan.
-3. Delete HANDOVER.md in the final commit.
+1. T6 re-verification → record DONE (or fix loop).
+2. T11 spec re-check → fix loop if needed → T11 code-quality review → fix loop.
+3. T12: README/known issues/CHANGELOG; WidgetWindow test flake real fix (interim
+   20 s timeout); T7's four observations (ring exactly-full slot, HOOK_THREAD
+   stored after hook install, POLL_MS ~100 ms, wedged-prober strip); T3 minors
+   (anyone_watching comment, serde-flatten wire-shape test); the 01 §6.2 install
+   dir question (per-user NSIS target is `%LocalAppData%\Flux`, the data root,
+   not `Programs`); RECONCILIATION.md rows still describing the superseded
+   "revoked on hide" PA-55 ruling; final whole-implementation review.
+4. Delete HANDOVER.md in the final commit.
 
 ## Verify
-`npm ci && npm run build && npx tsc --noEmit && npx vitest run` and `cd src-tauri && cargo test`
-(the bundle-size tests read `dist/`; CI now builds before vitest — be24454)
+`npm ci && npm run build && npx tsc --noEmit && npx vitest run --no-file-parallelism`
+and `cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test`
+(the bundle-size tests read `dist/`; CI builds before vitest — be24454)
 
 ## Gotchas
 - Never register any `Win+…` chord (WS-31). Launcher default stays Ctrl+Space (KB-1).
@@ -64,12 +54,14 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
 - `usage.rs::KNOWN_PREFIXES` must gain every new key namespace (SI-3) or the
   migration rewrites keys.
 - `eprintln!` goes nowhere in release (`windows_subsystem = "windows"`); PA-46.
-- DISK: the drive hit 100% mid-run (worktree target/ dirs). Finished worktrees
-  are removed (`git worktree remove --force` + branch delete) as each task is
-  approved; do the same for T10/T8/T6/T11 when they close.
-- Worktrees created by the Agent tool branch from `master`, not this branch;
-  every wave-1 agent had to reset onto 55cc12d. Tell future agents the base SHA.
-- Merge conflicts so far were all "both added": `Cargo.toml` windows features
-  (take the union), `lib.rs` mod/generate_handler lines, `commands.ts` blocks.
+- Never hold `LAST_VIEW` (or any lock a synchronous command takes) across a
+  main-thread round-trip such as `show_overlay`; see `lock_hotkeys`' note.
+- The Bash tool's cwd sticks after `cd src-tauri`; prefix repo commands with
+  `cd /c/spy/contol-hud &&`.
+- Worktrees created by the Agent tool branch from `master`; every agent must
+  `git reset --hard feat/production-h1` first. Remove finished worktrees
+  (`git worktree remove --force` + branch delete) — the disk hit 100% once.
+- Merge conflicts have all been "both added": union `Cargo.toml` features,
+  `lib.rs` mod/handler/Exit lines, `commands.ts` blocks, `SearchBar.tsx` deps.
 - `settings-index.json` is regenerated by build.rs; `.gitattributes` pins LF.
 - Spec says TWO non-zero kind priors (window +2, semantic −∞), not one.
