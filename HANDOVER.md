@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-05T10:10Z · branch: feat/production-h1 · last commit: faf8018_
+_Updated: 2026-09-04T11:00:00Z · branch: feat/production-h1 · last commit: fe603a5_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -30,17 +30,17 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
   ceiling at step 7, WS-2 amend, WS-21/22 measure-then-decide, WS-13/23 tests,
   WS-1 monitor_id TODO, four deviations to record, SI-33/WS-11 reconciliation);
   implementer a2679f3 fixing (worktree).
-- T7 snippets: spec fixes MERGED (ca0702d); re-review → only the notice drain
-  (`snippets_take_notice` has no caller) remains, forwarded to T6's shared notice
-  channel with the FR-2 hide-first ordering ruling. Quality fixes MERGED (SPSC
-  ring, liveness gating, hook join, semaphore, save rollback); re-review running
-  (a39d0ba). Worktree removed. Worktree removed. Note: `WidgetWindow.test.tsx` flaked twice in the
-  full run under load (5 s timeouts) — the pre-existing flake parked on T12.
+- T7: DONE — spec-compliant and quality APPROVED (faf8018). Four non-blocking
+  observations for T12: ring exactly-full slot race (reserve a slot), unbounded
+  `stop_hook_thread` join (store HOOK_THREAD after hook install), `POLL_MS` can
+  rise to ~100 ms, wedged UIA prober is silent (strip after N timeouts).
 - T6 clipboard mode MERGED (773 vitest / 417 cargo on its base): `//` mode,
   clip source, paste via verified focus return with FR-2 hide-first ordering
   applied to snippets too, `VIEW_CLIPBOARD` hotkey view, `notices.rs` shared
-  channel + aged queued strip + snippet drain. Spec review running (acfe271).
-  Worktree removed.
+  channel + aged queued strip + snippet drain. Spec review → 8 items (Space Quick
+  Look on clips, FR-2/CL-18 message with window title, CL-21 `windows_clipboard`
+  id, FR-4 tooltip note, CL-11 Truncated badge, CL-19 disabled ⌃↵ cell, CL-17
+  ordering amendment, SI-14 source-app icon); implementer adaebd5 fixing.
 - T8 Quick Look: spec fixes MERGED (abf095c); re-review → 2 left (PA-55 ruled
   allow-only: Tauri's forbid_file is permanent and broke re-preview; QL-1 eye click
   must select its row); fresh implementer a0790f3 fixing. PA-55 rewritten (4dfe17f).
@@ -54,12 +54,8 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
 ## Next steps
 1. As each wave-2 task lands: merge → spec review → fix loop → quality review →
    fix loop (same reviewer agents via SendMessage where they exist).
-2. Start T6 (clipboard mode UI + paste, CL-15…CL-24, FR-) once T3 is merged.
-3. T11 Settings/onboarding (also: six T9 FluxConfig fields already in the TS
-   type; `flux://notice` listener; `audio_cycle_hotkey` + `clipboard_hotkey`
-   registration; live-previews toggle; quick-toggle tiles + 2 s visible poll).
-4. T12 README/known issues/final review + the parked minors in the plan.
-5. Delete HANDOVER.md in the final commit.
+2. T12 README/known issues/final review + the parked minors in the plan.
+3. Delete HANDOVER.md in the final commit.
 
 ## Verify
 `npm ci && npm run build && npx tsc --noEmit && npx vitest run` and `cd src-tauri && cargo test`
@@ -75,7 +71,7 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
 - `eprintln!` goes nowhere in release (`windows_subsystem = "windows"`); PA-46.
 - DISK: the drive hit 100% mid-run (worktree target/ dirs). Finished worktrees
   are removed (`git worktree remove --force` + branch delete) as each task is
-  approved; do the same for T3/T10/T7/T8/T6 when they close.
+  approved; do the same for T10/T8/T6/T11 when they close.
 - Worktrees created by the Agent tool branch from `master`, not this branch;
   every wave-1 agent had to reset onto 55cc12d. Tell future agents the base SHA.
 - Merge conflicts so far were all "both added": `Cargo.toml` windows features
