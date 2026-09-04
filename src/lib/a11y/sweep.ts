@@ -29,7 +29,9 @@ function reactProps(node: Element): Record<string, unknown> | null {
 export function hasClickHandler(node: Element): boolean {
   // A disabled control is inert to the pointer as well, so it is not a
   // pointer-only path to anything — it is nothing to anybody, by design.
-  if (node.hasAttribute("disabled") || node.getAttribute("aria-disabled") === "true") return false;
+  // `:disabled` rather than the attribute, because a control inside a disabled
+  // `fieldset` carries no `disabled` of its own and is inert all the same.
+  if (node.matches(":disabled") || node.getAttribute("aria-disabled") === "true") return false;
   const props = reactProps(node);
   return typeof props?.onClick === "function";
 }

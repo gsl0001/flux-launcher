@@ -185,6 +185,10 @@ export function RowActions({
           type="button"
           role="menuitem"
           tabIndex={-1}
+          // AX-9: focus stays on the menu container, which is what
+          // `aria-activedescendant` is for, so the entries are deliberately out
+          // of the tab order. Enter on the active one runs it.
+          data-flux-key-equivalent="Enter"
           onMouseEnter={() => onActive(i)}
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => onRun(action)}
