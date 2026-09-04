@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-04T16:00Z · branch: feat/production-h1 · last commit: 4ac34e6_
+_Updated: 2026-09-04T16:40Z · branch: feat/production-h1 · last commit: 64f6993_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -15,10 +15,9 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
   (53bcbdd); action source registered + golden row (fe533e4)
 
 ## In progress
-- T2: quality fixes committed (37b74b5, "once painted, committed" ruling
-  accepted); quality re-review running (ae92f44).
-- T9: quality fixes merged (96ed58f); live_switch_and_restore passed on this desk;
-  quality re-review running (a6d6f95).
+- T2: quality re-review left one item (abort-before-log), fixed by the controller
+  in the commit above; final check running (ae92f44).
+- T9: DONE — spec-compliant and quality APPROVED.
 - T1: DONE — spec-compliant and quality APPROVED (merged bfef4c6).
 - T4: DONE — spec-compliant and quality APPROVED (SI-41 predicate list amended).
 - T5: DONE — spec-compliant and quality APPROVED (59 clipboard tests).
