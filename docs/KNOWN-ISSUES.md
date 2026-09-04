@@ -136,15 +136,15 @@ outstanding, and until they exist night light and Focus Assist stay behind
 `quick_toggles_experimental` (default off).
 
 *Why it stays outstanding, stated rather than left as a to-do (T18).* The
-obligation is two captures from two *different* Windows builds, and neither CI
-nor a developer machine can produce that. The GitHub-hosted runner is one image
-and writes no night-light state; one workstation is one build number, so a
-capture taken there is the first of the two and the second needs a second
-machine on a different release. Nothing in the code can close this: it is an
-acquisition, and it closes when somebody runs the capture on two machines. The
-build is safe without it by construction, which is why this is a residual
-rather than a blocker: an unrecognised layout is never written to at all, and
-every write is read back and reverted on a mismatch.
+obligation is two captures from two *different* Windows builds. A hosted runner
+writes no night-light state, so there is nothing there to capture. The first of
+the two captures can be taken on any developer machine and should be; the second
+needs a machine on a different Windows release, which is why this stays open.
+Nothing in the code can close this: it is an acquisition, and it closes when
+somebody runs the capture on two machines. The build is safe without it by
+construction, which is why this is a residual rather than a blocker: an
+unrecognised layout is never written to at all, and every write is read back
+and reverted on a mismatch.
 
 **§3.4 — 2,000 snippets is pagination, not a limit.** The editor paginates at
 2,000; the store's real ceiling is 01 §6.2's 5 MB, enforced in bytes at save
