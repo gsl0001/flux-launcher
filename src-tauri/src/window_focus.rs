@@ -181,6 +181,19 @@ pub fn switch(win: &impl Win32, hwnd: isize) -> Result<SwitchOutcome, String> {
         }
     }
 
+    // The ceiling, once more, before anything is blamed on the window.
+    //
+    // Without this an *already minimized* window could never report `TimedOut`:
+    // step 7 is skipped for it, so the last ceiling check on the path is step
+    // 6's, and everything spent verifying step 6 fell through to `Refused` —
+    // which says the window was ruled out when in fact the budget ran out.
+    // `steps` is the last step actually attempted, which is 6 on that path.
+    if win.elapsed_ms() >= SWITCH_BUDGET_MS {
+        return Ok(SwitchOutcome::TimedOut {
+            steps: if was_minimized { 6 } else { 7 },
+        });
+    }
+
     Ok(SwitchOutcome::Refused {
         reason: if win.is_hung(target) {
             RefusedReason::NotResponding
@@ -341,55 +354,64 @@ impl Win32 for Live {
     }
 }
 
-/// Switch to a window, re-resolving a stale handle once by identity (WS-13).
+/// What a `switch_resolving` did, and *which window* it did it to.
 ///
-/// A window that was closed and reopened, or an Explorer window whose handle
-/// changed, is the same window as far as the user is concerned, so it is
-/// focused silently. No match is the one case that reaches the red strip.
+/// The hwnd is the point: after a WS-13 re-resolution the window that came
+/// forward is the replacement, not the stale handle the caller asked about, and
+/// anything stamping an MRU ledger has to know which.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Switched {
+    pub outcome: SwitchOutcome,
+    /// The handle actually switched to — the caller's, or WS-13's replacement.
+    pub hwnd: isize,
+}
+
 /// Switch, and re-resolve a stale handle once by identity (WS-13).
 ///
+/// A window that was closed and reopened, or an Explorer window whose handle
+/// changed, is the same window as far as the user is concerned, so it is focused
+/// silently. No match is the one case that reaches the red strip.
+///
 /// Written against two injected functions rather than against `Live` and
-/// `active_windows` directly, so both halves of WS-13 — a match, which is
-/// focused silently, and no match, which is the one case that reaches the red
-/// strip — are unit-testable with no desktop. `make` is called a second time
-/// for the replacement because WS-6's budget is per switch: a re-resolution is
-/// a new switch, not the remainder of a spent one.
+/// `active_windows` directly, so both halves of WS-13 are unit-testable with no
+/// desktop. `make` is called a second time for the replacement because WS-6's
+/// budget is per switch: a re-resolution is a new switch, not the remainder of
+/// a spent one.
 pub fn switch_resolving<W: Win32>(
     make: impl Fn() -> W,
     hwnd: isize,
     identity_key: Option<&str>,
     resolve: impl Fn(&str) -> Option<isize>,
-) -> Result<SwitchOutcome, String> {
+) -> Result<Switched, String> {
     let gone = match switch(&make(), hwnd) {
-        Ok(outcome) => return Ok(outcome),
+        Ok(outcome) => return Ok(Switched { outcome, hwnd }),
         Err(gone) => gone,
     };
-    // A window that was closed and reopened, or an Explorer window whose handle
-    // changed, is the same window as far as the user is concerned.
-    let replacement = identity_key
-        .filter(|key| !key.is_empty())
-        .and_then(resolve);
+    let replacement = identity_key.filter(|key| !key.is_empty()).and_then(resolve);
     match replacement {
         None => Err(gone),
-        Some(hwnd) => switch(&make(), hwnd),
+        Some(hwnd) => switch(&make(), hwnd).map(|outcome| Switched { outcome, hwnd }),
     }
 }
 
 #[tauri::command(async)]
 pub fn switch_to_window(hwnd: isize, identity_key: Option<String>) -> Result<SwitchOutcome, String> {
-    let outcome = switch_resolving(Live::new, hwnd, identity_key.as_deref(), |key| {
+    let switched = switch_resolving(Live::new, hwnd, identity_key.as_deref(), |key| {
         crate::windows_list::active_windows()
             .ok()
             .and_then(|windows| windows.into_iter().find(|w| w.identity_key == key))
             .map(|w| w.hwnd)
     })?;
     // A switch Flux performed is MRU immediately rather than a hook round-trip
-    // later, which is what makes the window the user just left rank first on
-    // the next showing (SI-10).
-    if matches!(outcome, SwitchOutcome::Focused { .. }) {
-        crate::window_store::record_foreground(hwnd);
+    // later, which is what makes the window the user just left rank first on the
+    // next showing (SI-10). Stamped against the handle that actually came
+    // forward: after a WS-13 re-resolution the caller's hwnd names a window that
+    // no longer exists, and stamping it put the MRU on a dead handle while the
+    // window the user is now looking at stayed at zero.
+    if matches!(switched.outcome, SwitchOutcome::Focused { .. }) {
+        crate::window_store::record_foreground(switched.hwnd);
     }
-    Ok(outcome)
+    Ok(switched.outcome)
 }
 
 #[cfg(test)]
@@ -671,8 +693,27 @@ mod tests {
                 Some(0x200)
             },
         );
-        assert_eq!(outcome.unwrap(), SwitchOutcome::Focused { steps: 4 });
+        let switched = outcome.unwrap();
+        assert_eq!(switched.outcome, SwitchOutcome::Focused { steps: 4 });
         assert_eq!(*asked.borrow(), vec!["c:\\notepad.exe|Notepad"]);
+        // WS-2/SI-10: the MRU stamp goes on the window that came forward, which
+        // after a re-resolution is the replacement and not the stale handle.
+        assert_eq!(switched.hwnd, 0x200, "the replacement, not the handle asked for");
+    }
+
+    /// The other side of the same rule: a switch that never had to re-resolve
+    /// reports the handle it was given.
+    #[test]
+    fn a_switch_that_worked_first_time_reports_its_own_handle() {
+        let switched = switch_resolving(
+            || Fake::new(Some(4)),
+            0x100,
+            Some("c:\\notepad.exe|Notepad"),
+            |_| Some(0x200),
+        )
+        .unwrap();
+        assert_eq!(switched.outcome, SwitchOutcome::Focused { steps: 4 });
+        assert_eq!(switched.hwnd, 0x100);
     }
 
     /// The other half: no window of that identity is the one case that reaches
@@ -713,6 +754,48 @@ mod tests {
             assert!(outcome.is_err());
         }
         assert_eq!(*asked.borrow(), 0);
+    }
+
+    /// WS-6, for the one path that could never reach the ceiling: a window that
+    /// was *already* minimized skips step 7, so before this the last check on
+    /// its path was step 6's and a budget spent verifying step 6 fell through to
+    /// `Refused` — blaming the window for what the clock did.
+    #[test]
+    fn an_already_minimized_window_can_report_the_ceiling() {
+        // 160 ms an acting step plus 60 ms of verification each. Step 2's
+        // restore and step 4 leave the clock inside the ceiling; by the end of
+        // step 6 it is past. Step 7 is skipped because the window started
+        // minimized, and what is left is the ceiling rather than a refusal.
+        let fake = Fake {
+            iconic: true,
+            step_cost: 160,
+            ..Fake::new(None)
+        };
+        let outcome = switch(&fake, 0x100).unwrap();
+        assert!(
+            matches!(outcome, SwitchOutcome::TimedOut { .. }),
+            "the budget ran out; nothing about the window was ruled out: {outcome:?}"
+        );
+        assert!(
+            !fake.log.borrow().contains(&"minimize"),
+            "step 7 stays skipped for a window that started minimized"
+        );
+    }
+
+    /// And a refusal is still a refusal when the budget is genuinely intact:
+    /// nothing above may turn a ruled-out window into a timeout.
+    #[test]
+    fn a_minimized_window_inside_the_budget_is_still_refused() {
+        let fake = Fake {
+            iconic: true,
+            ..Fake::new(None)
+        };
+        assert_eq!(
+            switch(&fake, 0x100).unwrap(),
+            SwitchOutcome::Refused {
+                reason: RefusedReason::Unknown
+            }
+        );
     }
 
     /// WS-6: three polls, 30 ms apart, before a step is declared failed — so a

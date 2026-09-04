@@ -11,7 +11,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import SearchBar from "./SearchBar";
 import { MotionProvider } from "../lib/MotionProvider";
-import type { AppEntry, CustomCommand, RecentFile } from "../lib/commands";
+import useWindowList from "../lib/useWindowList";
+import type { AppEntry, CustomCommand, RecentFile, WindowInfo } from "../lib/commands";
 import type { AnySource } from "../lib/sources";
 import { SETTLE_MS } from "../lib/resultList";
 import { windowFixture } from "../lib/__fixtures__/window";
@@ -21,7 +22,10 @@ const calls = vi.hoisted(() => ({ list: [] as Array<{ cmd: string; args: Record<
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: async (cmd: string, args: Record<string, unknown> = {}) => {
     calls.list.push({ cmd, args });
-    return null;
+    // `useWindowList` calls this on every showing (WS-22: the store emits
+    // nothing while nothing is watching, so the first list must not be an hour
+    // old). Everything after it arrives on the event.
+    return cmd === "list_windows" ? [] : null;
   },
 }));
 
@@ -40,7 +44,12 @@ vi.mock("@tauri-apps/api/event", () => ({
 // The overlay's own plumbing, none of which this is about.
 vi.mock("../lib/hide", () => ({ default: () => {} }));
 vi.mock("../lib/notify", () => ({ useNotify: () => () => {} }));
-vi.mock("../lib/RefreshProvider", () => ({ useRefresh: () => 0 }));
+vi.mock("../lib/RefreshProvider", () => ({
+  useRefresh: () => 0,
+  // `useWindowList` reads this to decide whether to re-read on a showing; the
+  // overlay it stands in for is up for the whole of every test here.
+  useVisibility: () => true,
+}));
 
 const apps: AppEntry[] = [
   { name: "Google Chrome", path: "C:\\chrome.exe", target: "C:\\chrome.exe", icon: null, kind: "win32" },
@@ -298,6 +307,142 @@ describe("Tab and → are commitments (SI-74, PA-34)", () => {
 
   it("freezes on ArrowRight", async () => {
     await freezesOn("ArrowRight");
+  });
+});
+
+/**
+ * SI-74, end to end: a drag is not a new question.
+ *
+ * The store emits `flux:windows-changed` about ten times a second while a window
+ * is being dragged, and `useWindowList` hands back a fresh array each time.
+ * `SearchBar` memoised its source list on that array's identity, so every one of
+ * those emissions started a new search epoch: each hard-cancelled the previous
+ * one's out-of-process sources through their `AbortSignal`, and each cleared the
+ * 250 ms settle timer before it could fire — so a list under a drag never froze
+ * and kept re-sorting under the cursor.
+ *
+ * Wired the way the overlay wires it, because that is where the defect lived:
+ * a component that owns `useWindowList` and passes the result down.
+ */
+describe("a drag does not restart the search (SI-74)", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  /** Two windows that match nothing typed here: what is under test is the
+   *  epoch, not what the window source makes of them. */
+  const desk = [
+    windowFixture({ hwnd: 0x1, title: "Notepad", exe: "C:\\Windows\\notepad.exe" }),
+    windowFixture({ hwnd: 0x2, title: "Explorer", exe: "C:\\Windows\\explorer.exe" }),
+  ];
+
+  /** The same list, moved. Nothing the ranker reads has changed. */
+  const dragged = (frame: number) =>
+    desk.map((w) => ({ ...w, rect: [frame, frame, w.rect[2], w.rect[3]] as WindowInfo["rect"] }));
+
+  /** A source that answers after `ms` and counts how often it was asked —
+   *  once per epoch, which is what makes it the epoch counter. */
+  const counting = (loads: { n: number }, ms: number): AnySource => ({
+    kind: "window",
+    load: () => {
+      loads.n += 1;
+      return new Promise((resolve) =>
+        setTimeout(() => resolve([{ key: "win:c:\\tea.exe#0x1", title: "tea" }]), ms),
+      );
+    },
+    toResult: (item) => {
+      const row = item as { key: string; title: string };
+      return {
+        key: row.key,
+        kind: "window",
+        title: row.title,
+        searchText: [row.title],
+        primary: async () => {},
+      };
+    },
+  });
+
+  /** The overlay's wiring: this component owns the store subscription, exactly
+   *  as `Overlay` does, and hands the list to the bar. */
+  // Every prop but `windows` is a module-level constant, and deliberately so:
+  // `SearchBar` rebuilds its source list when any of them changes identity, and
+  // what is under test is whether a *window* emission does. A fresh `[]` or a
+  // fresh arrow per render would start epochs of its own and prove nothing.
+  const stable = {
+    apps: teaApps,
+    commands: [] as CustomCommand[],
+    recents: [] as RecentFile[],
+    usage: {},
+    indexing: false,
+    query: "tea",
+    onQueryChange: () => {},
+    addMode: false,
+    onPin: () => {},
+    onOpenSettings: () => {},
+    inputRef: createRef<HTMLInputElement>(),
+  };
+
+  function Wired({ extra }: { extra: AnySource[] }) {
+    const { windows } = useWindowList();
+    return <SearchBar {...stable} windows={windows} extraSources={extra} />;
+  }
+
+  it("runs one epoch for twenty rect-only emissions, and the settle still fires", async () => {
+    const loads = { n: 0 };
+    render(
+      <MotionProvider name="instant">
+        <Wired extra={[counting(loads, 300)]} />
+      </MotionProvider>,
+    );
+    await flush();
+    // The desk arrives: a real change, and a legitimate new epoch. Everything
+    // measured below is what the *drag* costs on top of it.
+    await act(async () => {
+      events.handlers.get("flux:windows-changed")?.({ payload: dragged(0) });
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    const atRest = loads.n;
+    const before = rowNames();
+
+    // Two seconds of dragging at the store's ten emissions a second. Spread
+    // across the clock on purpose: twenty emissions in the same millisecond
+    // would restart a settle timer that still had its full 250 ms to run, and
+    // the defect is precisely that the timer never got to the end of it.
+    for (let frame = 1; frame <= 20; frame += 1) {
+      await act(async () => {
+        events.handlers.get("flux:windows-changed")?.({ payload: dragged(frame) });
+        await vi.advanceTimersByTimeAsync(100);
+      });
+    }
+
+    expect(loads.n).toBe(atRest);
+
+    // The settle fired at 250 ms, so the source that answered at 300 ms
+    // appended under the frozen rows instead of re-sorting to the top.
+    const after = rowNames();
+    expect(after.slice(0, before.length)).toEqual(before);
+    expect(after[after.length - 1]).toContain("tea");
+  });
+
+  /** The other half: a window that renames itself *is* a new question, and the
+   *  memo must not swallow it. */
+  it("still re-asks when a window renames itself", async () => {
+    const loads = { n: 0 };
+    render(
+      <MotionProvider name="instant">
+        <Wired extra={[counting(loads, 300)]} />
+      </MotionProvider>,
+    );
+    await flush();
+    const atRest = loads.n;
+
+    await act(async () => {
+      events.handlers.get("flux:windows-changed")?.({
+        payload: [{ ...desk[0], title: "Notepad - untitled" }, desk[1]],
+      });
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(loads.n).toBe(atRest + 1);
   });
 });
 

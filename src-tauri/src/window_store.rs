@@ -18,12 +18,35 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::mpsc::{Receiver, SyncSender};
+use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::windows_list::WindowInfo;
+
+/// Takes a lock, recovering from poison rather than dying with it.
+///
+/// Every mutex in this file guards a cache — the store's map, the MRU ledger,
+/// the exe memory — and none of them has an invariant a panic mid-write could
+/// break: the worst a poisoned map holds is one window's stale row, which the
+/// next sweep replaces wholesale (WS-23). `unwrap()` here meant that one panic
+/// anywhere disabled the window list for the rest of the session, silently,
+/// because every caller of these helpers treats a failed lock as "nothing
+/// changed". Recovering and saying so once is the honest trade.
+fn lock<'a, T>(mutex: &'a Mutex<T>, what: &str) -> MutexGuard<'a, T> {
+    mutex.lock().unwrap_or_else(|poisoned| {
+        static SAID: AtomicBool = AtomicBool::new(false);
+        if !SAID.swap(true, Ordering::Relaxed) {
+            tracing::warn!(
+                "flux: the window store's {what} lock was poisoned by a panic; recovering \
+                 (the sweep re-reads the desktop every 5 s)"
+            );
+        }
+        poisoned.into_inner()
+    })
+}
 
 /// The event the frontend listens for. Half of a contract with
 /// `src/lib/commands.ts`, and pinned by a test on each side.
@@ -47,32 +70,26 @@ const EVENT_QUEUE: usize = 512;
 
 type EventPair = (u32, isize);
 
-/// Both ends behind mutexes because the sender is shared by every hooked
-/// thread's callback and the receiver by the pump; neither is `Sync` on its own.
-struct EventChannel {
-    tx: Mutex<std::sync::mpsc::SyncSender<EventPair>>,
-    rx: Mutex<std::sync::mpsc::Receiver<EventPair>>,
-}
+/// One reading of one window, injected so `apply_event` and `reread` can be
+/// exercised against a scripted desktop rather than a real one. `Option` is the
+/// WS-14–WS-20 filter's answer: `None` means "this is not a window Flux lists",
+/// which is also what a window that has just been destroyed says.
+type ReadWindow<'a> = dyn Fn(isize, &[[i32; 4]]) -> Option<WindowInfo> + 'a;
 
-fn event_channel() -> &'static EventChannel {
-    static CHANNEL: OnceLock<EventChannel> = OnceLock::new();
-    CHANNEL.get_or_init(|| {
-        let (tx, rx) = std::sync::mpsc::sync_channel(EVENT_QUEUE);
-        EventChannel {
-            tx: Mutex::new(tx),
-            rx: Mutex::new(rx),
-        }
-    })
-}
-
-fn events_rx() -> &'static Mutex<std::sync::mpsc::Receiver<EventPair>> {
-    &event_channel().rx
-}
+/// The sender, held bare (PA-19).
+///
+/// `SyncSender<T>` is itself `Sync` for `T: Send`, so every hooked thread's
+/// callback can `try_send` through one `&'static` with no lock at all — which
+/// matters, because a mutex is precisely the thing the callback is forbidden to
+/// block on. The `Receiver` is *not* `Sync` and does not need to be: it is
+/// handed to the pump thread once, at spawn, and lives there.
+static EVENT_TX: OnceLock<SyncSender<EventPair>> = OnceLock::new();
 
 /// Posts one event to the pump, or drops it. Never blocks and never allocates
-/// past the send itself — see `EVENT_QUEUE`.
+/// past the send itself — see `EVENT_QUEUE`. Silent before `start`, which is
+/// the window in which no hook is installed anyway.
 fn post_event(event: u32, hwnd: isize) {
-    if let Ok(tx) = event_channel().tx.lock() {
+    if let Some(tx) = EVENT_TX.get() {
         let _ = tx.try_send((event, hwnd));
     }
 }
@@ -102,9 +119,7 @@ const MRU_CAP: usize = 512;
 /// rather than a hook round-trip later.
 pub fn record_foreground(hwnd: isize) {
     let stamp = now_ms();
-    if let Ok(mut map) = mru().lock() {
-        insert_mru(&mut map, hwnd, stamp);
-    }
+    insert_mru(&mut lock(mru(), "MRU"), hwnd, stamp);
 }
 
 /// The ledger's one mutation, as a free function over the map so its bound can
@@ -132,9 +147,7 @@ pub fn insert_mru(map: &mut HashMap<isize, u64>, hwnd: isize, at: u64) {
 /// maintained across passes. Mixing the two is how `last_focused_at` ends up
 /// meaning "when we last looked".
 pub fn stamp_from_store(windows: &mut [WindowInfo]) {
-    if let Ok(map) = mru().lock() {
-        stamp(&map, windows);
-    }
+    stamp(&lock(mru(), "MRU"), windows);
 }
 
 /// The stamping itself, over a map the caller owns — see `insert_mru`.
@@ -164,9 +177,7 @@ pub fn remember_exe(hwnd: isize, exe: &str) {
     if hwnd == 0 || exe.is_empty() {
         return;
     }
-    if let Ok(mut map) = exe_memory().lock() {
-        insert_exe(&mut map, hwnd, exe);
-    }
+    insert_exe(&mut lock(exe_memory(), "exe memory"), hwnd, exe);
 }
 
 /// The mutation, over a map the caller owns, so the bound is testable without
@@ -185,7 +196,7 @@ pub fn insert_exe(map: &mut HashMap<isize, String>, hwnd: isize, exe: &str) {
 }
 
 pub fn recall_exe(hwnd: isize) -> Option<String> {
-    exe_memory().lock().ok()?.get(&hwnd).cloned()
+    lock(exe_memory(), "exe memory").get(&hwnd).cloned()
 }
 
 /// The window store itself (WS-21): an ordered map from `hwnd` to `WindowInfo`.
@@ -246,6 +257,16 @@ impl Store {
         self.by_hwnd.contains_key(&hwnd)
     }
 
+    /// The window the store holds under `hwnd`, borrowed.
+    ///
+    /// Borrowed rather than cloned, and one entry rather than the whole map:
+    /// `reread` used to take a full `snapshot()` — a clone of every `WindowInfo`
+    /// on the desktop, icons included — to answer "did this one window change?",
+    /// ten times a second for the duration of a drag.
+    pub fn get(&self, hwnd: isize) -> Option<&WindowInfo> {
+        self.by_hwnd.get(&hwnd)
+    }
+
     /// `EVENT_SYSTEM_FOREGROUND`: stamp `last_focused_at` and move to z-order 0.
     /// Returns false for a window the store does not hold, which is the pump's
     /// cue to read it in.
@@ -279,8 +300,34 @@ impl Store {
         if let Some(held) = self.by_hwnd.get(&next.hwnd) {
             next.last_focused_at = held.last_focused_at;
             if next.icon.is_none() {
-                next.icon = held.icon.clone();
+                next.row.icon = held.icon.clone();
             }
+        }
+    }
+
+    /// Held windows that have an executable but no icon yet, as `(hwnd, exe)`.
+    ///
+    /// The store never extracts an icon itself: `icon_for` reaches the disk, and
+    /// this map is on the event path of every window on the desktop. The pump
+    /// asks for this list, does the extraction with no lock held, and hands the
+    /// answers back through `set_icon`.
+    pub fn iconless(&self) -> Vec<(isize, String)> {
+        self.by_hwnd
+            .values()
+            .filter(|w| w.icon.is_none() && !w.exe.is_empty())
+            .map(|w| (w.hwnd, w.exe.clone()))
+            .collect()
+    }
+
+    /// Files an icon extracted outside the lock. False when the window has gone
+    /// in the meantime, or already has one, which is not a change.
+    pub fn set_icon(&mut self, hwnd: isize, icon: String) -> bool {
+        match self.by_hwnd.get_mut(&hwnd) {
+            Some(window) if window.icon.is_none() => {
+                window.row.icon = Some(icon);
+                true
+            }
+            _ => false,
         }
     }
 }
@@ -290,9 +337,14 @@ fn store() -> &'static Mutex<Store> {
     STORE.get_or_init(|| Mutex::new(Store::new()))
 }
 
+/// The one way anything in this file takes the store's lock — see `lock`.
+fn held_store() -> MutexGuard<'static, Store> {
+    lock(store(), "window")
+}
+
 /// The store's current view, or `None` before the first sweep has landed.
 pub fn snapshot() -> Option<Vec<WindowInfo>> {
-    let held = store().lock().ok()?;
+    let held = held_store();
     (!held.is_empty()).then(|| held.snapshot())
 }
 
@@ -392,11 +444,15 @@ pub fn start(app: &AppHandle) {
         return;
     }
     let _ = epoch();
+    // The channel is made here so the `Receiver` can be moved into the pump
+    // rather than parked behind a lock the hook callback would have to respect.
+    let (tx, rx) = std::sync::mpsc::sync_channel(EVENT_QUEUE);
+    let _ = EVENT_TX.set(tx);
     spawn_hook_thread();
-    spawn_pump_thread(app.clone());
+    spawn_pump_thread(app.clone(), rx);
 }
 
-fn spawn_pump_thread(app: AppHandle) {
+fn spawn_pump_thread(app: AppHandle, rx: Receiver<EventPair>) {
     std::thread::spawn(move || {
         let mut coalescer = Coalescer::new(COALESCE_MS);
         let mut locations = LocationCoalescer::new();
@@ -406,15 +462,25 @@ fn spawn_pump_thread(app: AppHandle) {
         let mut last_sweep = 0u64;
         sweep(&app);
         loop {
-            std::thread::sleep(Duration::from_millis(COALESCE_MS / 2));
+            // The tick is a *ceiling*, not a heartbeat: an event that arrives
+            // 1 ms after the last drain wakes the pump at once rather than
+            // waiting out the rest of a flat 50 ms sleep, and an idle desktop
+            // still comes round often enough for the sweep below.
+            let first = match rx.recv_timeout(Duration::from_millis(COALESCE_MS / 2)) {
+                Ok(event) => Some(event),
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => None,
+                // The sender is a `&'static` that outlives the process, so this
+                // is unreachable in practice; ending the thread is still the
+                // only sane answer to a channel that can never speak again.
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
+            };
             let now = now_ms();
-            let watching = anyone_watching(&app);
 
-            if drain_events(&app, &mut locations, now) {
+            if drain_events(&app, &rx, first, &mut locations, now) {
                 coalescer.mark();
             }
 
-            if sweep_due(last_sweep, now, watching) {
+            if sweep_due(last_sweep, now, anyone_watching(&app)) {
                 last_sweep = now;
                 // Hooks are lossy — a callback that is too slow is silently
                 // dropped, and a process started before Flux under another
@@ -425,11 +491,11 @@ fn spawn_pump_thread(app: AppHandle) {
                 }
             }
 
-            // WS-22: nothing is emitted while nobody is listening.
-            if !watching {
-                continue;
-            }
-            if coalescer.take(now) {
+            // WS-22: nothing is emitted while nobody is listening, and whether
+            // anything is is asked once per emission rather than once per tick
+            // — it is a walk of every Flux window, and at ten ticks a second
+            // most of those answers were thrown away.
+            if coalescer.take(now) && anyone_watching(&app) {
                 emit(&app);
             }
         }
@@ -440,15 +506,17 @@ fn spawn_pump_thread(app: AppHandle) {
 /// anything actually changed — an event about a window that fails the filter,
 /// or a rect change inside its window's 100 ms limit, changes nothing and must
 /// not buy an emission.
-fn drain_events(app: &AppHandle, locations: &mut LocationCoalescer, now: u64) -> bool {
-    let Some(rx) = events_rx().lock().ok() else {
-        return false;
-    };
-    let mut pending: Vec<(u32, isize)> = Vec::new();
+fn drain_events(
+    app: &AppHandle,
+    rx: &Receiver<EventPair>,
+    first: Option<EventPair>,
+    locations: &mut LocationCoalescer,
+    now: u64,
+) -> bool {
+    let mut pending: Vec<EventPair> = first.into_iter().collect();
     while let Ok(event) = rx.try_recv() {
         pending.push(event);
     }
-    drop(rx);
     if pending.is_empty() {
         return false;
     }
@@ -457,24 +525,67 @@ fn drain_events(app: &AppHandle, locations: &mut LocationCoalescer, now: u64) ->
     // for the whole batch rather than per window.
     let _com = crate::actions::ComGuard::new();
     let screens = crate::windows_list::monitor_rects();
+    let desktops = crate::windows_list::virtual_desktop_manager();
+    // One reading of one window, and deliberately no icon: `icon_for` reaches
+    // the disk, and this runs with the store's mutex held. `fill_new_icons`
+    // below does that part with no lock at all.
+    let read = |hwnd: isize, screens: &[[i32; 4]]| {
+        crate::windows_list::window_for(hwnd, screens, desktops.as_ref())
+    };
+
     let mut changed = false;
-    for (event, hwnd) in pending {
-        changed |= apply_event(app, event, hwnd, locations, now, &screens);
+    {
+        let mut held = held_store();
+        for (event, hwnd) in pending {
+            changed |= apply_event(&read, &mut held, event, hwnd, locations, now, &screens);
+        }
     }
-    changed
+    // A first-extracted icon is something the frontend renders differently, so
+    // it counts as a change in its own right (that is the whole of item 3).
+    changed | fill_new_icons(app)
 }
 
+/// Extracts the icon of anything the batch introduced, with no lock held.
+///
+/// `icon_for` opens the executable and writes a PNG. Doing that under the
+/// store's mutex put a disk round-trip on the path of every window event on the
+/// desktop, so the store is asked what it is missing, the work happens here, and
+/// the answers are filed in a second, short lock.
+fn fill_new_icons(app: &AppHandle) -> bool {
+    let wanted = held_store().iconless();
+    if wanted.is_empty() {
+        return false;
+    }
+    let extracted: Vec<(isize, String)> = wanted
+        .into_iter()
+        .filter_map(|(hwnd, exe)| Some((hwnd, crate::windows_list::icon_for(&exe, app)?)))
+        .collect();
+    if extracted.is_empty() {
+        return false;
+    }
+    let mut held = held_store();
+    extracted
+        .into_iter()
+        .fold(false, |changed, (hwnd, icon)| changed | held.set_icon(hwnd, icon))
+}
+
+/// One event, applied to a store the caller has already locked.
+///
+/// `read` is the only thing this needs from Windows, and it is injected:
+/// production hands it `windows_list::window_for`, and a test scripts a
+/// map. Without that every branch below — a rect change for a window the store
+/// does not hold, a foreground event for a window it has never seen, a window
+/// that cloaks itself off the list — needed a real desktop and an `AppHandle`
+/// to reach at all, and none of them were covered.
 fn apply_event(
-    app: &AppHandle,
+    read: &ReadWindow<'_>,
+    held: &mut Store,
     event: u32,
     hwnd: isize,
     locations: &mut LocationCoalescer,
     now: u64,
     screens: &[[i32; 4]],
 ) -> bool {
-    let Ok(mut held) = store().lock() else {
-        return false;
-    };
     match event {
         // A rect change is held to one read per window per 100 ms, so dragging
         // costs ten single-window reads a second rather than one per event.
@@ -482,19 +593,17 @@ fn apply_event(
             if !held.contains(hwnd) || !locations.accept(hwnd, now, COALESCE_MS) {
                 return false;
             }
-            reread(app, &mut held, hwnd, screens)
+            reread(read, held, hwnd, screens)
         }
         EVENT_OBJECT_DESTROY | EVENT_OBJECT_HIDE => held.remove(hwnd),
         EVENT_SYSTEM_FOREGROUND => {
-            if let Ok(mut ledger) = mru().lock() {
-                insert_mru(&mut ledger, hwnd, now);
-            }
+            insert_mru(&mut lock(mru(), "MRU"), hwnd, now);
             // A window Flux has never seen focused is one the hooks may have
             // missed being created, so it is read in rather than ignored.
             if held.promote(hwnd, now) {
                 true
             } else {
-                reread(app, &mut held, hwnd, screens)
+                reread(read, held, hwnd, screens)
             }
         }
         // Create, show, uncloak, cloak, name change, minimize start and end all
@@ -502,45 +611,46 @@ fn apply_event(
         // filter decides whether the answer is "keep it" or "drop it", which is
         // what makes WS-12's cloaked split and WS-16's denylist apply to the
         // event path and the sweep alike.
-        _ => reread(app, &mut held, hwnd, screens),
+        _ => reread(read, held, hwnd, screens),
     }
 }
 
 /// Reads one window and files the answer. Dropping it is a change too: that is
 /// how a window that cloaks itself onto this desktop leaves the list.
-fn reread(app: &AppHandle, held: &mut Store, hwnd: isize, screens: &[[i32; 4]]) -> bool {
-    match crate::windows_list::window_for(hwnd, screens) {
+fn reread(
+    read: &ReadWindow<'_>,
+    held: &mut Store,
+    hwnd: isize,
+    screens: &[[i32; 4]],
+) -> bool {
+    match read(hwnd, screens) {
         None => held.remove(hwnd),
         Some(mut window) => {
             held.carry_over(&mut window);
-            crate::windows_list::fill_icon(&mut window, app);
-            let unchanged = held
-                .snapshot()
-                .iter()
-                .any(|existing| existing.hwnd == hwnd && same_row(existing, &window));
+            // One borrow of one entry. This used to clone every `WindowInfo` the
+            // store held — icons and all — and scan the clone, ten times a
+            // second for the length of a drag, to answer a question about one
+            // window.
+            let changed = held
+                .get(hwnd)
+                .is_none_or(|existing| !same_row(existing, &window));
             held.upsert(window);
-            !unchanged
+            changed
         }
     }
 }
 
 /// Whether a re-read says anything the frontend would render differently.
 ///
-/// `z_order` and `last_focused_at` are excluded because the store owns them and
-/// a re-read never carries them; everything else is what a row draws.
+/// `z_order` and `last_focused_at` are the store's own and a re-read never
+/// carries them, which is why they sit outside `Row`; everything inside it is
+/// what a row draws. Comparing the whole of it makes this a derive rather than a
+/// list somebody has to remember to extend — the list it replaces had left
+/// `icon` out, so a window whose icon had just been extracted was never
+/// announced and kept drawing its letter placeholder until something else about
+/// it changed.
 fn same_row(a: &WindowInfo, b: &WindowInfo) -> bool {
-    a.title == b.title
-        && a.exe == b.exe
-        && a.rect == b.rect
-        && a.window_rect == b.window_rect
-        && a.monitor == b.monitor
-        && a.monitor_id == b.monitor_id
-        && a.minimized == b.minimized
-        && a.maximized == b.maximized
-        && a.cloaked == b.cloaked
-        && a.on_current_desktop == b.on_current_desktop
-        && a.off_screen == b.off_screen
-        && a.restricted == b.restricted
+    a.row == b.row
 }
 
 /// The reconciliation pass (WS-23). Returns whether it changed anything, so a
@@ -555,9 +665,7 @@ fn sweep(app: &AppHandle) -> bool {
             return false;
         }
     };
-    let Ok(mut held) = store().lock() else {
-        return false;
-    };
+    let mut held = held_store();
     let before = held.snapshot();
     let changed = before.len() != windows.len()
         || before
@@ -589,11 +697,7 @@ fn anyone_watching(app: &AppHandle) -> bool {
 /// is the whole point of the store (WS-21) and of the measurement in `Store`'s
 /// own doc comment.
 fn emit(app: &AppHandle) {
-    let Ok(held) = store().lock() else {
-        return;
-    };
-    let windows = held.snapshot();
-    drop(held);
+    let windows = held_store().snapshot();
     if let Err(e) = app.emit(WINDOWS_CHANGED_EVENT, windows) {
         tracing::warn!("flux: could not emit {WINDOWS_CHANGED_EVENT}: {e}");
     }
@@ -601,14 +705,15 @@ fn emit(app: &AppHandle) {
 
 // --- the hook thread --------------------------------------------------------
 
-use windows::Win32::Foundation::HWND;
-use windows::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK};
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
 use windows::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, GetMessageW, TranslateMessage, CHILDID_SELF, EVENT_OBJECT_CLOAKED,
-    EVENT_OBJECT_CREATE, EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, EVENT_OBJECT_LOCATIONCHANGE,
-    EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_FOREGROUND,
-    EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, MSG, OBJID_WINDOW,
-    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
+    DispatchMessageW, GetMessageW, PostThreadMessageW, TranslateMessage, CHILDID_SELF,
+    EVENT_OBJECT_CLOAKED, EVENT_OBJECT_CREATE, EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE,
+    EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_UNCLOAKED,
+    EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, MSG,
+    OBJID_WINDOW, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_QUIT,
 };
 
 /// One hook per contiguous event range (WS-21).
@@ -644,6 +749,54 @@ unsafe extern "system" fn on_event(
     post_event(event, hwnd.0 as isize);
 }
 
+/// The installed hooks, unhooked when the pump thread's loop ends.
+///
+/// `SetWinEventHook` leaves an entry in a system-wide table that outlives the
+/// thread that installed it, so a hook set that is never removed is a set that
+/// keeps being delivered to a message queue nobody is draining. It is not
+/// merely tidiness: `UnhookWinEvent` is documented as the caller's
+/// responsibility, and the guard is what makes it happen on the panic path as
+/// well as the ordinary one.
+struct HookSet(Vec<HWINEVENTHOOK>);
+
+impl Drop for HookSet {
+    fn drop(&mut self) {
+        for hook in self.0.drain(..) {
+            // SAFETY: each handle came from a `SetWinEventHook` on this thread
+            // and is unhooked exactly once — `drain` is what guarantees the
+            // "exactly once", which is the only precondition the call has.
+            // Unhooking from the installing thread is what the docs require.
+            if !unsafe { UnhookWinEvent(hook) }.as_bool() {
+                tracing::warn!("flux: a WinEvent hook could not be removed");
+            }
+        }
+    }
+}
+
+/// The hook thread's id, so `shutdown` can post `WM_QUIT` to its message queue.
+/// `None` until the thread has installed its hooks and is about to pump.
+static HOOK_THREAD: OnceLock<u32> = OnceLock::new();
+
+/// Ends the hook thread and removes its hooks (the `clipboard::shutdown`
+/// pattern, called from `lib.rs`'s `RunEvent::Exit`).
+///
+/// `PostThreadMessageW(WM_QUIT)` is the only way to end a `GetMessageW` loop
+/// from another thread; the `HookSet` guard on the pump's stack then unhooks on
+/// the way out. Best-effort by construction — the thread may already be gone,
+/// which is not a failure — but leaving the hooks installed while the process
+/// tears down is how a shutdown ends in a callback into unloaded code.
+pub fn shutdown() {
+    let Some(&thread) = HOOK_THREAD.get() else {
+        return;
+    };
+    // SAFETY: posting to a thread id that has already exited returns an error
+    // rather than faulting, which is the ordinary race here and is ignored.
+    let posted = unsafe { PostThreadMessageW(thread, WM_QUIT, WPARAM(0), LPARAM(0)) };
+    if let Err(e) = posted {
+        tracing::warn!("flux: could not stop the WinEvent hook thread: {e}");
+    }
+}
+
 fn spawn_hook_thread() {
     std::thread::spawn(|| {
         let mut hooks = Vec::new();
@@ -673,12 +826,18 @@ fn spawn_hook_thread() {
             tracing::warn!("flux: no WinEvent hooks installed; falling back to the sweep");
             return;
         }
+        // From here on the hooks come off however this thread ends.
+        let _installed = HookSet(hooks);
+
+        // SAFETY: reads this thread's own id; no preconditions.
+        let _ = HOOK_THREAD.set(unsafe { GetCurrentThreadId() });
 
         // The pump. An out-of-context WinEventProc is delivered by the message
         // loop of the installing thread; without one the hooks never fire.
         let mut msg = MSG::default();
         // SAFETY: `GetMessageW` blocks this dedicated thread until a message
-        // arrives and returns 0 only on WM_QUIT, which nothing posts here.
+        // arrives and returns 0 on WM_QUIT, which `shutdown` posts on the way
+        // out — that is what lets `_installed` above run its `Drop`.
         unsafe {
             while GetMessageW(&mut msg, None, 0, 0).as_bool() {
                 let _ = TranslateMessage(&msg);
@@ -691,6 +850,7 @@ fn spawn_hook_thread() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::windows_list::Row;
 
     #[test]
     fn the_event_name_matches_the_frontend() {
@@ -821,7 +981,7 @@ mod tests {
         // A re-read of a window already held keeps its place: a title change
         // must not reshuffle the list under a cursor.
         let mut renamed = window(0xb);
-        renamed.title = "renamed".into();
+        renamed.row.title = "renamed".into();
         store.upsert(renamed);
         assert_eq!(
             store.snapshot().iter().map(|w| w.hwnd).collect::<Vec<_>>(),
@@ -868,11 +1028,11 @@ mod tests {
         let mut store = Store::new();
         let mut held = window(0xa);
         held.last_focused_at = 900;
-        held.icon = Some("data:image/png;base64,x".into());
+        held.row.icon = Some("data:image/png;base64,x".into());
         store.replace_all(vec![held]);
 
         let mut fresh = window(0xa);
-        fresh.title = "new title".into();
+        fresh.row.title = "new title".into();
         store.carry_over(&mut fresh);
         assert_eq!(fresh.last_focused_at, 900);
         assert_eq!(fresh.icon.as_deref(), Some("data:image/png;base64,x"));
@@ -902,14 +1062,36 @@ mod tests {
             assert!(!windows.is_empty());
         }
 
-        // What this design pays: one window, read once per 100 ms.
+        // What this design pays, measured through the path a drag actually
+        // takes rather than through `window_for` alone: `apply_event` is where
+        // the store lookup, the `same_row` comparison and the upsert live, and
+        // it is those, not the read, that the review's item 1 was about.
         let screens = crate::windows_list::monitor_rects();
-        let hwnd = crate::windows_list::active_windows().unwrap()[0].hwnd;
+        let desktops = crate::windows_list::virtual_desktop_manager();
+        let read = |hwnd: isize, screens: &[[i32; 4]]| {
+            crate::windows_list::window_for(hwnd, screens, desktops.as_ref())
+        };
+        let live = crate::windows_list::active_windows().unwrap();
+        let hwnd = live[0].hwnd;
+        let mut held = Store::new();
+        held.replace_all(live);
         let mut single_total = std::time::Duration::ZERO;
         let mut worst = std::time::Duration::ZERO;
-        for _ in 0..passes {
+        for pass in 0..passes {
+            // A fresh coalescer per pass: the rate limit is what production's
+            // 100 ms boundary already enforces, and what is being timed here is
+            // the work one accepted rect change costs.
+            let mut locations = LocationCoalescer::new();
             let started = Instant::now();
-            let _ = crate::windows_list::window_for(hwnd, &screens);
+            apply_event(
+                &read,
+                &mut held,
+                EVENT_OBJECT_LOCATIONCHANGE,
+                hwnd,
+                &mut locations,
+                pass as u64 * COALESCE_MS,
+                &screens,
+            );
             let took = started.elapsed();
             single_total += took;
             worst = worst.max(took);
@@ -1001,30 +1183,218 @@ mod tests {
         assert!(windows[0].last_focused_at > 0);
     }
 
+    // —- `apply_event`, over a scripted desktop ——————————————-
+    //
+    // `apply_event` used to take an `&AppHandle` and lock the store itself, so
+    // every branch of it needed a running Tauri app and a real desktop, and none
+    // of them were covered. The reader is injected now, which is all it took.
+
+    /// A desktop the test writes: hwnd -> what a read of it answers.
+    fn desk(entries: &[(isize, Option<WindowInfo>)]) -> HashMap<isize, Option<WindowInfo>> {
+        entries.iter().cloned().collect()
+    }
+
+    fn reader(
+        map: &HashMap<isize, Option<WindowInfo>>,
+    ) -> impl Fn(isize, &[[i32; 4]]) -> Option<WindowInfo> + '_ {
+        move |hwnd, _screens| map.get(&hwnd).cloned().flatten()
+    }
+
+    fn titled(hwnd: isize, title: &str) -> WindowInfo {
+        let mut w = window(hwnd);
+        w.row.title = title.to_string();
+        w
+    }
+
+    /// A rect change for a window the store does not hold is not a change: the
+    /// hooks fire for every window on the desktop, including the ones the
+    /// WS-14—WS-20 filter dropped, and reading each of those on every drag
+    /// frame is the cost the store exists to avoid.
+    #[test]
+    fn a_rect_change_for_an_unheld_window_reads_nothing_and_changes_nothing() {
+        let map = desk(&[(0xa, Some(titled(0xa, "held")))]);
+        let mut held = Store::new();
+        let mut locations = LocationCoalescer::new();
+
+        let changed = apply_event(
+            &reader(&map),
+            &mut held,
+            EVENT_OBJECT_LOCATIONCHANGE,
+            0xa,
+            &mut locations,
+            0,
+            &[],
+        );
+        assert!(!changed, "the store does not hold it, so there is nothing to update");
+        assert!(held.is_empty(), "and a rect change is not how a window joins the list");
+    }
+
+    /// The same event for a window the store *does* hold, three times: the
+    /// middle one is inside the per-window rate limit (WS-22).
+    #[test]
+    fn a_rect_change_for_a_held_window_is_applied_once_per_interval() {
+        let mut moved = titled(0xa, "held");
+        moved.row.rect = [10, 10, 800, 600];
+        let map = desk(&[(0xa, Some(moved))]);
+        let mut held = Store::new();
+        held.replace_all(vec![titled(0xa, "held")]);
+        let mut locations = LocationCoalescer::new();
+        let read = reader(&map);
+
+        assert!(apply_event(&read, &mut held, EVENT_OBJECT_LOCATIONCHANGE, 0xa, &mut locations, 0, &[]));
+        assert_eq!(held.get(0xa).unwrap().rect, [10, 10, 800, 600]);
+        assert!(
+            !apply_event(&read, &mut held, EVENT_OBJECT_LOCATIONCHANGE, 0xa, &mut locations, 50, &[]),
+            "inside the same 100 ms window"
+        );
+        assert!(
+            !apply_event(&read, &mut held, EVENT_OBJECT_LOCATIONCHANGE, 0xa, &mut locations, 100, &[]),
+            "accepted, but the window has not moved since, so nothing is announced"
+        );
+    }
+
+    /// A foreground event for a window the store has never seen is read in
+    /// rather than ignored: the hooks may simply have missed it being created.
+    #[test]
+    fn a_foreground_event_for_an_unknown_window_reads_it_in() {
+        let map = desk(&[(0xb, Some(titled(0xb, "new")))]);
+        let mut held = Store::new();
+        held.replace_all(vec![titled(0xa, "old")]);
+        let mut locations = LocationCoalescer::new();
+
+        assert!(apply_event(
+            &reader(&map),
+            &mut held,
+            EVENT_SYSTEM_FOREGROUND,
+            0xb,
+            &mut locations,
+            4_200,
+            &[],
+        ));
+        assert_eq!(held.get(0xb).unwrap().title, "new");
+    }
+
+    /// And a foreground event for a window it *does* hold promotes rather than
+    /// re-reading — there is nothing to ask Windows for.
+    #[test]
+    fn a_foreground_event_for_a_held_window_promotes_it() {
+        let map = desk(&[]); // nothing is readable, so a read would answer None
+        let mut held = Store::new();
+        held.replace_all(vec![titled(0xa, "a"), titled(0xb, "b")]);
+        let mut locations = LocationCoalescer::new();
+
+        assert!(apply_event(
+            &reader(&map),
+            &mut held,
+            EVENT_SYSTEM_FOREGROUND,
+            0xb,
+            &mut locations,
+            4_200,
+            &[],
+        ));
+        let snapshot = held.snapshot();
+        assert_eq!(snapshot[0].hwnd, 0xb, "promoted, not dropped by an empty read");
+        assert_eq!(snapshot[0].last_focused_at, 4_200);
+    }
+
+    /// WS-12: a window that cloaks itself onto this desktop stops surviving the
+    /// filter, so the read answers `None` — and dropping it is a change.
+    #[test]
+    fn a_window_that_cloaks_itself_off_the_list_leaves_it() {
+        let map = desk(&[(0xa, None)]);
+        let mut held = Store::new();
+        held.replace_all(vec![titled(0xa, "gone"), titled(0xb, "stays")]);
+        let mut locations = LocationCoalescer::new();
+        let read = reader(&map);
+
+        assert!(apply_event(&read, &mut held, EVENT_OBJECT_CLOAKED, 0xa, &mut locations, 0, &[]));
+        assert!(!held.contains(0xa));
+        assert!(held.contains(0xb));
+        assert!(
+            !apply_event(&read, &mut held, EVENT_OBJECT_CLOAKED, 0xa, &mut locations, 0, &[]),
+            "dropping a window that has already gone is not a change"
+        );
+    }
+
+    /// A name change emits; the same name a second time does not. This is what
+    /// stops a self-renaming tab buying an emission ten times a second.
+    #[test]
+    fn a_name_change_emits_and_an_identical_re_read_does_not() {
+        let mut held = Store::new();
+        held.replace_all(vec![titled(0xa, "before")]);
+        let mut locations = LocationCoalescer::new();
+        let renamed = desk(&[(0xa, Some(titled(0xa, "after")))]);
+        let read = reader(&renamed);
+
+        assert!(apply_event(&read, &mut held, EVENT_OBJECT_NAMECHANGE, 0xa, &mut locations, 0, &[]));
+        assert_eq!(held.get(0xa).unwrap().title, "after");
+        assert!(
+            !apply_event(&read, &mut held, EVENT_OBJECT_NAMECHANGE, 0xa, &mut locations, 0, &[]),
+            "the same reading twice is not a change"
+        );
+    }
+
+    /// The bug `Row` fixes: `same_row`'s hand-written field list left `icon`
+    /// out, so the first extraction of a window's icon was never announced and
+    /// the row drew its letter placeholder until something else changed.
+    #[test]
+    fn a_first_extracted_icon_is_a_change() {
+        let plain = titled(0xa, "same");
+        let mut with_icon = titled(0xa, "same");
+        with_icon.row.icon = Some("data:image/png;base64,x".into());
+
+        assert!(same_row(&plain, &plain.clone()));
+        assert!(!same_row(&plain, &with_icon), "an icon is one of the things a row draws");
+
+        // And the two fields outside `Row` are still excluded: the store owns
+        // them and a re-read never carries them.
+        let mut stamped = titled(0xa, "same");
+        stamped.last_focused_at = 4_200;
+        stamped.z_order = 7;
+        assert!(same_row(&plain, &stamped));
+    }
+
+    /// `Store::get` borrows one entry rather than cloning the whole map, which
+    /// is what `reread` needed and what `snapshot()` was standing in for.
+    #[test]
+    fn the_store_answers_for_one_window_without_cloning_the_rest() {
+        let mut store = Store::new();
+        store.replace_all(vec![titled(0xa, "a"), titled(0xb, "b")]);
+        assert_eq!(store.get(0xb).unwrap().title, "b");
+        assert!(store.get(0xdead).is_none());
+    }
+
+    /// The icon pass the pump runs with no lock held: the store says what it is
+    /// missing, and files what comes back exactly once.
+    #[test]
+    fn the_store_names_what_has_no_icon_yet_and_files_it_once() {
+        let mut store = Store::new();
+        let mut wanting = titled(0xa, "a");
+        wanting.row.exe = "C:\\a.exe".into();
+        let mut already = titled(0xb, "b");
+        already.row.exe = "C:\\b.exe".into();
+        already.row.icon = Some("data:image/png;base64,b".into());
+        // No exe at all: a restricted window (SI-34), which has no icon to get.
+        store.replace_all(vec![wanting, already, titled(0xc, "c")]);
+
+        assert_eq!(store.iconless(), vec![(0xa, "C:\\a.exe".to_string())]);
+        assert!(store.set_icon(0xa, "data:image/png;base64,a".into()));
+        assert!(
+            !store.set_icon(0xa, "data:image/png;base64,other".into()),
+            "a window that already has one is not a change"
+        );
+        assert!(!store.set_icon(0xdead, "x".into()), "and neither is one that has gone");
+        assert!(store.iconless().is_empty());
+    }
+
     fn window(hwnd: isize) -> WindowInfo {
         WindowInfo {
-            hwnd,
-            pid: 1,
-            exe: String::new(),
-            exe_name: String::new(),
-            aumid: None,
-            title: String::new(),
-            class_name: String::new(),
-            monitor_id: String::new(),
-            rect: [0; 4],
-            window_rect: [0; 4],
-            monitor: [0; 4],
-            off_screen: false,
-            minimized: false,
-            maximized: false,
-            cloaked: false,
-            on_current_desktop: None,
-            desktop_id: None,
-            restricted: false,
-            last_focused_at: 0,
-            z_order: 0,
-            identity_key: String::new(),
-            icon: None,
+            row: Row {
+                hwnd,
+                pid: 1,
+                ..Row::default()
+            },
+            ..WindowInfo::default()
         }
     }
 }

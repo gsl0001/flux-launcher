@@ -34,7 +34,7 @@ import {
   SETTLE_MS,
   type ListModel,
 } from "../lib/resultList";
-import { useWindowsChanged } from "../lib/useWindowList";
+import { useRankerWindows, useWindowsChanged } from "../lib/useWindowList";
 import { useRowCapture, type CaptureTarget } from "../lib/useRowCapture";
 import hide from "../lib/hide";
 import { previewTargetFor, spacePreviews, type PreviewTarget } from "../lib/preview";
@@ -308,13 +308,21 @@ export function SearchBar({
   const [expandedGroups, setExpandedGroups] = useState<ReadonlySet<string>>(new Set());
   useEffect(() => setExpandedGroups(new Set()), [query]);
 
+  // SI-74: the ranker's view of the window list, whose identity changes only
+  // when something the ranker reads does. The prop itself is a fresh array on
+  // every store emission — ten a second while a window is being dragged — and
+  // memoising the sources on *that* restarted the search epoch just as often,
+  // aborting every out-of-process source and clearing the settle timer before it
+  // could fire, so the list never froze. See `useRankerWindows`.
+  const rankedWindows = useRankerWindows(windows);
+
   const sources = useMemo<AnySource[]>(
     () => [
       ...defaultSources({
         apps,
         recents,
         tools,
-        windows,
+        windows: rankedWindows,
         monitors,
         expandedGroups,
         launchApp,
@@ -324,7 +332,7 @@ export function SearchBar({
       }),
       ...(extraSources ?? []),
     ],
-    [apps, recents, tools, windows, monitors, expandedGroups, keepCommsDevice, extraSources],
+    [apps, recents, tools, rankedWindows, monitors, expandedGroups, keepCommsDevice, extraSources],
   );
 
   // A `/` query is a different question, so it gets a different answer: only
