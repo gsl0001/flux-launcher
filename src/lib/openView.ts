@@ -161,6 +161,18 @@ export const takeStagedSnippet = (): string | null => {
   return id;
 };
 
+/**
+ * Whether the showing this request produces will consume a stage.
+ *
+ * Only `pending` and `switch` put an overlay in front of the user. `hide` puts
+ * it away and `ignore` does nothing at all, so a stage written on one of those
+ * is never taken — it sits in the module cell until the next showing, which is
+ * some unrelated Ctrl+Space, and that showing opens on a fill prompt for a
+ * snippet the user asked about minutes ago.
+ */
+export const stageIsConsumed = (action: ViewAction): boolean =>
+  action.kind === "pending" || action.kind === "switch";
+
 export function useOpenView(onRequest: (view: FluxView, stage?: ViewStage) => void) {
   const handler = useRef(onRequest);
   useEffect(() => {

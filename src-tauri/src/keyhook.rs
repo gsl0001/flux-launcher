@@ -100,9 +100,11 @@ pub struct Ring {
     dropped: AtomicU64,
 }
 
-// SAFETY: exactly one producer (the hook thread) writes and exactly one
-// consumer (the worker) reads; the two indices are atomics and a slot is only
-// read after the write that published it.
+// SAFETY: the two sides touch disjoint state. The producer (the hook thread) is
+// the only writer of the slots and of `head`, and never touches `tail`; the
+// consumer (the worker) is the only writer of `tail`, and never writes a slot
+// or `head`. Every index is an atomic, and the Release/Acquire pair on `head`
+// is what orders a slot's write before the read that follows it.
 unsafe impl Sync for Ring {}
 
 impl Ring {
@@ -123,32 +125,49 @@ impl Ring {
         }
     }
 
-    /// Producer side. Allocation-free, lock-free, and unconditional: it always
-    /// returns, and it returns having either stored the event or advanced past
-    /// the oldest one to make room.
+    /// Producer side: write the slot at `head`, publish `head`, return.
+    ///
+    /// It never reads and never writes `tail`, and that asymmetry is the whole
+    /// of the discipline here. When the producer also moved `tail` to make room
+    /// there were two writers to it, so a consumer part-way through a `pop`
+    /// could have `tail` moved out from under it — and because the producer's
+    /// store was of a value *it* had read, a `tail` the consumer had already
+    /// advanced could be rewound, replaying keys the worker had consumed.
+    /// Dropping the oldest is the consumer's job instead; see [`Ring::pop`].
     pub fn push(&self, key: RawKey) {
         let head = self.head.load(Ordering::Relaxed);
-        let tail = self.tail.load(Ordering::Acquire);
-        if head.wrapping_sub(tail) >= RING_SLOTS as u64 {
-            // Full: give up the oldest rather than the newest, because the
-            // newest is the one the user just typed.
-            self.tail.store(tail.wrapping_add(1), Ordering::Release);
-            self.dropped.fetch_add(1, Ordering::Relaxed);
-        }
-        // SAFETY: single producer, and this slot is outside the consumer's
-        // readable range until `head` is published below.
+        // SAFETY: one producer, and it is the only writer of both this slot and
+        // `head`. The consumer never writes a slot and never writes `head`; it
+        // reads only slots below the `head` published below, and the Release
+        // store is what orders this write ahead of that read.
         unsafe { *self.slots[(head as usize) % RING_SLOTS].get() = key };
         self.head.store(head.wrapping_add(1), Ordering::Release);
     }
 
-    /// Consumer side.
+    /// Consumer side, and the only place the drop-oldest rule lives.
+    ///
+    /// An overrun — the producer more than `RING_SLOTS` ahead — means the
+    /// entries from `tail` up to `head - RING_SLOTS` have already been written
+    /// over. The consumer counts them as dropped and jumps `tail` past them
+    /// before reading, which is what keeps the newest events rather than the
+    /// stalest: a buffer whose front is twelve seconds old cannot be part of a
+    /// trigger anybody is still typing.
     pub fn pop(&self) -> Option<RawKey> {
-        let tail = self.tail.load(Ordering::Relaxed);
-        if tail == self.head.load(Ordering::Acquire) {
+        let head = self.head.load(Ordering::Acquire);
+        let mut tail = self.tail.load(Ordering::Relaxed);
+        let live = head.wrapping_sub(tail);
+        if live == 0 {
             return None;
         }
-        // SAFETY: single consumer, and the producer published this slot by
-        // advancing `head` past it.
+        if live > RING_SLOTS as u64 {
+            let lost = live - RING_SLOTS as u64;
+            self.dropped.fetch_add(lost, Ordering::Relaxed);
+            tail = head.wrapping_sub(RING_SLOTS as u64);
+        }
+        // SAFETY: one consumer, and it is the only writer of `tail`. It never
+        // writes a slot and never writes `head`, so the producer's view of both
+        // is undisturbed; the Acquire load above pairs with the producer's
+        // Release store and makes this slot's contents visible.
         let key = unsafe { *self.slots[(tail as usize) % RING_SLOTS].get() };
         self.tail.store(tail.wrapping_add(1), Ordering::Release);
         Some(key)
@@ -384,6 +403,14 @@ fn ends_with(buffer: &[u16], trigger: &[u16], case_sensitive: bool) -> bool {
     if case_sensitive {
         return tail == trigger;
     }
+    // Folded per code unit rather than over the two strings, because the
+    // comparison has to stay aligned: buffer and trigger are matched unit for
+    // unit, and a fold that changed a string's length — `ß` to `ss`, `İ` to
+    // `i̇` — would slide one against the other. The cost is that those few
+    // characters do not fold at all, which fails towards not firing; the cost
+    // of the other choice is a trigger matching at the wrong offset. A lone
+    // surrogate is half a character and folds to nothing, which is why the
+    // `_` arm below is `false` and not a panic.
     tail.iter().zip(trigger).all(|(a, b)| {
         let (a, b) = (*a, *b);
         a == b
@@ -485,6 +512,62 @@ pub fn hook_lost(system_last_input_tick: u32, our_last_input_tick: u32, threshol
     ahead > threshold_ms && ahead < u32::MAX / 2
 }
 
+/// SN-7: how many watchdog ticks in a row must fail before it is a strike.
+///
+/// Two, so a single 30 s window cannot cost a reinstall on its own. One tick is
+/// not evidence: a machine coming back from sleep, a scheduling stall, a
+/// foreground whose integrity could not be read for one pass — each of those
+/// produces one bad tick and then stops, while a hook Windows has actually
+/// removed produces every tick from now on.
+pub const STRIKE_TICKS: u32 = 2;
+
+/// Whether this tick's `GetLastInputInfo` comparison is evidence at all.
+///
+/// Two ways it is not, and both of them look exactly like a lost hook.
+///
+/// Without the mouse hook, `LAST_SEEN_TICK` is fed by the keyboard alone while
+/// `GetLastInputInfo` still moves on a bare pointer move — so a user who spent
+/// five seconds only moving the mouse reads as a dead keyboard hook.
+///
+/// And UIPI hides input from our hooks whenever the foreground window outranks
+/// us: an elevated app, or the secure desktop behind a UAC prompt. The system's
+/// last-input tick runs on, ours does not, and nothing is wrong — Windows is
+/// working as designed. Striking there would disable expansion for the rest of
+/// the session because the user opened Task Manager. A foreground whose
+/// integrity cannot be read at all is treated the same way, because that is
+/// precisely what the secure desktop looks like from here, and a false strike
+/// costs the user their snippets.
+pub fn liveness_is_evidence(
+    mouse_hook_up: bool,
+    foreground_rid: Option<u32>,
+    own_rid: Option<u32>,
+) -> bool {
+    if !mouse_hook_up {
+        return false;
+    }
+    match (foreground_rid, own_rid) {
+        (Some(target), Some(own)) => !crate::inject::injection_blocked(target, own),
+        _ => false,
+    }
+}
+
+/// One watchdog tick, as arithmetic: the new consecutive-failure count, and
+/// whether this tick is a strike.
+///
+/// A strike resets the count, because the reinstall that follows it is a fresh
+/// start and the next tick has to earn its own evidence.
+pub fn tick(failing_so_far: u32, ours_gone: bool, silently_dropped: bool) -> (u32, bool) {
+    if !(ours_gone || silently_dropped) {
+        return (0, false);
+    }
+    let n = failing_so_far.saturating_add(1);
+    if n >= STRIKE_TICKS {
+        (0, true)
+    } else {
+        (n, false)
+    }
+}
+
 /// SN-7's decision, as arithmetic over two facts.
 ///
 /// `installed` is whether the hook is still live — our handle is non-zero
@@ -558,10 +641,15 @@ static FOREGROUND_CHANGED: AtomicBool = AtomicBool::new(false);
 static REINSTALLS: AtomicU32 = AtomicU32::new(0);
 static GAVE_UP: AtomicBool = AtomicBool::new(false);
 
-/// `EXPAND_ENABLED` and `GAVE_UP` are process-wide, so the tests that move them
-/// take this first rather than racing each other under `cargo test`'s threads.
+/// Every static on this page is process-wide, so the tests that move one take
+/// this first rather than racing each other under `cargo test`'s threads.
+///
+/// It covers `EXPAND_ENABLED` and `GAVE_UP`, and also `CLICKED`,
+/// `FOREGROUND_CHANGED` and `HOOK_THREAD` — two tests used to set the async
+/// reset flags and assert they came back, which is only true if no other test
+/// is setting them at the same moment.
 #[cfg(test)]
-static EXPAND_FLAG_LOCK: Mutex<()> = Mutex::new(());
+static STATICS_LOCK: Mutex<()> = Mutex::new(());
 
 /// The snippet set the worker matches against, refreshed by the store rather
 /// than re-read per keystroke: SN-§3.4 budgets 1 ms for a match over 500
@@ -618,6 +706,17 @@ pub fn snippets() -> Vec<Snippet> {
     SNIPPETS.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
+/// SN-7's three strikes are three strikes *in a row*, so a tick that finds the
+/// hook alive and believes what it sees puts the counter back to zero.
+///
+/// Without this, `REINSTALLS` only ever went up: two reinstalls hours apart, a
+/// third the next morning, and expansion was off for the rest of a session that
+/// had been working perfectly all day. Three failures spread over a working day
+/// are not the pathology SN-7 gives up over — that one fails every tick.
+pub fn clear_reinstalls() {
+    REINSTALLS.store(0, Ordering::SeqCst);
+}
+
 /// SN-7's counters, as the session sees them.
 pub fn note_reinstall() -> Watch {
     let n = REINSTALLS.fetch_add(1, Ordering::SeqCst);
@@ -635,6 +734,15 @@ pub fn note_reinstall() -> Watch {
 #[cfg(windows)]
 pub use win::WinInstaller;
 
+/// SN-8's gate, as the rest of the app sees it: a facade over the Windows half,
+/// so `lib.rs` can bring the hook down on `RunEvent::Exit` without a `cfg`.
+pub fn set_running(app: &tauri::AppHandle, want: bool) {
+    #[cfg(windows)]
+    win::set_running(app, want);
+    #[cfg(not(windows))]
+    let _ = (app, want);
+}
+
 
 #[cfg(windows)]
 mod win {
@@ -642,11 +750,13 @@ mod win {
     use std::sync::atomic::AtomicIsize;
     use std::time::{Duration, Instant};
 
-    use windows::Win32::Foundation::{HINSTANCE, LPARAM, LRESULT, WPARAM};
+    use windows::Win32::Foundation::{CloseHandle, HANDLE, HINSTANCE, LPARAM, LRESULT, WPARAM};
+    use windows::Win32::System::Threading::{
+        CreateSemaphoreW, ReleaseSemaphore, WaitForSingleObject,
+    };
     use windows::Win32::UI::Input::KeyboardAndMouse::{
-        GetKeyboardLayout, ToUnicodeEx, HKL, VK_BACK, VK_CAPITAL, VK_CONTROL, VK_LCONTROL,
-        VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU, VK_RCONTROL, VK_RMENU, VK_RSHIFT, VK_RWIN,
-        VK_SHIFT,
+        GetKeyboardLayout, ToUnicodeEx, HKL, VK_BACK, VK_CONTROL, VK_LCONTROL, VK_LMENU,
+        VK_LSHIFT, VK_LWIN, VK_MENU, VK_RCONTROL, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SHIFT,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         CallNextHookEx, DispatchMessageW, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId,
@@ -662,10 +772,23 @@ mod win {
     static MOUSE_HOOK: AtomicIsize = AtomicIsize::new(0);
     /// The hook thread's id, for the `WM_QUIT` that stops it.
     static HOOK_THREAD: AtomicU32 = AtomicU32::new(0);
+    /// The hook thread's `JoinHandle`, so stopping it can actually wait for it.
+    ///
+    /// Kept rather than dropped because the SN-7 reinstall path starts a second
+    /// hook thread the moment the first is asked to stop: without the join, a
+    /// first thread that took its time coming down would still be holding a
+    /// `WH_KEYBOARD_LL` nobody would ever unhook, and its late exit would zero
+    /// the statics belonging to the thread that replaced it.
+    static HOOK_THREAD_HANDLE: Mutex<Option<std::thread::JoinHandle<()>>> = Mutex::new(None);
     static RUNNING: AtomicBool = AtomicBool::new(false);
-    /// A worker wake counter, stood in for a semaphore: the worker polls a
-    /// short interval and this tells it whether it slept through anything.
-    static SIGNAL: AtomicU64 = AtomicU64::new(0);
+    /// SN-5's semaphore, as a raw handle so the procedure can signal it without
+    /// a lock. `0` is "not created yet", which the procedure reads as "nothing
+    /// to signal" and the worker reads as "fall back to sleeping".
+    ///
+    /// Created once for the life of the process and never closed: it is signalled
+    /// from a hook procedure, and a handle that could be closed underneath one
+    /// would be a race in the one place that may not have one.
+    static SEMAPHORE: AtomicIsize = AtomicIsize::new(0);
     /// The `GetTickCount` stamp of the last input **either** hook saw, which is
     /// SN-7's liveness evidence. Written by both procedures from the timestamp
     /// Windows already put in the event, so neither of them calls anything to
@@ -694,7 +817,10 @@ mod win {
                 time: raw.time,
             });
             LAST_SEEN_TICK.store(raw.time, Ordering::Relaxed);
-            SIGNAL.fetch_add(1, Ordering::Release);
+            let sem = SEMAPHORE.load(Ordering::Relaxed);
+            if sem != 0 {
+                let _ = ReleaseSemaphore(HANDLE(sem as *mut std::ffi::c_void), 1, None);
+            }
         }
         CallNextHookEx(None, code, wparam, lparam)
     }
@@ -741,14 +867,27 @@ mod win {
                 }
             };
             KEY_HOOK.store(key.0 as isize, Ordering::SeqCst);
+            ensure_semaphore();
             // SN-7's baseline. Without it the first watchdog tick would compare
             // a live system clock against a zero and, with the zero guard
             // removed, read a fresh hook as already dead.
             LAST_SEEN_TICK.store(system_last_input_tick(), Ordering::Relaxed);
-            if let Ok(mouse) =
-                SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), Some(HINSTANCE::default()), 0)
-            {
-                MOUSE_HOOK.store(mouse.0 as isize, Ordering::SeqCst);
+            match SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), Some(HINSTANCE::default()), 0) {
+                Ok(mouse) => {
+                    MOUSE_HOOK.store(mouse.0 as isize, Ordering::SeqCst);
+                }
+                Err(e) => {
+                    // Expansion still works — the mouse hook only carries SN-6's
+                    // click reset and SN-7's other liveness stamp — so this is
+                    // not a reason to refuse to install the keyboard hook. It is
+                    // a reason to say so, and to stop trusting the liveness test:
+                    // see `liveness_is_evidence`.
+                    MOUSE_HOOK.store(0, Ordering::SeqCst);
+                    tracing::warn!(
+                        "flux: the snippet mouse hook did not install ({e}); a click will no \
+                         longer clear the trigger buffer and the hook-liveness check is off"
+                    );
+                }
             }
 
             let mut msg = MSG::default();
@@ -825,10 +964,14 @@ mod win {
                 return Some(Key::NonPrinting);
             }
 
-            // Caps Lock is a toggle, not a held key; `ToUnicodeEx` reads the
-            // low bit for it.
-            self.state[VK_CAPITAL.0 as usize] |= 0; // tracked below by GetKeyState-free means
-
+            // Caps Lock is deliberately **not** modelled. It is a toggle rather
+            // than a held key, so its state lives in the low bit of the
+            // foreground thread's key state and not in the event stream this
+            // translator is built from — there is nothing here to read it out
+            // of. The cost is that a trigger typed with Caps Lock on arrives
+            // upper-cased, which matches on every snippet but the
+            // `case_sensitive` ones; reading the real bit would mean
+            // `GetKeyState` on a thread whose input queue this is not.
             let layout = foreground_layout();
             let mut buf = [0u16; 8];
             // SAFETY: `buf` and `self.state` are correctly sized for the call;
@@ -896,19 +1039,19 @@ mod win {
 
     /// The worker: every reset condition, the match, and the expansion.
     ///
-    /// It polls at 4 ms rather than waiting on a semaphore, which is the one
-    /// place this file is simpler than SN-5's letter. The trade is 250 wakes a
-    /// second of a thread that does nothing against a second synchronisation
-    /// primitive the hook procedure would have to touch; the budget SN-5 is
-    /// protecting is the *procedure's*, and a poll moves work out of it rather
-    /// than into it. `SIGNAL` still exists so an idle worker can tell an empty
-    /// ring from a ring it slept through.
+    /// It waits on SN-5's semaphore, which the hook procedure releases once per
+    /// keystroke, with `POLL_MS` as the timeout rather than as a poll — so a
+    /// keystroke wakes it immediately and an idle desktop wakes it only often
+    /// enough to run the watchdog and notice a foreground change. The wait
+    /// degrades to a plain sleep if the semaphore could not be created, which
+    /// costs latency and nothing else.
     fn worker_thread(app: tauri::AppHandle) {
         let mut translator = Translator::new();
         let mut buffer = TriggerBuffer::new();
         let mut last_watchdog = Instant::now();
         let mut last_foreground = 0isize;
         let mut seen_dropped = 0u64;
+        let mut failing_ticks = 0u32;
 
         while RUNNING.load(Ordering::SeqCst) {
             // SN-6's foreground reset. Polled here rather than taken from a
@@ -968,14 +1111,30 @@ mod win {
                 // to zero, which happens when we took the hook down. The second
                 // is the one SN-7 is actually about: Windows dropped the hook
                 // for missing its deadline and told nobody, so the handle is
-                // still ours and nothing arrives through it.
+                // still ours and nothing arrives through it — and it is only
+                // believable when this tick's evidence is worth anything.
                 let ours_gone = KEY_HOOK.load(Ordering::SeqCst) == 0;
-                let silently_dropped = hook_lost(
-                    system_last_input_tick(),
-                    LAST_SEEN_TICK.load(Ordering::Relaxed),
-                    LIVENESS_THRESHOLD_MS,
+                let evidence = liveness_is_evidence(
+                    MOUSE_HOOK.load(Ordering::SeqCst) != 0,
+                    foreground_integrity(),
+                    crate::inject::own_integrity(),
                 );
-                if (ours_gone || silently_dropped) && RUNNING.load(Ordering::SeqCst) {
+                let silently_dropped = evidence
+                    && hook_lost(
+                        system_last_input_tick(),
+                        LAST_SEEN_TICK.load(Ordering::Relaxed),
+                        LIVENESS_THRESHOLD_MS,
+                    );
+
+                let strike;
+                (failing_ticks, strike) = tick(failing_ticks, ours_gone, silently_dropped);
+                if !ours_gone && !silently_dropped && evidence {
+                    // A clean tick we actually believe: the three strikes SN-7
+                    // gives up over are three in a row.
+                    clear_reinstalls();
+                }
+
+                if strike && RUNNING.load(Ordering::SeqCst) {
                     match note_reinstall() {
                         Watch::Reinstall => {
                             crate::snippets::queue_strip(REINSTALL_MESSAGE.into());
@@ -994,19 +1153,72 @@ mod win {
                 }
             }
 
-            std::thread::sleep(Duration::from_millis(POLL_MS));
+            wait_for_a_keystroke();
         }
     }
 
-    /// The worker's poll interval.
+    /// The foreground window's integrity RID, for SN-7's UIPI gate. `None` when
+    /// there is no foreground window or its token will not open — which is what
+    /// the secure desktop looks like from a medium-integrity process.
+    fn foreground_integrity() -> Option<u32> {
+        crate::inject::foreground_exe().and_then(|(_, pid)| crate::inject::process_integrity(pid))
+    }
+
+    /// SN-5's semaphore, created once and never again.
     ///
-    /// SN-5 describes a semaphore the procedure signals; this polls instead,
-    /// which is the one place this file is simpler than the spec's letter. The
-    /// trade is 250 wakes a second of a thread that usually does nothing
-    /// against a second synchronisation primitive the *hook procedure* would
-    /// have to touch, and the procedure's budget is the one SN-5 exists to
-    /// protect. 4 ms also sits well inside §3.4's 60 ms
-    /// keystroke-to-first-character budget.
+    /// A `compare_exchange` rather than a `OnceLock` because the procedure reads
+    /// the handle as a bare `isize` and must never see a half-published one; the
+    /// loser of the race closes the handle it made and takes the winner's.
+    fn ensure_semaphore() {
+        if SEMAPHORE.load(Ordering::SeqCst) != 0 {
+            return;
+        }
+        // SAFETY: a nameless, unowned semaphore starting at 0 with a ceiling of
+        // `RING_SLOTS` — the ring is what actually bounds the backlog, so a
+        // release past it is the same overrun `Ring::pop` already accounts for.
+        let made = unsafe { CreateSemaphoreW(None, 0, RING_SLOTS as i32, None) };
+        let handle = match made {
+            Ok(h) => h,
+            Err(e) => {
+                tracing::warn!(
+                    "flux: no semaphore for the snippet worker ({e}); it will poll instead"
+                );
+                return;
+            }
+        };
+        if SEMAPHORE
+            .compare_exchange(0, handle.0 as isize, Ordering::SeqCst, Ordering::SeqCst)
+            .is_err()
+        {
+            // SAFETY: a handle this call created and nothing else has seen.
+            unsafe {
+                let _ = CloseHandle(handle);
+            }
+        }
+    }
+
+    /// Blocks until the procedure signals a keystroke, or `POLL_MS` passes.
+    fn wait_for_a_keystroke() {
+        let sem = SEMAPHORE.load(Ordering::SeqCst);
+        if sem == 0 {
+            std::thread::sleep(Duration::from_millis(POLL_MS));
+            return;
+        }
+        // SAFETY: a handle `ensure_semaphore` published and never closes.
+        unsafe {
+            WaitForSingleObject(HANDLE(sem as *mut std::ffi::c_void), POLL_MS as u32);
+        }
+    }
+
+    /// How long the worker will wait on the semaphore before looking around
+    /// anyway.
+    ///
+    /// A ceiling, not an interval: a keystroke wakes the worker at once, and
+    /// this only bounds how stale the things nothing signals — the foreground
+    /// check and the watchdog's clock — are allowed to get. 4 ms sits well
+    /// inside §3.4's 60 ms keystroke-to-first-character budget, which is what
+    /// it has to fit under on the one path where the semaphore is missing and
+    /// this becomes a plain sleep.
     const POLL_MS: u64 = 4;
 
     fn current_foreground() -> isize {
@@ -1014,40 +1226,66 @@ mod win {
         unsafe { GetForegroundWindow().0 as isize }
     }
 
-    fn start_hook_thread() {
-        std::thread::Builder::new()
-            .name("flux-keyhook".into())
-            .spawn(|| {
-                HOOK_THREAD.store(current_thread_id(), Ordering::SeqCst);
-                hook_thread();
-                HOOK_THREAD.store(0, Ordering::SeqCst);
-            })
-            .map(|_| ())
-            .unwrap_or_else(|e| tracing::warn!("flux: could not start the snippet hook thread: {e}"));
+    /// A hook thread clears `HOOK_THREAD` on its way out, but only if it is
+    /// still the thread the static names.
+    ///
+    /// The compare-exchange is the same shape `window_store` uses, and it is
+    /// here for the same reason: a first hook thread that came down late used to
+    /// store a flat `0` over the id of the *second* one that had already
+    /// replaced it, after which `stop_hook_thread` had no id to post `WM_QUIT`
+    /// to and the live hook could never be taken down again.
+    fn release_hook_thread(id: u32) -> bool {
+        HOOK_THREAD
+            .compare_exchange(id, 0, Ordering::SeqCst, Ordering::SeqCst)
+            .is_ok()
     }
 
-    /// Ends the hook thread and waits briefly for it to let go of the hooks.
+    /// Starts the hook thread, or declines because one is already up.
     ///
-    /// The wait matters on the SN-7 path: `start_hook_thread` follows
-    /// immediately, and starting a second hook thread while the first still
-    /// holds a handle would leave a hook nothing ever takes down.
-    fn stop_hook_thread() {
-        let thread = HOOK_THREAD.load(Ordering::SeqCst);
-        if thread == 0 {
+    /// Refusing rather than starting a second is what stops the SN-7 reinstall
+    /// path from stacking hook threads: two of them would mean two
+    /// `WH_KEYBOARD_LL` handles and one `KEY_HOOK` static to hold them, so one
+    /// hook would be left installed with nothing left that could unhook it.
+    fn start_hook_thread() {
+        let mut slot = HOOK_THREAD_HANDLE.lock().unwrap_or_else(|e| e.into_inner());
+        if slot.is_some() || HOOK_THREAD.load(Ordering::SeqCst) != 0 {
+            tracing::warn!("flux: the snippet hook thread is already up; not starting a second");
             return;
         }
-        // SAFETY: posting `WM_QUIT` to a thread id; a stale id fails rather
-        // than reaching anything.
-        unsafe {
-            let _ = PostThreadMessageW(thread, WM_QUIT, WPARAM(0), LPARAM(0));
+        match std::thread::Builder::new()
+            .name("flux-keyhook".into())
+            .spawn(|| {
+                let id = current_thread_id();
+                HOOK_THREAD.store(id, Ordering::SeqCst);
+                hook_thread();
+                release_hook_thread(id);
+            }) {
+            Ok(handle) => *slot = Some(handle),
+            Err(e) => tracing::warn!("flux: could not start the snippet hook thread: {e}"),
         }
-        // Bounded rather than a join: the handle is not kept, and a hook thread
-        // that will not come down must not take the worker with it.
-        for _ in 0..50 {
-            if HOOK_THREAD.load(Ordering::SeqCst) == 0 {
-                return;
+    }
+
+    /// Ends the hook thread and waits for it to let go of the hooks.
+    ///
+    /// A real join, because `start_hook_thread` follows this immediately on the
+    /// SN-7 path and refuses while a thread is still up: a bounded wait that
+    /// gave up early used to leave the first thread holding a hook handle and
+    /// the second one never starting.
+    fn stop_hook_thread() {
+        let handle = HOOK_THREAD_HANDLE
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        let thread = HOOK_THREAD.load(Ordering::SeqCst);
+        if thread != 0 {
+            // SAFETY: posting `WM_QUIT` to a thread id; a stale id fails rather
+            // than reaching anything.
+            unsafe {
+                let _ = PostThreadMessageW(thread, WM_QUIT, WPARAM(0), LPARAM(0));
             }
-            std::thread::sleep(Duration::from_millis(10));
+        }
+        if let Some(handle) = handle {
+            let _ = handle.join();
         }
     }
 
@@ -1087,14 +1325,11 @@ mod win {
                 .map(|_| ())
                 .unwrap_or_else(|e| tracing::warn!("flux: could not start the snippet worker: {e}"));
         } else {
-            let thread = HOOK_THREAD.load(Ordering::SeqCst);
-            if thread != 0 {
-                // SAFETY: posting `WM_QUIT` to a thread id; a stale id fails
-                // rather than reaching anything.
-                unsafe {
-                    let _ = PostThreadMessageW(thread, WM_QUIT, WPARAM(0), LPARAM(0));
-                }
-            }
+            // Joined rather than merely asked to quit: on the `RunEvent::Exit`
+            // path this is the last chance to see the hooks unhooked, and the
+            // worker's own loop ends on the `RUNNING` flag this call just
+            // cleared.
+            stop_hook_thread();
         }
     }
 
@@ -1135,6 +1370,40 @@ mod win {
             for vk in [VK_A, VK_SPACE] {
                 assert!(!is_non_printing(vk.0), "{vk:?}");
             }
+        }
+
+        /// The orphan that used to zero the wrong thread's statics.
+        ///
+        /// No real hook is installed: what is under test is the bookkeeping —
+        /// that a second thread is refused while one is up, and that a first
+        /// thread coming down late clears `HOOK_THREAD` only if it is still the
+        /// thread the static names.
+        #[test]
+        fn a_late_first_hook_thread_does_not_zero_the_seconds_statics() {
+            let _guard = STATICS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            let restore = HOOK_THREAD.swap(0, Ordering::SeqCst);
+
+            // Thread #1 is up.
+            HOOK_THREAD.store(4242, Ordering::SeqCst);
+            start_hook_thread();
+            assert!(
+                HOOK_THREAD_HANDLE
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .is_none(),
+                "a second hook thread was spawned while the first was up"
+            );
+
+            // #1 is stopped and #2 takes its place; #1 then finally exits.
+            HOOK_THREAD.store(99, Ordering::SeqCst);
+            assert!(!release_hook_thread(4242), "#1 claimed a static it had lost");
+            assert_eq!(HOOK_THREAD.load(Ordering::SeqCst), 99);
+
+            // #2's own exit does clear it.
+            assert!(release_hook_thread(99));
+            assert_eq!(HOOK_THREAD.load(Ordering::SeqCst), 0);
+
+            HOOK_THREAD.store(restore, Ordering::SeqCst);
         }
 
         #[test]
@@ -1199,9 +1468,9 @@ mod win {
                     QueryPerformanceCounter(&mut end).unwrap();
                 }
                 samples.push(end - start);
-                // The ring is 512 deep and nothing is draining it here, so it
-                // is emptied per event: an overflowing ring would be measuring
-                // the drop path rather than the push.
+                // The ring is `RING_SLOTS` deep and nothing else is draining it
+                // here, so it is emptied per event: an overrunning ring would
+                // be measuring the drop path rather than the push.
                 while RING.pop().is_some() {}
             }
 
@@ -1227,7 +1496,7 @@ mod win {
         #[test]
         #[ignore = "desktop: installs and forcibly removes a real WH_KEYBOARD_LL hook"]
         fn a_removed_hook_is_reinstalled_and_reported() {
-            let _guard = EXPAND_FLAG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            let _guard = STATICS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
             let _ = crate::snippets::take_strip();
 
             start_hook_thread();
@@ -1340,8 +1609,12 @@ mod tests {
                 ..Default::default()
             });
         }
-        assert_eq!(ring.dropped(), 10);
+        // The producer never notices the overrun — it has no business reading
+        // `tail` — so the loss is counted by the consumer, on the pop that
+        // steps over it.
+        assert_eq!(ring.dropped(), 0);
         let first = ring.pop().unwrap().vk;
+        assert_eq!(ring.dropped(), 10);
         // The ten oldest went; the newest are all still there.
         assert_eq!(first, 10);
         let mut last = first;
@@ -1370,6 +1643,9 @@ mod tests {
 
     #[test]
     fn every_reset_condition_empties_the_buffer() {
+        // `CLICKED` and `FOREGROUND_CHANGED` are process-wide and this test
+        // asserts what it put in them comes back out.
+        let _guard = STATICS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         for (key, expected) in [
             (Key::NonPrinting, Reset::NonPrinting),
             (Key::Chord, Reset::Chord),
@@ -1421,6 +1697,7 @@ mod tests {
 
     #[test]
     fn a_trigger_typed_across_a_foreground_change_does_not_fire() {
+        let _guard = STATICS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut b = TriggerBuffer::new();
         type_str(&mut b, ";si", 1_000);
         note_foreground_change();
@@ -1490,11 +1767,67 @@ mod tests {
     // --- SN-7 -------------------------------------------------------------
 
     #[test]
-    fn the_watchdog_reinstalls_twice_and_then_gives_up() {
+    fn the_watchdog_reinstalls_three_times_and_then_gives_up() {
         assert_eq!(watchdog(true, 0), Watch::Fine);
         assert_eq!(watchdog(false, 0), Watch::Reinstall);
         assert_eq!(watchdog(false, 2), Watch::Reinstall);
         assert_eq!(watchdog(false, MAX_REINSTALLS), Watch::GiveUp);
+    }
+
+    /// SN-7's UIPI gate: input a medium-integrity hook was never going to see
+    /// is not a hook Windows took away.
+    #[test]
+    fn input_uipi_hid_from_us_is_not_a_lost_hook() {
+        use crate::inject::{RID_HIGH, RID_MEDIUM};
+
+        // An elevated foreground: our hooks see nothing and nothing is wrong.
+        assert!(!liveness_is_evidence(true, Some(RID_HIGH), Some(RID_MEDIUM)));
+        // A foreground we can type into: the comparison means what it says.
+        assert!(liveness_is_evidence(true, Some(RID_MEDIUM), Some(RID_MEDIUM)));
+        // The secure desktop — nothing whose integrity we can read is in front.
+        assert!(!liveness_is_evidence(true, None, Some(RID_MEDIUM)));
+        assert!(!liveness_is_evidence(true, Some(RID_MEDIUM), None));
+    }
+
+    /// Item 3's fallback: without the mouse hook the liveness half is off, and
+    /// the watchdog is left with `KEY_HOOK == 0` alone.
+    #[test]
+    fn without_the_mouse_hook_the_liveness_half_is_not_consulted() {
+        use crate::inject::RID_MEDIUM;
+
+        assert!(!liveness_is_evidence(false, Some(RID_MEDIUM), Some(RID_MEDIUM)));
+        // Our own handle going to zero is still a failing tick, because that
+        // one does not depend on `GetLastInputInfo` at all.
+        assert_eq!(tick(0, true, false), (1, false));
+        assert_eq!(tick(1, true, false), (0, true));
+    }
+
+    #[test]
+    fn one_failing_tick_is_not_a_strike_and_a_clean_one_forgets_it() {
+        // Two in a row, and only then.
+        assert_eq!(tick(0, false, true), (1, false));
+        assert_eq!(tick(1, false, true), (0, true));
+        // A clean tick in between puts the count back.
+        assert_eq!(tick(1, false, false), (0, false));
+        assert_eq!(tick(0, false, false), (0, false));
+    }
+
+    #[test]
+    fn a_clean_tick_puts_the_reinstall_count_back_to_zero() {
+        let _guard = STATICS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        REINSTALLS.store(0, Ordering::SeqCst);
+        GAVE_UP.store(false, Ordering::SeqCst);
+
+        assert_eq!(note_reinstall(), Watch::Reinstall);
+        assert_eq!(note_reinstall(), Watch::Reinstall);
+        // Two strikes hours apart used to add up to a give-up. A tick that
+        // found the hook alive clears them.
+        clear_reinstalls();
+        assert_eq!(note_reinstall(), Watch::Reinstall);
+        assert!(!GAVE_UP.load(Ordering::SeqCst));
+
+        REINSTALLS.store(0, Ordering::SeqCst);
+        GAVE_UP.store(false, Ordering::SeqCst);
     }
 
     /// SN-7's decision logic, which is the half of the acceptance test that
@@ -1581,7 +1914,7 @@ mod tests {
     /// left `WH_KEYBOARD_LL` installed until the next restart.
     #[test]
     fn a_config_round_trip_installs_then_uninstalls() {
-        let _guard = EXPAND_FLAG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = STATICS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut i = FakeInstaller::default();
         let set = [snip(";sig")];
 
