@@ -77,6 +77,18 @@ export function Search({ config, update }: SearchProps) {
         </div>
       </Card>
 
+      {/* QL-1's opt-out from KB-9's space-bar rule. It lives on this page
+          because Quick Look previews a *result*, and the rule it opts out of is
+          about what the space bar does while you are typing a query. */}
+      <Card title="Preview">
+        <SwitchRow
+          title="Space always previews"
+          description="Normally the space bar types a space unless it cannot be part of what you are typing — at the end of a query that already ends in a space, or one that matches the highlighted row exactly. Turn this on and it always opens the preview instead."
+          checked={config.quicklook_space_always}
+          onToggle={() => void update({ quicklook_space_always: !config.quicklook_space_always })}
+        />
+      </Card>
+
       <Card title="Index health">
         <div className="flex flex-col">
           <Readout

@@ -359,6 +359,26 @@ describe("Search", () => {
     expect(await screen.findByText("2 entries")).toBeTruthy();
   });
 
+  /** QL-1: the space-bar opt-out, reading and writing its own field. */
+  it("writes the Quick Look space opt-out", async () => {
+    const update = vi.fn(async () => true);
+    render(<Search config={config()} update={update} />);
+
+    const toggle = await screen.findByRole("switch", { name: "Space always previews" });
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(toggle);
+    expect(update).toHaveBeenCalledWith({ quicklook_space_always: true });
+  });
+
+  it("reads the space opt-out from the config", async () => {
+    render(<Search config={config({ quicklook_space_always: true })} update={vi.fn()} />);
+    expect(
+      (await screen.findByRole("switch", { name: "Space always previews" })).getAttribute(
+        "aria-checked",
+      ),
+    ).toBe("true");
+  });
+
   /** CL-16: the clipboard source switch says it never joins the general pool. */
   it("says the clipboard never mixes into ordinary results", async () => {
     render(<Search config={config()} update={vi.fn(async () => true)} />);
