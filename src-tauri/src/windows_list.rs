@@ -19,20 +19,44 @@ use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyS
 use windows::Win32::UI::Shell::{IVirtualDesktopManager, VirtualDesktopManager};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, FindWindowExW, GetAncestor, GetClassNameW, GetWindowLongPtrW, GetWindowRect,
-    GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsZoomed,
-    GA_ROOTOWNER, GWL_EXSTYLE, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
+    IsZoomed, GA_ROOTOWNER, GWL_EXSTYLE, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
 };
 
 // ponytail: icon cards not DWM thumbnails, upgrade path DwmRegisterThumbnail
 
 /// One top-level window as Flux knows it (WS-1).
 ///
-/// Produced by the enumeration pass and, for the two fields that are maintained
-/// across passes (`last_focused_at`, `z_order`), by the window store — mixing
-/// the two sources is how `last_focused_at` ends up meaning "when we last
-/// looked".
-#[derive(Serialize, Clone, Debug, PartialEq)]
+/// Two halves, and the split is load-bearing. `row` is everything a *reading*
+/// of the window produces and everything the frontend draws; `last_focused_at`
+/// and `z_order` are maintained by the window store across passes — mixing the
+/// two sources is how `last_focused_at` ends up meaning "when we last looked".
+///
+/// The split is also what makes "did this window change?" a derive rather than a
+/// hand-written field list: `window_store::same_row` is `a.row == b.row`, and a
+/// field added to `Row` is compared from the moment it exists. The hand-written
+/// list this replaces had silently omitted `icon`, so a window whose icon had
+/// just been extracted was never announced.
+///
+/// `#[serde(flatten)]` keeps the wire shape flat: the frontend's `WindowInfo`
+/// sees one object with every field at the top level, exactly as before.
+#[derive(Serialize, Clone, Debug, Default, PartialEq)]
 pub struct WindowInfo {
+    #[serde(flatten)]
+    pub row: Row,
+    /// Monotonic ms since Flux started, of the last `EVENT_SYSTEM_FOREGROUND`
+    /// naming this window. 0 for a window never seen focused this session.
+    pub last_focused_at: u64,
+    /// 0 = topmost in the current z-order among kept windows, ascending. The
+    /// enumeration order `EnumWindows` already gives, materialised so 02 can
+    /// use it as a tiebreak without re-deriving it (SI-10).
+    pub z_order: u32,
+}
+
+/// Everything a single reading of a window says about it — which is exactly
+/// what a row draws. See `WindowInfo` for why this is its own struct.
+#[derive(Serialize, Clone, Debug, Default, PartialEq)]
+pub struct Row {
     /// Identity for the lifetime of the window, and only that. Windows recycles
     /// handles, so nothing outside a single session may key on it — see
     /// `identity_key` for the durable form.
@@ -89,16 +113,21 @@ pub struct WindowInfo {
     /// practice means elevated or protected. Drives WS-9's refusal and the
     /// `Elevated` badge 02 renders (SI-34).
     pub restricted: bool,
-    /// Monotonic ms since Flux started, of the last `EVENT_SYSTEM_FOREGROUND`
-    /// naming this window. 0 for a window never seen focused this session.
-    pub last_focused_at: u64,
-    /// 0 = topmost in the current z-order among kept windows, ascending. The
-    /// enumeration order `EnumWindows` already gives, materialised so 02 can
-    /// use it as a tiebreak without re-deriving it (SI-10).
-    pub z_order: u32,
     /// Durable identity for layout profiles and cross-session MRU (WS-41).
     pub identity_key: String,
     pub icon: Option<String>,
+}
+
+/// Reads reach through to the reading: `w.title` rather than `w.row.title`, so
+/// the split above costs nothing at every call site that only wants a field.
+/// Writes go through `w.row` explicitly, which is the half of the distinction
+/// worth being loud about.
+impl std::ops::Deref for WindowInfo {
+    type Target = Row;
+
+    fn deref(&self) -> &Row {
+        &self.row
+    }
 }
 
 /// Everything the keep/drop decision needs, read off a window in one pass.
@@ -194,12 +223,11 @@ pub fn identity_key(aumid: Option<&str>, exe: &str, class_name: &str) -> String 
 /// `C:\Program Files\...\Code.exe` → `Code`. Base name, extension dropped —
 /// SI-24 matches on this and never on the path, so `local` must not find Slack.
 pub fn exe_base_name(exe: &str) -> String {
-    exe.rsplit(['\\', '/'])
-        .next()
-        .unwrap_or(exe)
-        .rsplit_once('.')
-        .map(|(stem, _)| stem)
-        .unwrap_or_else(|| exe.rsplit(['\\', '/']).next().unwrap_or(exe))
+    let base = exe.rsplit(['\\', '/']).next().unwrap_or(exe);
+    // A name with no dot keeps every character: WS-17's UWP fallback returns a
+    // bare display name, not a filename, and must pass through unchanged.
+    base.rsplit_once('.')
+        .map_or(base, |(stem, _)| stem)
         .to_string()
 }
 
@@ -212,7 +240,7 @@ pub fn exe_base_name(exe: &str) -> String {
 /// The cloak query stays ahead of the title fetch: `GetWindowTextW` sends
 /// WM_GETTEXT to another process and blocks if that process is hung, so a
 /// suspended UWP ghost is better dropped before we ever ask it for its name.
-fn window_facts(hwnd: HWND) -> WindowFacts {
+fn window_facts(hwnd: HWND, desktops: Option<&IVirtualDesktopManager>) -> WindowFacts {
     // SAFETY: `hwnd` came straight from EnumWindows. Every call here tolerates a
     // window that died in between, reporting zero/false rather than faulting.
     unsafe {
@@ -254,7 +282,7 @@ fn window_facts(hwnd: HWND) -> WindowFacts {
             // Only asked for when it can change the answer: the interface is a
             // COM call and every non-cloaked window is on some desktop anyway.
             on_current_desktop: if cloaked {
-                on_current_desktop(hwnd)
+                on_current_desktop(hwnd, desktops)
             } else {
                 None
             },
@@ -267,10 +295,14 @@ fn window_facts(hwnd: HWND) -> WindowFacts {
     }
 }
 
-use windows::Win32::UI::WindowsAndMessaging::IsWindowVisible;
-
-unsafe fn window_class(hwnd: HWND) -> String {
+/// The class name, or an empty string for a window that has just died.
+///
+/// Safe: `GetClassNameW` imposes no precondition a caller could violate — any
+/// handle value is tolerated and reports zero — so marking it `unsafe` asked
+/// callers to promise something that was never required.
+fn window_class(hwnd: HWND) -> String {
     let mut buf = [0u16; 256];
+    // SAFETY: writes at most `buf.len()` u16s into `buf` and returns how many.
     let len = unsafe { GetClassNameW(hwnd, &mut buf) };
     String::from_utf16_lossy(&buf[..len.max(0) as usize])
 }
@@ -293,24 +325,25 @@ unsafe fn is_cloaked(hwnd: HWND) -> bool {
 /// The one virtual-desktop surface Flux touches (WS-11): the two documented
 /// read-only methods, and never `MoveWindowToDesktop`.
 ///
-/// A fresh instance per call rather than a cached one: the manager is
-/// apartment-bound, this is called from both the enumeration and the store
-/// thread, and creating it is cheap next to the DWM round-trip that precedes it.
-fn virtual_desktop_manager() -> Option<IVirtualDesktopManager> {
+/// One instance per *pass*, threaded through `window_for_with`: the manager is
+/// apartment-bound, so it cannot be a process-wide singleton, but activating it
+/// once per window was a `CoCreateInstance` for every handle `EnumWindows`
+/// yielded.
+pub fn virtual_desktop_manager() -> Option<IVirtualDesktopManager> {
     // SAFETY: CoCreateInstance either yields a live interface or an error; the
     // caller may be on a thread with no apartment, which is an error, not UB.
     unsafe { CoCreateInstance(&VirtualDesktopManager, None, CLSCTX_ALL).ok() }
 }
 
-fn on_current_desktop(hwnd: HWND) -> Option<bool> {
-    let manager = virtual_desktop_manager()?;
+fn on_current_desktop(hwnd: HWND, desktops: Option<&IVirtualDesktopManager>) -> Option<bool> {
+    let manager = desktops?;
     // SAFETY: `hwnd` is a live top-level window; the call writes only its out
     // parameter and reports a failure for a window that died in between.
     unsafe { manager.IsWindowOnCurrentVirtualDesktop(hwnd).ok() }.map(|b| b.as_bool())
 }
 
-fn desktop_id(hwnd: HWND) -> Option<String> {
-    let manager = virtual_desktop_manager()?;
+fn desktop_id(hwnd: HWND, desktops: Option<&IVirtualDesktopManager>) -> Option<String> {
+    let manager = desktops?;
     // SAFETY: as above — an opaque GUID out parameter, or an error.
     let guid = unsafe { manager.GetWindowDesktopId(hwnd).ok()? };
     if guid == windows::core::GUID::zeroed() {
@@ -319,7 +352,9 @@ fn desktop_id(hwnd: HWND) -> Option<String> {
     Some(format!("{guid:?}"))
 }
 
-unsafe fn window_title(hwnd: HWND) -> String {
+/// The window's title, or an empty string. Safe for the same reason
+/// `window_class` is: neither call has a precondition beyond a handle value.
+fn window_title(hwnd: HWND) -> String {
     let len = unsafe { GetWindowTextLengthW(hwnd) };
     if len <= 0 {
         return String::new();
@@ -567,9 +602,11 @@ pub fn active_windows() -> Result<Vec<WindowInfo>, String> {
     let _com = crate::actions::ComGuard::new();
     // SI-32: the real screen set, read once per pass rather than per window.
     let screens = monitor_rects();
+    // WS-11: likewise one activation per pass rather than one per window.
+    let desktops = virtual_desktop_manager();
     let mut out: Vec<WindowInfo> = enumerate_hwnds()?
         .into_iter()
-        .filter_map(|hwnd| window_for(hwnd, &screens))
+        .filter_map(|hwnd| window_for(hwnd, &screens, desktops.as_ref()))
         .collect();
     // WS-2 / SI-5: `EnumWindows` order is z-order, so the index is the rank.
     for (i, entry) in out.iter_mut().enumerate() {
@@ -588,49 +625,62 @@ pub fn active_windows() -> Result<Vec<WindowInfo>, String> {
 ///
 /// `None` when the window does not survive the WS-14–WS-20 filter, which is
 /// also the answer for a window that has just been destroyed.
-pub fn window_for(hwnd: isize, screens: &[[i32; 4]]) -> Option<WindowInfo> {
+///
+/// `desktops` is threaded in rather than activated here: a full pass asks the
+/// interface about hundreds of windows and the manager is one
+/// `CoCreateInstance` per ask, so one activation per *pass* is the difference.
+/// `None` is the machine where the interface is unavailable, which WS-12 reads
+/// as "on the current desktop".
+pub fn window_for(
+    hwnd: isize,
+    screens: &[[i32; 4]],
+    desktops: Option<&IVirtualDesktopManager>,
+) -> Option<WindowInfo> {
     let self_pid = std::process::id();
     let handle = HWND(hwnd as *mut c_void);
-    {
-        let facts = window_facts(handle);
-        if !keep_window(&facts, self_pid) {
-            return None;
-        }
+    let facts = window_facts(handle, desktops);
+    if !keep_window(&facts, self_pid) {
+        return None;
+    }
 
-        let aumid = window_aumid(handle);
-        let uwp = facts.class_name == UWP_FRAME_CLASS;
-        // WS-17: a UWP frame's content belongs to the app, not the host, and a
-        // *suspended* app has no CoreWindow child to ask.
-        let content_pid = if uwp {
-            uwp_content_pid(handle)
-        } else {
-            Some(facts.pid)
-        };
-        let live_exe = content_pid.and_then(exe_path);
-        // SI-34: an unreadable image path is elevated or protected, and the
-        // window is kept rather than dropped. A UWP frame whose child is simply
-        // gone is not restricted — it is suspended, and WS-17's fallback chain
-        // is what answers for it.
-        let restricted = live_exe.is_none() && content_pid.is_some();
-        let exe = live_exe.clone().or_else(|| {
-            if uwp {
-                uwp_fallback_exe(crate::window_store::recall_exe(hwnd), aumid.as_deref())
-            } else {
-                None
-            }
-        });
-        let exe = exe.unwrap_or_default();
-        // The memory the fallback above reads, written only from a live answer
-        // so a fallback can never become its own source of truth.
-        if uwp {
-            if let Some(live) = &live_exe {
-                crate::window_store::remember_exe(hwnd, live);
-            }
+    let aumid = window_aumid(handle);
+    let uwp = facts.class_name == UWP_FRAME_CLASS;
+    // WS-17: a UWP frame's content belongs to the app, not the host, and a
+    // *suspended* app has no CoreWindow child to ask.
+    let content_pid = if uwp {
+        uwp_content_pid(handle)
+    } else {
+        Some(facts.pid)
+    };
+    let live_exe = content_pid.and_then(exe_path);
+    // SI-34: an unreadable image path is elevated or protected, and the window
+    // is kept rather than dropped. A UWP frame whose child is simply gone is not
+    // restricted — it is suspended, and WS-17's fallback chain answers for it.
+    let restricted = live_exe.is_none() && content_pid.is_some();
+    let exe = live_exe
+        .clone()
+        .or_else(|| {
+            uwp.then(|| uwp_fallback_exe(crate::window_store::recall_exe(hwnd), aumid.as_deref()))
+                .flatten()
+        })
+        .unwrap_or_default();
+    // The memory the fallback above reads, written only from a live answer so a
+    // fallback can never become its own source of truth.
+    if uwp {
+        if let Some(live) = &live_exe {
+            crate::window_store::remember_exe(hwnd, live);
         }
-        let (monitor, monitor_id) = monitor_facts(handle);
-        let rect = frame_rect(handle);
+    }
+    let (monitor, monitor_id) = monitor_facts(handle);
+    let rect = frame_rect(handle);
+    // SAFETY: `handle` survived the filter above, so it was live a moment ago;
+    // a window closed since reports false rather than faulting. Read once —
+    // `off_screen` and `minimized` are two readings of the same fact and must
+    // not be able to disagree.
+    let minimized = unsafe { IsIconic(handle) }.as_bool();
 
-        Some(WindowInfo {
+    Some(WindowInfo {
+        row: Row {
             hwnd,
             // The frame's own pid when the content's could not be had: it is
             // the only live handle there is, and `restricted`/`exe` already say
@@ -650,27 +700,25 @@ pub fn window_for(hwnd: isize, screens: &[[i32; 4]]) -> Option<WindowInfo> {
             // answer this — `MONITOR_DEFAULTTONEAREST` always names a live
             // monitor, so a window stranded off the virtual desktop by a wake
             // scramble is reported as being on the nearest screen it is not on.
-            // SAFETY note none needed: pure arithmetic over rects read above.
-            off_screen: !unsafe { IsIconic(handle) }.as_bool() && !intersects_any(rect, screens),
-            // SAFETY: `handle` survived the filter above, so it was live a moment
-            // ago; a window closed since reports false rather than faulting.
-            minimized: unsafe { IsIconic(handle) }.as_bool(),
+            off_screen: !minimized && !intersects_any(rect, screens),
+            minimized,
+            // SAFETY: as above.
             maximized: unsafe { IsZoomed(handle) }.as_bool(),
             cloaked: facts.cloaked,
             on_current_desktop: facts.on_current_desktop,
             desktop_id: if facts.cloaked {
-                desktop_id(handle)
+                desktop_id(handle, desktops)
             } else {
                 None
             },
             restricted,
-            // Maintained by the store, which stamps them over this snapshot
-            // (WS-2); an enumeration on its own knows neither.
-            last_focused_at: 0,
-            z_order: 0,
             icon: None,
-        })
-    }
+        },
+        // Maintained by the store, which stamps them over this snapshot (WS-2);
+        // an enumeration on its own knows neither.
+        last_focused_at: 0,
+        z_order: 0,
+    })
 }
 
 /// The icon a row draws, filled in once per window rather than per emission:
@@ -680,12 +728,17 @@ pub fn fill_icon(entry: &mut WindowInfo, app: &AppHandle) {
     if entry.exe.is_empty() || entry.icon.is_some() {
         return;
     }
-    let Ok(dir) = app.path().app_data_dir() else {
-        return;
-    };
+    entry.row.icon = icon_for(&entry.exe, app);
+}
+
+/// The icon itself, so the store can extract one with no lock held: this is the
+/// call that reaches the disk, and the store's mutex is on the event path of
+/// every window on the desktop.
+pub fn icon_for(exe: &str, app: &AppHandle) -> Option<String> {
+    let dir = app.path().app_data_dir().ok()?;
     // Shared with the app index, so the second window of a program hits the PNG
     // the first one already extracted.
-    entry.icon = crate::apps::cache_icon(&entry.exe, &dir.join("icons"));
+    crate::apps::cache_icon(exe, &dir.join("icons"))
 }
 
 /// A full sweep with icons — the reconciliation pass (WS-23) and the answer for
@@ -728,6 +781,7 @@ pub fn list_windows(
 /// The pre-WS-1 name, kept as a deprecated alias for one release so a stale
 /// frontend build does not hard-fail (WS-1).
 #[tauri::command(async)]
+#[deprecated(note = "WS-1: remove after 0.3")]
 pub fn get_active_apps(app: AppHandle, generation: Option<u64>) -> Result<Vec<WindowInfo>, String> {
     list_windows(app, generation)
 }

@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-05T05:10Z · branch: feat/production-h1 · last commit: 4ab019e_
+_Updated: 2026-09-05T09:20Z · branch: feat/production-h1 · last commit: 4dfe17f_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -18,7 +18,11 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
 - T10 platform: spec fixes MERGED (47cff70; PA-32 warm start + preboot buffer,
   PA-33 generation, PA-51 zip bundle, PA-49 per-window budgets, toolchain pins,
   CHANGELOG.md); re-review → 4 small items, fixed by the controller (c973403,
-  8dff08d); SPEC-COMPLIANT. Quality review running (adda49d). Worktree removed.
+  8dff08d); SPEC-COMPLIANT. Quality → 1 critical (scrub_profile slices with
+  lowercase offsets: verified panic + username leak) + 7 (rotation sort order,
+  perf.ts timer snapshot + staleness, buffered sink, tokenised CSP tests, size
+  gates moved into the build job, clippy/fmt gates); fresh implementer a1bef73
+  fixing in a new worktree.
   NOTE: PA-46 guard test now forbids `eprintln!` in shipping Rust — use tracing.
 - T3 windows MERGED (b2c27d6 + 4d0d376): WindowInfo, WinEvent store, verified
   focus chain `switch_to_window`, window source, SI-75 wired. Spec review → 10
@@ -26,8 +30,6 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
   ceiling at step 7, WS-2 amend, WS-21/22 measure-then-decide, WS-13/23 tests,
   WS-1 monitor_id TODO, four deviations to record, SI-33/WS-11 reconciliation);
   implementer a2679f3 fixing (worktree).
-- T6 clipboard mode + paste + hotkey: implementer started in a worktree pinned
-  to 4d0d376.
 - T7 snippets: spec fixes MERGED (ca0702d); re-review → only the notice drain
   (`snippets_take_notice` has no caller) remains, forwarded to T6's shared notice
   channel with the FR-2 hide-first ordering ruling. Quality → 1 critical (Ring
@@ -36,19 +38,21 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
   batches, stale stage, dead SIGNAL → semaphore, save rollback); fresh
   implementer a850c1e fixing in a new worktree. Worktree removed. Note: `WidgetWindow.test.tsx` flaked twice in the
   full run under load (5 s timeouts) — the pre-existing flake parked on T12.
-- T6 clipboard mode (a977678) additionally owns FR-2's CLIPBOARD_FOCUS_HANDOVER_MS
-  call-site migration and FR-4's post-hide notice channel (tooltip + aged queued
-  strip + single notice listener); T7 adopts it after merge.
-- T8 Quick Look MERGED; spec review → 11 items, led by PA-55 (`$HOME/**` asset
-  scope rejected → runtime per-file `allow_file` grants, 64 LRU, revoke on hide)
-  and PA-53 amended (frame-src + media-src for asset origin). Fresh implementer
-  ac9889a fixing in a new worktree (the original T8 worktree was removed).
-- T3: SPEC-COMPLIANT (c8b74d9). Quality → 2 critical (store clone per event +
-  lock across icon I/O; every windows-changed emission restarts the epoch and
-  kills the settle freeze) + 10; fresh implementer aa22e33 fixing in a new
-  worktree (the original T3 worktree was removed).
-- T11 Settings/onboarding/Diagnostics: implementer started in a worktree pinned to
-  the current tip (all backends merged; T6's hotkey helper adopted at merge).
+- T6 clipboard mode MERGED (773 vitest / 417 cargo on its base): `//` mode,
+  clip source, paste via verified focus return with FR-2 hide-first ordering
+  applied to snippets too, `VIEW_CLIPBOARD` hotkey view, `notices.rs` shared
+  channel + aged queued strip + snippet drain. Spec review running (acfe271).
+  Worktree removed.
+- T8 Quick Look: spec fixes MERGED (abf095c); re-review → 2 left (PA-55 ruled
+  allow-only: Tauri's forbid_file is permanent and broke re-preview; QL-1 eye click
+  must select its row); fresh implementer a0790f3 fixing. PA-55 rewritten (4dfe17f).
+- T3: quality fixes MERGED (a63b792; 437 cargo / 801 vitest); quality re-review
+  running (a19d522). Worktree removed.
+- T11 product surface MERGED (0adc7ec); spec review → 18 items (dead Save-bundle
+  button: missing `path` arg; Advanced rows dropped; no high contrast;
+  set_current_view never called; wipe-all only clears clipboard; Maximum entries
+  shows the count; source switches; AX-7 elevated/off-screen; OB-8; OB-11 flow;
+  SN-2 ceiling; ST-2 naming); fresh implementer a303117 fixing in a new worktree.
 
 ## Next steps
 1. As each wave-2 task lands: merge → spec review → fix loop → quality review →

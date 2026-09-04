@@ -716,11 +716,42 @@ pub fn import_any(text: &str, now: u64) -> Result<(Vec<Snippet>, ImportReport), 
     if trimmed.starts_with('{') {
         let file: SnippetFile = serde_json::from_str(trimmed)
             .map_err(|e| format!("that is not a Flux snippet export: {e}"))?;
+        // An export is a file the user hands us, not a file we wrote: it can
+        // have been edited, concatenated or produced by an older build. Two
+        // things in it would corrupt the store and neither is recoverable
+        // afterwards, so both are fixed on the way in.
+        //
+        // First, ids. A snippet whose id repeats one already in the file
+        // *shadows* it — `iter().find(|s| s.id == ..)` reaches the first, and
+        // the second becomes a row the editor shows and can never edit or
+        // delete. A fresh id makes it an ordinary second snippet instead. An
+        // empty id is filled here too rather than left for `sanitize` to drop.
+        let mut file = file;
+        let mut seen = std::collections::HashSet::new();
+        for s in &mut file.snippets {
+            if s.id.is_empty() || !seen.insert(s.id.clone()) {
+                s.id = uuid_v4();
+                seen.insert(s.id.clone());
+            }
+        }
+        // Second, triggers, on the same terms the loader applies to the file on
+        // disk: one that no longer validates is cleared rather than stored,
+        // because a trigger Flux will not honour is worse than none — the user
+        // types it, nothing happens, and nothing on screen says why.
+        let (file, cleared) = sanitize(file);
         let imported = file.snippets.len();
+        let mut notes = Vec::new();
+        if cleared > 0 {
+            notes.push(ImportNote {
+                trigger: String::new(),
+                note: cleared_trigger_message(cleared),
+            });
+        }
         return Ok((
             file.snippets,
             ImportReport {
                 imported,
+                notes,
                 ..Default::default()
             },
         ));
@@ -937,6 +968,49 @@ fn with_store<T>(app: &AppHandle, f: impl FnOnce(&mut SnippetFile) -> T) -> Resu
     Ok(f(guard.as_mut().expect("just filled")))
 }
 
+/// A change to the store that only counts if it reached the disk.
+///
+/// PA-40's cap is refused at `save`, and before this the refusal only reached
+/// the caller: the oversize snippet was already in `STORE` and stayed there, so
+/// every later `persist` re-serialised it and failed too. One snippet too big
+/// and the store was read-only for the rest of the session — a rename, a
+/// delete, even deleting the offending snippet itself, all refused with the
+/// same message, and nothing the user could do from the editor got them out of
+/// it. So: snapshot, mutate, write, and put the snapshot back if the write says
+/// no.
+///
+/// Pure over the store and the sink so the rollback is a test rather than a
+/// claim.
+pub fn commit<T>(
+    store: &mut SnippetFile,
+    mutate: impl FnOnce(&mut SnippetFile) -> Result<T, String>,
+    write: impl FnOnce(&SnippetFile) -> Result<(), SaveError>,
+) -> Result<T, String> {
+    let snapshot = store.clone();
+    let out = match mutate(store) {
+        Ok(out) => out,
+        Err(e) => {
+            // A refusal mid-mutation may still have left half a change behind.
+            *store = snapshot;
+            return Err(e);
+        }
+    };
+    if let Err(e) = write(store) {
+        *store = snapshot;
+        return Err(e.into());
+    }
+    Ok(out)
+}
+
+/// [`commit`] against the live store and the real file.
+fn commit_store<T>(
+    app: &AppHandle,
+    mutate: impl FnOnce(&mut SnippetFile) -> Result<T, String>,
+) -> Result<T, String> {
+    let path = snippets_path(app)?;
+    with_store(app, |f| commit(f, mutate, |file| save(&path, file)))?
+}
+
 /// Every snippet, for the hook worker and for the pool source (SI-17).
 pub fn all(app: &AppHandle) -> Result<Vec<Snippet>, String> {
     with_store(app, |f| f.snippets.clone())
@@ -983,7 +1057,7 @@ pub fn snippets_upsert(app: AppHandle, snippet: Snippet) -> Result<Snippet, Stri
         snippet.created_ms = now_ms();
     }
 
-    let saved = with_store(&app, |f| {
+    let saved = commit_store(&app, |f| {
         if let Some(other) = collision(&f.snippets, &snippet) {
             return Err(format!(
                 "\"{}\" already uses the trigger {}.",
@@ -1005,17 +1079,18 @@ pub fn snippets_upsert(app: AppHandle, snippet: Snippet) -> Result<Snippet, Stri
             None => f.snippets.push(snippet.clone()),
         }
         Ok(snippet)
-    })??;
+    })?;
 
-    persist(&app)?;
     crate::keyhook::refresh(&app);
     Ok(saved)
 }
 
 #[tauri::command(async)]
 pub fn snippets_delete(app: AppHandle, id: String) -> Result<(), String> {
-    with_store(&app, |f| f.snippets.retain(|s| s.id != id))?;
-    persist(&app)?;
+    commit_store(&app, |f| {
+        f.snippets.retain(|s| s.id != id);
+        Ok(())
+    })?;
     crate::keyhook::refresh(&app);
     Ok(())
 }
@@ -1036,7 +1111,10 @@ pub fn snippets_export(app: AppHandle) -> Result<String, String> {
 #[tauri::command(async)]
 pub fn snippets_import(app: AppHandle, text: String) -> Result<ImportReport, String> {
     let (incoming, mut report) = import_any(&text, now_ms())?;
-    with_store(&app, |f| {
+    // Rolled back as one, like an upsert: an import that takes the store over
+    // PA-40's cap must leave the set the user had, not a half-merged one that
+    // no later save can rescue.
+    commit_store(&app, |f| {
         for mut s in incoming {
             if s.id.is_empty() {
                 s.id = uuid_v4();
@@ -1059,16 +1137,10 @@ pub fn snippets_import(app: AppHandle, text: String) -> Result<ImportReport, Str
                 None => f.snippets.push(s),
             }
         }
+        Ok(())
     })?;
-    persist(&app)?;
     crate::keyhook::refresh(&app);
     Ok(report)
-}
-
-fn persist(app: &AppHandle) -> Result<(), String> {
-    let path = snippets_path(app)?;
-    let file = with_store(app, |f| f.clone())?;
-    save(&path, &file).map_err(String::from)
 }
 
 /// SN-10 step 6, and SI-17's "snippets carry launch history": a fired snippet
@@ -1084,13 +1156,13 @@ fn persist(app: &AppHandle) -> Result<(), String> {
 /// string `sources/snippets.ts` builds with `keyFor("snippet", id)`, so a
 /// trigger expansion and an overlay launch land on the same row's history.
 pub fn record_use(app: &AppHandle, id: &str) {
-    let _ = with_store(app, |f| {
+    let _ = commit_store(app, |f| {
         if let Some(s) = f.snippets.iter_mut().find(|s| s.id == id) {
             s.use_count = s.use_count.saturating_add(1);
             s.last_used_ms = now_ms();
         }
+        Ok(())
     });
-    let _ = persist(app);
     // Best-effort, like every other launch record: a snippet that expanded is
     // not undone by a history file that would not open.
     if let Err(e) = crate::usage::record_for(app, &usage_key(id)) {
@@ -1492,6 +1564,78 @@ matches:
         // Untouched: the refusal happened before the write.
         assert_eq!(load(&path).0.snippets[0].id, "keep");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The refusal used to poison the session: the oversize snippet stayed in
+    /// the in-memory store, so every later save re-serialised it and failed
+    /// too, and nothing the user did from the editor could get them out.
+    #[test]
+    fn a_refused_save_leaves_the_store_and_the_file_as_they_were() {
+        let dir = temp_dir("rollback");
+        let path = dir.join("store").join(SNIPPETS_FILE);
+
+        let mut store = SnippetFile::default();
+        store.snippets.push(snip("keep", ";keep"));
+        save(&path, &store).unwrap();
+
+        // An upsert PA-40 will not have.
+        let refused = commit(
+            &mut store,
+            |f| {
+                let mut big = snip("big", ";big");
+                big.body = "x".repeat(MAX_STORE_BYTES + 1);
+                f.snippets.push(big);
+                Ok(())
+            },
+            |f| save(&path, f),
+        );
+        assert!(refused.is_err(), "an over-cap save must be refused");
+
+        // The store is what it was, in memory and on disk.
+        assert_eq!(store.snippets.len(), 1);
+        assert_eq!(store.snippets[0].id, "keep");
+        assert_eq!(load(&path).0.snippets.len(), 1);
+        assert_eq!(load(&path).0.snippets[0].id, "keep");
+
+        // And the next ordinary save goes through, which is the part that was
+        // broken: the store is not poisoned.
+        commit(
+            &mut store,
+            |f| {
+                f.snippets.push(snip("small", ";small"));
+                Ok(())
+            },
+            |f| save(&path, f),
+        )
+        .unwrap();
+        assert_eq!(store.snippets.len(), 2);
+        let on_disk = load(&path).0;
+        assert_eq!(on_disk.snippets.len(), 2);
+        assert_eq!(on_disk.snippets[1].id, "small");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A JSON export is not a trusted file: duplicate ids shadow each other in
+    /// the store, and a trigger that no longer validates is cleared.
+    #[test]
+    fn a_hand_edited_export_imports_with_fresh_ids_and_valid_triggers() {
+        let text = r#"{"version":1,"snippets":[
+            {"id":"dup","trigger":";a","name":"first","body":"1","caseSensitive":false,
+             "wordBoundary":true,"enabled":true,"createdMs":0,"lastUsedMs":0,"useCount":0},
+            {"id":"dup","trigger":";b","name":"second","body":"2","caseSensitive":false,
+             "wordBoundary":true,"enabled":true,"createdMs":0,"lastUsedMs":0,"useCount":0}
+        ]}"#;
+        let (snippets, report) = import_any(text, 0).unwrap();
+        assert_eq!(snippets.len(), 2);
+        assert_eq!(report.imported, 2);
+        assert_ne!(
+            snippets[0].id, snippets[1].id,
+            "the second id must not shadow the first"
+        );
+        // Both are still reachable by their own trigger.
+        assert_eq!(snippets[0].trigger, ";a");
+        assert_eq!(snippets[1].trigger, ";b");
     }
 
     /// Two thousand snippets are not a limit. §3.4's number paginates the

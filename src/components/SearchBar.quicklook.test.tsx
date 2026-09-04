@@ -17,7 +17,11 @@ import type { AppEntry, CustomCommand, RecentFile, Usage } from "../lib/commands
 import type { PreviewTarget } from "../lib/preview";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: async () => null }));
-vi.mock("../lib/hide", () => ({ default: () => {} }));
+vi.mock("../lib/hide", () => ({
+  default: () => {},
+  hideAndSettle: async () => {},
+  HIDE_SETTLED_EVENT: "flux:hide-settled",
+}));
 vi.mock("../lib/notify", () => ({ useNotify: () => () => {} }));
 vi.mock("../lib/RefreshProvider", () => ({ useRefresh: () => 0 }));
 
@@ -234,5 +238,40 @@ describe("QL-2 — the preview follows the selection", () => {
     expect(previewed()).toBe("C:\\Users\\me\\Documents\\report.pdf");
 
     await waitFor(() => expect(previewed()).toBe("C:\\Users\\me\\Documents\\report-old.pdf"));
+  });
+});
+
+describe("QL-1's mouse affordance", () => {
+  /** Space is the keyboard's way in and invisible to a pointer, so every
+   *  previewable row carries an eye glyph that opens the panel for that row. */
+  it("gives every previewable row an eye labelled for the file", async () => {
+    render(<Harness initialQuery="report" />);
+    await rows();
+    const eyes = screen.getAllByLabelText(/^Preview /);
+    expect(eyes.length).toBeGreaterThan(0);
+    expect(eyes[0].getAttribute("aria-label")).toBe("Preview report.pdf");
+    // Out of the tab order: focus stays in the search field (QL-14, PS-15).
+    expect(eyes[0].getAttribute("tabindex")).toBe("-1");
+  });
+
+  it("opens the panel for the row it sits on", async () => {
+    render(<Harness initialQuery="report" />);
+    await rows();
+    expect(previewed()).toBe("closed");
+    fireEvent.click(screen.getByLabelText("Preview report-old.pdf"));
+    await waitFor(() =>
+      expect(previewed()).toBe("C:\\Users\\me\\Documents\\report-old.pdf"),
+    );
+  });
+
+  /** Hidden until the row is hovered or something inside it takes focus — the
+   *  glyph is an affordance, not a permanent column of icons. */
+  it("is invisible until the row is hovered or focused", async () => {
+    render(<Harness initialQuery="report" />);
+    await rows();
+    const eye = screen.getByLabelText("Preview report.pdf");
+    expect(eye.className).toContain("opacity-0");
+    expect(eye.className).toContain("group-hover:opacity-100");
+    expect(eye.className).toContain("group-focus-within:opacity-100");
   });
 });

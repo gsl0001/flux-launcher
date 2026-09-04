@@ -1,0 +1,49 @@
+import type { Result } from "./buildResults";
+import type { ResultKind } from "./kinds";
+
+/**
+ * AX-7: the accessible name of one result row.
+ *
+ * `"{name}, {kind}, {detail}"` plus the state suffixes that matter — and the
+ * suffixes are the whole reason this exists rather than letting the row's text
+ * content speak for itself. `minimized`, `elevated`, `off-screen`, `stale` and
+ * `previewable` are all facts the row conveys with dimming, a glyph or a
+ * badge; a screen-reader user gets none of them from the two lines of text.
+ *
+ * The badge is `aria-hidden` because its text is already in this name, which is
+ * the other half of the same requirement: a name that repeats the badge and a
+ * badge that is also read out is the same word twice.
+ */
+
+/** The kind, in the word the user would use for it rather than the type name. */
+const KIND_WORDS: Record<ResultKind, string> = {
+  app: "app",
+  window: "window",
+  setting: "setting",
+  file: "file",
+  clip: "clipboard item",
+  snippet: "snippet",
+  action: "action",
+  tool: "tool",
+  semantic: "result",
+};
+
+export function accessibleName(row: Result, previewable = false): string {
+  const parts: string[] = [row.name, KIND_WORDS[row.kind] ?? "result"];
+  if (row.detail) parts.push(row.detail);
+
+  // Then the state suffixes, in the order AX-7 lists them, so two rows in the
+  // same state are always described the same way round.
+  if (row.window?.minimized) parts.push("minimized");
+  if (row.window?.groupSize !== undefined) parts.push(`${row.window.groupSize} windows`);
+  if (row.collapsedOf !== undefined) parts.push(`1 of ${row.collapsedOf}`);
+  if (row.stale) parts.push("stale");
+  // Last, because it is the only suffix that describes what a *key* will do
+  // rather than what the row is — and Space's binding is conditional (KB-9), so
+  // it is announced exactly when it is live.
+  if (previewable) parts.push("previewable");
+
+  return parts.join(", ");
+}
+
+export default accessibleName;

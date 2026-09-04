@@ -15,7 +15,19 @@ export const OPEN_VIEW_EVENT = "flux:open-view";
  * fall through to the launcher, and look like "the hotkey opens the wrong thing"
  * rather than like the mismatch it is.
  */
-export const VIEWS = ["overlay", "settings"] as const;
+export const VIEWS = ["overlay", "settings", "clipboard"] as const;
+
+/**
+ * The view `Ctrl+Alt+V` asks for (CL-15, KB-1).
+ *
+ * A third view rather than a flag on `overlay`, and it costs nothing extra: the
+ * toggle half of every hotkey is `resolveViewRequest` comparing the request
+ * against what is drawn, so making clipboard mode a view of its own is what
+ * makes a second press of `Ctrl+Alt+V` put the overlay away — where a flag
+ * would have compared equal to the launcher and re-opened it. The *component*
+ * still draws the launcher; only its query is seeded with `//`.
+ */
+export const VIEW_CLIPBOARD = "clipboard";
 
 export type FluxView = (typeof VIEWS)[number];
 
@@ -160,6 +172,18 @@ export const takeStagedSnippet = (): string | null => {
   staged = null;
   return id;
 };
+
+/**
+ * Whether the showing this request produces will consume a stage.
+ *
+ * Only `pending` and `switch` put an overlay in front of the user. `hide` puts
+ * it away and `ignore` does nothing at all, so a stage written on one of those
+ * is never taken — it sits in the module cell until the next showing, which is
+ * some unrelated Ctrl+Space, and that showing opens on a fill prompt for a
+ * snippet the user asked about minutes ago.
+ */
+export const stageIsConsumed = (action: ViewAction): boolean =>
+  action.kind === "pending" || action.kind === "switch";
 
 export function useOpenView(onRequest: (view: FluxView, stage?: ViewStage) => void) {
   const handler = useRef(onRequest);

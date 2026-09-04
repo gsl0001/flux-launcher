@@ -8,15 +8,6 @@ import { useNotify } from "../lib/notify";
 import { switchToWindow, type WindowInfo } from "../lib/commands";
 import { switchMessage } from "../lib/sources/windows";
 
-/**
- * The windows that are open right now, as a strip you can switch to.
- *
- * The list is polled in Overlay, because WorkspaceBar reads it too and one walk
- * of every top-level window per tick is enough. No DWM thumbnails: an icon and
- * a title identify a window well enough to click, and live previews would mean
- * a second render target per window for a strip this size.
- */
-
 interface ActiveAppsProps {
   apps: WindowInfo[];
   /** Re-reads the list; used when a handle turns out to be stale. */
@@ -25,6 +16,20 @@ interface ActiveAppsProps {
   onFocusSearch: () => void;
 }
 
+/**
+ * The windows that are open right now, as a strip you can switch to.
+ *
+ * The list arrives as a prop from Overlay, which subscribes to the window
+ * store's `flux:windows-changed` (WS-21) — WorkspaceBar reads the same list, and
+ * one subscription for both is the point of the store. The 1 Hz poll that used
+ * to feed this walked every top-level window on a clock whether or not anything
+ * had changed and was up to a second stale; the strip now follows a window as it
+ * is dragged, because the store emits on the event and not on a timer.
+ *
+ * No DWM thumbnails: an icon and a title identify a window well enough to click,
+ * and live previews would mean a second render target per window for a strip
+ * this size.
+ */
 export function ActiveApps({ apps, onRefresh, onFocusSearch }: ActiveAppsProps) {
   const { hoverLift, hoverTransition, tapPress, tapTransition } = useMotion();
   const notify = useNotify();

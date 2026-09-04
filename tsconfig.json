@@ -11,6 +11,12 @@
     "allowImportingTsExtensions": true,
     "resolveJsonModule": true,
     "isolatedModules": true,
+
+    /* Node's globals are not ambient in frontend code: `process`, `Buffer` and
+       `require` are not there at runtime, and having them typed lets a slip
+       compile. The one test that reads `dist/` from disk asks for them by name
+       with a triple-slash reference of its own. */
+    "types": [],
     "noEmit": true,
     "jsx": "react-jsx",
 

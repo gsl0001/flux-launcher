@@ -341,41 +341,40 @@ mod tests {
         );
 
         // PA-53's 2026-09-04 amendment (T8). `frame-src` moved from `'none'` to
-        // the asset origin so QL-5 can render a PDF in WebView2's own viewer,
-        // and `media-src` had to exist at all so QL-4's `<video>`/`<audio>` are
-        // not blocked by the `default-src` fallback. Both were widened for a
-        // *local* origin and a local origin only, so that is what is asserted:
-        // the token set, whichever of the two spellings is in the file, and
-        // nothing remote in either.
-        const LOCAL_SOURCES: &[&str] = &[
-            "'none'",
-            "'self'",
-            "asset:",
-            "blob:",
-            "data:",
-            "http://asset.localhost",
-        ];
-        let map = directives(csp);
-        let frame = map.get("frame-src").expect(
-            "PA-53: frame-src must be stated, not left to default-src — QL-5's PDF \
-             viewer is the only frame Flux admits",
+        // the asset origin, because QL-5 renders PDFs in WebView2's own viewer
+        // in an `<iframe>` on the asset protocol and `'none'` blocked it
+        // outright; the compensating control is the iframe's
+        // `sandbox="allow-same-origin"` (QL-15), asserted on the frontend in
+        // `QuickLook.test.tsx`. And `media-src` had to exist at all, because
+        // QL-4's `<video>`/`<audio>` otherwise fall back to `default-src 'self'`
+        // and its media rows go silently blank.
+        assert_sources(csp, "frame-src", &["http://asset.localhost"]);
+        assert_sources(
+            csp,
+            "media-src",
+            &["'self'", "asset:", "http://asset.localhost", "blob:"],
         );
-        assert!(!frame.is_empty(), "PA-53: frame-src names nothing");
-        for source in frame {
+
+        // Both spellings of the asset protocol, in the rows that serve files.
+        // `asset:` is the macOS/Linux scheme and matches nothing on Windows;
+        // `http://asset.localhost` is what `convertFileSrc` actually produces
+        // and so what has to be admitted on the only platform Flux ships to.
+        // Neither row is platform-specific, so both carry both — except
+        // `frame-src`, which admits the one origin the PDF viewer loads from
+        // and deliberately nothing else.
+        let map = directives(csp);
+        for row in ["img-src", "media-src", "frame-src"] {
+            let sources = map
+                .get(row)
+                .unwrap_or_else(|| panic!("PA-53: no {row} in {csp}"));
             assert!(
-                LOCAL_SOURCES.contains(source),
-                "PA-53: frame-src names {source}, which is not a local origin. \
-                 QL-15's `sandbox=\"allow-same-origin\"` is the compensating \
-                 control, and it only compensates for a fixed local host."
+                sources.contains(&"http://asset.localhost"),
+                "PA-53: {row} must admit the Windows asset origin: {sources:?}"
             );
-        }
-        // `media-src` may be absent — `default-src 'self'` then covers it, which
-        // is the pre-amendment state — but if it is there it is local only.
-        if let Some(media) = map.get("media-src") {
-            for source in media {
+            if row != "frame-src" {
                 assert!(
-                    LOCAL_SOURCES.contains(source),
-                    "PA-53: media-src names {source}, which is not a local origin"
+                    sources.contains(&"asset:"),
+                    "PA-53: {row} must admit the asset: scheme too: {sources:?}"
                 );
             }
         }

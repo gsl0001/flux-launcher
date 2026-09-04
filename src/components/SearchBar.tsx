@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -22,6 +23,7 @@ import {
   type Result,
 } from "../lib/buildResults";
 import { defaultSources, toolKey, type AnySource, type ToolEntry } from "../lib/sources";
+import { KEY_PREFIX } from "../lib/kinds";
 import {
   emptyList,
   freeze,
@@ -36,10 +38,12 @@ import {
   SETTLE_MS,
   type ListModel,
 } from "../lib/resultList";
-import { useWindowsChanged } from "../lib/useWindowList";
+import { useRankerWindows, useWindowsChanged } from "../lib/useWindowList";
 import { useRowCapture, type CaptureTarget } from "../lib/useRowCapture";
-import hide from "../lib/hide";
+import hide, { hideAndSettle } from "../lib/hide";
 import { previewTargetFor, spacePreviews, type PreviewTarget } from "../lib/preview";
+import RowActions, { actionsFor, type RowAction } from "./RowActions";
+import { accessibleName } from "../lib/resultName";
 import { FillPrompt, useFillPrompt } from "./FillPrompt";
 import { useMotion } from "../lib/MotionProvider";
 import { useNotify } from "../lib/notify";
@@ -48,20 +52,40 @@ import { snippetsList, type Snippet } from "../lib/commands";
 import { takeStagedSnippet } from "../lib/openView";
 import { snippetSource } from "../lib/sources/snippets";
 import { runCommand, type CommandEffects } from "../lib/runCommand";
+import ConfirmDialog from "./ConfirmDialog";
+import { CLIPBOARD_PREFIX, parseClipboard } from "../lib/customCommands";
 import {
+  buildClipResults,
+  clipFallbackRow,
+  CLIP_MIN_QUERY,
+  type ClipEffects,
+} from "../lib/sources/clips";
+import {
+  clipboardClear,
+  clipboardDelete,
+  clipboardList,
+  clipboardPin,
+  clipboardSetCapture,
+  clipboardStatus,
+  clipboardWrite,
   mediaControl,
   openPath,
+  pasteIntoPrior,
+  priorWindow,
   recordLaunch,
   runAction,
   runProgram,
   toggleMicMute,
   launchApp,
+  CLIPBOARD_CHANGED_EVENT,
+  type ClipStatus,
   type CustomCommand,
   type AppEntry,
   type RecentFile,
   type Usage,
   type WindowInfo,
 } from "../lib/commands";
+import { listen } from "@tauri-apps/api/event";
 
 /** Where the reticle sits, in the search card's own coordinates. */
 interface Box {
@@ -78,6 +102,15 @@ function sameBox(a: Box | null, b: Box) {
 
 /** Line weight of the bracket, px. Thin enough to be chrome, not a box. */
 const STROKE = 1.5;
+
+/**
+ * How deep CL-16's fallback row counts before it stops (`"— N matches"`).
+ *
+ * A count and not a search: the row exists to say "there is something in your
+ * history for this", and past a couple of dozen the exact number stops meaning
+ * anything while the round trip keeps growing.
+ */
+const LIMITS_FALLBACK_PROBE = 20;
 
 /**
  * The transition for a user who asked the OS for less motion: no animation at
@@ -169,6 +202,38 @@ function Reticle({ box, arm, transition }: { box: Box; arm: number; transition: 
         />
       ))}
     </motion.div>
+  );
+}
+
+/**
+ * A clipboard row's badges (CL-17).
+ *
+ * Words rather than icons, and the same `--text-badge` scale PS-5 gives the
+ * kind badge, because all three of these are conditions the user has to *read*
+ * — "partial" and "unavailable" both change what Enter will do, and a glyph
+ * that has to be learned before it can warn is not a warning.
+ *
+ * Not the only carrier of the distinction: an unavailable row also refuses to
+ * paste and says why in the strip, so a badge missed costs nothing.
+ */
+function ClipBadges({ clip }: { clip: NonNullable<Result["clip"]> }) {
+  const badges = [
+    clip.pinned && "Pinned",
+    clip.unavailable && "Unavailable",
+    !clip.unavailable && clip.partial && "Partial",
+  ].filter((badge): badge is string => typeof badge === "string");
+  if (badges.length === 0) return null;
+  return (
+    <span
+      style={{ fontSize: "var(--text-badge, var(--text-label))" }}
+      className="flex shrink-0 items-center gap-1.5 text-[var(--text-tertiary)]"
+    >
+      {badges.map((badge) => (
+        <span key={badge} className="rounded border border-white/10 px-1.5 py-0.5">
+          {badge}
+        </span>
+      ))}
+    </span>
   );
 }
 
@@ -381,13 +446,37 @@ export function SearchBar({
   const [expandedGroups, setExpandedGroups] = useState<ReadonlySet<string>>(new Set());
   useEffect(() => setExpandedGroups(new Set()), [query]);
 
+  // SI-74: the ranker's view of the window list, whose identity changes only
+  // when something the ranker reads does. The prop itself is a fresh array on
+  // every store emission — ten a second while a window is being dragged — and
+  // memoising the sources on *that* restarted the search epoch just as often,
+  // aborting every out-of-process source and clearing the settle timer before it
+  // could fire, so the list never froze. See `useRankerWindows`.
+  const rankedWindows = useRankerWindows(windows);
+
+  /**
+   * KB-6's actions menu, or null. Keyed on the row it was opened for so a list
+   * that re-ranks under it closes rather than pointing at whatever now sits at
+   * that index — the one way a menu could run the wrong verb.
+   */
+  const [menu, setMenu] = useState<{
+    key: string;
+    actions: RowAction[];
+    active: number;
+  } | null>(null);
+  useEffect(() => setMenu(null), [query]);
+  const closeMenu = useCallback(() => {
+    setMenu(null);
+    inputRef.current?.focus();
+  }, [inputRef]);
+
   const sources = useMemo<AnySource[]>(
     () => [
       ...defaultSources({
         apps,
         recents,
         tools,
-        windows,
+        windows: rankedWindows,
         monitors,
         expandedGroups,
         launchApp,
@@ -407,7 +496,7 @@ export function SearchBar({
       apps,
       recents,
       tools,
-      windows,
+      rankedWindows,
       monitors,
       expandedGroups,
       keepCommsDevice,
@@ -415,6 +504,151 @@ export function SearchBar({
       snippets,
       fill.promptFill,
     ],
+  );
+
+  // ---------------------------------------------------------------------
+  // Clipboard mode (CL-15 – CL-20, SI-13 – SI-15)
+  // ---------------------------------------------------------------------
+
+  /**
+   * The clipboard query behind `//`, or `null` when this is an ordinary search.
+   *
+   * `""` and `null` are different answers and everything below depends on it:
+   * `""` is the mode with nothing typed, which lists the history by recency.
+   *
+   * Never in add-mode, for the same reason `/` is not: that mode exists to pin
+   * an app, and a clip is not one.
+   */
+  const clipQuery = addMode ? null : parseClipboard(query);
+  const clipMode = clipQuery !== null;
+
+  /**
+   * CL-9 / OB-7 / SI-13: capture is off until the user answers the question,
+   * and while it is off the source is not registered at all rather than
+   * registered and returning nothing.
+   *
+   * `null` while the status is in flight, so the mode's empty state does not
+   * flash the consent question at a user who already answered it. Read once per
+   * showing and again whenever the mode is entered, because Settings can change
+   * it from under this component.
+   */
+  const [clipStatus, setClipStatus] = useState<ClipStatus | null>(null);
+  const captureOn = clipStatus?.enabled ?? null;
+  /** Read inside the effect below so "have we ever asked?" does not put the
+   *  status in that effect's dependency list and re-ask on every answer. */
+  const captureRef = useRef<boolean | null>(null);
+  captureRef.current = captureOn;
+  const readClipStatus = useCallback(() => {
+    clipboardStatus().then(setClipStatus, (e) =>
+      // A status that will not load is not worth a strip: the mode still works,
+      // and the empty state falls back to "capture is off", which is the safe
+      // reading of "we do not know".
+      console.error("flux: could not read the clipboard status", e),
+    );
+  }, []);
+  useEffect(() => {
+    if (clipMode || captureRef.current === null) readClipStatus();
+  }, [clipMode, refreshKey, readClipStatus]);
+
+  /**
+   * The clipboard store changed under an open list (CL-10).
+   *
+   * Only while the mode is open: outside it the event is about rows nobody is
+   * looking at, and a re-render per copy would be a re-render per Ctrl+C the
+   * user makes anywhere on the machine.
+   */
+  const [clipRevision, setClipRevision] = useState(0);
+  /** CL-17's `Ctrl+Shift+Delete`, which is *not* KB-11's carve-out. */
+  const [confirmClear, setConfirmClear] = useState(false);
+  /**
+   * KB-14 / KB-15's polite live region.
+   *
+   * One string, replaced. The region itself is always in the DOM — KB-14's
+   * acceptance is explicit that it must be present *before* the text arrives,
+   * because a region inserted with its content is not announced at all.
+   */
+  const [announcement, setAnnouncement] = useState("");
+  useEffect(() => {
+    if (!clipMode) return;
+    let live = true;
+    let stop: (() => void) | undefined;
+    listen(CLIPBOARD_CHANGED_EVENT, () => setClipRevision((n) => n + 1))
+      .then((unlisten) => {
+        if (live) stop = unlisten;
+        else unlisten();
+      })
+      .catch((e) => console.error("flux: clipboard change listener failed", e));
+    return () => {
+      live = false;
+      stop?.();
+    };
+  }, [clipMode]);
+
+  /**
+   * CL-18 and CL-17's `Shift+Enter`, as the two verbs a clip row carries.
+   *
+   * The write happens *before* the hide on purpose (CL-18): a clipboard that
+   * would not open is a failure the user can still be told about and has lost
+   * nothing to, while everything after the hide has no surface left and reports
+   * through FR-4 instead.
+   */
+  const clipEffects = useMemo<ClipEffects>(
+    () => ({
+      load: (q, limit) => clipboardList(q || undefined, limit),
+      now: Date.now(),
+      paste: async (row, plain) => {
+        // Read the target *before* anything hides. `hide()` clears FR-1's
+        // record — that is the guarantee that stops a later path pasting into
+        // the window of a showing that has long since ended — so the handle has
+        // to be in hand by the time step 3 runs.
+        const target = await priorWindow();
+        // Step 1–2. Throwing here reaches `pick`, which keeps the overlay up
+        // and names the failure.
+        await clipboardWrite(row.id, plain);
+        // Step 3's first half: WS-7's one documented exception (FR-2). The
+        // overlay has to be gone before the paste target comes forward, or the
+        // synthetic Ctrl+V lands in the overlay.
+        await hideAndSettle();
+        try {
+          await pasteIntoPrior(target ?? 0);
+        } catch (e) {
+          // FR-4: there is no strip left to write to. Rust raised the tray
+          // tooltip at the moment of the failure and queued the same sentence
+          // for the next showing; this line is for the log, not the user.
+          console.error("flux: could not paste into the prior window", e);
+        }
+      },
+      copy: async (row) => {
+        await clipboardWrite(row.id, false);
+        hide();
+      },
+    }),
+    // `clipRevision` is in the list so a copy landing under an open list
+    // rebuilds the source and re-asks the store; `now` is re-taken with it, so
+    // the "4m ago" subtitles age rather than freezing at mode entry.
+    [clipRevision],
+  );
+
+  /**
+   * CL-16: the general pool's one clipboard row, and the only clipboard content
+   * the pool ever knows about.
+   *
+   * Absent entirely while capture is off (SI-13) and absent when the history
+   * holds no match, because "0 matches" is a row that costs a line and answers
+   * nothing.
+   */
+  const clipFallback = useMemo(
+    () =>
+      captureOn
+        ? async (q: string) => {
+            const matches = await clipboardList(q, LIMITS_FALLBACK_PROBE);
+            if (matches.length === 0) return null;
+            return clipFallbackRow(q, matches.length, () =>
+              onQueryChange(`${CLIPBOARD_PREFIX}${q}`),
+            );
+          }
+        : undefined,
+    [captureOn, onQueryChange],
   );
 
   // A `/` query is a different question, so it gets a different answer: only
@@ -476,6 +710,36 @@ export function SearchBar({
     const apply = (rows: Result[]) =>
       setList((model) => receive(model, epoch, rows));
 
+    // Clipboard mode is exclusive, exactly as slash mode is (CL-16): the pool
+    // is not consulted at all, and nothing but clips can appear. It has its own
+    // driver because `buildResults` answers `[]` to an empty query and an empty
+    // clipboard query is this mode's resting state — the recency list.
+    if (clipQuery !== null) {
+      // SI-15's floor. Answered here rather than by returning nothing from the
+      // source, so the keep-typing hint can take the list's place instead of
+      // the mode looking like it has lost the user's history.
+      if (clipQuery.length > 0 && clipQuery.length < CLIP_MIN_QUERY) {
+        apply([]);
+        return () => controller.abort();
+      }
+      if (!captureOn) {
+        // SI-13: a disabled source is not registered at all. The mode still
+        // opens — that is where OB-7's question lives — but nothing is asked.
+        apply([]);
+        return () => controller.abort();
+      }
+      void buildClipResults({ query: clipQuery, effects: clipEffects, signal: controller.signal })
+        .then((rows) => {
+          if (!controller.signal.aborted) apply(rows);
+        })
+        .catch((e) => console.error("flux: the clipboard list failed", e));
+      const clipSettle = setTimeout(() => setList(freeze), SETTLE_MS);
+      return () => {
+        controller.abort();
+        clearTimeout(clipSettle);
+      };
+    }
+
     void buildResults({
       query,
       sources,
@@ -485,6 +749,7 @@ export function SearchBar({
       indexing,
       expanded,
       openPath,
+      clipFallback,
       signal: controller.signal,
       onPartial: apply,
     })
@@ -508,7 +773,19 @@ export function SearchBar({
       controller.abort();
       clearTimeout(settle);
     };
-  }, [query, sources, usage, addMode, indexing, expanded, commandRows]);
+  }, [
+    query,
+    sources,
+    usage,
+    addMode,
+    indexing,
+    expanded,
+    commandRows,
+    clipQuery,
+    captureOn,
+    clipEffects,
+    clipFallback,
+  ]);
 
   // SI-75: a window that closed under a frozen list is dimmed where it is, not
   // removed. Removing it would shift every row below it under a cursor that is
@@ -664,7 +941,84 @@ export function SearchBar({
     return pick({ ...result, run: alternate.run });
   };
 
+  // KB-14: a mode change is announced, and the input's label changes with it.
+  useEffect(() => {
+    if (!clipMode) {
+      setAnnouncement("");
+      return;
+    }
+    const items = clipStatus?.items ?? 0;
+    setAnnouncement(`Clipboard history. ${items} item${items === 1 ? "" : "s"}.`);
+  }, [clipMode, clipStatus?.items]);
+
+  /** `clip:<id>` back to the id the store knows the item by. */
+  const clipIdOf = (row: Result) => row.key.slice(KEY_PREFIX.clip.length);
+
+  /** CL-17's `Delete`: one row, immediately, no confirmation. KB-11 names this
+   *  as its single carve-out — the undo is a re-copy. */
+  const removeClip = async (row: Result) => {
+    try {
+      await clipboardDelete(clipIdOf(row));
+      setClipRevision((n) => n + 1);
+      setAnnouncement("Deleted.");
+    } catch (e) {
+      notify(e instanceof Error && e.message ? e.message : "That item could not be deleted.");
+    }
+  };
+
+  /** CL-17's `Ctrl+P`. The store refuses past the pinned ceiling and says so in
+   *  its own words, which is why the message is not composed here. */
+  const togglePin = async (row: Result) => {
+    const pinned = !row.clip?.pinned;
+    try {
+      await clipboardPin(clipIdOf(row), pinned);
+      setClipRevision((n) => n + 1);
+      setAnnouncement(pinned ? "Pinned." : "Unpinned.");
+    } catch (e) {
+      notify(e instanceof Error && e.message ? e.message : "That item could not be pinned.");
+    }
+  };
+
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    // CL-17's table. Handled ahead of the shared model because three of these
+    // keys mean something else outside the mode — `Delete` is text editing,
+    // `Backspace` is text editing, and `Esc` peels a different layer.
+    if (clipMode) {
+      const row = selectedRow(list);
+      // Bulk deletion is not KB-11's carve-out: it confirms, and the dialog
+      // says pinned items go too.
+      if (e.key === "Delete" && e.ctrlKey && e.shiftKey) {
+        e.preventDefault();
+        setConfirmClear(true);
+        return;
+      }
+      if (e.key === "Delete" && !e.ctrlKey && !e.shiftKey && row?.clip) {
+        e.preventDefault();
+        void removeClip(row);
+        return;
+      }
+      if ((e.key === "p" || e.key === "P") && e.ctrlKey && row?.clip) {
+        e.preventDefault();
+        void togglePin(row);
+        return;
+      }
+      // CL-17: `Backspace` on an empty query leaves the view rather than
+      // eating the second slash and dropping the user into command mode.
+      if (e.key === "Backspace" && query.trimStart() === CLIPBOARD_PREFIX) {
+        e.preventDefault();
+        onQueryChange("");
+        return;
+      }
+      // KB-10 layer 4, which sits *above* layer 5: the mode is peeled before
+      // the query is cleared. What is left is the text the user typed, now an
+      // ordinary search — "return to ordinary search", literally.
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        onQueryChange(clipQuery ?? "");
+        return;
+      }
+    }
     // PA-27's timer start, first statement. It arms only for keys that can
     // change the value, so ↑/↓/Tab/Esc leave no pending sample for the next
     // real keystroke's paint to close.
@@ -751,8 +1105,14 @@ export function SearchBar({
     if (e.key === "Tab") {
       if (results.length === 0) return;
       setList(freeze);
-      // TODO(T11): KB-6 — open the highlighted row's action menu here. Until it
-      // exists, Tab still commits and then moves focus as it always did.
+      // KB-6: the highlighted row's actions menu. It only opens when the row
+      // has verbs to show — a hint row has none — and when it does not, Tab
+      // still commits and moves focus as it always did, which is what AX-2's
+      // cycle expects of it.
+      const verbs = actionsFor(results[active]);
+      if (verbs.length === 0) return;
+      e.preventDefault();
+      setMenu({ key: results[active].key, actions: verbs, active: 0 });
       return;
     }
     if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
@@ -884,6 +1244,12 @@ export function SearchBar({
           Pick an app to pin it — press Esc to cancel.
         </p>
       )}
+      {/* KB-14: present in the DOM before the mode changes, never inserted
+          with its text — a live region created together with its content is
+          not announced at all. */}
+      <span aria-live="polite" role="status" className="sr-only">
+        {announcement}
+      </span>
       <div className="relative">
       <svg
         aria-hidden="true"
@@ -901,14 +1267,26 @@ export function SearchBar({
         ref={inputRef}
         type="text"
         role="combobox"
-        aria-label={addMode ? "Search for an app to pin" : "Search apps, files and tools"}
+        aria-label={
+          addMode
+            ? "Search for an app to pin"
+            : clipMode
+              ? "Search clipboard history"
+              : "Search apps, files and tools"
+        }
         aria-expanded={open}
         aria-autocomplete="list"
         aria-controls="flux-search-results"
         aria-activedescendant={open ? `flux-result-${active}` : undefined}
         autoComplete="off"
         spellCheck={false}
-        placeholder={addMode ? "Search for an app to pin…" : "Search apps, files and tools…"}
+        placeholder={
+          addMode
+            ? "Search for an app to pin…"
+            : clipMode
+              ? "Search what you have copied…"
+              : "Search apps, files and tools…"
+        }
         value={query}
         onChange={(e) => changeQuery(e.target.value)}
         onKeyDown={onKeyDown}
@@ -939,11 +1317,39 @@ export function SearchBar({
             <kbd className="font-mono text-[var(--text-secondary)]">␣</kbd> preview
           </span>
         )}
-        {query ? `${results.length} result${results.length === 1 ? "" : "s"}` : "Type to search"}
+        {clipMode
+          ? `${clipStatus?.items ?? 0} item${clipStatus?.items === 1 ? "" : "s"}`
+          : query
+            ? `${results.length} result${results.length === 1 ? "" : "s"}`
+            : "Type to search"}
         <span className="h-1.5 w-1.5 rounded-full" style={{ background: "var(--nominal)" }} />
       </span>
       </div>
 
+      {/* 05's wireframe (f): "Mode is announced by a chip in the field, not by
+          a different-looking overlay — the same field, the same list, the same
+          keys." It sits under the field rather than inside it because the
+          field's left edge is the magnifier and its right edge is the readout,
+          and squeezing a third element between them is what turns one
+          instrument into a toolbar. `aria-hidden` — the input's label and the
+          live region both already say which mode this is. */}
+      {clipMode && (
+        <div
+          aria-hidden
+          style={{ fontSize: "var(--text-label)" }}
+          className="mt-2 flex flex-wrap items-center gap-2 text-[var(--text-tertiary)]"
+        >
+          <span className="rounded-md border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-2 py-0.5 text-[var(--accent-text)]">
+            Clipboard
+          </span>
+          {/* CL-20. One line, informational, and it never offers to change
+              Windows' setting — Flux does not touch
+              `EnableClipboardHistory`. */}
+          {clipStatus?.windows_history && (
+            <span>Windows also keeps a 25-item history on Win+V; Flux does not touch it.</span>
+          )}
+        </div>
+      )}
       {/* SN-9's inline question, between the field and the results: the snippet
           the user picked is waiting on it, so it sits where their eyes already
           are rather than in a dialog over the top of everything. */}
@@ -978,6 +1384,7 @@ export function SearchBar({
                 id={`flux-result-${i}`}
                 role="option"
                 aria-selected={i === active}
+                className="group relative"
               >
                 <button
                   type="button"
@@ -985,6 +1392,13 @@ export function SearchBar({
                   // Both lines truncate, and for two files deep in the same tree
                   // the truncated part is the only part that tells them apart.
                   title={result.title ?? result.name}
+                  // AX-7: `"{name}, {kind}, {detail}"` plus the state suffixes
+                  // that matter. Given explicitly rather than left to the text
+                  // content, because the content is two visual lines and a
+                  // badge — which reads as a run of words with no structure —
+                  // and because "previewable" and "stale" are facts the row
+                  // shows with dimming and a glyph rather than with words.
+                  aria-label={accessibleName(result, previewTargetFor(result) !== null)}
                   // mousedown would blur the input before the click lands, and
                   // the bar losing focus mid-launch reads as the overlay
                   // glitching.
@@ -1049,6 +1463,7 @@ export function SearchBar({
                       className="h-9 w-16 shrink-0 rounded border border-white/10 bg-black/40 object-contain"
                     />
                   )}
+                  {result.clip && <ClipBadges clip={result.clip} />}
                   {result.window?.groupSize !== undefined && (
                     <span
                       aria-hidden
@@ -1067,6 +1482,39 @@ export function SearchBar({
                     </span>
                   )}
                 </button>
+                {/* QL-1's mouse affordance. Space is the keyboard's way in and
+                    it is invisible to a pointer, so a previewable row carries an
+                    eye that appears on hover and on focus. Absolutely positioned
+                    beside the row rather than inside it: the row is a `<button>`,
+                    and a button inside a button is not markup a browser keeps.
+                    Out of the tab order like the row itself — focus stays in the
+                    search field (QL-14). */}
+                {onPreviewChange && previewTargetFor(result) && (
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    aria-label={`Preview ${result.name}`}
+                    data-flux-preview-affordance=""
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => onPreviewChange(previewTargetFor(result))}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-[var(--text-tertiary)] opacity-0 transition-opacity hover:bg-white/10 hover:text-[var(--text-primary)] focus:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100"
+                  >
+                    <svg
+                      aria-hidden="true"
+                      viewBox="0 0 24 24"
+                      width={16}
+                      height={16}
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth={1.7}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z" />
+                      <circle cx="12" cy="12" r="2.75" />
+                    </svg>
+                  </button>
+                )}
               </li>
             ))}
             {/* SI-70: an exact name collapsed the list to one row, and this says
@@ -1080,7 +1528,160 @@ export function SearchBar({
                 {`1 of ${results[0].collapsedOf} — press → for all`}
               </li>
             )}
+            {/* CL-17's footer. Only the verbs that are live: `⌃↵` is absent on
+                a row with no text class, because CL-19 is explicit that the
+                cell is a "—" rather than a second way of doing what Enter
+                does, and a hint for a key that does nothing is worse than no
+                hint at all. */}
+            {clipMode && (
+              <li
+                role="presentation"
+                style={{ fontSize: "var(--text-label)" }}
+                className="flex flex-wrap gap-x-4 gap-y-1 border-t border-white/5 px-3 py-1.5 text-[var(--text-tertiary)]"
+              >
+                <span>↵ paste</span>
+                {selectedRow(list)?.clip?.hasText && <span>⌃↵ paste as text</span>}
+                <span>⇧↵ copy</span>
+                <span>⌃P pin</span>
+                <span>Del delete</span>
+              </li>
+            )}
           </motion.ul>
+        )}
+      </AnimatePresence>
+
+      {/* The mode's states that are not a list. They take the dropdown's place
+          rather than sitting beside it: there is exactly one thing to say at a
+          time, and an empty list under an explanation reads as a list that
+          failed to load. */}
+      {clipMode && !open && (
+        <div
+          data-flux-clipboard-empty=""
+          className="absolute left-4 right-4 top-full z-20 mt-1 overflow-hidden rounded-xl border border-white/10 bg-[var(--popover)] px-4 py-3 shadow-2xl"
+        >
+          {captureOn === null ? (
+            <p style={{ fontSize: "var(--text-label)" }} className="text-[var(--text-tertiary)]">
+              Reading your clipboard history…
+            </p>
+          ) : !captureOn ? (
+            // OB-7's question, asked here as well as in onboarding because a
+            // user who reached the mode is a user asking for the feature —
+            // and answering "Turn on" from the place you wanted it is the
+            // whole difference between a prompt and an interruption. Neither
+            // button is styled as the default; focus starts on "Turn on"
+            // because that is what the explanation beside it is about.
+            <div className="space-y-2">
+              <p
+                style={{ fontSize: "var(--text-body)" }}
+                className="text-[var(--text-primary)]"
+              >
+                Keep a clipboard history?
+              </p>
+              <p
+                style={{ fontSize: "var(--text-label)" }}
+                className="text-[var(--text-secondary)]"
+              >
+                Flux would store what you copy on this machine, encrypted, and never send it
+                anywhere. Password managers' opt-out markers are honoured. You can turn it off and
+                wipe it in one click.
+              </p>
+              <div className="flex gap-2 pt-1">
+                <button
+                  type="button"
+                  autoFocus
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    void clipboardSetCapture(true).then(readClipStatus, (e) =>
+                      notify(
+                        e instanceof Error && e.message
+                          ? e.message
+                          : "Clipboard history could not be turned on.",
+                      ),
+                    );
+                  }}
+                  style={{ fontSize: "var(--text-label)" }}
+                  className="rounded-lg border border-white/15 px-3 py-1.5 text-[var(--text-primary)] transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
+                >
+                  Turn on clipboard history
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => onQueryChange("")}
+                  style={{ fontSize: "var(--text-label)" }}
+                  className="rounded-lg border border-white/15 px-3 py-1.5 text-[var(--text-primary)] transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
+                >
+                  Not now
+                </button>
+              </div>
+            </div>
+          ) : clipQuery && clipQuery.length < CLIP_MIN_QUERY ? (
+            // SI-15's keep-typing hint. One or two characters match almost
+            // everything in a 2,000-entry history, which is strictly worse
+            // than saying so.
+            <p style={{ fontSize: "var(--text-label)" }} className="text-[var(--text-tertiary)]">
+              Keep typing — clipboard search needs {CLIP_MIN_QUERY} characters.
+            </p>
+          ) : clipQuery ? (
+            <p style={{ fontSize: "var(--text-label)" }} className="text-[var(--text-tertiary)]">
+              Nothing in your clipboard history matches “{clipQuery}”.
+            </p>
+          ) : (
+            <p style={{ fontSize: "var(--text-label)" }} className="text-[var(--text-tertiary)]">
+              Nothing copied yet. What you copy from now on will appear here.
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* KB-11: bulk deletion is not the carve-out, so it confirms — and the
+          dialog says pinned items go too, because they are the ones the user
+          would be surprised to lose. */}
+      <AnimatePresence>
+        {confirmClear && (
+          <ConfirmDialog
+            message={`Delete all ${clipStatus?.items ?? 0} clipboard items? Pinned items are deleted too. This cannot be undone.`}
+            confirmLabel="Delete everything"
+            onConfirm={() => {
+              setConfirmClear(false);
+              void clipboardClear().then(
+                () => {
+                  setClipRevision((n) => n + 1);
+                  readClipStatus();
+                  setAnnouncement("Clipboard history cleared.");
+                },
+                (e) =>
+                  notify(
+                    e instanceof Error && e.message
+                      ? e.message
+                      : "The clipboard history could not be cleared.",
+                  ),
+              );
+            }}
+            onCancel={() => setConfirmClear(false)}
+          />
+        )}
+      </AnimatePresence>
+
+      {/* KB-6's actions menu. Outside the list so it is not a child of a
+          `listbox` — a `menu` nested inside one is a tree no screen reader can
+          make sense of — and rendered only while the row it was opened for is
+          still the row at that key, so a re-rank closes it rather than
+          re-pointing it. */}
+      <AnimatePresence>
+        {menu && results.some((row) => row.key === menu.key) && (
+          <RowActions
+            key={menu.key}
+            actions={menu.actions}
+            active={menu.active}
+            subject={results.find((row) => row.key === menu.key)?.name}
+            onActive={(index) => setMenu((open) => (open ? { ...open, active: index } : open))}
+            onRun={(action) => {
+              setMenu(null);
+              void action.run();
+            }}
+            onClose={closeMenu}
+          />
         )}
       </AnimatePresence>
 

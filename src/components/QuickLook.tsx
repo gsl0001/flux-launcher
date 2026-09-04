@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -33,6 +34,17 @@ export const FOLLOW_MS = 60;
  *  renderer takes over (QL-5). */
 export const PDF_LOAD_MS = 1500;
 
+/**
+ * QL-3's generation counter, and it is module-scope on purpose.
+ *
+ * The backend cancels a read the moment a *newer* generation is asked for, so
+ * the number has to rise across every pane and every remount — a per-pane
+ * counter would restart at 1 on each new file and no read would ever look
+ * superseded. Each pane keeps its own copy of the last one it started, which is
+ * what makes a late answer for a file the selection has left droppable.
+ */
+let lastGeneration = 0;
+
 interface QuickLookProps {
   /**
    * What to preview. An array, not a single target, and that is deliberate:
@@ -46,7 +58,7 @@ interface QuickLookProps {
   /** Set by the panel so the search bar can scroll it without taking focus. */
   scrollRef?: RefObject<((cmd: PreviewScroll) => void) | null>;
   /** Test seam: the command, so a render test needs no Tauri bridge. */
-  load?: (path: string) => Promise<Preview>;
+  load?: (path: string, generation: number) => Promise<Preview | null>;
 }
 
 /**
@@ -61,11 +73,18 @@ export function QuickLook({ targets, scrollRef, load = previewFile }: QuickLookP
   const { dropdown } = useMotion();
   const reducedMotion = useReducedMotion();
   const open = targets.length > 0;
+  // QL-14: the dialog is labelled by the file name and *described* by the
+  // visually-hidden summary each pane keeps, which is the line a screen reader
+  // reads out when the preview opens and again as the selection moves.
+  const summaryId = useId();
 
   return (
     <AnimatePresence>
       {open && (
-        <motion.aside
+        // A `<div>` rather than an `<aside>`: `role="dialog"` is what QL-14
+        // requires, and `dialog` is not one of the roles `aside` may take — the
+        // axe pass in `QuickLook.test.tsx` is what says so.
+        <motion.div
           // Cross-fade, and at zero duration under reduced motion (AX-5): the
           // panel appears beside a list the user is still driving, so it must
           // not travel across what they are reading.
@@ -78,6 +97,7 @@ export function QuickLook({ targets, scrollRef, load = previewFile }: QuickLookP
           role="dialog"
           aria-modal="false"
           aria-label={`Preview of ${targets.map((t) => t.name).join(", ")}`}
+          aria-describedby={targets.map((_, i) => `${summaryId}-${i}`).join(" ")}
           className={`flex min-h-0 flex-1 flex-col gap-2 overflow-hidden rounded-2xl border p-3 ${
             targets.length > 1 ? "grid grid-cols-2" : ""
           }`}
@@ -87,10 +107,16 @@ export function QuickLook({ targets, scrollRef, load = previewFile }: QuickLookP
             backdropFilter: "blur(var(--panel-blur))",
           }}
         >
-          {targets.map((target) => (
-            <Pane key={target.path} target={target} scrollRef={scrollRef} load={load} />
+          {targets.map((target, i) => (
+            <Pane
+              key={target.path}
+              target={target}
+              summaryId={`${summaryId}-${i}`}
+              scrollRef={scrollRef}
+              load={load}
+            />
           ))}
-        </motion.aside>
+        </motion.div>
       )}
     </AnimatePresence>
   );
@@ -99,12 +125,15 @@ export function QuickLook({ targets, scrollRef, load = previewFile }: QuickLookP
 /** One previewed file. The unit the n-up grid would repeat (QL-13). */
 function Pane({
   target,
+  summaryId,
   scrollRef,
   load,
 }: {
   target: PreviewTarget;
+  /** The id the dialog's `aria-describedby` points at (QL-14). */
+  summaryId: string;
   scrollRef?: RefObject<((cmd: PreviewScroll) => void) | null>;
-  load: (path: string) => Promise<Preview>;
+  load: (path: string, generation: number) => Promise<Preview | null>;
 }) {
   const [preview, setPreview] = useState<Preview | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -120,7 +149,7 @@ function Pane({
   // rule `resultList.receive` applies to a superseded search epoch.
   const generation = useRef(0);
   useEffect(() => {
-    const mine = ++generation.current;
+    const mine = (generation.current = ++lastGeneration);
     setPreview(null);
     setFailed(null);
     setRaw(false);
@@ -128,9 +157,13 @@ function Pane({
       if (generation.current === mine) setSkeleton(true);
     }, SKELETON_MS);
 
-    load(target.path)
+    load(target.path, mine)
       .then((next) => {
         if (generation.current !== mine) return;
+        // `null` is the backend having abandoned the read because a newer
+        // generation overtook it (QL-3). There is nothing to paint and nothing
+        // to report: the newer read is already in flight.
+        if (next === null) return;
         setPreview(next);
         setSkeleton(false);
       })
@@ -213,7 +246,7 @@ function Pane({
       {/* The live region (QL-14, AX-3). Present in the DOM before it has
           anything to say, and polite: the announcement follows the selection
           rather than interrupting what the list just said. */}
-      <p aria-live="polite" className="sr-only" data-flux-quicklook-summary="">
+      <p id={summaryId} aria-live="polite" className="sr-only" data-flux-quicklook-summary="">
         {summary}
       </p>
 
@@ -315,7 +348,7 @@ function Body({
         />
       );
     case "pdf":
-      return <Pdf url={body.url} name={meta.name} />;
+      return <Pdf url={body.url} name={meta.name} thumbnail={body.thumbnail_data_url} />;
     case "media":
       return body.kind === "video" ? (
         // `preload="metadata"`: the element streams the file and produces its
@@ -329,15 +362,7 @@ function Body({
     case "text":
       return <Code body={body} renderers={renderers} />;
     case "markdown":
-      return (
-        <Markdown
-          source={body.body}
-          truncated={body.truncated_head}
-          renderers={renderers}
-          raw={raw}
-          onRaw={onRaw}
-        />
-      );
+      return <Markdown body={body} renderers={renderers} raw={raw} onRaw={onRaw} />;
     case "unavailable":
       return (
         <>
@@ -356,7 +381,16 @@ function Body({
  * `PDF_LOAD_MS` the runtime has no PDF viewer, and the fallback is the metadata
  * card with the offer to open it in the user's own reader.
  */
-function Pdf({ url, name }: { url: string; name: string }) {
+function Pdf({
+  url,
+  name,
+  thumbnail,
+}: {
+  url: string;
+  name: string;
+  /** Page 1 out of the shell's thumbnail cache, or null when it has none. */
+  thumbnail: string | null;
+}) {
   const [late, setLate] = useState(false);
   const [loaded, setLoaded] = useState(false);
   useEffect(() => {
@@ -366,7 +400,17 @@ function Pdf({ url, name }: { url: string; name: string }) {
 
   if (late && !loaded) {
     return (
-      <div className="p-4">
+      <div className="flex h-full flex-col items-center justify-center gap-1 p-4">
+        {/* QL-5: the fallback is a picture of page 1 and an offer, not a bare
+            refusal. The thumbnail is the shell's — QL-8's path — carried on the
+            body so the fallback costs no second round trip. */}
+        {thumbnail && (
+          <img
+            src={thumbnail}
+            alt={name}
+            className="max-h-[60%] max-w-full rounded object-contain"
+          />
+        )}
         <Refusal reason="This build of WebView2 has no PDF viewer." />
         <button
           type="button"
@@ -377,7 +421,7 @@ function Pdf({ url, name }: { url: string; name: string }) {
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => void openPath(decodeURIComponent(new URL(url).pathname.slice(1)))}
           style={{ fontSize: "var(--text-label)" }}
-          className="mt-2 rounded px-2 py-1 text-[var(--accent-text)] hover:bg-white/5"
+          className="rounded px-2 py-1 text-[var(--accent-text)] hover:bg-white/5"
         >
           Open {name} in your PDF reader
         </button>
@@ -500,25 +544,45 @@ function Slice({ text, html }: { text: string; html: string | null }) {
  *
  * The rendered branch hands `dangerouslySetInnerHTML` output from a renderer
  * configured with `html: false` — raw HTML never entered the pipeline, so a
- * `<script>` in the file arrives here as the text `<script>`. The raw branch is
- * a plain text node and cannot inject at all.
+ * `<script>` in the file arrives here as the text `<script>`. The raw branch
+ * goes through the highlighter, which is QL-7's "rendered through the code path
+ * of QL-6": the same `Slice` a `.ts` file gets, and the same escaping, because
+ * highlight.js emits nothing it did not itself produce.
+ *
+ * Over QL-11's cap a `.md` is head-and-tail like any other text file, which is
+ * why the divider below states the omitted bytes rather than saying vaguely
+ * that something is missing.
  */
 function Markdown({
-  source,
-  truncated,
+  body,
   renderers,
   raw,
   onRaw,
 }: {
-  source: string;
-  truncated: boolean;
+  body: Extract<Preview["body"], { type: "markdown" }>;
   renderers: Renderers | null;
   raw: boolean;
   onRaw: (next: boolean) => void;
 }) {
   const html = useMemo(
-    () => (renderers && !raw ? renderers.renderMarkdown(source) : null),
-    [renderers, raw, source],
+    () => (renderers && !raw ? renderers.renderMarkdown(body.body) : null),
+    [renderers, raw, body.body],
+  );
+  const htmlTail = useMemo(
+    () => (renderers && !raw && body.tail ? renderers.renderMarkdown(body.tail) : null),
+    [renderers, raw, body.tail],
+  );
+  // `markdown` is not one of QL-6's 25 grammars — adding it would push the
+  // highlighter chunk past its raw budget for one file type — so the hint falls
+  // through to auto-detection inside the registered set. The path is what QL-7
+  // specifies; the grammar list stays what QL-6 specifies.
+  const rawHead = useMemo(
+    () => (renderers && raw ? renderers.highlight(body.body, "markdown") : null),
+    [renderers, raw, body.body],
+  );
+  const rawTail = useMemo(
+    () => (renderers && raw && body.tail ? renderers.highlight(body.tail, "markdown") : null),
+    [renderers, raw, body.tail],
   );
 
   // QL-7: links are rendered but inert — a click opens the default browser
@@ -531,42 +595,59 @@ function Markdown({
     if (href) void openPath(href);
   };
 
+  // A double-click is the mouse's way to the toggle the `R` key owns; it takes
+  // no focus, which is the constraint everything here is under.
+  const toggle = () => onRaw(!raw);
+  const divider = body.truncated_tail && (
+    <p
+      data-flux-quicklook-divider=""
+      className="my-3 border-y border-[var(--rule)] py-1 text-center text-[var(--text-secondary)]"
+    >
+      … {formatBytes(body.omitted_bytes)} not shown …
+    </p>
+  );
+
+  if (html === null) {
+    return (
+      <div
+        className="p-3 font-mono"
+        style={{ fontSize: "var(--text-label)" }}
+        onDoubleClick={toggle}
+      >
+        <Slice text={body.body} html={rawHead} />
+        {divider}
+        {body.truncated_tail && <Slice text={body.tail ?? ""} html={rawTail} />}
+      </div>
+    );
+  }
   return (
     <div className="p-3" style={{ fontSize: "var(--text-body)" }}>
-      {truncated && (
-        <p
-          data-flux-quicklook-divider=""
-          className="mb-2 border-b border-[var(--rule)] pb-1 text-[var(--text-secondary)]"
-        >
-          … only the first part of this file is shown …
-        </p>
-      )}
-      {html === null ? (
-        <pre
-          className="whitespace-pre-wrap break-words font-mono text-[var(--text-primary)]"
-          style={{ fontSize: "var(--text-label)" }}
-          // A double-click is the mouse's way to the toggle the `R` key owns;
-          // it takes no focus, which is the constraint everything here is under.
-          onDoubleClick={() => onRaw(!raw)}
-        >
-          {source}
-        </pre>
-      ) : (
+      <div
+        className="flux-markdown text-[var(--text-primary)]"
+        onClick={onClick}
+        onDoubleClick={toggle}
+        dangerouslySetInnerHTML={{ __html: html }}
+      />
+      {divider}
+      {htmlTail !== null && (
         <div
           className="flux-markdown text-[var(--text-primary)]"
           onClick={onClick}
-          onDoubleClick={() => onRaw(!raw)}
-          dangerouslySetInnerHTML={{ __html: html }}
+          onDoubleClick={toggle}
+          dangerouslySetInnerHTML={{ __html: htmlTail }}
         />
       )}
     </div>
   );
 }
 
-/** QL-10's card. Under a refusal, it is the whole preview. */
+/**
+ * QL-10's card. Under a refusal, it is the whole preview, and it never fails —
+ * every row below is computed from metadata the backend already read, so a
+ * locked file like `C:\pagefile.sys` still draws a complete card.
+ */
 function MetaCard({ meta }: { meta: Preview["meta"] }) {
   const rows: Array<[string, string]> = [
-    ["Path", meta.path],
     ["Size", meta.is_dir ? "—" : `${formatBytes(meta.size_bytes)} (${meta.size_bytes.toLocaleString()} bytes)`],
     ["Created", formatDate(meta.created_ms)],
     ["Modified", formatDate(meta.modified_ms)],
@@ -578,22 +659,86 @@ function MetaCard({ meta }: { meta: Preview["meta"] }) {
         .join(", ") || "none",
     ],
   ];
+  // QL-10's version resource, for the two extensions that carry one. Absent
+  // rows are dropped rather than shown empty: "Product —" says nothing.
+  if (meta.product_name) rows.unshift(["Product", meta.product_name]);
+  if (meta.product_version) rows.splice(meta.product_name ? 1 : 0, 0, ["Version", meta.product_version]);
+
   return (
-    <dl
+    <div className="flex gap-3 px-4 pb-4" data-flux-quicklook-meta="">
+      {/* QL-10's 96 px shell icon — the same `IShellItemImageFactory` the app
+          list draws from, asked for an icon rather than a thumbnail. */}
+      {meta.icon_data_url && (
+        <img
+          src={meta.icon_data_url}
+          alt=""
+          width={48}
+          height={48}
+          className="mt-0.5 h-12 w-12 shrink-0 self-start object-contain"
+        />
+      )}
+      <dl
+        style={{ fontSize: "var(--text-label)" }}
+        className="grid min-w-0 flex-1 grid-cols-[auto_1fr] gap-x-3 gap-y-1"
+      >
+        <dt className="text-[var(--text-tertiary)]">Path</dt>
+        <dd className="flex min-w-0 items-start gap-2">
+          {/* Selectable, per QL-10: the path is the thing people copy out — and
+              the button beside it is so they do not have to select it at all. */}
+          <span className="min-w-0 flex-1 select-text break-all font-mono text-[var(--text-secondary)]">
+            {meta.path}
+          </span>
+          <CopyPath path={meta.path} />
+        </dd>
+        {rows.map(([label, value]) => (
+          <div key={label} className="contents">
+            <dt className="text-[var(--text-tertiary)]">{label}</dt>
+            <dd className="min-w-0 select-text break-all font-mono text-[var(--text-secondary)]">
+              {value}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
+/**
+ * QL-10's copy affordance.
+ *
+ * Out of the tab order and refusing focus on mousedown, like every other
+ * control in the panel: focus stays in the search field (QL-14). The webview's
+ * own `navigator.clipboard` rather than a new Tauri command: the overlay is a
+ * localhost origin, so it is a secure context, and this is a text write behind
+ * a real click — the two conditions WebView2 asks for. A refusal is logged and
+ * the label simply does not change, which is the honest outcome.
+ */
+function CopyPath({ path }: { path: string }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 1200);
+    return () => clearTimeout(timer);
+  }, [copied]);
+
+  return (
+    <button
+      type="button"
+      tabIndex={-1}
+      aria-label={`Copy path of ${path}`}
+      data-flux-quicklook-copy=""
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={() => {
+        void Promise.resolve(navigator.clipboard?.writeText(path)).then(
+          () => setCopied(true),
+          (e: unknown) => console.error("flux: copying the path failed", e),
+        );
+      }}
       style={{ fontSize: "var(--text-label)" }}
-      className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 px-4 pb-4"
-      data-flux-quicklook-meta=""
+      className="shrink-0 rounded px-1.5 py-0.5 text-[var(--accent-text)] hover:bg-white/5"
     >
-      {rows.map(([label, value]) => (
-        <div key={label} className="contents">
-          <dt className="text-[var(--text-tertiary)]">{label}</dt>
-          {/* Selectable, per QL-10: the path is the thing people copy out. */}
-          <dd className="min-w-0 select-text break-all font-mono text-[var(--text-secondary)]">
-            {value}
-          </dd>
-        </div>
-      ))}
-    </dl>
+      {copied ? "Copied" : "Copy"}
+    </button>
   );
 }
 

@@ -5,10 +5,6 @@ import AppIcon from "./AppIcon";
 import { useMotion } from "../lib/MotionProvider";
 import type { WindowInfo } from "../lib/commands";
 
-/** "C:\\Program Files\\…\\msedge.exe" → "msedge" */
-export const exeName = (path: string) =>
-  path.split(/[\\/]/).pop()?.replace(/\.exe$/i, "") || path;
-
 interface WindowTileProps {
   window: WindowInfo;
   /** A data URL, or null while it is still being captured or if it never will be. */
@@ -25,6 +21,14 @@ interface WindowTileProps {
   onHover: (target: WindowInfo) => void;
 }
 
+/** One state token over a tile's thumbnail. Uniform, because two badges of
+ *  different weights read as one badge and one error. */
+const Badge = ({ children }: { children: string }) => (
+  <span className="rounded bg-black/70 px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]">
+    {children}
+  </span>
+);
+
 /**
  * One window in the grid.
  *
@@ -36,18 +40,10 @@ interface WindowTileProps {
  *
  * An `option` rather than a plain button, and only the selected one is a tab
  * stop: the listbox is one control with an internal cursor, so Tab moves past
- * it the way it moves past any listbox, and the arrow keys move inside it. Memoized
- * because thumbnails land one at a time — twenty windows would otherwise
- * re-render every tile twenty times over as the grid fills in.
+ * it the way it moves past any listbox, and the arrow keys move inside it.
+ * Memoized because thumbnails land one at a time — twenty windows would
+ * otherwise re-render every tile twenty times over as the grid fills in.
  */
-/** One state token over a tile's thumbnail. Uniform, because two badges of
- *  different weights read as one badge and one error. */
-const Badge = ({ children }: { children: string }) => (
-  <span className="rounded bg-black/70 px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]">
-    {children}
-  </span>
-);
-
 function Tile({ window, shot, pending, selected, onFocus, onHover }: WindowTileProps) {
   // Called here rather than passed in as a prop: the vocabulary's identity
   // changes when the preset changes, which is exactly when this memoised tile
@@ -74,7 +70,10 @@ function Tile({ window, shot, pending, selected, onFocus, onHover }: WindowTileP
       title={window.title}
       // The executable is searchable, so it is worth speaking: "Code" and
       // "Notepad" are the difference between two windows called "notes.md".
-      aria-label={`Switch to ${window.title}, ${exeName(window.exe)}${
+      // `exe_name` comes off the window (WS-1) rather than being re-derived from
+      // the path here — it is the same base name, and a UWP window's is a
+      // display name no path split could have produced.
+      aria-label={`Switch to ${window.title}, ${window.exe_name}${
         window.minimized ? ", minimized" : ""
       }${window.restricted ? ", elevated" : ""}${
         window.on_current_desktop === false ? ", on another desktop" : ""
