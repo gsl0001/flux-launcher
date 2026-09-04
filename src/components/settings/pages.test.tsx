@@ -400,6 +400,34 @@ describe("General", () => {
   });
 
   /**
+   * AU-5: a favourite whose device is not plugged in reads as a device, not as
+   * an id. `list_audio_devices` only answers with what is connected, so a
+   * favourite chosen from a headset that is now unplugged has no name to draw,
+   * and the raw `IMMDevice` id is not something a user can recognise.
+   */
+  it("shows an unplugged favourite as not connected", async () => {
+    answers.list_audio_devices = { switching_available: true, endpoints: [] };
+    const unplugged = "{0.0.0.00000000}.{9f3a1c72-4d51-4a0e-b0d1-6f2e8a7c4b19}";
+    const update = vi.fn(async () => true);
+    render(
+      <General config={config({ audio_favourites: [unplugged] })} update={update} apps={[]} />,
+    );
+
+    const row = await screen.findByText(/^Not connected \(/u);
+    expect(row.textContent).not.toBe(`Not connected (${unplugged})`);
+    expect(screen.queryByText(unplugged)).toBeNull();
+
+    // Still removable: a favourite that cannot resolve is kept, not dropped, so
+    // the only way out of the list is the button.
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: `Remove ${row.textContent} from Audio favourites`,
+      }),
+    );
+    expect(update).toHaveBeenCalledWith({ audio_favourites: [] });
+  });
+
+  /**
    * QT-1: the order picker writes `quick_toggles`.
    *
    * Order and nothing else. `in_draw_order` drops nothing, so a toggle this

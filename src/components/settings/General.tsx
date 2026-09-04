@@ -377,6 +377,9 @@ export function reservedGuard(chord: string): string | null {
  * An empty list is not an empty feature: AU-5 cycles every output device when
  * nothing is chosen, which is what the note says.
  */
+/** Enough of an `IMMDevice` id to tell two of them apart, and no more. */
+const shortId = (id: string) => (id.length > 14 ? `${id.slice(0, 14)}…` : id);
+
 function AudioFavourites({ config, update }: SectionProps) {
   const [endpoints, setEndpoints] = useState<AudioEndpoint[] | null>(null);
 
@@ -399,6 +402,16 @@ function AudioFavourites({ config, update }: SectionProps) {
   const chosen = config.audio_favourites;
   const name = (id: string) => endpoints?.find((e) => e.id === id)?.name ?? id;
 
+  // A favourite is kept when its device is unplugged, so the read can come back
+  // without it. There is no name to draw then, and the id is a GUID pair that
+  // says nothing to the eye, so the row says what happened and keeps enough of
+  // the id to tell two absent devices apart.
+  const describe = (id: string) => {
+    if (!endpoints) return id;
+    const found = endpoints.find((e) => e.id === id);
+    return found ? found.name : `Not connected (${shortId(id)})`;
+  };
+
   return (
     <EditableList
       label="Audio favourites"
@@ -408,7 +421,7 @@ function AudioFavourites({ config, update }: SectionProps) {
       options={(endpoints ?? [])
         .filter((e) => !chosen.includes(e.id))
         .map((e) => ({ value: e.id, label: e.adapter ? `${e.name} (${e.adapter})` : e.name }))}
-      describe={name}
+      describe={describe}
       normalise={(raw, existing) => {
         if (!endpoints?.some((e) => e.id === raw)) {
           return { error: "That is not an output device on this machine." };
