@@ -1056,7 +1056,7 @@ only under `cfg(test)`/a dev feature) spawns windows to order:
 ```
 flux-testwin --class <name> --title <text> --size WxH --at X,Y
              [--tool] [--owned-by <hwnd>] [--min-size WxH] [--hang-after <ms>]
-             [--minimized] [--maximized] [--no-taskbar]
+             [--minimized] [--maximized]
 ```
 
 It prints each created hwnd to stdout and exits on stdin EOF, so a test can
@@ -1122,6 +1122,15 @@ was the only way the harness's message pump could be stopped deliberately. Five
 of the six rows are a test to write against `--min-size`, `--at` and the `move`
 command; the **hung window** row also needs that flag built back, alongside
 `placement.rs`. The estimate is still hours rather than a work item.
+
+*Corrected 2026-09-04 (T19).* `--no-taskbar` went the same way and at the same
+time: it had neither a row nor a caller, T16 deleted it beside `--hang-after`,
+and until now the WS-57 signature block above still advertised it. It is
+removed from that block. Unlike `--hang-after` nothing is waiting on it — no
+row of the twelve needs a window kept off the taskbar — so it is not owed by
+any deferred test, and it should be built back only if a row that needs it is
+written.
+
 The rule that follows from that, stated so it cannot be read as optional: **a
 build that ships placement with fewer than twelve rows passing has broken
 WS-58.** The six are not a lower bar that 0.2 met; they are the whole
