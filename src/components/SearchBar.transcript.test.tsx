@@ -4,7 +4,7 @@
 // for one outcome of each class KB-15 lists.
 //
 // The expectation is `docs/a11y/transcript-kb13.md` and
-// `transcript-kb15.md`, written from this run: the assertions below pin the
+// `transcript-kb15.md`, compared with this run: the assertions below pin the
 // lines that carry a requirement — the suffix order of AX-7, the wording of an
 // outcome — and the documents carry the rest, so a change in what Flux says
 // shows up as a diff a person can read rather than as a wall of string
@@ -17,7 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import SearchBar, { COUNT_MS } from "./SearchBar";
 import { MotionProvider } from "../lib/MotionProvider";
-import { capture, transcriptMarkdown, writeTranscript, type Line } from "../lib/a11y/transcript";
+import { capture, transcriptDrift, transcriptMarkdown, type Line } from "../lib/a11y/transcript";
 import { windowFixture } from "../lib/__fixtures__/window";
 import type { AppEntry, RecentFile, WindowInfo } from "../lib/commands";
 
@@ -88,6 +88,19 @@ function show(query: string, over: Partial<Parameters<typeof SearchBar>[0]> = {}
 
 const input = () => screen.getByRole("combobox");
 
+/**
+ * Compared, not written. This file used to write both documents as a side
+ * effect of running, which made `vitest --watch` rewrite them on every
+ * keystroke and made drift impossible to fail on: the run that would have
+ * noticed had already fixed it. `npm run a11y:docs` writes them now, by
+ * driving this file with `FLUX_WRITE_A11Y_DOCS=1`.
+ */
+function agreesWithTheCheckedInDocument(name: string, contents: string) {
+  const drift = transcriptDrift(doc(name), contents);
+  expect(drift.at, drift.message).toBe(-1);
+  expect(drift.have, drift.message).toBe(drift.want);
+}
+
 beforeEach(() => {
   Object.assign(navigator, { clipboard: { writeText: async () => {} } });
 });
@@ -150,8 +163,8 @@ describe("KB-13: the recorded sequence", () => {
     expect(lines[2].option).not.toBe("");
     expect(lines[3].option).not.toBe(lines[2].option);
 
-    writeTranscript(
-      doc("transcript-kb13.md"),
+    agreesWithTheCheckedInDocument(
+      "transcript-kb13.md",
       transcriptMarkdown(
         "Screen-reader transcript — KB-13",
         [
@@ -238,8 +251,8 @@ describe("KB-15: one transcript per outcome class", () => {
       "Clipboard history. 0 items.",
     ]);
 
-    writeTranscript(
-      doc("transcript-kb15.md"),
+    agreesWithTheCheckedInDocument(
+      "transcript-kb15.md",
       transcriptMarkdown(
         "Screen-reader transcript — KB-15",
         [

@@ -17,19 +17,28 @@
  * Vite loads the module rather than node: the sources are TypeScript with
  * extensionless imports, which is Vite's resolver and not node's, and Vite is
  * already a dependency of this repo.
+ *
+ * The two screen-reader transcripts are the same arrangement from the other
+ * side. They can only be produced by rendering the search bar and driving it,
+ * which is a test and not a module this script can load, so this drives that
+ * one file: with `FLUX_WRITE_A11Y_DOCS=1` to write them, and without it to let
+ * the same comparison the suite makes decide whether they have drifted.
  */
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
 
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const DOCS = fileURLToPath(new URL("../docs/a11y/", import.meta.url));
+const TRANSCRIPTS = "src/components/SearchBar.transcript.test.tsx";
 const check = process.argv.includes("--check");
 
 const server = await createServer({
   configFile: false,
-  root: fileURLToPath(new URL("..", import.meta.url)),
+  root: ROOT,
   appType: "custom",
   logLevel: "error",
   server: { middlewareMode: true },
@@ -76,6 +85,28 @@ for (const [name, contents] of Object.entries(documents)) {
           `  checked in: ${have[at] ?? "(end of file)"}\n` +
           `  generated:  ${want[at] ?? "(end of file)"}`,
   );
+}
+
+/**
+ * The transcripts, through the test that renders them.
+ *
+ * Its own comparison is the check: it reports the first differing line the way
+ * the loop above does, so a drifted transcript fails here with the same
+ * message it fails with in the suite.
+ */
+const vitest = fileURLToPath(new URL("../node_modules/vitest/vitest.mjs", import.meta.url));
+const run = spawnSync(process.execPath, [vitest, "run", TRANSCRIPTS], {
+  cwd: ROOT,
+  stdio: "inherit",
+  env: check ? process.env : { ...process.env, FLUX_WRITE_A11Y_DOCS: "1" },
+});
+if (run.status !== 0) {
+  console.error(
+    check
+      ? `\ndocs/a11y/transcript-*.md are out of date — see the failure above.`
+      : `\nThe transcripts could not be written: ${TRANSCRIPTS} failed.`,
+  );
+  stale += 1;
 }
 
 if (stale) {
