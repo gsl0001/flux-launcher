@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-05T02:00:00Z · branch: feat/production-h1 · last commit: 94c99d5_
+_Updated: 2026-09-05T02:00:00Z · branch: feat/production-h1 · last commit: 1fa7a7d_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -95,7 +95,8 @@ residue (stale cross-refs, reproducible cargo clean, Cargo.toml metadata,
 QT-2). T18 MERGED (94c99d5, five commits; real switch 30/30/30 ms vs 450;
 SI-95 baseline gate; three controls; 1106 vitest / 574 cargo / 13 rows);
 review → rulings all hold; 2 Important (reorder drops hidden toggle ids;
-wrong --baseline silently disables the gate) + 5 minors → fixer a7f39ad.
+wrong --baseline silently disables the gate) + 5 minors → fixes MERGED
+(1fa7a7d; 1110 vitest / 574 cargo); re-verification running (acb6d17).
 T16 spec review → 4 code items + 8 amendments (A–H) MERGED (ebad40e via
 c5925df + 07a8ff0) → SPEC-COMPLIANT; quality review → 12 items (Critical:
 `openTerminalAt` builds a cmd line so a folder named `x&calc` runs calc;
