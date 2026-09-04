@@ -2,7 +2,8 @@
  * The seam between the preview panel and its two lazy chunks (QL-6, QL-7).
  *
  * Two, not one: the highlighter and the Markdown renderer have separate budgets
- * (≤ 45 KiB gzipped and ≤ 40 KiB gzipped) and separate reasons to load, so a
+ * (≤ 132 KiB raw / ≤ 45 KiB gzipped, and ≤ 47 KiB gzipped) and separate reasons
+ * to load, so a
  * Markdown preview does not pull 23 grammars in with it and a code preview does
  * not pull a Markdown parser.
  *
