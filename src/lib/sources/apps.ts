@@ -27,6 +27,7 @@ export function appSource(
 ): ResultSource<AppEntry> {
   return {
     kind: "app",
+    synchronous: true,
     load: async () => apps,
     fields: appFields,
     toResult: (app) => ({

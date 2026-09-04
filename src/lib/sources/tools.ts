@@ -26,6 +26,7 @@ const toolFields = (tool: ToolEntry): RowFields => ({ searchText: [tool.name] })
 export function toolSource(tools: ToolEntry[]): ResultSource<ToolEntry> {
   return {
     kind: "tool",
+    synchronous: true,
     load: async () => tools,
     fields: toolFields,
     toResult: (tool) => ({

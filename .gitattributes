@@ -2,3 +2,8 @@
 src-tauri/resources/settings-index.json text eol=lf
 docs/a11y/*.md text eol=lf
 docs/perf-report.md text eol=lf
+# SI-89's corpora and the report they are measured into, for the same reason:
+# `gen-perf-fixtures.mjs` and the benchmarks write LF, and CI regenerates both
+# and diffs them, which a checkout that had rewritten them as CRLF would fail.
+src/lib/__fixtures__/*.json text eol=lf
+perf-report.json text eol=lf

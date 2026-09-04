@@ -27,7 +27,11 @@ export function commandSource(
 ): ResultSource<CustomCommand> {
   return {
     kind: "tool",
+    synchronous: true,
     load: async () => matchCommands(parsed.name, allCommands(commands)),
+    // The slash matcher in `load` has already decided what matched, so the
+    // pool's own scoring runs over the command's name alone (SI-84).
+    fields: (command) => ({ searchText: [command.name] }),
     toResult: (command) => {
       const wanted = takesArguments(command);
       const detail =

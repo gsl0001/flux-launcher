@@ -183,6 +183,7 @@ export function clipSource(query: string, effects: ClipEffects): ResultSource<Cl
 
   return {
     kind: "clip",
+    synchronous: true,
     facts,
     // SI-15's floor. `buildClipResults` checks it too, so the hint can be shown
     // instead of an empty list, but it belongs here as well: a future caller

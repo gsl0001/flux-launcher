@@ -43,9 +43,28 @@ const BENCH = process.env.FLUX_BENCH === "1";
  */
 const QUERY = "microsoft ed";
 const KEYSTROKE_MS = 40;
-/** Twelve runs, so the ring holds 144 samples rather than one run's twelve —
- *  a p99 over twelve samples is the worst of twelve, which is a maximum with a
- *  percentile's name on it. */
+
+/**
+ * The one keystroke that is not an extension of the one before it.
+ *
+ * Every character of `QUERY` grows the query, so every epoch after the first
+ * re-scores the previous one's survivors (SI-84's narrowing) and the widest
+ * scan PA-27 measured was the first character's. A backspace drops the
+ * narrowing and rescans the corpus, which is the expensive shape a user
+ * produces constantly, and it belongs inside p99 rather than outside it,
+ * because it is the case a regression in the full scan would show up in.
+ *
+ * Placed after the eighth character so that what is rescanned is a real
+ * corpus's worth of rows, and the prefix it lands on still matches.
+ */
+const BACKSPACE_AFTER = 8;
+
+/** Twelve characters plus the backspace and the retype of the character it
+ *  removed. */
+const KEYSTROKES = QUERY.length + 2;
+/** Twelve runs, so the ring holds 168 samples rather than one run's fourteen:
+ *  a p99 over fourteen samples is the worst of fourteen, which is a maximum
+ *  with a percentile's name on it. */
 const RUNS = 12;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -98,6 +117,7 @@ const fileSource = (query: string): AnySource => ({
     best.sort((a, b) => b.score - a.score);
     return best.slice(0, limit).map((b) => b.file);
   },
+  fields: (item) => ({ searchText: [(item as RecentFile).name] }),
   toResult: (item) => {
     const file = item as RecentFile;
     return {
@@ -120,36 +140,47 @@ describe.skipIf(!BENCH)("keystroke to paint (PA-27, SI-95)", () => {
     reset();
     resetSourceLatency();
 
+    /** One keystroke, timed end to end: the key, the epoch, the first paint. */
+    const type = async (key: string, query: string) => {
+      // PA-27's timer start: the first statement of the keydown handler.
+      keystroke({ key });
+      let stopped = false;
+      await buildResults({
+        query,
+        sources: [
+          appSource(apps, () => {}),
+          windowSource(windows, { apps, switchTo: async () => ({ outcome: "focused", steps: 4 }) }),
+          toolSource(tools),
+          fileSource(query),
+        ],
+        usage,
+        now: 0,
+        openPath: () => {},
+        onPartial: () => {
+          if (stopped) return;
+          stopped = true;
+          // The fake rAF: PA-27 takes the delta in the frame callback that
+          // follows the commit, and a bench has no compositor to wait for.
+          // Running the callback inline is the earliest a frame could fire,
+          // which makes this the optimistic end of the measurement and says
+          // so rather than pretending otherwise.
+          painted((cb) => cb());
+        },
+      });
+      await sleep(KEYSTROKE_MS);
+    };
+
     for (let run = 0; run < RUNS; run += 1) {
       let query = "";
-      for (const char of QUERY) {
-        query += char;
-        // PA-27's timer start: the first statement of the keydown handler.
-        keystroke({ key: char });
-        let stopped = false;
-        await buildResults({
-          query,
-          sources: [
-            appSource(apps, () => {}),
-            windowSource(windows, { apps, switchTo: async () => ({ outcome: "focused", steps: 4 }) }),
-            toolSource(tools),
-            fileSource(query),
-          ],
-          usage,
-          now: 0,
-          openPath: () => {},
-          onPartial: () => {
-            if (stopped) return;
-            stopped = true;
-            // The fake rAF: PA-27 takes the delta in the frame callback that
-            // follows the commit, and a bench has no compositor to wait for.
-            // Running the callback inline is the earliest a frame could fire,
-            // which makes this the optimistic end of the measurement and says
-            // so rather than pretending otherwise.
-            painted((cb) => cb());
-          },
-        });
-        await sleep(KEYSTROKE_MS);
+      for (let at = 0; at < QUERY.length; at += 1) {
+        query += QUERY[at];
+        await type(QUERY[at], query);
+        if (at === BACKSPACE_AFTER - 1) {
+          query = query.slice(0, -1);
+          await type("Backspace", query);
+          query += QUERY[at];
+          await type(QUERY[at], query);
+        }
       }
     }
 
@@ -167,7 +198,7 @@ describe.skipIf(!BENCH)("keystroke to paint (PA-27, SI-95)", () => {
   });
 
   it("every keystroke of every run was measured", () => {
-    expect(report().keystroke_samples).toBe(RUNS * QUERY.length);
+    expect(report().keystroke_samples).toBe(RUNS * KEYSTROKES);
   });
 
   it("p50 is inside PA-27's 8 ms", () => {
@@ -191,7 +222,7 @@ describe.skipIf(!BENCH)("keystroke to paint (PA-27, SI-95)", () => {
    */
   it("the index answered every keystroke", () => {
     const file = sourceReport().find((s) => s.kind === "file");
-    expect(file?.samples).toBe(RUNS * QUERY.length);
+    expect(file?.samples).toBe(RUNS * KEYSTROKES);
   });
 
 });

@@ -11,9 +11,31 @@
 // The field name is checked against `PERF_FIELDS`, so a typo is a failed step
 // rather than a field that silently never appears. Merged, never rewritten: the
 // file has several authors and each knows only its own fields.
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 import { PERF_FIELDS } from "../src/lib/perf/report.ts";
+
+const root = new URL("../", import.meta.url);
+
+/** The build the number describes, read rather than written down: a literal
+ *  here goes stale silently and attributes every field to the wrong build. */
+const version = JSON.parse(readFileSync(new URL("package.json", root), "utf8")).version;
+
+/** The commit it was taken on. CI checks out a detached HEAD, so the workflow's
+ *  own SHA is preferred over what `git` would say about it. */
+const commit = (() => {
+  if (process.env.GITHUB_SHA) return process.env.GITHUB_SHA.slice(0, 12);
+  try {
+    return execFileSync("git", ["rev-parse", "--short=12", "HEAD"], {
+      cwd: root,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+  } catch {
+    return undefined;
+  }
+})();
 
 const [name, raw, samples = "1"] = process.argv.slice(2);
 const field = PERF_FIELDS.find((f) => f.name === name);
@@ -30,18 +52,24 @@ if (!Number.isFinite(value)) {
   process.exit(1);
 }
 
-const path = new URL("../perf-report.json", import.meta.url);
+const path = new URL("perf-report.json", root);
 const report = existsSync(path)
   ? JSON.parse(readFileSync(path, "utf8"))
   : {
       schema: 1,
       generated_at: new Date().toISOString(),
       runner: process.env.FLUX_PERF_RUNNER ?? "local",
-      version: "0.2.0",
+      version,
       fields: {},
     };
 report.fields ??= {};
-report.fields[name] = { value, samples: Number(samples) || 1 };
-report.generated_at = new Date().toISOString();
+// Stamped per field, because this file has four authors that do not run
+// together: one top-level timestamp would say every number in it is as new as
+// the newest.
+const at = new Date().toISOString();
+report.fields[name] = { value, samples: Number(samples) || 1, at, ...(commit ? { commit } : {}) };
+report.generated_at = at;
+report.version = version;
+if (commit) report.commit = commit;
 writeFileSync(path, `${JSON.stringify(report, null, 2)}\n`);
 console.log(`perf-report.json: ${name} = ${value}`);

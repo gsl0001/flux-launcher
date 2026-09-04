@@ -61,13 +61,42 @@ for (const field of owed) {
   );
 }
 
+/**
+ * SI-88's per-source rows, owed on the same rule as a field.
+ *
+ * They are not in `PERF_FIELDS`. They are one row per `ResultKind`, written by
+ * the same harness, so `owed` above could not see them, and a `perf` job whose
+ * source benchmark had been renamed or skipped wrote `"sources": []` and passed
+ * with every SI-84 budget unmeasured. Named as the vitest bench's, because that
+ * is the harness that produces them.
+ */
+const SOURCES_HARNESS = "vitest-bench";
+const sourcesOwed =
+  produced.includes(SOURCES_HARNESS) &&
+  (!Array.isArray(report.sources) || report.sources.length === 0);
+if (sourcesOwed) {
+  console.log(
+    `::error::SI-84: perf-report.json carries no per-source rows, and this job runs the ${SOURCES_HARNESS} harness that produces them. No source budget was measured.`,
+  );
+}
+// A row with no samples is a source that did not run, which SI-95 has to be
+// able to tell from a fast one.
+for (const source of report.sources ?? []) {
+  if (!(source.samples > 0)) {
+    console.log(
+      `::error::SI-84: the ${source.kind} source has a row in perf-report.json and no samples behind it.`,
+    );
+  }
+}
+
 // The half that only reports: a field no job here can measure. Named every run,
 // so "unmeasured" is a thing somebody reads rather than a thing nobody notices.
 for (const field of missing.filter((f) => !produced.includes(f.measuredBy))) {
   console.log(`unmeasured by this run: ${field.requirement} ${field.label} (${field.measuredBy})`);
 }
 
-if (found.length > 0 || owed.length > 0) process.exit(1);
+const emptyRows = (report.sources ?? []).filter((source) => !(source.samples > 0));
+if (found.length > 0 || owed.length > 0 || sourcesOwed || emptyRows.length > 0) process.exit(1);
 console.log(
   `every measured budget is inside its ceiling (${PERF_FIELDS.length - missing.length} of ${PERF_FIELDS.length} fields measured${
     produced.length > 0 ? `; ${produced.join(", ")} required` : "; no harness named, so nothing was required"

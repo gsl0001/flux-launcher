@@ -7,6 +7,7 @@ import {
   LIMITS,
   POOL_CANDIDATES,
   QueryAborted,
+  resetSearchCaches,
   warmSources,
   weigh,
   type Result,
@@ -353,6 +354,10 @@ const fakeSource = (
     if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
     return rows;
   },
+  fields: (item) => {
+    const row = item as (typeof rows)[number];
+    return { searchText: row.searchText ?? [row.title], weights: row.weights };
+  },
   toResult: (item) => {
     const row = item as (typeof rows)[number];
     return {
@@ -472,6 +477,7 @@ describe("the diversity quota (SI-68)", () => {
           title: `alpha-${i}.txt`,
         }));
       },
+      fields: (item) => ({ searchText: [(item as { title: string }).title] }),
       toResult: (item) => {
         const r = item as { key: string; title: string };
         return {
@@ -623,6 +629,7 @@ describe("cancellation (PA-33, SI-72, SI-76)", () => {
         seen.push(signal);
         return [];
       },
+      fields: () => ({ searchText: ["x"] }),
       toResult: () => ({ key: "tool:x", kind: "tool", title: "x", searchText: ["x"], primary: async () => {} }),
     };
 
@@ -647,6 +654,7 @@ describe("cancellation (PA-33, SI-72, SI-76)", () => {
         asked += 1;
         return [];
       },
+      fields: () => ({ searchText: ["x"] }),
       toResult: () => ({ key: "clip:x", kind: "clip", title: "x", searchText: ["x"], primary: async () => {} }),
     };
 
@@ -691,8 +699,15 @@ describe("bounded work after the last keystroke (PA-33, SI-91)", () => {
         new Promise((resolve) => {
           resolveLoad.push(() => resolve(signal?.aborted ? [] : [{ key: "app:a", title: "alpha" }]));
         }),
-      toResult: (item) => {
+      // The counter is on `fields` rather than on `toResult`, because `fields`
+      // is what the pool asks of every corpus item: `toResult` is now only
+      // reached by an item that matched, and this query's last keystroke
+      // matches nothing, which would have counted the live epoch as no work.
+      fields: (item) => {
         scored += 1;
+        return { searchText: [(item as { title: string }).title] };
+      },
+      toResult: (item) => {
         const row = item as { key: string; title: string };
         return {
           key: row.key,
@@ -870,6 +885,7 @@ describe("a source that throws (quality review)", () => {
     load: async () => {
       throw new Error("get_settings_index: backend not ready");
     },
+    fields: () => ({ searchText: ["never"] }),
     toResult: () => ({
       key: "set:never",
       kind: "setting",
@@ -936,6 +952,9 @@ describe("a source that throws (quality review)", () => {
         new Promise((_, reject) => {
           signal?.addEventListener("abort", () => reject(signal.reason));
         }),
+      fields: () => {
+        throw new Error("never reached");
+      },
       toResult: () => {
         throw new Error("never reached");
       },
@@ -1029,6 +1048,7 @@ describe("the pool's deadlines and warm-up", () => {
       new Promise((resolve) => {
         setTimeout(() => resolve(["late.txt"]), afterMs);
       }),
+    fields: (item) => ({ searchText: [item as string] }),
     toResult: (item) => ({
       key: `file:${item as string}`,
       kind: "file",
@@ -1084,6 +1104,7 @@ describe("the pool's deadlines and warm-up", () => {
         if (fail) throw new Error("no sound card");
       },
       load: async () => [],
+      fields: () => ({ searchText: ["x"] }),
       toResult: () => ({
         key: "x",
         kind,
@@ -1095,6 +1116,7 @@ describe("the pool's deadlines and warm-up", () => {
     const noWarm: AnySource = {
       kind: "tool",
       load: async () => [],
+      fields: () => ({ searchText: ["y"] }),
       toResult: () => ({
         key: "y",
         kind: "tool",
@@ -1109,5 +1131,128 @@ describe("the pool's deadlines and warm-up", () => {
     expect(warmed).toEqual(["action", "app"]);
     expect(complained).toHaveBeenCalled();
     complained.mockRestore();
+  });
+});
+
+/**
+ * The narrowing (SI-84): a growing query re-scores the previous epoch's
+ * survivors rather than the whole corpus.
+ *
+ * It rests on a property of the scorer rather than on a measurement: neither a
+ * subsequence match nor SI-38's word anchoring can start succeeding as the
+ * query grows, so what is asserted here is the property, not the saving. If it
+ * is ever false, the narrowed run and a cold one disagree, and this says which
+ * prefix they disagreed on.
+ */
+describe("prefix narrowing is invisible in the output (SI-84)", () => {
+  /** ~55 names that overlap heavily on their prefixes, so the narrowing is
+   *  exercised rather than trivially empty at the second character. */
+  const WORDS = [
+    "Notepad", "Notepad++", "Note Taker", "Notes", "Notion", "Nova", "Novel Writer",
+    "Chrome", "Chromium", "Chrome Canary", "Character Map", "Charts", "Chat", "Chess",
+    "Code", "Code Runner", "Codec Pack", "Coder", "Coffee", "Command Prompt", "Compare",
+    "Settings", "Sound Settings", "Set Up a Connection", "Setup", "Seven Zip", "Server",
+    "Terminal", "Teams", "Tea Timer", "Text Editor", "Telnet", "Tempo", "Ten Ten",
+    "Photos", "Photo Viewer", "Phone Link", "Physics Lab", "Pharmacy", "Phase Shift",
+    "Calculator", "Calendar", "Calibre", "Call Recorder", "Camera", "Canvas", "Capture",
+    "Mail", "Maps", "Markdown Pad", "Mars Lander", "Marker", "Marble", "Margin Note",
+  ];
+
+  const rows = WORDS.map((title, i) => ({ key: `app:${i}`, title }));
+
+  /** One array and one `fields` function across a whole word: the narrowing is
+   *  keyed on the array's identity and guarded by the closure's. */
+  const shared = [...rows];
+  const fields = (item: unknown) => ({ searchText: [(item as { title: string }).title] });
+  const sourceOver = (items: typeof rows): AnySource => ({
+    kind: "app",
+    synchronous: true,
+    load: async () => items,
+    fields,
+    toResult: (item) => {
+      const row = item as (typeof rows)[number];
+      return {
+        key: row.key,
+        kind: "app",
+        title: row.title,
+        searchText: [row.title],
+        primary: async () => {},
+      };
+    },
+  });
+
+  const prefixesOf = (word: string) =>
+    Array.from({ length: word.length }, (_, n) => word.slice(0, n + 1));
+
+  it("every prefix of every query gives the rows a cold pool would have", async () => {
+    for (const word of ["notepad", "chrome", "settings", "te", "cal", "mar", "photo"]) {
+      resetSearchCaches();
+      for (const query of prefixesOf(word)) {
+        // Warm: the same array as the prefix before it, so this keystroke
+        // narrows from the last one's survivors.
+        const warm = await build({ query, extra: [sourceOver(shared)] });
+        // Cold: a fresh array with the caches cleared, so nothing is narrowed
+        // and nothing is reused.
+        resetSearchCaches();
+        const cold = await build({ query, extra: [sourceOver([...rows])] });
+        expect(warm.map((r) => r.key), `${word} at "${query}"`).toEqual(cold.map((r) => r.key));
+        // Re-prime the warm chain, which the cold run's reset just dropped.
+        await build({ query, extra: [sourceOver(shared)] });
+      }
+    }
+  });
+
+  it("a shorter query after a longer one scans the corpus again", async () => {
+    resetSearchCaches();
+    await build({ query: "notepad", extra: [sourceOver(shared)] });
+    // A backspace is not an extension of what came before, so the entry is
+    // dropped: kept, `note` would be scored over `notepad`'s survivors alone
+    // and would lose "Notes", "Notion" and "Note Taker".
+    const back = await build({ query: "note", extra: [sourceOver(shared)] });
+    resetSearchCaches();
+    const cold = await build({ query: "note", extra: [sourceOver([...rows])] });
+    expect(back.map((r) => r.key)).toEqual(cold.map((r) => r.key));
+  });
+});
+
+/**
+ * SI-69's cap, at the one place it is a decision rather than a slice: more
+ * equally-scoring items than the pool keeps.
+ *
+ * The selection inserts only on a strict improvement, which is the order a
+ * stable sort would have left them in, so fifty-one identical scores keep
+ * corpus order and the last is the one dropped. Asserted because the insertion
+ * is hand-written: a `<=` where the `<` is reverses every tie in the pool.
+ */
+describe("the top-K selection keeps corpus order on a tie (SI-69)", () => {
+  it("drops the last of 51 equal scores, not the first", async () => {
+    const items = Array.from({ length: 51 }, (_, i) => ({ key: `app:${i}`, title: "equal" }));
+    const source: AnySource = {
+      kind: "app",
+      synchronous: true,
+      load: async () => items,
+      fields: () => ({ searchText: ["equal"] }),
+      toResult: (item) => {
+        const row = item as (typeof items)[number];
+        return {
+          key: row.key,
+          kind: "app",
+          title: row.title,
+          searchText: [row.title],
+          primary: async () => {},
+        };
+      },
+    };
+    resetSearchCaches();
+    // A usage boost on the last two: the fifty-first never reaches the ranker,
+    // so no boost can bring it back, while the fiftieth is boosted to the top.
+    const usage: Usage = {
+      "app:50": { count: 50, last_used_ms: NOW },
+      "app:49": { count: 40, last_used_ms: NOW },
+    };
+    const rows = await build({ query: "equal", usage, extra: [source] });
+    expect(POOL_CANDIDATES).toBe(50);
+    expect(rows[0].key).toBe("app:49");
+    expect(rows.map((r) => r.key)).not.toContain("app:50");
   });
 });

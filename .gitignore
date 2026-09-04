@@ -30,7 +30,9 @@ src-tauri/gen/schemas/
 # Parallel build worktrees
 .claude/worktrees/
 
-# The measured performance numbers (QA-2). Written by the benchmarks, attached
-# to the release by CI, and never committed: a checked-in report is a number
-# from somebody's laptop that outlives the build it described.
-perf-report.json
+# `perf-report.json` is tracked, deliberately: it is the source `docs/
+# perf-report.md` is generated from, and a tracked rendering of an untracked
+# input is a set of numbers nobody can review and a generator nobody can check
+# for drift. Every field carries the runner, the commit and the moment it was
+# written, so a number from somebody's laptop says so on its face, and RL-1
+# already forbids publishing what a fixed runner did not measure.

@@ -56,27 +56,45 @@ import type { UseConfig } from "../../lib/useConfig";
 /**
  * The `PERF_FIELDS` this session can actually put a number against.
  *
- * Everything else — PA-28's cold invoke p50, PA-30's two sizes, SI-50's helper
- * and index, PA-31's process-start time — is measured by a harness that is not
- * a running app, and the card draws each of them with the reason it is absent
- * rather than with a zero.
+ * Written out in full: every field name, with `undefined` for the ones no
+ * running app can supply, and checked against `PERF_FIELDS` by the `satisfies`
+ * below. A partial object would compile with a field missing, which is how
+ * `cold_invoke_p50` came to be absent from this card while its p99 was on it:
+ * the session records both, and only one was listed. Adding a field to the
+ * fixture now fails to compile here until this map says what the panel can do
+ * about it.
  *
- * The working set is the live tree rather than PA-29's idle sample; the note
- * under the card says so, and it is the same quantity read at a different
- * moment rather than a second definition of it.
+ * The `undefined`s are the fields measured by a harness that is not a running
+ * app: PA-30's two sizes, SI-50's helper and index, PA-31's process-start time,
+ * WS-20's enumeration and PA-29's timing of its own reading. The card
+ * draws each of them with the reason it is absent rather than with a zero.
+ *
+ * The working set is the live tree rather than PA-29's idle sample. The field's
+ * `panelNote` says so on the row itself: it is the same quantity read at a
+ * different moment, not a second definition of it, and a live figure under an
+ * idle budget needs to say which it is.
  */
 function measuredNow(
   perf: PerfReport,
   syncP99: number | undefined,
   stats: ProcessStats | null,
-): Partial<Record<PerfFieldName, number>> {
+): Partial<Record<PerfFieldName, number | undefined>> {
   return {
     keystroke_p50: perf.keystroke_p50,
     keystroke_p99: perf.keystroke_p99,
     sync_sources_p99: syncP99,
+    overlay_entrance_ms: undefined,
+    window_enumeration_p99: undefined,
+    process_stats_p99: undefined,
+    cold_invoke_p50: perf.cold_invoke_p50,
     cold_invoke_p99: perf.cold_invoke_p99,
+    process_start_ms: undefined,
     idle_memory_ui_tree_bytes: stats?.total_bytes,
-  };
+    helper_working_set_bytes: undefined,
+    index_size_bytes: undefined,
+    installer_bytes: undefined,
+    installed_footprint_bytes: undefined,
+  } satisfies Record<PerfFieldName, number | undefined>;
 }
 
 /** PA-46's levels. Anything `EnvFilter` accepts works; these are the useful ones. */

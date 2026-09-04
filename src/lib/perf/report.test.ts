@@ -19,19 +19,42 @@ import { SOURCE_BUDGET_MS, SYNC_BUDGET_MS } from "./sources";
 
 const read = (path: string) => readFileSync(new URL(`../../../${path}`, import.meta.url), "utf8");
 
+/** The version the fixture claims, from `package.json`, which is where every
+ *  writer takes it from, so a release bump is not typed here as well. */
+const VERSION = (JSON.parse(read("package.json")) as { version: string }).version;
+
+const STAMP = { at: "2026-09-04T00:00:00.000Z", commit: "abcdef012345" };
+
 const REPORT: PerfReportFile = {
   schema: 1,
-  generated_at: "2026-09-04T00:00:00.000Z",
+  generated_at: STAMP.at,
   runner: "windows-latest (GitHub-hosted, 4 vCPU)",
-  version: "0.2.0",
+  version: VERSION,
+  commit: STAMP.commit,
   fields: {
-    keystroke_p50: { value: 3.1, samples: 500 },
-    keystroke_p99: { value: 12.4, samples: 500 },
-    sync_sources_p99: { value: 9.2, samples: 500 },
+    keystroke_p50: { value: 3.1, samples: 500, ...STAMP },
+    keystroke_p99: { value: 12.4, samples: 500, ...STAMP },
+    sync_sources_p99: { value: 9.2, samples: 500, ...STAMP },
   },
   sources: [
-    { kind: "app", p50: 0.4, p99: 1.2, samples: 120, budgetMs: SOURCE_BUDGET_MS.app },
-    { kind: "window", p50: 0.2, p99: 0.6, samples: 120, budgetMs: SOURCE_BUDGET_MS.window },
+    {
+      kind: "app",
+      p50: 0.4,
+      p99: 1.2,
+      samples: 120,
+      budgetMs: SOURCE_BUDGET_MS.app,
+      synchronous: true,
+      ...STAMP,
+    },
+    {
+      kind: "window",
+      p50: 0.2,
+      p99: 0.6,
+      samples: 120,
+      budgetMs: SOURCE_BUDGET_MS.window,
+      synchronous: true,
+      ...STAMP,
+    },
   ],
 };
 
@@ -87,13 +110,58 @@ describe("the perf-report fixture (ST-18, PA-31)", () => {
     expect(breaches(REPORT)).toEqual([]);
     const over: PerfReportFile = {
       ...REPORT,
-      fields: { ...REPORT.fields, keystroke_p99: { value: 40, samples: 500 } },
-      sources: [{ kind: "snippet", p50: 1, p99: 9, samples: 10, budgetMs: 2 }],
+      fields: { ...REPORT.fields, keystroke_p99: { value: 40, samples: 500, ...STAMP } },
+      sources: [{ kind: "snippet", p50: 1, p99: 9, samples: 10, budgetMs: 2, synchronous: true }],
     };
     const found = breaches(over);
     expect(found).toHaveLength(2);
     expect(found[0]).toContain("PA-27");
     expect(found[1]).toContain("SI-84");
+  });
+
+  /**
+   * The gate re-derives the ceiling instead of reading the row's own.
+   *
+   * A benchmark that writes its budget beside its number and is then checked
+   * against it is marking its own homework: a stale writer, or an edited file,
+   * passes on a budget nothing in the spec agreed to.
+   */
+  it("takes the per-source ceiling from the budget table, not from the file", () => {
+    const generous: PerfReportFile = {
+      ...REPORT,
+      sources: [{ kind: "snippet", p50: 1, p99: 9, samples: 10, budgetMs: 9_999 }],
+    };
+    expect(breaches(generous)).toHaveLength(1);
+    expect(breaches(generous)[0]).toContain(`over its ${SOURCE_BUDGET_MS.snippet} ms budget`);
+  });
+
+  /**
+   * RL-1 through the gate's own eyes: a key it does not know is a failure with
+   * a name on it, not a stack trace. The gate reads JSON that TypeScript never
+   * saw, and a renamed field used to end a CI job with `perf: no such field`.
+   */
+  it("reports an unknown field as a breach rather than throwing", () => {
+    const stray = {
+      ...REPORT,
+      fields: { ...REPORT.fields, switch_chain_p99: { value: 120, samples: 500 } },
+    } as unknown as PerfReportFile;
+    const found = breaches(stray);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain("switch_chain_p99");
+  });
+
+  /** WS-59's modelled waiting is not a field: see `FIELDS`' own note, and
+   *  `the_switch_chain_bench_matches_its_two_constants` in `bench.rs`. */
+  it("carries no field for the switch chain's modelled waiting", () => {
+    expect(PERF_FIELDS.map((f) => f.name)).not.toContain("switch_chain_p99");
+    expect(PERF_FIELDS.map((f) => f.name)).not.toContain("switch_chain_modelled_ms");
+  });
+
+  /** Every writer stamps provenance, so the type has somewhere to put it and
+   *  `renderPerfMarkdown` never loses it silently. */
+  it("a measurement can carry the writer and the moment it was written", () => {
+    expect(REPORT.fields.keystroke_p50?.at).toBe(STAMP.at);
+    expect(REPORT.fields.keystroke_p50?.commit).toBe(STAMP.commit);
   });
 });
 
@@ -147,32 +215,64 @@ describe("published claims (QA-3, QA-40)", () => {
    * measured to be. The test cannot tell the two apart, so each is listed here
    * with the reason it is not a claim, and a figure that is on neither list
    * fails.
+   *
+   * The unit set is every unit a performance claim could be written in rather
+   * than the four the README happens to use today: a claim in seconds, frames
+   * or a percentage was not a claim this test could see, so the one way to
+   * publish an unmeasured number was to pick a unit nobody had listed.
    */
-  const FIGURE = /\b\d[\d,.]*\s*(?:ms|MB|MiB|GiB|KiB)\b/gu;
+  const FIGURE = /\b\d[\d,.]*\s*(?:ms|s|µs|MB|MiB|GB|GiB|KB|KiB|fps|%)\b/gu;
 
-  const NOT_A_MEASUREMENT: ReadonlyArray<{ figure: string; why: string }> = [
+  /**
+   * An allowlisted figure, its `context` and the reason it is not a claim.
+   *
+   * `context` is a phrase from the README line the figure sits on, and it is
+   * checked: an entry that only matched the figure was matching the string
+   * "12 MB" wherever it appeared, so a genuine 12 MB *measurement* added to a
+   * different sentence would inherit the installer ceiling's exemption and
+   * publish itself. Pinning each exemption to its own line is what makes the
+   * allowlist about the sentences it was written for.
+   */
+  const NOT_A_MEASUREMENT: ReadonlyArray<{ figure: string; context: string; why: string }> = [
     {
       figure: "450 ms",
+      context: "450 ms ceiling",
       why: "WS-6's poll timeout, which `window_focus::switch` enforces. A statement of when Flux gives up waiting, not of how long a switch took.",
     },
     {
       figure: "1 GiB",
+      context: "byte budget",
       why: "CL-2's default clipboard byte budget, a configured ceiling.",
     },
     {
       figure: "128 MiB",
+      context: "128 MiB",
       why: "the low end of that budget's adjustable range, and PV-4's image ceiling. Both are settings.",
     },
-    { figure: "8 GiB", why: "the high end of the same adjustable range." },
-    { figure: "2 MiB", why: "PV-4's whole-file text cap, a configured ceiling." },
-    { figure: "256 KiB", why: "PV-4's tail size for a file over that cap." },
-    { figure: "5 MB", why: "PA-46's per-log-file rotation size, a configured ceiling." },
+    { figure: "8 GiB", context: "8 GiB", why: "the high end of the same adjustable range." },
+    {
+      figure: "2 MiB",
+      context: "of text read whole",
+      why: "PV-4's whole-file text cap, a configured ceiling.",
+    },
+    {
+      figure: "256 KiB",
+      context: "256 KiB",
+      why: "PV-4's tail size for a file over that cap.",
+    },
+    {
+      figure: "5 MB",
+      context: "5 files x 5 MB",
+      why: "PA-46's per-log-file rotation size, a configured ceiling.",
+    },
     {
       figure: "12 MB",
+      context: "12 MB ceiling",
       why: "PA-30's installer ceiling as CI asserts it — the budget, not a weighed artifact. The weighed number is `installer_bytes` in perf-report.json.",
     },
     {
       figure: "40 MB",
+      context: "installed footprint over 40 MB",
       why: "PA-30's installed-footprint ceiling, the same way round.",
     },
   ];
@@ -180,7 +280,11 @@ describe("published claims (QA-3, QA-40)", () => {
   const figuresIn = (text: string) =>
     (text.match(FIGURE) ?? []).map((figure) => figure.replace(/\s+/gu, " "));
 
-  it("every ms, MB, MiB, GiB or KiB figure in the README is a claim or an allowlisted fact", () => {
+  /** The README's lines, with runs of whitespace collapsed so a figure written
+   *  across a wrap still reads as one string. */
+  const lines = readme.split("\n").map((line) => line.replace(/\s+/gu, " "));
+
+  it("every figure in the README is a claim or an allowlisted fact", () => {
     const allowed = new Set(NOT_A_MEASUREMENT.map((entry) => entry.figure));
     for (const claim of PUBLISHED_CLAIMS) for (const f of figuresIn(claim.text)) allowed.add(f);
     const unaccounted = [...new Set(figuresIn(readme))].filter((f) => !allowed.has(f));
@@ -195,6 +299,25 @@ describe("published claims (QA-3, QA-40)", () => {
     for (const entry of NOT_A_MEASUREMENT) {
       expect(present.has(entry.figure), `${entry.figure} is no longer in the README`).toBe(true);
       expect(entry.why.trim().length, entry.figure).toBeGreaterThan(20);
+    }
+  });
+
+  /**
+   * The context check, which is what makes an exemption specific.
+   *
+   * Every line the figure appears on has to be a line the entry claims: an
+   * occurrence somewhere else is a second use of the same number, and the
+   * reason written for the first one says nothing about it.
+   */
+  it("every occurrence of an allowlisted figure is on a line its entry names", () => {
+    for (const entry of NOT_A_MEASUREMENT) {
+      const occurrences = lines.filter((line) => figuresIn(line).includes(entry.figure));
+      expect(occurrences.length, `${entry.figure} is no longer in the README`).toBeGreaterThan(0);
+      const stray = occurrences.filter((line) => !line.includes(entry.context));
+      expect(
+        stray,
+        `${entry.figure} appears on a line that does not carry its context "${entry.context}"`,
+      ).toEqual([]);
     }
   });
 

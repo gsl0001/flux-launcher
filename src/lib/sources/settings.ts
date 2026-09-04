@@ -171,6 +171,7 @@ function settingFields(entry: SettingEntry): RowFields {
 
 export const settingsSource: ResultSource<SettingEntry> = {
   kind: "setting",
+  synchronous: true,
 
   load: (signal) => loadCatalogue(signal),
 

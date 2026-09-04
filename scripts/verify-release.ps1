@@ -218,14 +218,18 @@ $tree = Get-TreeBytes $proc.Id
 # Merged into perf-report.json, never written over it: the vitest benches and
 # the Rust bench put their own fields in the same file, and a writer that
 # replaced it would produce a report that looked complete.
-$reportPath = Join-Path (Split-Path $PSScriptRoot -Parent) 'perf-report.json'
+$repoRoot = Split-Path $PSScriptRoot -Parent
+$reportPath = Join-Path $repoRoot 'perf-report.json'
+# The build the numbers describe, read rather than written down: a literal here
+# goes stale silently and attributes every field to the wrong build.
+$fluxVersion = (Get-Content (Join-Path $repoRoot 'package.json') -Raw | ConvertFrom-Json).version
 if (Test-Path $reportPath) {
     $report = Get-Content $reportPath -Raw | ConvertFrom-Json
 } else {
     $report = [pscustomobject]@{
         schema = 1
         runner = if ($env:FLUX_PERF_RUNNER) { $env:FLUX_PERF_RUNNER } else { $env:COMPUTERNAME }
-        version = '0.2.0'
+        version = $fluxVersion
         fields = [pscustomobject]@{}
     }
 }

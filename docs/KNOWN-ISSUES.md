@@ -158,7 +158,7 @@ measures what a headless CI runner can, and no number that is not in
 | SI-84 per-source p99 | `src/lib/perf/sources.bench.test.ts` | CI `perf` job |
 | SI-85 synchronous total p99 | the same file | CI `perf` job |
 | WS-20 window enumeration on 400 windows | `src-tauri/src/perf/bench.rs` | CI `perf` job |
-| WS-59 switch chain, modelled waiting | the same file | CI `perf` job |
+| WS-59 switch chain, modelled waiting | the same file, as a model rather than a field | CI `perf` job |
 | PA-29 cost of taking a memory reading | the same file | CI `perf` job |
 | §8.2 overlay entrance, end to end | `src/lib/motion.test.ts` | CI `perf` job |
 | PA-28 cold invoke, p50 and p99 | `scripts/verify-release.ps1` | release only, on a desk |
@@ -178,7 +178,20 @@ the harnesses a job actually ran (`--measured-by=vitest-bench,rust-bench` in the
 `perf` job), takes every field those harnesses produce out of `PERF_FIELDS`, and
 **fails on an absent one**; the Rust benchmark panics rather than passing when
 `FLUX_BENCH_REQUIRED=1` and `FLUX_BENCH` is not set. A job that lost its
-environment can no longer be green having measured nothing.
+environment can no longer be green having measured nothing. SI-88's per-source
+rows are owed on the same rule: a report whose `sources` array is empty, or
+whose rows carry no samples, fails the gate rather than passing with every
+SI-84 budget unmeasured.
+
+**`perf-report.json` is committed; `docs/perf-report.md` is generated from it.**
+It was the other way round, which is the wrong way round: the markdown is
+derived, so a tracked rendering beside an untracked source was a set of numbers
+nobody could review and a generator nobody could check for drift. Both are still
+attached to the release (QA-2). Every field carries the runner, the commit and
+the moment it was written, because the file has four authors that do not run
+together and one top-level timestamp claimed every number in it was as new as
+the newest. A report generated on a desk says `"runner": "local"` on its face,
+and RL-1 already forbids publishing what a fixed runner did not measure.
 
 The last three rows have no harness at all, and each is here for its own reason
 rather than for one shared shrug:
@@ -193,15 +206,23 @@ rather than for one shared shrug:
   under the running app, which is a physical act. `flux-testwin` can make
   windows; it cannot make screens.
 
-**WS-59's switch number is a model, and says so.** The benchmark drives the
-chain against a fake desktop whose `sleep_ms` advances a fake clock, so what is
-reported is the waiting the chain *would* do — 120 ms, two verifying steps at
-three polls thirty milliseconds apart — rather than the wall clock of a few
-branches. Before T15 the fake's clock stood still and `switch_chain_p99` was
-tens of nanoseconds against a 450 ms ceiling: a number no change could move. It
-is still not a switch, because a real switch is dominated by the target process
-deciding to paint; it is now at least a number that regresses when the chain
-grows a step or lengthens a poll.
+**WS-59's switch number is a model, and is no longer written down as a
+measurement.** The benchmark drives the chain against a fake desktop whose
+`sleep_ms` advances a fake clock, so what is reported is the waiting the chain
+*would* do: 120 ms, two verifying steps at three polls thirty milliseconds
+apart. Before T15 the fake's clock stood still and the number was tens of
+nanoseconds against a 450 ms ceiling, which no change could move.
+
+At T15's review it was still wrong in a second way. Every run of the fake
+produces the same 120 ms, so a `switch_chain_p99` field in `perf-report.json`
+with 500 samples behind it claimed a spread that does not exist, and a 450 ms
+budget over a 120 ms constant was a gate nothing could trip. The field is gone.
+What replaces it is `switch_chain_modelled_ms`, asserted where it lives:
+`the_switch_chain_bench_matches_its_two_constants` in `src-tauri/src/perf/
+bench.rs` pins it to `VERIFY_POLLS` and `VERIFY_INTERVAL_MS`, so growing the
+chain a step or lengthening a poll fails a test rather than moving a number
+nobody reads. It is still not a switch: a real one is dominated by the target
+process deciding to paint, and that needs a desktop CI does not have.
 
 **PA-29's reading has no ceiling, deliberately.** The cost of *taking* the
 memory reading is measured on every `perf` run and gated by nothing. It used to
@@ -216,13 +237,28 @@ is from a fixed runner.** Both halves matter, and the second is the one to keep
 in mind. Readings of the same harness, p99 in milliseconds over 500 epochs of
 the corpus SI-85 names:
 
-| Reading | app | settings | snippets | windows | clips | SI-85 total |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| T15, developer machine A | 6.82 | 4.59 | 3.80 | — | — | **13.1** |
-| T15 review, developer machine B | 19.54 | 10.50 | 6.68 | 5.61 | 17.36 | **43.51** |
-| After the fix, machine B, loaded | 5.80 | 1.95 | 1.67 | 1.41 | 4.21 | **12.36** |
-| After the fix, machine B, quiet | 0.91 | 0.58 | 0.43 | 0.52 | 1.82 | **3.03** |
-| Budget | 4 | 4 | 2 | 4 | 6 | 16 |
+| Reading | app | settings | snippets | windows | clips | actions | SI-85 total |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| T15, developer machine A | 6.82 | 4.59 | 3.80 | — | — | — | **13.1** |
+| T15 review, developer machine B | 19.54 | 10.50 | 6.68 | 5.61 | 17.36 | — | **43.51** |
+| After the fix, machine B, loaded | 5.80 | 1.95 | 1.67 | 1.41 | 4.21 | — | **12.36** |
+| After the fix, machine B, quiet | 0.91 | 0.58 | 0.43 | 0.52 | 1.82 | — | **3.03** |
+| T15 review fixes, machine C, all seven sources | 0.87 | 0.47 | 0.40 | 0.36 | 1.49 | 0.07 | **3.37** |
+| Budget | 4 | 4 | 2 | 4 | 6 | 2 | 16 |
+
+The last row is the first to measure the pool the app actually registers. The
+first four measured six sources, because the action source sat in
+`defaultSources` and outside the benchmark's own pool: SI-84 budgeted it at
+2 ms and nothing had ever held it to that. The benchmark's list of kinds is now
+derived from the pool it runs, so a source added to one is asserted by the
+other. The tool source is in every reading and is left out of the table for
+space; it has never exceeded 0.02 ms.
+
+The recents ledger is the seventh in-process source and is still not in the
+benchmark: SI-89 commits no recents corpus, and a row measured over an empty
+array would be a zero wearing a budget. It is now marked `synchronous`, so it
+counts towards SI-85's frame in the shipped app and is held to 4 ms rather than
+to the file index's 25 (see `sourceBudgetMs`).
 
 The first two rows are the same code and disagree by three times, so neither is
 a measurement in RL-1's sense and the first one's "SI-85 is met at 13.1 ms" was

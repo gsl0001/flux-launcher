@@ -153,8 +153,8 @@ struct FastDesktop {
     /// The chain's own clock, in milliseconds, advanced by `sleep_ms`.
     ///
     /// It used to be `elapsed_ms() -> 0` and `sleep_ms` a no-op, which made the
-    /// reported `switch_chain_p99` the wall-clock cost of a few branches and a
-    /// `Cell` write — tens of nanoseconds against a 450 ms ceiling, a number
+    /// reported `switch_chain_modelled_ms` the wall-clock cost of a few
+    /// branches and a `Cell` write: tens of nanoseconds against 450 ms, a number
     /// that could not regress if the chain grew a fourth verifying step or
     /// doubled its poll interval. With the clock fake and advancing, what is
     /// reported is the waiting the chain would do, which is what WS-59 budgets
@@ -262,11 +262,37 @@ fn process_stats_samples() -> Vec<f64> {
     samples
 }
 
+/// The commit this run's numbers were taken on, where one can be read.
+///
+/// CI checks out a detached HEAD, so the workflow's own SHA is preferred over
+/// what `git` would say about it. `None` outside a checkout, which is honest:
+/// a report with no commit is one nobody can tie to a tree.
+fn commit() -> Option<String> {
+    if let Ok(sha) = std::env::var("GITHUB_SHA") {
+        if sha.len() >= 12 {
+            return Some(sha[..12].to_string());
+        }
+    }
+    let out = std::process::Command::new("git")
+        .args(["rev-parse", "--short=12", "HEAD"])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let sha = String::from_utf8(out.stdout).ok()?.trim().to_string();
+    (!sha.is_empty()).then_some(sha)
+}
+
 /// Merges this run's fields into `perf-report.json` at the repository root.
 ///
 /// Merged, not written: the vitest benches and `verify-release.ps1` write their
 /// own fields into the same file, and a writer that replaced it would delete
 /// whichever half ran first and produce a report that looked complete.
+///
+/// Every field carries its own `at` and `commit`, and the file's
+/// `generated_at` is restamped. Four authors that do not run together make one
+/// top-level timestamp a claim about numbers it did not write.
 fn merge_report(fields: &[(&str, f64, usize)]) {
     use serde_json::{json, Map, Value};
 
@@ -278,7 +304,6 @@ fn merge_report(fields: &[(&str, f64, usize)]) {
             json!({
                 "schema": 1,
                 "runner": std::env::var("FLUX_PERF_RUNNER").unwrap_or_else(|_| "local".into()),
-                "version": env!("CARGO_PKG_VERSION"),
                 "fields": Map::new(),
             })
         });
@@ -286,16 +311,34 @@ fn merge_report(fields: &[(&str, f64, usize)]) {
     let Some(object) = report.as_object_mut() else {
         return;
     };
+    // `diag::rfc3339` is the tree's one timestamp formatter; a second one here
+    // would be a second way for two files to disagree about what a time is.
+    let at = crate::diag::rfc3339(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0),
+    );
+    let sha = commit();
     let entry = object
         .entry("fields")
         .or_insert_with(|| Value::Object(Map::new()));
     if let Some(map) = entry.as_object_mut() {
         for (name, value, samples) in fields {
-            map.insert(
-                (*name).to_string(),
-                json!({ "value": value, "samples": samples }),
-            );
+            let mut written = json!({ "value": value, "samples": samples, "at": at });
+            if let (Some(slot), Some(sha)) = (written.as_object_mut(), sha.as_ref()) {
+                slot.insert("commit".into(), json!(sha));
+            }
+            map.insert((*name).to_string(), written);
         }
+    }
+    object.insert("generated_at".into(), json!(at));
+    // The version is the crate's, never a literal: `Cargo.toml` and
+    // `package.json` are bumped together, and a report that named a build it
+    // was not taken on would attribute every number in it to the wrong one.
+    object.insert("version".into(), json!(env!("CARGO_PKG_VERSION")));
+    if let Some(sha) = sha {
+        object.insert("commit".into(), json!(sha));
     }
     if let Ok(text) = serde_json::to_string_pretty(&report) {
         let _ = std::fs::write(&path, format!("{text}\n"));
@@ -341,8 +384,7 @@ fn flux_bench() {
 
     println!("WS-20 enumeration, {DESKTOP_WINDOWS} windows, {kept} kept: p50 {:.4} ms, p99 {enum_p99:.4} ms, {} samples", percentile(&mut enumeration, 50.0), enumeration.len());
     println!(
-        "WS-59 switch chain, modelled waiting: p50 {:.4} ms, p99 {switch_p99:.4} ms, {} samples",
-        percentile(&mut switching, 50.0),
+        "WS-59 switch_chain_modelled_ms: {switch_p99:.4} ms of modelled waiting, over {} runs of the chain",
         switching.len()
     );
     println!(
@@ -351,9 +393,15 @@ fn flux_bench() {
         stats.len()
     );
 
+    // `switch_chain_modelled_ms` is deliberately not among them. Every run of
+    // the chain against the fake desktop produces the same number, the polls
+    // it would wait multiplied out, so a p99 over five hundred of them is a
+    // constant wearing a percentile's name, and a "samples" count beside it
+    // claims a spread that does not exist. It is asserted as a model instead,
+    // by `the_switch_chain_bench_matches_its_two_constants` below, which is
+    // where a change to `VERIFY_POLLS` or the step order actually shows up.
     merge_report(&[
         ("window_enumeration_p99", enum_p99, enumeration.len()),
-        ("switch_chain_p99", switch_p99, switching.len()),
         ("process_stats_p99", stats_p99, stats.len()),
     ]);
 
@@ -393,12 +441,17 @@ mod harness_tests {
         assert!(kept > 100 && kept < 400, "kept {kept}");
     }
 
-    /// WS-59's number is a model of the chain's waiting, and a model that
-    /// reported zero would be a number no change could move. Pinned to the two
-    /// constants it is derived from: the chain verifies at step 4 and at step 5
-    /// without winning, which is two polls' worth of sleeping each.
+    /// WS-59's `switch_chain_modelled_ms`, asserted as the model it is.
+    ///
+    /// It is not in `perf-report.json` and carries no sample count, because
+    /// every run produces the same number: the chain verifies at step 4 and at
+    /// step 5 without winning, which is two polls' worth of sleeping each, and
+    /// the fake clock counts exactly that. Pinning it to the two constants it
+    /// is derived from is the regression a budget row could not be: a change
+    /// to `VERIFY_POLLS`, `VERIFY_INTERVAL_MS` or the step order fails here,
+    /// where a 450 ms ceiling over a 120 ms constant never would.
     #[test]
-    fn the_switch_chain_bench_advances_its_fake_clock() {
+    fn the_switch_chain_bench_matches_its_two_constants() {
         use crate::window_focus::{VERIFY_INTERVAL_MS, VERIFY_POLLS};
         let expected = (2 * (VERIFY_POLLS as u64 - 1) * VERIFY_INTERVAL_MS) as f64;
         assert!(expected > 0.0);
