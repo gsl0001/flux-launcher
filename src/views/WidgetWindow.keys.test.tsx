@@ -8,6 +8,7 @@
 // which is where a move actually happens.
 
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const tauri = vi.hoisted(() => ({
@@ -59,8 +60,16 @@ const CONFIG = {
 window.history.replaceState({}, "", "/?view=widget&card=clock");
 const { WidgetWindow } = await import("./WidgetWindow");
 
-async function open() {
-  const { container } = render(<WidgetWindow />);
+async function open({ strict = false } = {}) {
+  const { container } = render(
+    strict ? (
+      <StrictMode>
+        <WidgetWindow />
+      </StrictMode>
+    ) : (
+      <WidgetWindow />
+    ),
+  );
   await waitFor(() => expect(tauri.calls.some((c) => c.cmd === "get_config")).toBe(true));
   const grip = container.querySelector<HTMLElement>('[title="Drag to move"]')!;
   return {
@@ -123,6 +132,16 @@ describe("AX-8: arrow keys move the widget", () => {
     fireEvent.keyDown(grip, { key: "ArrowLeft" });
     fireEvent.keyDown(grip, { key: "ArrowUp" });
     await waitFor(() => expect(tauri.moved[tauri.moved.length - 1]).toEqual({ x: 100, y: 200 }));
+  });
+
+  it("still moves under StrictMode's second mount", async () => {
+    // StrictMode runs every effect setup, cleanup, setup. The drain is guarded
+    // by a `mounted` ref, and an effect that only cleared that ref on cleanup
+    // left it false after the second setup — the card was mounted, the keys
+    // were handled, and nothing moved. That is the shape of `npm run dev`.
+    const { grip } = await open({ strict: true });
+    fireEvent.keyDown(grip, { key: "ArrowRight" });
+    await waitFor(() => expect(tauri.moved).toEqual([{ x: 101, y: 200 }]));
   });
 
   it("moves ten with Shift", async () => {

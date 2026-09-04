@@ -381,15 +381,19 @@ export function WidgetWindow() {
   /** Dropped rather than finished when the card goes away: every step of a
    *  drain touches a window that is closing. */
   const mounted = useRef(true);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    // Set on the way in as well as cleared on the way out. StrictMode runs
+    // setup, cleanup, setup, so an effect that only ever cleared this left the
+    // flag false for the life of the card and the arrow keys did nothing at all
+    // under `npm run dev`.
+    mounted.current = true;
+    return () => {
       mounted.current = false;
       pendingNudge.current = { dx: 0, dy: 0 };
       window.clearTimeout(moveTimer.current);
       window.clearTimeout(scaleTimer.current);
-    },
-    [],
-  );
+    };
+  }, []);
 
   const drainNudges = async (host: NonNullable<ReturnType<typeof hostWindow>>) => {
     if (draining.current) return;
