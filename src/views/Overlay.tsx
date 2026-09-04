@@ -6,6 +6,7 @@ import Card from "../components/Card";
 import LiveWindows from "../components/LiveWindows";
 import PinStrip, { usePinHotkeys } from "../components/PinStrip";
 import QuickActions from "../components/QuickActions";
+import QuickLook, { type PreviewScroll } from "../components/QuickLook";
 import RecentFiles from "../components/RecentFiles";
 import SearchBar from "../components/SearchBar";
 import SystemRings from "../components/SystemRings";
@@ -17,6 +18,7 @@ import { resolveLayout } from "../lib/appearance";
 import { useRefresh } from "../lib/RefreshProvider";
 import { useMotion } from "../lib/MotionProvider";
 import { MAX_PINS } from "../lib/limits";
+import type { PreviewTarget } from "../lib/preview";
 import type { UseConfig } from "../lib/useConfig";
 import {
   getActiveApps,
@@ -228,6 +230,33 @@ const CHIP = {
  * the field looks broken rather than minimal, and the last thing you opened is
  * the likeliest thing you want next.
  */
+/**
+ * Quick Look's state, owned here because the panel is a sibling of the search
+ * card rather than a child of the dropdown (PS-14).
+ *
+ * An array of targets, not one: multi-select preview is a v1 non-goal (QL-13)
+ * and the result list is single-select, so this is length 0 or 1 today — but
+ * the shape the panel takes is the n-up shape, so adding multi-select later is
+ * a change to what fills this array and to nothing else.
+ *
+ * The panel closes on every showing of the overlay: a preview left open from
+ * last time would be the first thing on screen, of a file the user has since
+ * stopped thinking about.
+ */
+function useQuickLook() {
+  const [targets, setTargets] = useState<PreviewTarget[]>([]);
+  const scrollRef = useRef<((cmd: PreviewScroll) => void) | null>(null);
+  const refreshKey = useRefresh();
+  useEffect(() => setTargets([]), [refreshKey]);
+  return {
+    targets,
+    scrollRef,
+    open: targets.length > 0,
+    change: useCallback((target: PreviewTarget | null) => setTargets(target ? [target] : []), []),
+    scroll: useCallback((cmd: PreviewScroll) => scrollRef.current?.(cmd), []),
+  };
+}
+
 function CommandSheet({
   apps,
   commands,
@@ -243,6 +272,7 @@ function CommandSheet({
   onOpenSettings,
   searchInput,
   keepCommsDevice,
+  quicklookSpaceAlways,
 }: {
   apps: AppEntry[];
   commands: CustomCommand[];
@@ -259,8 +289,11 @@ function CommandSheet({
   searchInput: RefObject<HTMLInputElement | null>;
   /** AU-3, on its way to the action source. */
   keepCommsDevice: boolean;
+  /** `quicklook_space_always` (QL-1). */
+  quicklookSpaceAlways: boolean;
 }) {
   const { section } = useMotion();
+  const preview = useQuickLook();
 
   return (
     // Centred rather than top-anchored: with one column and no shelves there is
@@ -287,8 +320,25 @@ function CommandSheet({
           onOpenSettings={onOpenSettings}
           inputRef={searchInput}
           keepCommsDevice={keepCommsDevice}
+          previewOpen={preview.open}
+          onPreviewChange={preview.change}
+          onPreviewScroll={preview.scroll}
+          quicklookSpaceAlways={quicklookSpaceAlways}
         />
       </motion.div>
+
+      {/* PS-14: one column has no room beside the results, so the sheet's
+          preview is the full-width layer under the field rather than a side
+          panel. `Esc` returns to the results either way (KB-10). */}
+      {preview.open && (
+        <motion.div
+          variants={section}
+          custom={1}
+          className="flex max-h-[min(46vh,520px)] min-h-0 flex-col"
+        >
+          <QuickLook targets={preview.targets} scrollRef={preview.scrollRef} />
+        </motion.div>
+      )}
 
       {/* The picture of the Alt+1-9 shortcut the chrome strip below promises.
           The sheet shipped without it, which left the footer naming a shortcut
@@ -354,6 +404,7 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
   const [query, setQuery] = useState("");
   const [addMode, setAddMode] = useState(false);
   const [tab, setTab] = useState<WorkbenchTab>("workbench");
+  const preview = useQuickLook();
   const searchInput = useRef<HTMLInputElement>(null);
   const refreshKey = useRefresh();
 
@@ -499,6 +550,7 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
           onOpenSettings={onOpenSettings}
           searchInput={searchInput}
           keepCommsDevice={config.audio_keep_comms_device}
+          quicklookSpaceAlways={config.quicklook_space_always}
         />
       </div>
     );
@@ -592,6 +644,10 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
                 onOpenSettings={onOpenSettings}
                 inputRef={searchInput}
                 keepCommsDevice={config.audio_keep_comms_device}
+                previewOpen={preview.open}
+                onPreviewChange={preview.change}
+                onPreviewScroll={preview.scroll}
+                quicklookSpaceAlways={config.quicklook_space_always}
               />
             </motion.div>
 
@@ -678,6 +734,16 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
               />
             </motion.div>
           </div>
+          )}
+
+          {/* PS-14: the preview sits to the right of the result list at
+              ≥ 1100 px and covers the results below that, where there is no
+              room for two columns. It never opens a second OS window, and it
+              never takes focus — the search field keeps it (QL-14). */}
+          {preview.open && (
+            <div className="relative flex h-[78vh] min-h-0 w-[clamp(320px,26vw,520px)] shrink-0 flex-col max-[1099px]:absolute max-[1099px]:inset-0 max-[1099px]:z-40 max-[1099px]:w-auto">
+              <QuickLook targets={preview.targets} scrollRef={preview.scrollRef} />
+            </div>
           )}
         </div>
 

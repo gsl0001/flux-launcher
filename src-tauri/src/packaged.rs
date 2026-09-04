@@ -36,10 +36,10 @@ const LOGO_PX: i32 = 64;
 /// successful init that we must balance. RPC_E_CHANGED_MODE means some other
 /// apartment already owns the thread; the calls below still work, but the
 /// uninit is not ours to make.
-struct ComGuard(bool);
+pub struct ComGuard(bool);
 
 impl ComGuard {
-    fn new() -> Self {
+    pub fn new() -> Self {
         let hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
         ComGuard(hr.is_ok())
     }
@@ -200,7 +200,7 @@ fn logo_png(item: &IShellItem) -> Option<Vec<u8>> {
 /// would produce. What does need handling is an all-zero alpha channel — some
 /// packages' logos come back with no alpha at all, and trusting that would paint
 /// an invisible icon.
-fn bitmap_png(bitmap: HBITMAP) -> Option<Vec<u8>> {
+pub fn bitmap_png(bitmap: HBITMAP) -> Option<Vec<u8>> {
     unsafe {
         let mut header = BITMAP::default();
         let read = GetObjectW(

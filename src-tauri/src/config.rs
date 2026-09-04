@@ -148,6 +148,13 @@ pub struct FluxConfig {
     pub quick_toggles_experimental: bool,
     /// Writes only `AppsUseLightTheme`, leaving the taskbar light (QT-1).
     pub dark_mode_apps_only: bool,
+
+    /// Quick Look's opt-out from KB-9's disambiguation (04, QL-1).
+    ///
+    /// Off by default, which is the rule: Space types a space unless it cannot
+    /// be part of the query. On, Space always previews — for users who never
+    /// type multi-word queries and would rather not press it twice.
+    pub quicklook_space_always: bool,
 }
 
 /// The password managers CL-8 ships excluded by default. Not a security
@@ -246,6 +253,8 @@ impl Default for FluxConfig {
             quick_toggles: vec!["wifi".into(), "bluetooth".into(), "dark_mode".into()],
             quick_toggles_experimental: false,
             dark_mode_apps_only: false,
+            // KB-9 is the default rule; this removes its condition (QL-1).
+            quicklook_space_always: false,
         }
     }
 }

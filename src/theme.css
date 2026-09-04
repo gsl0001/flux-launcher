@@ -338,3 +338,128 @@
 :root[data-accent="rose"] .danger-action:hover:not(:disabled) {
   background: #b91c1c;
 }
+
+/**
+ * Quick Look's two rendered surfaces: the Markdown document and the
+ * highlighter's spans (04, QL-6, QL-7).
+ *
+ * Both are drawn entirely from the tokens above — no palette of its own. A
+ * highlighter theme is a second colour system by definition, and the one thing
+ * the overlay cannot afford is a panel that answers to a different set of hues
+ * than the rest of it. Four roles is enough to read code by: names, literals,
+ * keywords, and the quiet tier for anything that is not the code itself.
+ */
+.flux-markdown h1,
+.flux-markdown h2,
+.flux-markdown h3 {
+  font-family: var(--font-title);
+  font-weight: 600;
+  margin: 0.8em 0 0.4em;
+}
+
+.flux-markdown h1 {
+  font-size: var(--text-title);
+}
+
+.flux-markdown h2,
+.flux-markdown h3 {
+  font-size: var(--text-body);
+  color: var(--text-secondary);
+}
+
+.flux-markdown p,
+.flux-markdown ul,
+.flux-markdown ol,
+.flux-markdown blockquote {
+  margin: 0.5em 0;
+}
+
+.flux-markdown ul,
+.flux-markdown ol {
+  padding-left: 1.4em;
+  list-style: disc;
+}
+
+.flux-markdown ol {
+  list-style: decimal;
+}
+
+.flux-markdown a {
+  color: var(--accent-text);
+  text-decoration: underline;
+}
+
+.flux-markdown blockquote {
+  border-left: 2px solid var(--rule);
+  padding-left: 0.8em;
+  color: var(--text-secondary);
+}
+
+.flux-markdown code,
+.flux-markdown pre {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: var(--text-label);
+}
+
+.flux-markdown pre {
+  overflow-x: auto;
+  padding: 0.6em;
+  border-radius: 8px;
+  background: rgb(255 255 255 / 0.04);
+}
+
+.flux-markdown hr {
+  border: 0;
+  border-top: 1px solid var(--rule);
+  margin: 1em 0;
+}
+
+.flux-markdown table {
+  border-collapse: collapse;
+}
+
+.flux-markdown th,
+.flux-markdown td {
+  border: 1px solid var(--rule);
+  padding: 0.2em 0.5em;
+}
+
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-built_in,
+.hljs-literal,
+.hljs-doctag {
+  color: var(--accent-text);
+}
+
+.hljs-string,
+.hljs-number,
+.hljs-regexp,
+.hljs-symbol,
+.hljs-attr,
+.hljs-addition {
+  color: var(--nominal);
+}
+
+.hljs-title,
+.hljs-section,
+.hljs-name,
+.hljs-type,
+.hljs-attribute {
+  color: var(--text-primary);
+}
+
+.hljs-comment,
+.hljs-quote,
+.hljs-meta,
+.hljs-deletion {
+  color: var(--text-tertiary);
+}
+
+.hljs-emphasis {
+  font-style: italic;
+}
+
+.hljs-strong {
+  font-weight: 600;
+}

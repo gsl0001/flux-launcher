@@ -5,6 +5,7 @@ mod clipboard_store;
 mod audio_devices;
 mod config;
 mod packaged;
+mod preview;
 mod recent;
 mod settings_index;
 mod gpu;
@@ -367,6 +368,7 @@ pub fn run() {
             clipboard::clipboard_set_exclusions,
             clipboard::clipboard_set_retention,
             clipboard::clipboard_status,
+            preview::preview_file,
             settings_index::get_settings_index,
             settings_index::open_setting,
             set_hotkey,
