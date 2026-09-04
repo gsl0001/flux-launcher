@@ -464,6 +464,11 @@ export async function buildResults({
     }),
   );
 
+  // A superseded epoch is not a failure and has nothing to report: the sources
+  // that rejected did so because they were told to stop, and logging them
+  // would print one error per source on every keystroke.
+  if (signal?.aborted) throw new QueryAborted();
+
   // Named, and named once per failure: a source that is quietly contributing
   // nothing looks exactly like a source that matched nothing, and the two need
   // to be told apart from a log.
@@ -472,8 +477,6 @@ export async function buildResults({
       console.error("flux: search source failed", asked[i].kind, outcome.reason);
     }
   });
-
-  if (signal?.aborted) throw new QueryAborted();
 
   const ranked = compose();
 

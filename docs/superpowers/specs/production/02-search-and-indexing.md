@@ -416,7 +416,7 @@ A bad entry — unknown type, group or predicate, empty title, multi-word keywor
 **SI-41.** An entry is offered only when all of the following hold:
 
 1. `minBuild <= build < maxBuild`, where `build` is the OS build number from `RtlGetVersion` (not `GetVersionEx`, which lies to unmanifested processes).
-2. Every predicate in `requires` is satisfied. The predicate set is closed and small: `battery` (`GetSystemPowerStatus` reports a battery), `bluetooth` (a Bluetooth radio is present), `touch` (`GetSystemMetrics(SM_DIGITIZER)`), `pen`, `multi-monitor`, `domain-joined`, `hyper-v`.
+2. Every predicate in `requires` is satisfied. The predicate set is closed and small: `battery` (`GetSystemPowerStatus` reports a battery), `bluetooth` (a Bluetooth radio is present), `touch` (`GetSystemMetrics(SM_DIGITIZER)`), `pen` (the digitizer's pen bits, or `SM_TABLETPC`), `domain-joined` (`USERDNSDOMAIN` is set). A predicate is named here only once its probe is written: an entry naming one that is not implemented fails the build with `unknown predicate`, rather than being silently hidden by a probe that always answers false.
 3. For `cpl-file` entries, the named `.cpl` exists in `%SystemRoot%\System32` (a one-time `PathFileExists` sweep at warm time, ~45 stats).
 4. For `cpl-canonical` entries, no check — `control.exe /name` fails visibly and rarely, and enumerating canonical names at runtime costs a shell round-trip per entry.
 *Acceptance:* on a desktop with no battery, entries requiring `battery` are absent; removing a `.cpl` from the probe set removes its entry.

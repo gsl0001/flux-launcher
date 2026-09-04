@@ -888,8 +888,13 @@ the bug lives:
   pauses to read never sees a re-sort even without touching the keyboard.
 - After the freeze, for the same query generation:
   - A late-arriving result **appends below the committed prefix**, in rank order
-    among the other late arrivals. It is appended even if it outranks a row
-    inside the prefix. It is never promoted into the prefix.
+    among the other late arrivals of its own batch. It is appended even if it
+    outranks a row inside the prefix. It is never promoted into the prefix.
+  - **Rendering commits.** Once a batch of late arrivals has been painted, those
+    rows join the committed prefix, so the batch after it appends below them.
+    "Below the last rendered row" reads on every painted batch, not only on the
+    first: a second slow source that slotted itself between two rows already on
+    screen would be this same bug, one paint later.
   - A late-arriving result whose key (`app:<path>`, `file:<path>`, `tool:<id>`,
     `window:<hwnd>`, `cmd:<id>`) already appears in the prefix is **merged in
     place**: its metadata (icon, subtitle, thumbnail) may update, its position
