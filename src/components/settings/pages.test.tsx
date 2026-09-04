@@ -11,6 +11,7 @@ import Appearance from "./Appearance";
 import Snippets, { previewBody, triggerCollision, triggerProblem } from "./Snippets";
 import Windows from "./Windows";
 import { SECTIONS } from "../../views/Settings";
+import { unreachableClickables } from "../../lib/a11y/sweep";
 import type { FluxConfig, Snippet } from "../../lib/commands";
 import { PERF_FIELDS } from "../../lib/perf/report";
 
@@ -115,6 +116,10 @@ beforeEach(() => {
   answers.get_hotkey_status = { state: 'registered' };
   answers.named_hotkey_status = { clipboard: { state: 'registered' }, audio_cycle: { state: 'registered' } };
   answers.get_settings_index = [{ id: "a" }, { id: "b" }];
+  // General's audio and toggle controls read these on mount; a machine with
+  // neither is the shape the fake has to answer with, not `null`.
+  answers.list_audio_devices = { endpoints: [], switching_available: true };
+  answers.list_toggles = [];
   answers.clipboard_status = {
     enabled: false,
     items: 412,
@@ -294,6 +299,148 @@ describe("General", () => {
 
     fireEvent.click(screen.getByRole("switch", { name: "Only change apps, not the taskbar" }));
     expect(update).toHaveBeenCalledWith({ dark_mode_apps_only: true });
+  });
+
+  /** AU-3: the third of the three fields no control could write before T18. */
+  it("writes the communications-device setting", async () => {
+    const update = vi.fn(async () => true);
+    render(<General config={config()} update={update} apps={[]} />);
+
+    const toggle = await screen.findByRole("switch", { name: "Keep the communications device" });
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(toggle);
+    expect(update).toHaveBeenCalledWith({ audio_keep_comms_device: true });
+  });
+
+  /**
+   * AU-5: the favourites list writes `audio_favourites`, and it offers only
+   * devices `list_audio_devices` answered with. A favourite is an `IMMDevice`
+   * id nobody types, so a list that took free text could save a device that is
+   * not on the machine and the shortcut would step over it forever.
+   */
+  it("offers only real output devices, and writes them as favourites", async () => {
+    answers.list_audio_devices = {
+      switching_available: true,
+      endpoints: [
+        {
+          id: "{speakers}",
+          name: "Speakers",
+          adapter: "Realtek",
+          direction: "render",
+          default_console: true,
+          default_multimedia: true,
+          default_communications: true,
+        },
+        {
+          id: "{headset}",
+          name: "Headset",
+          adapter: "",
+          direction: "render",
+          default_console: false,
+          default_multimedia: false,
+          default_communications: false,
+        },
+        {
+          id: "{mic}",
+          name: "Microphone",
+          adapter: "",
+          direction: "capture",
+          default_console: false,
+          default_multimedia: false,
+          default_communications: false,
+        },
+      ],
+    };
+    const update = vi.fn(async () => true);
+    render(<General config={config()} update={update} apps={[]} />);
+
+    const picker = (await screen.findByRole("combobox", {
+      name: "Add to Audio favourites",
+    })) as HTMLSelectElement;
+    await waitFor(() => expect(picker.options.length).toBe(3));
+    const offered = [...picker.options].map((option) => option.value);
+    // The placeholder, the two outputs, and no capture device: sound does not
+    // move to a microphone.
+    expect(offered).toEqual(["", "{speakers}", "{headset}"]);
+
+    fireEvent.change(picker, { target: { value: "{headset}" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(update).toHaveBeenCalledWith({ audio_favourites: ["{headset}"] });
+  });
+
+  /** A favourite is shown by its name; removing it writes the shorter list. */
+  it("shows a favourite by name and removes it", async () => {
+    answers.list_audio_devices = {
+      switching_available: true,
+      endpoints: [
+        {
+          id: "{headset}",
+          name: "Headset",
+          adapter: "",
+          direction: "render",
+          default_console: false,
+          default_multimedia: false,
+          default_communications: false,
+        },
+      ],
+    };
+    const update = vi.fn(async () => true);
+    render(
+      <General
+        config={config({ audio_favourites: ["{headset}"] })}
+        update={update}
+        apps={[]}
+      />,
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Remove Headset from Audio favourites" }),
+    );
+    expect(update).toHaveBeenCalledWith({ audio_favourites: [] });
+  });
+
+  /**
+   * QT-1: the order picker writes `quick_toggles`.
+   *
+   * Order and nothing else. `in_draw_order` drops nothing, so a toggle this
+   * list does not name still draws after the ones it does, which is what stops
+   * an older config from hiding a newer build's toggle.
+   */
+  it("writes the quick-toggle draw order", async () => {
+    answers.list_toggles = [
+      { id: "wifi", label: "Wi-Fi", group: "radio", on: true, available: true, unavailable_reason: null },
+      {
+        id: "bluetooth",
+        label: "Bluetooth",
+        group: "radio",
+        on: false,
+        available: true,
+        unavailable_reason: null,
+      },
+      {
+        id: "dark_mode",
+        label: "Dark mode",
+        group: "appearance",
+        on: false,
+        available: true,
+        unavailable_reason: null,
+      },
+    ];
+    const update = vi.fn(async () => true);
+    render(
+      <General
+        config={config({ quick_toggles: ["wifi", "bluetooth", "dark_mode"] })}
+        update={update}
+        apps={[]}
+      />,
+    );
+
+    const down = await screen.findByRole("button", { name: "Move Wi-Fi down" });
+    fireEvent.click(down);
+    expect(update).toHaveBeenCalledWith({ quick_toggles: ["bluetooth", "wifi", "dark_mode"] });
+
+    fireEvent.click(screen.getByRole("button", { name: "Move Dark mode up" }));
+    expect(update).toHaveBeenCalledWith({ quick_toggles: ["wifi", "dark_mode", "bluetooth"] });
   });
 
   /** PA-38: the guard's opt-out, drawn off and writing the field it names. */
@@ -1277,6 +1424,50 @@ describe("keyboard reach", () => {
       if (typeof classes !== "string") continue;
       expect(/\bh-[0-5]\b/.test(classes)).toBe(false);
     }
+  });
+
+  /**
+   * AX-8, over the page the three new controls landed on: nothing that answers
+   * a click is unreachable from the keyboard. The favourites picker is a
+   * `select` and the toggle-order rows are buttons for exactly this reason —
+   * a drag handle would be the one interaction that is not.
+   */
+  it("leaves nothing on General that only a pointer can reach", async () => {
+    answers.list_audio_devices = {
+      switching_available: true,
+      endpoints: [
+        {
+          id: "{headset}",
+          name: "Headset",
+          adapter: "",
+          direction: "render",
+          default_console: false,
+          default_multimedia: false,
+          default_communications: false,
+        },
+      ],
+    };
+    answers.list_toggles = [
+      { id: "wifi", label: "Wi-Fi", group: "radio", on: true, available: true, unavailable_reason: null },
+      {
+        id: "dark_mode",
+        label: "Dark mode",
+        group: "appearance",
+        on: false,
+        available: true,
+        unavailable_reason: null,
+      },
+    ];
+    const { container } = render(
+      <General
+        config={config({ audio_favourites: ["{headset}"] })}
+        update={vi.fn(async () => true)}
+        apps={[]}
+      />,
+    );
+    await screen.findByRole("button", { name: "Move Wi-Fi down" });
+    await act(async () => {});
+    expect(unreachableClickables(container)).toEqual([]);
   });
 });
 

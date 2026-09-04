@@ -403,7 +403,7 @@ pub(crate) fn request_view_staged<R: tauri::Runtime>(
         // full-screen D3D app is the one case where showing is worse than not
         // showing, because a full-screen always-on-top window over it forces a
         // display-mode switch that can minimise the game and lose the session.
-        if hold_for_fullscreen(app) {
+        if hold_for_fullscreen(app, view) {
             return;
         }
         // FR-1: the foreground window is recorded *before* the overlay takes
@@ -482,23 +482,31 @@ static FULLSCREEN_TOLD: std::sync::atomic::AtomicBool = std::sync::atomic::Atomi
 
 /// Queries the state and, when PA-38 says hold, says so once. `true` means the
 /// caller must not show.
-fn hold_for_fullscreen<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
+fn hold_for_fullscreen<R: tauri::Runtime>(app: &tauri::AppHandle<R>, view: &str) -> bool {
     hold_for_state(
+        view,
         user_notification_state(),
         || show_over_fullscreen(app),
         || notices::raise(app, FULLSCREEN_NOTICE),
     )
 }
 
-/// `hold_for_fullscreen` with the state, the setting and the telling as
-/// arguments, so the query's own failure — `None`, which shows — and the
+/// `hold_for_fullscreen` with the view, the state, the setting and the telling
+/// as arguments, so the query's own failure — `None`, which shows — and the
 /// once-per-session rule have tests that need neither an app nor a game.
 fn hold_for_state(
+    view: &str,
     state: Option<i32>,
     show_over_fullscreen: impl FnOnce() -> bool,
     tell: impl FnOnce(),
 ) -> bool {
     use std::sync::atomic::Ordering;
+    // PA-39: Settings is never held. "Show over full-screen games" is a row on
+    // Settings → General, so holding Settings back would leave a user inside a
+    // game with the guard on and no way to turn it off.
+    if view == VIEW_SETTINGS {
+        return false;
+    }
     if show_verdict(state, false) == ShowVerdict::Show {
         // Reset on the state and not on the verdict: with the setting on, every
         // showing during a game answers `Show` while the game is still there,
@@ -2109,13 +2117,14 @@ mod tests {
     /// sentence for a game that had been running all along.
     #[test]
     fn the_fullscreen_notice_is_said_once_per_session() {
-        use super::{hold_for_state, FULLSCREEN_TOLD};
+        use super::{hold_for_state, FULLSCREEN_TOLD, VIEW_OVERLAY};
         use std::sync::atomic::Ordering;
 
         let _turn = FULLSCREEN.lock().unwrap_or_else(|e| e.into_inner());
         FULLSCREEN_TOLD.store(false, Ordering::SeqCst);
         let told = std::cell::Cell::new(0);
-        let hold = |state, over| hold_for_state(state, || over, || told.set(told.get() + 1));
+        let hold =
+            |state, over| hold_for_state(VIEW_OVERLAY, state, || over, || told.set(told.get() + 1));
 
         assert!(hold(Some(3), false));
         assert_eq!(told.get(), 1, "the first hold tells");
@@ -2137,17 +2146,45 @@ mod tests {
         FULLSCREEN_TOLD.store(false, Ordering::SeqCst);
     }
 
+    /// PA-38's guard may not hold Settings back: the switch that turns the
+    /// guard off is a row on Settings → General, so a held Settings request is
+    /// the running-and-unreachable state PA-39 forbids.
+    #[test]
+    fn the_guard_holds_the_overlay_but_never_settings() {
+        use super::{hold_for_state, FULLSCREEN_TOLD, VIEW_OVERLAY, VIEW_SETTINGS};
+        use std::sync::atomic::Ordering;
+
+        let _turn = FULLSCREEN.lock().unwrap_or_else(|e| e.into_inner());
+        FULLSCREEN_TOLD.store(false, Ordering::SeqCst);
+        for held in [3, 4] {
+            assert!(
+                hold_for_state(VIEW_OVERLAY, Some(held), || false, || {}),
+                "state {held} holds the overlay back"
+            );
+            assert!(
+                !hold_for_state(VIEW_SETTINGS, Some(held), || false, || {}),
+                "state {held} must not hold back the way out of the guard"
+            );
+        }
+        FULLSCREEN_TOLD.store(false, Ordering::SeqCst);
+    }
+
     /// `SHQueryUserNotificationState` failing is `None`, and a guard that
     /// cannot read the state must not become a launcher that will not open.
     #[test]
     fn a_query_that_failed_shows() {
-        use super::{hold_for_state, FULLSCREEN_TOLD};
+        use super::{hold_for_state, FULLSCREEN_TOLD, VIEW_OVERLAY};
         use std::sync::atomic::Ordering;
 
         let _turn = FULLSCREEN.lock().unwrap_or_else(|e| e.into_inner());
         FULLSCREEN_TOLD.store(true, Ordering::SeqCst);
         let told = std::cell::Cell::new(0);
-        assert!(!hold_for_state(None, || false, || told.set(1)));
+        assert!(!hold_for_state(
+            VIEW_OVERLAY,
+            None,
+            || false,
+            || told.set(1)
+        ));
         assert_eq!(told.get(), 0, "nothing was held, so nothing is said");
         assert!(
             !FULLSCREEN_TOLD.load(Ordering::SeqCst),

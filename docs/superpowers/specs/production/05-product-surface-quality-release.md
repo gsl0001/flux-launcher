@@ -921,6 +921,9 @@ comment cannot amend a specification:
 | Pins | reorderable list, max 9 | empty | duplicate path is a no-op; the 10th is refused with an inline reason |
 | Workspaces | list editor | empty | name must be non-empty and unique |
 | Desktop widgets | switch + card picker | off | unknown card id is skipped |
+| Keep the communications device | switch | off | AU-3's `audio_keep_comms_device`; drawn beside the audio-cycle shortcut, because it is what that shortcut does |
+| Audio favourites | list editor, devices picked from a select | empty | AU-5's `audio_favourites`; output devices only, offered from `list_audio_devices`, so a favourite is always a device on this machine. Empty means the shortcut cycles every output device |
+| Quick toggles order | reorderable list, Up and Down buttons | the backend's own order | QT-1's `quick_toggles`. Order only: `in_draw_order` drops nothing, so a toggle the list does not name still draws after the ones it does, which is what stops an older config from hiding a newer build's toggle. Buttons rather than a drag, per AX-8 |
 
 **ST-2.** Two Flux shortcuts may not be identical; the second capture refuses
 with the name of the setting that already holds it.
@@ -931,6 +934,15 @@ with the name of the setting that already holds it.
 another process holds it, or unbound because registration failed — and the
 unbound states name the fallback (KB-3).
 *Acceptance:* three-state snapshot test.
+
+*Implementation note, 2026-09-04 (T18) - three fields gained a control.*
+`audio_keep_comms_device` (AU-3), `audio_favourites` (AU-5) and `quick_toggles`
+(QT-1) were readable, migratable and honoured by the backend, and no surface in
+the product could write any of them: a user could only reach them by editing
+`flux.config.json` by hand. The three rows above are those controls. The first
+two sit in the Shortcuts card beside the audio-cycle row, because both are what
+that shortcut does when it is pressed; the third sits in the Quick toggles card
+beside `dark_mode_apps_only` and `quick_toggles_experimental`.
 
 *Owner ruling (2026-09-04, T14 review).* Four states, not three. ST-3's three
 are the states a *registration* can be in, and they missed the row the user

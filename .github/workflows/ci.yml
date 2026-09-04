@@ -572,6 +572,13 @@ jobs:
           FLUX_BENCH_REQUIRED: "1"
           FLUX_PERF_RUNNER: windows-latest (GitHub-hosted)
 
+      # SI-95's baseline, kept before the promote overwrites it: the tracked
+      # report as it was committed is the previously promoted run's numbers, and
+      # after `perf:promote` it is this run's. The gate below reads this copy.
+      - name: Keep the promoted report as the regression baseline (SI-95)
+        shell: bash
+        run: cp perf-report.json perf-baseline.json
+
       # The benchmarks above wrote `perf-report.local.json`, which is ignored, so
       # that running one on a laptop leaves no modified files behind. This is
       # the one step that makes those numbers the tracked report and the
@@ -591,8 +598,14 @@ jobs:
       # process-start time and SI-50's helper and index sizes, and `ci-build`
       # for PA-30's two sizes — are not named, so their fields stay reported as
       # unmeasured rather than counted as passes.
-      - name: Fail on a budget breach or an absent measurement (SI-95, RL-1)
-        run: npm run perf:gate -- --measured-by=vitest-bench,rust-bench
+      # `--baseline` is the other half of SI-95. Its acceptance is a *2x
+      # regression*, not a ceiling breach, and the sources sit one to two orders
+      # of magnitude inside their budgets, so every measured field and
+      # per-source p99 is compared against the previously promoted numbers as
+      # well, and a rise of 2x or more where the baseline is above the 0.5 ms
+      # noise floor fails the build.
+      - name: Fail on a budget breach, a regression or an absent measurement (SI-95, RL-1)
+        run: npm run perf:gate -- --measured-by=vitest-bench,rust-bench --baseline perf-baseline.json
 
       - name: Publish the report to the job summary
         if: always()
@@ -825,6 +838,14 @@ jobs:
           " then hash a binary the shipped build does not produce."
             exit 1
           fi
+
+          # Before the *first* build too, and for the same reason the second
+          # one is cleaned: `actions/checkout` gives a fresh tree, but a cached
+          # or restored `target/` would let the first build be a copy of an
+          # earlier link that no step here produced. Then the gate compares one
+          # build against a stranger, and a difference has nowhere to be
+          # attributed. Two links from the same known state is the whole test.
+          cargo clean --release -p flux
 
           cargo build --release --locked --bin flux
           mkdir -p ../first

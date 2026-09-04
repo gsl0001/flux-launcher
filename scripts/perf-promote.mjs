@@ -18,7 +18,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { renderPerfMarkdown } from "../src/lib/perf/report.ts";
+import { regressions, renderPerfMarkdown } from "../src/lib/perf/report.ts";
 import { LOCAL_REPORT, TRACKED_REPORT } from "../src/lib/perf/benchOutput.ts";
 
 const root = new URL("../", import.meta.url);
@@ -30,6 +30,19 @@ if (!existsSync(local)) {
     `::error::${LOCAL_REPORT} is missing; the benchmarks did not run, so there is nothing to promote.`,
   );
   process.exit(1);
+}
+
+// SI-95's regression check, and this is the last moment it can be made: after
+// the copy the previous numbers are gone, and the tracked report is the only
+// record of what the last promoted run measured. A doubling stops the promote
+// rather than being written down as the new normal.
+if (existsSync(tracked)) {
+  const rose = regressions(
+    JSON.parse(readFileSync(local, "utf8")),
+    JSON.parse(readFileSync(tracked, "utf8")),
+  );
+  for (const line of rose) console.error(`::error::SI-95 regression against ${TRACKED_REPORT}: ${line}`);
+  if (rose.length > 0) process.exit(1);
 }
 
 copyFileSync(local, tracked);

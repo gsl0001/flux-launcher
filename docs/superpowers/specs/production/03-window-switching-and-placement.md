@@ -1113,9 +1113,15 @@ rediscovered.
 window, hung window, monitor move, layout round-trip and layout with a gone
 window are **deferred with the code they test**, not dropped: every one of them
 exercises `placement.rs` or `layouts.rs`, and those are Horizon 2. They stay in
-the table above at full weight. The harness already carries the flags they need
-(`--min-size`, `--hang-after`, `--at`), so each is a test to write and not a
-harness to build, and the estimate is hours rather than a work item.
+the table above at full weight.
+
+*Corrected 2026-09-04 (T18).* This ruling said the harness already carried
+every flag those rows need, naming `--hang-after` among them. It does not:
+`--hang-after` had neither a row nor a caller and was deleted at T16, and it
+was the only way the harness's message pump could be stopped deliberately. Five
+of the six rows are a test to write against `--min-size`, `--at` and the `move`
+command; the **hung window** row also needs that flag built back, alongside
+`placement.rs`. The estimate is still hours rather than a work item.
 
 The rule that follows from that, stated so it cannot be read as optional: **a
 build that ships placement with fewer than twelve rows passing has broken
@@ -1129,6 +1135,13 @@ and SI-94's two-windows-one-process case runs beside them.
 < 2 s; idle CPU with hooks installed and the overlay hidden < 0.5 % of one core
 over 60 s. Regressions fail the build — Section 05 makes these numbers a public
 claim, so they are tested, not aspired to.
+
+*Implementation note, 2026-09-04 (T18) - which of the four are gated, and how.*
+
+- **(a) Enumeration p99 < 25 ms** is measured by `flux_bench` in `src-tauri/src/perf/bench.rs` on a 400-window synthetic desktop, written to `perf-report.json` as `window_enumeration_p99`, and gated by `scripts/perf-gate.mjs` against the ceiling and against the previously promoted number (SI-95).
+- **(b) Switch p99 < 450 ms** is gated by the WS-58 integration row `switch_focuses_a_harness_window_inside_the_budget` in `src-tauri/src/window_focus.rs`, which times real switches to a `flux-testwin` window on the interactive desktop the `integration` job provides. It takes the **best of three attempts** and fails when the fastest is over 450 ms, printing all three. Best-of-three is what absorbs a shared hosted runner: a switch that was slow because something else on the box was compiling is not a slow switch, while a chain that genuinely waits out its polls waits them out on every attempt. The Rust bench's `switch_chain_modelled_ms` is **not** this number and is not in the budget table: it is a model of the waiting the chain would do, driven against a fake desktop and a fake clock, and it is asserted against `VERIFY_POLLS` and `VERIFY_INTERVAL_MS` rather than gated against 450 ms.
+- **(c) A 20-window layout restore < 2 s** is **unmeasured in 0.2**. `layouts.rs` is Horizon 2, so there is nothing to time; see `docs/KNOWN-ISSUES.md`.
+- **(d) Idle CPU < 0.5 % of one core over 60 s** is **unmeasured in 0.2**. It needs a quiet machine left running, which neither CI nor the release script has, and a figure taken beside anything else is a measurement of that other thing; see `docs/KNOWN-ISSUES.md`.
 
 ### 9.3 Manual matrix
 
