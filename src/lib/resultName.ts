@@ -77,11 +77,11 @@ export function accessibleName(row: Result, previewable = false): string {
  */
 export function canonicalText(row: Result): string | null {
   if (row.copyText) return row.copyText;
-  for (const kind of ["file", "app"] as const) {
-    if (row.kind === kind && row.key.startsWith(KEY_PREFIX[kind])) {
-      return row.key.slice(KEY_PREFIX[kind].length) || null;
-    }
-  }
+  // The two kinds whose key *is* the path. A lookup rather than a loop over
+  // them: the question is which prefix this row's kind uses, and the answer is
+  // one index.
+  const prefix = row.kind === "file" || row.kind === "app" ? KEY_PREFIX[row.kind] : null;
+  if (prefix && row.key.startsWith(prefix)) return row.key.slice(prefix.length) || null;
   return row.name || null;
 }
 

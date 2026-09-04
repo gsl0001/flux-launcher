@@ -525,7 +525,13 @@ export function SearchBar({
    *  list: `clipEffects` is memoised, and this prop is a fresh array ten times a
    *  second while a window is being dragged (see `useRankerWindows`). */
   const windowsRef = useRef<WindowInfo[]>(windows ?? []);
-  windowsRef.current = windows ?? [];
+  // In an effect rather than during the render: its one reader is an async
+  // callback, which cannot run between a render and the effect that follows
+  // it, and a ref written while rendering is a write React is allowed to throw
+  // away and redo.
+  useEffect(() => {
+    windowsRef.current = windows ?? [];
+  }, [windows]);
 
   /**
    * KB-6's actions menu, or null. Keyed on the row it was opened for so a list
