@@ -359,7 +359,7 @@ pub fn run() {
             clipboard::clipboard_set_retention,
             clipboard::clipboard_status,
             settings_index::get_settings_index,
-            settings_index::launch_setting,
+            settings_index::open_setting,
             set_hotkey,
             get_hotkey_status
         ])

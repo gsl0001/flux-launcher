@@ -241,19 +241,36 @@ export interface SettingEntry {
 }
 
 /** Why a settings launch did not happen. A named reason, so the notice the
- *  user reads can say something true — see `LaunchError` in `settings_index.rs`. */
+ *  user reads can say something true — see `LaunchError` in `settings_index.rs`.
+ *
+ *  `retired` is SI-43: the entry has been dropped from the catalogue for the
+ *  rest of the session, so the next `getSettingsIndex` will not return it and
+ *  the user cannot pick the same dead row twice. */
 export interface SettingLaunchError {
   reason: "unknown-setting" | "rejected" | "failed";
   id: string;
   detail?: string;
+  retired?: boolean;
 }
 
-/** The catalogue, gated to this machine. Loaded once at warm time; the first
- *  call probes the OS build, the hardware and System32, so it is not free. */
+/** True for the shape `open_setting` rejects with. A bridge rejection is
+ *  `unknown` and may be anything — a serde failure crosses as a plain string —
+ *  so the reason is checked rather than assumed. */
+export const isSettingLaunchError = (e: unknown): e is SettingLaunchError =>
+  typeof e === "object" &&
+  e !== null &&
+  "reason" in e &&
+  typeof (e as { reason: unknown }).reason === "string";
+
+/** The catalogue, gated to this machine and minus anything this session has
+ *  retired (SI-43). The first call probes the OS build, the hardware and
+ *  System32, so it is not free. */
 export const getSettingsIndex = () => invoke<SettingEntry[]>("get_settings_index");
 
-/** Opens one catalogue entry by id. Rejects with a `SettingLaunchError`. */
-export const launchSetting = (id: string) => invoke<void>("launch_setting", { id });
+/** Opens one catalogue entry by id (SI-44). Rejects with a
+ *  `SettingLaunchError`; the command waits up to ~1.5 s for an exit code, so it
+ *  is slower to reject than it is to resolve. */
+export const openSetting = (id: string) => invoke<void>("open_setting", { id });
 
 // Usage --------------------------------------------------------------------
 

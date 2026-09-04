@@ -1,6 +1,7 @@
 import {
   getSettingsIndex,
-  launchSetting,
+  isSettingLaunchError,
+  openSetting,
   type SettingEntry,
 } from "../commands";
 import type { ResultSource } from "./types";
@@ -43,6 +44,48 @@ const copy = async (text: string) => {
 };
 
 /**
+ * The sentence behind a failed launch (SI-43).
+ *
+ * `SearchBar`'s existing `notify` path is what the user sees — it catches a
+ * rejected `primary` and says the row could not be opened, once — and this is
+ * what it logs alongside it. Rethrowing a plain `Error` rather than the bare
+ * bridge object is what makes that log readable: a serialised Rust enum in a
+ * console is a puzzle, and the one thing worth knowing is whether the row is
+ * coming back.
+ */
+export const settingLaunchMessage = (entry: SettingEntry, e: unknown): string => {
+  if (!isSettingLaunchError(e)) return `${entry.title} could not be opened.`;
+  const detail = e.detail ? ` (${e.detail})` : "";
+  switch (e.reason) {
+    case "unknown-setting":
+      return `${entry.title} is no longer in the settings catalogue.`;
+    case "rejected":
+      return `${entry.title} was refused before launching${detail}.`;
+    case "failed":
+      return e.retired
+        ? `${entry.title} could not be opened${detail}; it will not be offered again this session.`
+        : `${entry.title} could not be opened${detail}.`;
+  }
+};
+
+/**
+ * Opens the page, turning the typed failure into an `Error` the overlay's one
+ * notify channel can report. Rethrown rather than swallowed: a launcher that
+ * silently does nothing is indistinguishable from a key that never registered.
+ */
+const open = async (entry: SettingEntry) => {
+  try {
+    await openSetting(entry.id);
+  } catch (e) {
+    // The typed reason is folded into the message rather than carried as
+    // `cause`: the tsconfig targets ES2020, where `Error` takes no options bag,
+    // and the message is the part that gets read anyway.
+    console.error("flux: open_setting failed", entry.id, e);
+    throw new Error(settingLaunchMessage(entry, e));
+  }
+};
+
+/**
  * Windows Settings pages and Control Panel applets, as one source in the pool.
  *
  * The catalogue arrives already gated to this machine — `get_settings_index`
@@ -67,7 +110,7 @@ export const settingsSource: ResultSource<SettingEntry> = {
       ...entry.aliases.map(() => 1),
       ...entry.keywords.map(() => KEYWORD_WEIGHT),
     ],
-    primary: () => launchSetting(entry.id),
+    primary: () => open(entry),
     // KB-8: a setting has a Ctrl+Enter verb and no Shift+Enter verb.
     alternates: {
       ctrl: {

@@ -1,0 +1,66 @@
+name: CI
+
+# Windows only, and deliberately: the Rust half of Flux is `windows`-crate code
+# from top to bottom and does not build anywhere else, so a Linux job would be
+# testing a program nobody runs.
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npx tsc --noEmit
+
+      - name: Frontend tests
+        run: npx vitest run
+
+      # Also the settings-catalogue compile step: `build.rs` validates
+      # `resources/settings-index.toml` and regenerates `settings-index.json`,
+      # and a catalogue entry that fails validation fails this step (SI-36…SI-44).
+      - name: Build
+        run: cargo build
+        working-directory: src-tauri
+
+      - name: Rust tests
+        run: cargo test
+        working-directory: src-tauri
+
+      # SI-39's drift guard, and the only thing that can actually be it.
+      #
+      # The Rust test `the_toml_compiles_to_what_the_loader_reads` cannot catch
+      # a stale committed JSON, because `build.rs` regenerates the file before
+      # the test binary is linked — it always compares the fresh output against
+      # itself. This step runs *after* that regeneration and asks git whether the
+      # committed file changed: if the author edited the TOML without committing
+      # the compiled JSON, the working tree is now dirty and this fails.
+      - name: Settings catalogue drift
+        shell: bash
+        run: |
+          git diff --exit-code -- src-tauri/resources/settings-index.json \
+            || {
+              echo "::error file=src-tauri/resources/settings-index.json::"\
+          "the committed catalogue does not match what settings-index.toml compiles to."\
+          " Run \`cargo build\` in src-tauri and commit the regenerated JSON."
+              exit 1
+            }

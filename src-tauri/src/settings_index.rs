@@ -6,7 +6,7 @@
 //! about which of it applies to *this* machine and how a row is launched.
 //!
 //! Two commands cross the bridge: `get_settings_index` hands the frontend the
-//! entries that survived gating, and `launch_setting` opens one by id. The
+//! entries that survived gating, and `open_setting` opens one by id. The
 //! frontend never sees an invocation string it could pass to a shell, which is
 //! most of what makes SI-44 hold.
 
@@ -17,7 +17,7 @@ pub use catalogue::Entry;
 use catalogue::{cpl_file_name, sanitize, Catalogue, SCHEMA};
 
 use std::collections::HashSet;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 
 use serde::Serialize;
 
@@ -387,7 +387,27 @@ fn present_cpls() -> Option<HashSet<String>> {
     None
 }
 
-/// The catalogue entries this machine can actually open (SI-11, SI-41).
+/// The entries whose invocation failed during this run of the tray process.
+///
+/// SI-43: a `cpl-*` row whose `control.exe` refused it is marked unavailable
+/// **for the remainder of the session** and stops being offered, so the user
+/// cannot pick the same dead row twice. Session-lifetime and not persisted on
+/// purpose: the usual cause is a feature that is not installed *yet*, and a
+/// failure written to disk would outlive the reason for it.
+fn unavailable() -> &'static Mutex<HashSet<String>> {
+    static UNAVAILABLE: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    UNAVAILABLE.get_or_init(|| Mutex::new(HashSet::new()))
+}
+
+/// Takes the unavailable-set lock, stepping over poisoning — the same reasoning
+/// as `lock_hotkeys` in `lib.rs`. There is one `HashSet` behind it with no
+/// invariant a panic could leave half-written, and refusing the data would cost
+/// the user every settings row for the rest of the session.
+fn lock(set: &Mutex<HashSet<String>>) -> std::sync::MutexGuard<'_, HashSet<String>> {
+    set.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The catalogue entries this machine can actually open (SI-11, SI-41, SI-43).
 ///
 /// `(async)` for the same reason every other blocking command here is: the
 /// first call probes the capabilities and reads System32, and a synchronous
@@ -395,8 +415,10 @@ fn present_cpls() -> Option<HashSet<String>> {
 #[tauri::command(async)]
 pub fn get_settings_index(app: tauri::AppHandle) -> Vec<SettingRow> {
     let state = loaded(&app);
+    let dead = lock(unavailable()).clone();
     available(&state.entries, &state.caps, present_cpls().as_ref())
         .iter()
+        .filter(|entry| !dead.contains(&entry.id))
         .map(row)
         .collect()
 }
@@ -406,21 +428,69 @@ pub fn get_settings_index(app: tauri::AppHandle) -> Vec<SettingRow> {
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(tag = "reason", rename_all = "kebab-case")]
 pub enum LaunchError {
-    /// No entry with that id — a stale row from a previous catalogue.
+    /// No entry with that id — a stale row from a previous catalogue, or one
+    /// this session has already retired.
     UnknownSetting { id: String },
     /// The entry failed validation on the way out. Should be unreachable for a
     /// shipped entry; reachable for a user overlay.
     Rejected { id: String, detail: String },
-    /// The shell or `control.exe` refused it.
-    Failed { id: String, detail: String },
+    /// The shell or `control.exe` refused it. `retired` is true when the entry
+    /// has been dropped from the catalogue for the rest of the session (SI-43),
+    /// which is what lets the notice say so rather than invite a retry.
+    Failed {
+        id: String,
+        detail: String,
+        retired: bool,
+    },
 }
 
-/// Opens one catalogue entry (SI-44).
+/// What one `control.exe` invocation did.
+///
+/// `Spawned` and `Exited(0)` are both success: `control.exe` hands the applet to
+/// a host process and usually exits immediately, but not always, and a window
+/// that is up must not be called a failure because the launcher outlived a
+/// stopwatch.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ControlOutcome {
+    /// Still running when the watch window closed — the applet is up.
+    Spawned,
+    /// Exited within the watch window, with this code.
+    Exited(i32),
+    /// Could not be started at all.
+    Failed(String),
+}
+
+/// How long `open_setting` watches for an exit code before giving up on one.
+///
+/// SI-43 wants a non-zero exit detected; it does not want the launch path held
+/// open. 1.5 s is longer than the applets measured here take to either exit or
+/// put a window up, and it runs on a tokio worker rather than on the thread
+/// pumping the message loop, so an applet that outlives it costs nothing.
+const EXIT_WATCH: std::time::Duration = std::time::Duration::from_millis(1500);
+const EXIT_POLL: std::time::Duration = std::time::Duration::from_millis(25);
+
+/// The two ways out of this module, injected so the tests can watch what was
+/// asked for without a Control Panel window opening on a developer's desktop.
+pub struct Launcher<'a> {
+    pub shell: &'a dyn Fn(&str) -> Result<(), String>,
+    pub control: &'a dyn Fn(&[&str]) -> ControlOutcome,
+}
+
+/// Opens one catalogue entry (SI-44), reporting failure and retiring the entry
+/// when the failure is one that will repeat (SI-43).
 ///
 /// Four types, four code paths, and none of them builds a command line out of
 /// catalogue text: `ms-settings:` and `shell:` go to `ShellExecuteW` as one
 /// opaque string, and `control.exe` is spawned with an argument vector.
-pub fn open(entry: &Entry) -> Result<(), LaunchError> {
+///
+/// Only `cpl-*` entries are retired. An `ms-settings:` page that does not exist
+/// opens Settings at its home screen and reports nothing (SI-43), so there is
+/// no failure to observe there and none is invented.
+pub fn open_with(
+    entry: &Entry,
+    launcher: &Launcher<'_>,
+    dead: &Mutex<HashSet<String>>,
+) -> Result<(), LaunchError> {
     catalogue::validate_invoke(&entry.kind, &entry.invoke).map_err(|detail| {
         LaunchError::Rejected {
             id: entry.id.clone(),
@@ -428,52 +498,98 @@ pub fn open(entry: &Entry) -> Result<(), LaunchError> {
         }
     })?;
 
-    let failed = |detail: String| LaunchError::Failed {
-        id: entry.id.clone(),
-        detail,
+    let outcome = match entry.kind.as_str() {
+        "ms-settings" | "shell-folder" => {
+            return (launcher.shell)(&entry.invoke).map_err(|detail| LaunchError::Failed {
+                id: entry.id.clone(),
+                detail,
+                retired: false,
+            })
+        }
+        "cpl-canonical" => (launcher.control)(&["/name", &entry.invoke]),
+        "cpl-file" => (launcher.control)(&[&entry.invoke]),
+        other => {
+            return Err(LaunchError::Rejected {
+                id: entry.id.clone(),
+                detail: format!("unknown entry type `{other}`"),
+            })
+        }
     };
 
-    match entry.kind.as_str() {
-        "ms-settings" | "shell-folder" => crate::apps::shell_open(&entry.invoke).map_err(failed),
-        "cpl-canonical" => spawn_control(&["/name", &entry.invoke]).map_err(failed),
-        "cpl-file" => spawn_control(&[&entry.invoke]).map_err(failed),
-        other => Err(LaunchError::Rejected {
-            id: entry.id.clone(),
-            detail: format!("unknown entry type `{other}`"),
-        }),
-    }
+    let detail = match outcome {
+        ControlOutcome::Spawned | ControlOutcome::Exited(0) => return Ok(()),
+        ControlOutcome::Exited(code) => format!("control.exe exited with {code}"),
+        ControlOutcome::Failed(detail) => detail,
+    };
+
+    // The row is gone for the rest of the session before the error is returned,
+    // so the notice the user reads and the list they look at next agree.
+    lock(dead).insert(entry.id.clone());
+    eprintln!(
+        "flux: {} could not be opened ({detail}); not offering it again this session",
+        entry.id
+    );
+    Err(LaunchError::Failed {
+        id: entry.id.clone(),
+        detail,
+        retired: true,
+    })
 }
 
 /// `control.exe` with an argument vector — never a constructed command line, so
-/// there is no shell between the catalogue and the applet (SI-44).
-fn spawn_control(args: &[&str]) -> Result<(), String> {
+/// there is no shell between the catalogue and the applet (SI-44) — then a
+/// bounded wait for an exit code (SI-43).
+pub fn run_control(args: &[&str], watch: std::time::Duration) -> ControlOutcome {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-        std::process::Command::new("control.exe")
+        let mut child = match std::process::Command::new("control.exe")
             .args(args)
             .creation_flags(CREATE_NO_WINDOW)
             .spawn()
-            .map(|_| ())
-            .map_err(|e| format!("control.exe {}: {e}", args.join(" ")))
+        {
+            Ok(child) => child,
+            Err(e) => return ControlOutcome::Failed(format!("control.exe {}: {e}", args.join(" "))),
+        };
+
+        let until = std::time::Instant::now() + watch;
+        loop {
+            match child.try_wait() {
+                Ok(Some(status)) => return ControlOutcome::Exited(status.code().unwrap_or(-1)),
+                Ok(None) if std::time::Instant::now() >= until => return ControlOutcome::Spawned,
+                Ok(None) => std::thread::sleep(EXIT_POLL),
+                Err(e) => return ControlOutcome::Failed(format!("control.exe: {e}")),
+            }
+        }
     }
     #[cfg(not(windows))]
     {
-        Err(format!("control.exe {} is Windows-only", args.join(" ")))
+        let _ = watch;
+        ControlOutcome::Failed(format!("control.exe {} is Windows-only", args.join(" ")))
     }
 }
 
+/// Opens a catalogue entry by id (SI-44).
+///
+/// `(async)` so the bounded exit watch above runs on a tokio worker: a
+/// synchronous command is called inline from the IPC handler on the thread that
+/// pumps the message loop, and 1.5 s there would freeze the overlay.
 #[tauri::command(async)]
-pub fn launch_setting(app: tauri::AppHandle, id: String) -> Result<(), LaunchError> {
+pub fn open_setting(app: tauri::AppHandle, id: String) -> Result<(), LaunchError> {
     let state = loaded(&app);
     let entry = state
         .entries
         .iter()
         .find(|e| e.id == id)
         .ok_or(LaunchError::UnknownSetting { id: id.clone() })?;
-    open(entry)
+
+    let launcher = Launcher {
+        shell: &crate::apps::shell_open,
+        control: &|args| run_control(args, EXIT_WATCH),
+    };
+    open_with(entry, &launcher, unavailable())
 }
 
 #[cfg(test)]
@@ -644,14 +760,54 @@ mod tests {
 
     // ------------------------------------------------------- the real file --
 
+    /// The **local** compile check: the TOML still compiles, and what it compiles
+    /// to is what the loader reads back.
+    ///
+    /// Deliberately not the drift guard for the committed JSON, which it cannot
+    /// be: `build.rs` regenerates that file before this test binary is linked,
+    /// so a hand-corrupted `settings-index.json` is repaired before anything
+    /// here could notice. **`git diff --exit-code` on the file, after `cargo
+    /// build`, is the guard** — see the `settings-index drift` step in
+    /// `.github/workflows/ci.yml` and SI-39.
     #[test]
-    fn shipped_json_matches_the_toml() {
+    fn the_toml_compiles_to_what_the_loader_reads() {
         let source = include_str!("../resources/settings-index.toml");
         let recompiled = catalogue::compile(source).expect("the shipped TOML compiles");
         assert_eq!(
             recompiled,
             shipped(),
             "resources/settings-index.json is stale; `cargo build` regenerates it"
+        );
+    }
+
+    /// SI-36's other half: coverage measured page by page rather than by a
+    /// count, so dropping one documented URI fails even if another is added.
+    #[test]
+    fn every_documented_ms_settings_uri_is_in_the_catalogue() {
+        let documented: Vec<&str> = include_str!("../resources/documented-ms-settings.txt")
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty() && !line.starts_with('#'))
+            .collect();
+
+        let catalogue = shipped();
+        let present: HashSet<&str> = catalogue
+            .entries
+            .iter()
+            .filter(|e| e.kind == "ms-settings")
+            .map(|e| e.invoke.as_str())
+            .collect();
+
+        let missing: Vec<&&str> = documented
+            .iter()
+            .filter(|uri| !present.contains(**uri))
+            .collect();
+
+        assert!(missing.is_empty(), "documented but not catalogued: {missing:?}");
+        assert_eq!(
+            documented.len(),
+            218,
+            "the pinned transcription of the Microsoft Learn reference"
         );
     }
 
@@ -760,15 +916,183 @@ mod tests {
         let mut evil = entry("evil");
         evil.kind = "cpl-file".into();
         evil.invoke = "main.cpl & calc.exe".into();
-        assert!(matches!(open(&evil), Err(LaunchError::Rejected { .. })));
+
+        let (launcher, seen) = recording(ControlOutcome::Spawned);
+        let dead = Mutex::new(HashSet::new());
+        assert!(matches!(
+            open_with(&evil, &launcher, &dead),
+            Err(LaunchError::Rejected { .. })
+        ));
+        assert!(seen.lock().unwrap().is_empty(), "nothing was spawned");
+        assert!(lock(&dead).is_empty(), "a rejected entry is not retired");
     }
 
-    /// SI-93's live check. Ignored: it opens ~36 Control Panel windows.
+    // ------------------------------------------------- SI-43 failure feedback --
+
+    /// A launcher that records what it was asked for and answers with `outcome`.
+    fn recording(
+        outcome: ControlOutcome,
+    ) -> (
+        Launcher<'static>,
+        std::sync::Arc<Mutex<Vec<Vec<String>>>>,
+    ) {
+        let seen = std::sync::Arc::new(Mutex::new(Vec::new()));
+        let recorder = seen.clone();
+        let control: Box<dyn Fn(&[&str]) -> ControlOutcome> = Box::new(move |args| {
+            recorder
+                .lock()
+                .unwrap()
+                .push(args.iter().map(|a| a.to_string()).collect());
+            outcome.clone()
+        });
+        let shell: Box<dyn Fn(&str) -> Result<(), String>> = Box::new(|_| Ok(()));
+        (
+            Launcher {
+                // Leaked so the returned `Launcher` can outlive this call. One
+                // pair per test, in a test binary that exits: not a leak that
+                // grows.
+                shell: Box::leak(shell),
+                control: Box::leak(control),
+            },
+            seen,
+        )
+    }
+
+    fn cpl(id: &str) -> Entry {
+        let mut e = entry(id);
+        e.kind = "cpl-file".into();
+        e.invoke = "main.cpl".into();
+        e
+    }
+
+    #[test]
+    fn a_control_exe_that_will_not_start_retires_the_entry() {
+        let (launcher, seen) = recording(ControlOutcome::Failed("no such file".into()));
+        let dead = Mutex::new(HashSet::new());
+        let entry = cpl("mouse");
+
+        let err = open_with(&entry, &launcher, &dead).unwrap_err();
+
+        assert_eq!(
+            err,
+            LaunchError::Failed {
+                id: "mouse".into(),
+                detail: "no such file".into(),
+                retired: true,
+            }
+        );
+        assert_eq!(seen.lock().unwrap().as_slice(), [vec!["main.cpl".to_string()]]);
+        assert!(lock(&dead).contains("mouse"), "SI-43: retired for the session");
+    }
+
+    #[test]
+    fn a_non_zero_exit_within_the_watch_window_also_retires_the_entry() {
+        let (launcher, _) = recording(ControlOutcome::Exited(1));
+        let dead = Mutex::new(HashSet::new());
+
+        let err = open_with(&cpl("mouse"), &launcher, &dead).unwrap_err();
+
+        assert_eq!(
+            err,
+            LaunchError::Failed {
+                id: "mouse".into(),
+                detail: "control.exe exited with 1".into(),
+                retired: true,
+            }
+        );
+        assert!(lock(&dead).contains("mouse"));
+    }
+
+    #[test]
+    fn a_clean_exit_and_a_still_running_applet_are_both_success() {
+        for outcome in [ControlOutcome::Exited(0), ControlOutcome::Spawned] {
+            let (launcher, _) = recording(outcome.clone());
+            let dead = Mutex::new(HashSet::new());
+            assert!(
+                open_with(&cpl("mouse"), &launcher, &dead).is_ok(),
+                "{outcome:?} is not a failure"
+            );
+            assert!(lock(&dead).is_empty(), "{outcome:?} must not retire the row");
+        }
+    }
+
+    #[test]
+    fn a_canonical_entry_is_asked_for_by_name_and_retires_the_same_way() {
+        let (launcher, seen) = recording(ControlOutcome::Exited(2));
+        let dead = Mutex::new(HashSet::new());
+        let mut entry = cpl("sound");
+        entry.kind = "cpl-canonical".into();
+        entry.invoke = "Microsoft.Sound".into();
+
+        assert!(open_with(&entry, &launcher, &dead).is_err());
+        assert_eq!(
+            seen.lock().unwrap().as_slice(),
+            [vec!["/name".to_string(), "Microsoft.Sound".to_string()]]
+        );
+        assert!(lock(&dead).contains("sound"));
+    }
+
+    #[test]
+    fn an_ms_settings_failure_is_reported_but_never_retires_the_page() {
+        // SI-43: `ms-settings:` failures are undetectable — a missing page opens
+        // Settings at its home screen — so a shell refusal is reported once and
+        // the page stays in the catalogue.
+        let shell: Box<dyn Fn(&str) -> Result<(), String>> =
+            Box::new(|_| Err("the shell refused it".into()));
+        let control: Box<dyn Fn(&[&str]) -> ControlOutcome> =
+            Box::new(|_| panic!("an ms-settings entry must not reach control.exe"));
+        let launcher = Launcher {
+            shell: Box::leak(shell),
+            control: Box::leak(control),
+        };
+        let dead = Mutex::new(HashSet::new());
+
+        let err = open_with(&entry("powersleep"), &launcher, &dead).unwrap_err();
+
+        assert_eq!(
+            err,
+            LaunchError::Failed {
+                id: "powersleep".into(),
+                detail: "the shell refused it".into(),
+                retired: false,
+            }
+        );
+        assert!(lock(&dead).is_empty());
+    }
+
+    #[test]
+    fn a_retired_entry_is_dropped_from_the_offered_catalogue() {
+        let all = vec![cpl("mouse"), cpl("sound"), entry("about")];
+        let (launcher, _) = recording(ControlOutcome::Exited(1));
+        let dead = Mutex::new(HashSet::new());
+
+        assert!(open_with(&all[0], &launcher, &dead).is_err());
+
+        // The filter `get_settings_index` applies, over the same set.
+        let retired = lock(&dead).clone();
+        let offered: Vec<_> = available(&all, &caps(WIN11_24H2), None)
+            .into_iter()
+            .filter(|e| !retired.contains(&e.id))
+            .map(|e| e.id)
+            .collect();
+        assert_eq!(offered, ["sound", "about"]);
+    }
+
+    /// SI-93's live check. Ignored: it opens every Control Panel applet on the
+    /// machine it runs on. Asserts the exit code, not merely that a process
+    /// started — a `control.exe` that starts and then reports a missing applet
+    /// is exactly the failure SI-43 is about.
     #[test]
     #[ignore]
-    fn every_cpl_file_entry_opens_on_this_machine() {
+    fn every_cpl_file_entry_exits_zero_on_this_machine() {
+        let watch = std::time::Duration::from_secs(20);
         for entry in shipped().entries.iter().filter(|e| e.kind == "cpl-file") {
-            assert!(open(entry).is_ok(), "{}", entry.id);
+            assert_eq!(
+                run_control(&[&entry.invoke], watch),
+                ControlOutcome::Exited(0),
+                "{}",
+                entry.id
+            );
         }
     }
 }
