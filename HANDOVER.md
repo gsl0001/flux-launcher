@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-05T00:10Z · branch: feat/production-h1 · last commit: c8b74d9_
+_Updated: 2026-09-05T06:30Z · branch: feat/production-h1 · last commit: 8e92b0a_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -15,11 +15,14 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
   T5 clipboard (b00b9df), T9 audio/toggles (96ed58f). Tree: 472 vitest / 214 cargo.
 
 ## In progress
-- T10 platform MERGED (ac8eaca): tracing JSONL logs, CSP, no-telemetry gates,
-  config schema v2, perf timers, CI supply-chain jobs. Spec review → 9 items
-  (PA-32 startup ordering + PA-33 generation unbuilt, zip bundle, PA-49 balloon/
-  view/widgets, PA-28 stamp leak, PA-27 keydown, toolchain pins, CHANGELOG,
-  footprint gate); implementer a114ec7 fixing (worktree).
+- T10 platform: spec fixes MERGED (47cff70; PA-32 warm start + preboot buffer,
+  PA-33 generation, PA-51 zip bundle, PA-49 per-window budgets, toolchain pins,
+  CHANGELOG.md); re-review → 4 small items, fixed by the controller (c973403,
+  8dff08d); SPEC-COMPLIANT. Quality → 1 critical (scrub_profile slices with
+  lowercase offsets: verified panic + username leak) + 7 (rotation sort order,
+  perf.ts timer snapshot + staleness, buffered sink, tokenised CSP tests, size
+  gates moved into the build job, clippy/fmt gates); fresh implementer a1bef73
+  fixing in a new worktree.
   NOTE: PA-46 guard test now forbids `eprintln!` in shipping Rust — use tracing.
 - T3 windows MERGED (b2c27d6 + 4d0d376): WindowInfo, WinEvent store, verified
   focus chain `switch_to_window`, window source, SI-75 wired. Spec review → 10
@@ -29,11 +32,14 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
   implementer a2679f3 fixing (worktree).
 - T6 clipboard mode + paste + hotkey: implementer started in a worktree pinned
   to 4d0d376.
-- T7 snippets MERGED (f46b89d); spec review → 10 items (SN-8 set_config doesn't
-  uninstall the hook, SN-7 liveness via GetLastInputInfo, PA-43 exemption to
-  record, PA-40 store path + 5 MB cap, SI-16 trigger collapse, SN-9 promptFill
-  wiring, SN-3 warnings, SN-5 bench + SN-11 injectable gate, SN-10/FR-1 staging,
-  deviations); implementer a62e52a fixing (worktree).
+- T7 snippets: spec fixes MERGED (ca0702d); re-review → only the notice drain
+  (`snippets_take_notice` has no caller) remains, forwarded to T6's shared notice
+  channel with the FR-2 hide-first ordering ruling. Quality → 1 critical (Ring
+  is not SPSC: producer writes tail) + 8 (liveness gating on UIPI, mouse-hook
+  failure swallowed, orphaned hook thread, no Exit shutdown, surrogate-split
+  batches, stale stage, dead SIGNAL → semaphore, save rollback); fresh
+  implementer a850c1e fixing in a new worktree. Worktree removed. Note: `WidgetWindow.test.tsx` flaked twice in the
+  full run under load (5 s timeouts) — the pre-existing flake parked on T12.
 - T6 clipboard mode (a977678) additionally owns FR-2's CLIPBOARD_FOCUS_HANDOVER_MS
   call-site migration and FR-4's post-hide notice channel (tooltip + aged queued
   strip + single notice listener); T7 adopts it after merge.
@@ -41,10 +47,15 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
   scope rejected → runtime per-file `allow_file` grants, 64 LRU, revoke on hide)
   and PA-53 amended (frame-src + media-src for asset origin). Fresh implementer
   ac9889a fixing in a new worktree (the original T8 worktree was removed).
-- T3 spec fixes MERGED (c8b74d9): per-event window map measured at 0.07% of a
-  core vs 10.5% for dirty-bit re-enumeration; re-review running (a85b8a1).
-- T11 Settings/onboarding/Diagnostics: implementer started in a worktree pinned to
-  the current tip (all backends merged; T6's hotkey helper adopted at merge).
+- T3: SPEC-COMPLIANT (c8b74d9). Quality → 2 critical (store clone per event +
+  lock across icon I/O; every windows-changed emission restarts the epoch and
+  kills the settle freeze) + 10; fresh implementer aa22e33 fixing in a new
+  worktree (the original T3 worktree was removed).
+- T11 product surface MERGED (715 vitest / 410 cargo on its base); spec review
+  running. Worktree removed. Known gaps it reported: ST-14 high-contrast not
+  built; Search page placement/file-index controls are honest placeholders;
+  Privacy inventory sizes partial (needs a dir-walk command); clipboard hotkey
+  opens the overlay until T6 lands mode entry.
 
 ## Next steps
 1. As each wave-2 task lands: merge → spec review → fix loop → quality review →

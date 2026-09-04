@@ -8,7 +8,9 @@ import {
   type ReactNode,
 } from "react";
 import { AnimatePresence, motion } from "framer-motion";
+import { listen } from "@tauri-apps/api/event";
 
+import { NOTICE_EVENTS } from "./commands";
 import { useMotion } from "./MotionProvider";
 import { useRefresh } from "./RefreshProvider";
 
@@ -70,6 +72,21 @@ const NotifyContext = createContext<NotifyValue>({
 
 let nextId = 0;
 
+/**
+ * Set by whichever provider instance owns the Tauri subscription.
+ *
+ * A module flag rather than a ref, because the thing being guarded is a
+ * *process-wide* resource: `listen` registers with Rust, so two providers —
+ * a second one mounted by a test, a widget window sharing the bundle — would
+ * each get every notice and the strip would flash twice for one event.
+ *
+ * It is also how this listener stays out of T6's way. T6 owns the aged queued
+ * strip and its own single subscription to the same two events; when that
+ * lands, this flag is what lets the two coexist during the merge rather than
+ * both subscribing, and the loser is whichever mounts second.
+ */
+let noticeListenerOwner: symbol | null = null;
+
 export function NotifyProvider({ children }: { children: ReactNode }) {
   const [note, setNote] = useState<Note | null>(null);
   const refreshKey = useRefresh();
@@ -85,6 +102,45 @@ export function NotifyProvider({ children }: { children: ReactNode }) {
   // on it.
   const notify = useCallback((message: string) => setNote({ id: nextId++, message }), []);
   const dismiss = useCallback(() => setNote(null), []);
+
+  /**
+   * AU-5 and FR-4: what Rust says it did, said out loud.
+   *
+   * The audio-cycle hotkey deliberately does not summon the overlay, so without
+   * this the tray tooltip was the only visible half of a device switch — and a
+   * tooltip nobody hovers is not a notification. The same channel carries the
+   * clipboard's post-hide notices.
+   *
+   * Subscribed once per process (see `noticeListenerOwner`) and unsubscribed on
+   * unmount. `listen` resolves with the unlisten function *after* the round
+   * trip, so the cleanup has to handle "the promise settled after we left" —
+   * hence the flag rather than an early return on the awaited value.
+   */
+  useEffect(() => {
+    if (noticeListenerOwner !== null) return;
+    const owner = Symbol("flux notice listener");
+    noticeListenerOwner = owner;
+
+    let live = true;
+    const unlisten: Array<() => void> = [];
+    for (const name of NOTICE_EVENTS) {
+      listen<string>(name, (event) => {
+        if (typeof event.payload === "string" && event.payload) notify(event.payload);
+      }).then(
+        (off) => (live ? unlisten.push(off) : off()),
+        // Not routed to the strip: the strip is what this subscription feeds,
+        // so a failure to subscribe has no way to report itself through it.
+        (e) => console.error(`flux: could not subscribe to ${name}`, e),
+      );
+    }
+
+    return () => {
+      live = false;
+      if (noticeListenerOwner === owner) noticeListenerOwner = null;
+      for (const off of unlisten) off();
+    };
+  }, [notify]);
+
   const value = useMemo<NotifyValue>(() => ({ note, notify, dismiss }), [note, notify, dismiss]);
 
   return <NotifyContext.Provider value={value}>{children}</NotifyContext.Provider>;

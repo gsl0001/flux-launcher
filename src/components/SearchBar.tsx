@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -9,7 +10,9 @@ import {
 } from "react";
 import { AnimatePresence, motion, useReducedMotion, type Transition } from "framer-motion";
 
+import * as generation from "../lib/generation";
 import * as perf from "../lib/perf";
+import * as preboot from "../lib/preboot";
 import AppIcon from "./AppIcon";
 import Card from "./Card";
 import {
@@ -38,9 +41,15 @@ import { useRankerWindows, useWindowsChanged } from "../lib/useWindowList";
 import { useRowCapture, type CaptureTarget } from "../lib/useRowCapture";
 import hide from "../lib/hide";
 import { previewTargetFor, spacePreviews, type PreviewTarget } from "../lib/preview";
+import RowActions, { actionsFor, type RowAction } from "./RowActions";
+import { accessibleName } from "../lib/resultName";
+import { FillPrompt, useFillPrompt } from "./FillPrompt";
 import { useMotion } from "../lib/MotionProvider";
 import { useNotify } from "../lib/notify";
 import { useRefresh } from "../lib/RefreshProvider";
+import { snippetsList, type Snippet } from "../lib/commands";
+import { takeStagedSnippet } from "../lib/openView";
+import { snippetSource } from "../lib/sources/snippets";
 import { runCommand, type CommandEffects } from "../lib/runCommand";
 import {
   mediaControl,
@@ -276,8 +285,75 @@ export function SearchBar({
 
   // The bar is the overlay's entry point, so every showing lands in it.
   useEffect(() => {
+    // PA-32: replay anything typed before React mounted. `drain` returns "" on
+    // every showing but the first, and retires the buffer either way so it
+    // cannot keep the keyboard.
+    const buffered = preboot.drain();
+    if (buffered) onQueryChange(buffered);
     inputRef.current?.focus();
+    // `onQueryChange` is deliberately not a dependency: this must run once per
+    // showing, and a parent that re-creates the callback would otherwise steal
+    // focus back mid-type.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refreshKey, inputRef]);
+
+  /**
+   * SI-16's pool material, fetched once per showing rather than per epoch.
+   *
+   * `snippetSource` will fetch for itself when handed nothing, and that is a
+   * bridge round trip on every keystroke (SI-85). A showing is the right grain:
+   * the editor is in Settings, so the set cannot change while the overlay is
+   * up, and `refreshKey` bumps on every show.
+   */
+  const [snippets, setSnippets] = useState<Snippet[]>([]);
+  useEffect(() => {
+    let live = true;
+    snippetsList()
+      .then((list) => {
+        if (live) setSnippets(list);
+      })
+      // An empty list, not a broken overlay: every other source still answers.
+      .catch((e) => console.error("flux: could not load snippets", e));
+    return () => {
+      live = false;
+    };
+  }, [refreshKey]);
+
+  /** SN-9's `{name}` question, asked inline above the results. */
+  const fill = useFillPrompt();
+
+  /**
+   * SN-10 step 2: the snippet this showing was opened *for*, if any.
+   *
+   * Taken on the showing and held until the snippet set it names has arrived,
+   * because the two land in either order: the stage is set before the window is
+   * shown and the list is fetched after.
+   */
+  const [staged, setStaged] = useState<string | null>(null);
+  useEffect(() => setStaged(takeStagedSnippet()), [refreshKey]);
+
+  useEffect(() => {
+    if (!staged) return;
+    const snippet = snippets.find((s) => s.id === staged);
+    // Not found *yet* is the ordinary case on the first pass — the list is
+    // still in flight — so the id is held rather than dropped. A list that has
+    // arrived without it means the snippet was deleted between the keystroke
+    // and the showing, and there is nothing to ask about.
+    if (!snippet) {
+      if (snippets.length) setStaged(null);
+      return;
+    }
+    setStaged(null);
+    // The same verb the row runs, through the same source, so the prompt loop,
+    // the exclusions and the `Ctrl+Enter` sibling are one implementation.
+    void snippetSource([snippet], { promptFill: fill.promptFill })
+      .toResult(snippet)
+      .primary()
+      .catch((e) => {
+        console.error("flux: could not expand the staged snippet", staged, e);
+        notify(e instanceof Error && e.message ? e.message : "That snippet could not be expanded.");
+      });
+  }, [staged, snippets, fill.promptFill, notify]);
 
   const tools: ToolEntry[] = useMemo(
     () => [
@@ -316,6 +392,22 @@ export function SearchBar({
   // could fire, so the list never froze. See `useRankerWindows`.
   const rankedWindows = useRankerWindows(windows);
 
+  /**
+   * KB-6's actions menu, or null. Keyed on the row it was opened for so a list
+   * that re-ranks under it closes rather than pointing at whatever now sits at
+   * that index — the one way a menu could run the wrong verb.
+   */
+  const [menu, setMenu] = useState<{
+    key: string;
+    actions: RowAction[];
+    active: number;
+  } | null>(null);
+  useEffect(() => setMenu(null), [query]);
+  const closeMenu = useCallback(() => {
+    setMenu(null);
+    inputRef.current?.focus();
+  }, [inputRef]);
+
   const sources = useMemo<AnySource[]>(
     () => [
       ...defaultSources({
@@ -329,10 +421,27 @@ export function SearchBar({
         openPath,
         runProgram: runNewInstance,
         keepCommsDevice,
+        // SN-9: without these two the shipped overlay has a snippet source that
+        // cannot answer a `{name}` placeholder and tells the user to open
+        // Settings instead. `promptFill` is stable across renders, so the
+        // source array is not rebuilt for it.
+        snippets,
+        promptFill: fill.promptFill,
       }),
       ...(extraSources ?? []),
     ],
-    [apps, recents, tools, rankedWindows, monitors, expandedGroups, keepCommsDevice, extraSources],
+    [
+      apps,
+      recents,
+      tools,
+      rankedWindows,
+      monitors,
+      expandedGroups,
+      keepCommsDevice,
+      extraSources,
+      snippets,
+      fill.promptFill,
+    ],
   );
 
   // A `/` query is a different question, so it gets a different answer: only
@@ -377,6 +486,10 @@ export function SearchBar({
     // already committed to.
     const keepList = lastQueryRef.current === query;
     lastQueryRef.current = query;
+    // PA-33: tell Rust which epoch is live before any source is asked, so a
+    // command still running for the previous one can abandon it rather than
+    // finish and have its answer thrown away.
+    generation.announce(epoch);
     setList((model) => startEpoch(model, epoch, { keepList }));
 
     if (commandRows) {
@@ -579,6 +692,11 @@ export function SearchBar({
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    // PA-27's timer start, first statement. It arms only for keys that can
+    // change the value, so ↑/↓/Tab/Esc leave no pending sample for the next
+    // real keystroke's paint to close.
+    perf.keystroke(e);
+
     // KB-7: with the preview open, Ctrl+arrows and Ctrl+Home/End scroll it.
     // Checked before the plain arrows below, and only while it is open, so the
     // list keeps every key it had.
@@ -660,8 +778,14 @@ export function SearchBar({
     if (e.key === "Tab") {
       if (results.length === 0) return;
       setList(freeze);
-      // TODO(T11): KB-6 — open the highlighted row's action menu here. Until it
-      // exists, Tab still commits and then moves focus as it always did.
+      // KB-6: the highlighted row's actions menu. It only opens when the row
+      // has verbs to show — a hint row has none — and when it does not, Tab
+      // still commits and moves focus as it always did, which is what AX-2's
+      // cycle expects of it.
+      const verbs = actionsFor(results[active]);
+      if (verbs.length === 0) return;
+      e.preventDefault();
+      setMenu({ key: results[active].key, actions: verbs, active: 0 });
       return;
     }
     if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
@@ -819,10 +943,7 @@ export function SearchBar({
         spellCheck={false}
         placeholder={addMode ? "Search for an app to pin…" : "Search apps, files and tools…"}
         value={query}
-        onChange={(e) => {
-          perf.keystroke(); // PA-27's timer start, first statement.
-          changeQuery(e.target.value);
-        }}
+        onChange={(e) => changeQuery(e.target.value)}
         onKeyDown={onKeyDown}
         // The type-in target is the reason the hotkey was pressed, so it is the
         // largest thing in the resting overlay — at 14px it tied with a filename
@@ -855,6 +976,11 @@ export function SearchBar({
         <span className="h-1.5 w-1.5 rounded-full" style={{ background: "var(--nominal)" }} />
       </span>
       </div>
+
+      {/* SN-9's inline question, between the field and the results: the snippet
+          the user picked is waiting on it, so it sits where their eyes already
+          are rather than in a dialog over the top of everything. */}
+      <FillPrompt pending={fill.pending} onSubmit={fill.submit} onCancel={fill.cancel} />
 
       {/* Fast and small: the dropdown appears and disappears as fast as the user
           types, so anything longer than a blink would lag behind the query it is
@@ -892,6 +1018,13 @@ export function SearchBar({
                   // Both lines truncate, and for two files deep in the same tree
                   // the truncated part is the only part that tells them apart.
                   title={result.title ?? result.name}
+                  // AX-7: `"{name}, {kind}, {detail}"` plus the state suffixes
+                  // that matter. Given explicitly rather than left to the text
+                  // content, because the content is two visual lines and a
+                  // badge — which reads as a run of words with no structure —
+                  // and because "previewable" and "stale" are facts the row
+                  // shows with dimming and a glyph rather than with words.
+                  aria-label={accessibleName(result, previewTargetFor(result) !== null)}
                   // mousedown would blur the input before the click lands, and
                   // the bar losing focus mid-launch reads as the overlay
                   // glitching.
@@ -988,6 +1121,28 @@ export function SearchBar({
               </li>
             )}
           </motion.ul>
+        )}
+      </AnimatePresence>
+
+      {/* KB-6's actions menu. Outside the list so it is not a child of a
+          `listbox` — a `menu` nested inside one is a tree no screen reader can
+          make sense of — and rendered only while the row it was opened for is
+          still the row at that key, so a re-rank closes it rather than
+          re-pointing it. */}
+      <AnimatePresence>
+        {menu && results.some((row) => row.key === menu.key) && (
+          <RowActions
+            key={menu.key}
+            actions={menu.actions}
+            active={menu.active}
+            subject={results.find((row) => row.key === menu.key)?.name}
+            onActive={(index) => setMenu((open) => (open ? { ...open, active: index } : open))}
+            onRun={(action) => {
+              setMenu(null);
+              void action.run();
+            }}
+            onClose={closeMenu}
+          />
         )}
       </AnimatePresence>
 

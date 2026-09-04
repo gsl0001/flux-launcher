@@ -633,6 +633,15 @@ pub fn set_config(app: AppHandle, cfg: FluxConfig) -> Result<(), String> {
         cfg.dark_mode_apps_only,
         cfg.quick_toggles.clone(),
     );
+
+    // SN-8 and PA-19 together: the low-level keyboard hook exists only while
+    // the user has expansion on. Without this pair the flag would be honoured
+    // for *expanding* — the worker reads `EXPAND_ENABLED` — while
+    // `WH_KEYBOARD_LL` stayed installed until the next restart, which is
+    // precisely the state PA-19 says Flux may never be in. `refresh` re-reads
+    // the snippet set and reconciles, so turning the flag off uninstalls now.
+    crate::keyhook::set_expand_enabled(cfg.snippets_expand_enabled);
+    crate::keyhook::refresh(&app);
     Ok(())
 }
 

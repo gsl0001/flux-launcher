@@ -56,6 +56,9 @@ export interface Result {
   /** SI-70: an exact-name match that collapsed the list; how many candidates
    *  the query actually had, for the `1 of 14 — press → for all` footer. */
   collapsedOf?: number;
+  /** SI-16: strings other than `name` that count as typing this row in full,
+   *  which for a snippet is its trigger. Read only by the collapse. */
+  exact?: string[];
   /** SI-10: where this row's usage boost comes from, when it is not its own
    *  key, and the key a launch from it is recorded under. */
   frecency?: Frecency;
@@ -97,6 +100,7 @@ export function rowFromSpec(spec: ResultRowSpec): Result {
     hint: spec.meta?.hint,
     frecency: spec.meta?.frecency,
     window: spec.meta?.window,
+    exact: spec.exact,
   };
 }
 
@@ -346,7 +350,14 @@ export function collapseExact(
 ): Result[] | null {
   const needle = query.trim().toLowerCase();
   if (!needle) return null;
-  const exact = ranked.filter((row) => row.name.trim().toLowerCase() === needle);
+  // SI-70's "the query is exactly this row's name", widened by SI-16 to the
+  // other strings a row says name it in full — a snippet's trigger. Still one
+  // row or nothing: two rows claiming the same string is an ambiguity, and
+  // collapsing to either of them would be picking one at random.
+  const matchesExactly = (row: Result) =>
+    row.name.trim().toLowerCase() === needle ||
+    (row.exact ?? []).some((alias) => alias.trim().toLowerCase() === needle);
+  const exact = ranked.filter(matchesExactly);
   if (exact.length !== 1) return null;
   // What `→` will actually show, not how deep the pool was: the footer promises
   // a list, and a promise of 41 rows that opens onto 8 is a lie the user can

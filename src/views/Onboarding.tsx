@@ -5,8 +5,10 @@ import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import Card from "../components/Card";
 import {
   AppearanceStep,
+  ClipboardStep,
   HotkeyStep,
   PinsStep,
+  SearchStep,
   Welcome,
   WorkspaceStep,
   type WorkspaceDraft,
@@ -15,7 +17,13 @@ import { resolveAccent, resolveMotionName } from "../lib/appearance";
 import { buildMotion, resolveMotion } from "../lib/motion";
 import { DEFAULT_WORKSPACE_ICON } from "../lib/workspaceIcons";
 import { suggestPins } from "../lib/suggestPins";
-import { indexApps, type AppEntry, type FluxConfig } from "../lib/commands";
+import {
+  clipboardSetCapture,
+  indexApps,
+  snippetsImport,
+  type AppEntry,
+  type FluxConfig,
+} from "../lib/commands";
 import type { UseConfig } from "../lib/useConfig";
 
 /**
@@ -53,15 +61,23 @@ const SLIDE_PX = 28;
  * a names-only list would leave the button reading `undefined` — the sort of
  * break nothing catches until it is on screen.
  */
-const STEPS = [
+export const STEPS = [
   // Sentence case, like every other button in the product. `Get Started` was
   // the one Title-Case label in Flux, on the first button a new user presses.
   { title: "Welcome", next: "Get started" },
   { title: "Appearance", next: "Next" },
   { title: "Shortcut", next: "Next" },
   { title: "Pins", next: "Next" },
-  { title: "Workspace", next: "Finish" },
+  { title: "Workspace", next: "Next" },
+  // OB-1's two new steps. Clipboard is its own screen because OB-7 requires the
+  // question be asked once, plainly, with nothing else on the page competing
+  // for the decision.
+  { title: "Clipboard", next: "Next" },
+  { title: "Search & speed", next: "Finish" },
 ] as const;
+
+/** Which step carries the "Launch Flux at startup" checkbox. */
+const STARTUP_STEP = 4;
 
 /**
  * The pane slides in from the side it is arriving from and leaves towards the
@@ -159,6 +175,16 @@ export function Onboarding({ config, onUpdate, onFinished }: OnboardingProps) {
     apps: [],
   });
   const [startup, setStartup] = useState(true);
+  /**
+   * OB-7's answer. `null` until the user presses one of the two buttons, and it
+   * stays `null` through a run that never reaches the step — which is how
+   * "abandoned before this step leaves capture off" is expressed: the field is
+   * only written when the answer is not null, so an unanswered run does not
+   * write `false` over anything either.
+   */
+  const [clipboard, setClipboard] = useState<boolean | null>(null);
+  /** What the snippet import on the last step reported, if one happened. */
+  const [importReport, setImportReport] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   // Set when Windows disagreed with the startup checkbox. The setup is saved by
@@ -248,6 +274,40 @@ export function Onboarding({ config, onUpdate, onFinished }: OnboardingProps) {
     setStep(to);
   };
 
+  /**
+   * OB-9: snippet import, and only snippet import.
+   *
+   * It writes to the snippet store immediately rather than waiting for Finish,
+   * unlike everything else the wizard collects. The store is not the config —
+   * an abandoned run leaves `onboarded` false and the config untouched, which
+   * is the promise the single-write rule actually makes — and holding a file's
+   * worth of snippets in React state so they could be written twenty seconds
+   * later would risk losing them to a step that never finished.
+   */
+  const importFile = async (chosen: File) => {
+    let text: string;
+    try {
+      text = await chosen.text();
+    } catch (e) {
+      console.error("flux: could not read the import file", e);
+      setImportReport("That file could not be read.");
+      return;
+    }
+    try {
+      const report = await snippetsImport(text);
+      setImportReport(
+        `Added ${report.imported}${report.skipped ? `, skipped ${report.skipped} that collided` : ""}.`,
+      );
+    } catch (e) {
+      // Reported here rather than through the strip: the wizard is the whole
+      // window, and Rust's reason names the actual problem with the file.
+      console.error("flux: snippet import failed", e);
+      setImportReport(
+        typeof e === "string" ? e : "That is not an Espanso or Flux snippet export.",
+      );
+    }
+  };
+
   const finish = async (withWorkspace: boolean) => {
     if (saving) return;
 
@@ -275,11 +335,20 @@ export function Onboarding({ config, onUpdate, onFinished }: OnboardingProps) {
     // asks Windows for whatever the config already says rather than for the
     // checkbox's default: a user who left at step 2 never saw the question, and
     // answering it for them is how a launcher ends up in the run key uninvited.
-    const wanted = step === STEPS.length - 1 ? startup : config.autostart;
+    // Against "has this user seen the checkbox", not "is this the last step":
+    // the startup question lives on the Workspace step, which stopped being the
+    // last one when OB-1 added two after it. Skipping out at step 2 must still
+    // ask Windows for what the config already says.
+    const wanted = step >= STARTUP_STEP ? startup : config.autostart;
     const autostart = await reconcileAutostart(wanted, config.autostart);
 
     // One write for the whole wizard: a failure here leaves `onboarded` false,
     // so the user comes back to setup rather than to a half-built Flux.
+    //
+    // OB-7: `clipboard_enabled` is included only when the question was actually
+    // answered. A run that skipped out before the clipboard step writes nothing
+    // for it, so capture stays off — which is what the config already said, and
+    // what an unanswered question has to mean.
     const saved = await onUpdate({
       onboarded: true,
       pins,
@@ -287,7 +356,23 @@ export function Onboarding({ config, onUpdate, onFinished }: OnboardingProps) {
       autostart,
       accent,
       motion: motionName,
+      ...(clipboard === null ? {} : { clipboard_enabled: clipboard }),
     });
+
+    // The capture listener is installed or torn down by Rust, not by the config
+    // write: CL-9 requires the change to take effect within one event-loop turn,
+    // and the config is only the record of it. Ordered after the save so a
+    // failed write does not leave a listener running that nothing remembers.
+    if (saved && clipboard !== null) {
+      try {
+        await clipboardSetCapture(clipboard, false);
+      } catch (e) {
+        // Logged rather than held on: the setting is saved and correct, and
+        // Settings → Clipboard is where a listener that would not start is
+        // visible and fixable.
+        console.error("flux: could not apply the clipboard choice", e);
+      }
+    }
     setSaving(false);
     if (!saved) {
       setProblem("Your setup could not be saved — the reason is at the top of the window.");
@@ -374,6 +459,10 @@ export function Onboarding({ config, onUpdate, onFinished }: OnboardingProps) {
                   startup={startup}
                   onStartup={setStartup}
                 />
+              )}
+              {step === 5 && <ClipboardStep answer={clipboard} onAnswer={setClipboard} />}
+              {step === 6 && (
+                <SearchStep importReport={importReport} onPickFile={(file) => void importFile(file)} />
               )}
             </motion.div>
           </AnimatePresence>

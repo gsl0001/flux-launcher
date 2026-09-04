@@ -756,10 +756,23 @@ pub fn list_windows_for(app: &AppHandle) -> Result<Vec<WindowInfo>, String> {
 /// anything is watching; an empty store means the first sweep has not landed
 /// yet, and that one call enumerates rather than answering "no windows".
 #[tauri::command(async)]
-pub fn list_windows(app: AppHandle) -> Result<Vec<WindowInfo>, String> {
+pub fn list_windows(
+    app: AppHandle,
+    // PA-33: absent for the store's own sweeps, present for a keystroke.
+    generation: Option<u64>,
+) -> Result<Vec<WindowInfo>, String> {
+    let search = crate::search_gen::Search::begin(generation);
     match crate::window_store::snapshot() {
+        // The store already has the answer, so there is nothing to abandon:
+        // refusing a free result would cost the keystroke its windows for no
+        // saving at all.
         Some(windows) => Ok(windows),
-        None => list_windows_for(&app),
+        // The fallback enumerates every top-level window and extracts an icon
+        // per process. That is the call PA-33 is about, so the check is here.
+        None => {
+            search.bail_if_stale()?;
+            list_windows_for(&app)
+        }
     }
 }
 
@@ -767,8 +780,8 @@ pub fn list_windows(app: AppHandle) -> Result<Vec<WindowInfo>, String> {
 /// frontend build does not hard-fail (WS-1).
 #[tauri::command(async)]
 #[deprecated(note = "WS-1: remove after 0.3")]
-pub fn get_active_apps(app: AppHandle) -> Result<Vec<WindowInfo>, String> {
-    list_windows(app)
+pub fn get_active_apps(app: AppHandle, generation: Option<u64>) -> Result<Vec<WindowInfo>, String> {
+    list_windows(app, generation)
 }
 
 #[cfg(test)]

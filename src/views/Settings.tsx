@@ -1,11 +1,15 @@
 import { useEffect, useState } from "react";
 
 import About from "../components/settings/About";
-import Commands from "../components/settings/Commands";
 import Appearance from "../components/settings/Appearance";
+import Clipboard from "../components/settings/Clipboard";
+import Commands from "../components/settings/Commands";
+import Diagnostics from "../components/settings/Diagnostics";
 import General from "../components/settings/General";
-import Pins from "../components/settings/Pins";
-import Workspaces from "../components/settings/Workspaces";
+import Privacy from "../components/settings/Privacy";
+import Search from "../components/settings/Search";
+import Snippets from "../components/settings/Snippets";
+import Windows from "../components/settings/Windows";
 import { indexApps, type AppEntry, type FluxConfig } from "../lib/commands";
 import type { UseConfig } from "../lib/useConfig";
 
@@ -25,12 +29,24 @@ import type { UseConfig } from "../lib/useConfig";
  * before App's listener ever sees it.
  */
 
-const SECTIONS = [
+/**
+ * ST-1's rail, in this order.
+ *
+ * Pins and Workspaces are groups inside General rather than top-level pages,
+ * because nine is already the ceiling for a rail that has to fit a 768 px-tall
+ * laptop at 125% scaling without scrolling. Commands stays because a `/command`
+ * is a thing a user authors, like a snippet, and it has nowhere else to live.
+ */
+export const SECTIONS = [
   { id: "general", label: "General" },
-  { id: "appearance", label: "Appearance" },
-  { id: "pins", label: "Pins" },
-  { id: "workspaces", label: "Workspaces" },
+  { id: "search", label: "Search" },
+  { id: "windows", label: "Windows" },
+  { id: "clipboard", label: "Clipboard" },
+  { id: "snippets", label: "Snippets" },
   { id: "commands", label: "Commands" },
+  { id: "appearance", label: "Appearance" },
+  { id: "privacy", label: "Privacy" },
+  { id: "diagnostics", label: "Diagnostics" },
   { id: "about", label: "About" },
 ] as const;
 
@@ -128,13 +144,15 @@ export function Settings({ config, onUpdate, onBack }: SettingsProps) {
 
         {/* The pane scrolls on its own so the nav and the Back button stay put. */}
         <div className="flux-scroll min-w-0 flex-1 overflow-y-auto pr-1">
-          {section === "general" && <General config={config} update={onUpdate} />}
-          {section === "appearance" && <Appearance config={config} update={onUpdate} />}
-          {section === "pins" && <Pins config={config} update={onUpdate} apps={apps} />}
-          {section === "workspaces" && (
-            <Workspaces config={config} update={onUpdate} apps={apps} />
-          )}
+          {section === "general" && <General config={config} update={onUpdate} apps={apps} />}
+          {section === "search" && <Search config={config} update={onUpdate} />}
+          {section === "windows" && <Windows config={config} update={onUpdate} />}
+          {section === "clipboard" && <Clipboard config={config} update={onUpdate} />}
+          {section === "snippets" && <Snippets config={config} update={onUpdate} />}
           {section === "commands" && <Commands config={config} update={onUpdate} />}
+          {section === "appearance" && <Appearance config={config} update={onUpdate} />}
+          {section === "privacy" && <Privacy />}
+          {section === "diagnostics" && <Diagnostics config={config} update={onUpdate} />}
           {section === "about" && <About update={onUpdate} />}
         </div>
       </div>
