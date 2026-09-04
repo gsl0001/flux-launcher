@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-04T20:00:00Z · branch: feat/production-h1 · last commit: b0a825f_
+_Updated: 2026-09-04T20:45:00Z · branch: feat/production-h1 · last commit: 22a9f93_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -26,25 +26,25 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
   inversion; ConfirmDialog focus return; KB-6 aria-activedescendant; dialog
   owner/cancel; wipe report; capture counter; empty number field; high-contrast
   flash; failure-path tests); fixes MERGED (b0a825f via 4f99d96; 902 vitest /
-  493 cargo). Quality re-review running (a575ae5). Worktree removed.
+  493 cargo). Re-review → 11/12 confirmed + 1 regression (App.tsx reset the
+  pre-painted high-contrast attribute while config loads) fixed 22a9f93;
+  final confirmation running (a575ae5). Worktree removed.
 
 ## In progress
-Tree green at b0a825f: 902 vitest / 493 cargo, clippy + fmt clean. T12 prep
+Tree green at 22a9f93: 903 vitest / 493 cargo, clippy + fmt clean. T12 prep
 MERGED (6290b69: ring reserves a slot, HOOK_THREAD stored after install,
 POLL_MS 100 ms, prober strikes → notice, anyone_watching per tick, flatten
 wire-shape test, WidgetWindow flake root-caused 22 s → 2 s, RECONCILIATION
 PA-55 rows). T12-prep quality review → 5 items (Medium: HOOK_THREAD published
 after install opens a stop-before-publish hang → PeekMessageW + publish before
 install; ring lap check; FALLBACK_POLL_MS 4; dead prober strikes; tooltip clear
-+ wording); implementer ae78166 fixing. Waiting on it and the T11 quality re-review
-(a575ae5).
++ wording); implementer ae78166 fixing. T12 docs/PA-12/version implementer a0497ea
+running (README, KNOWN-ISSUES, CHANGELOG 0.2.0, MSI-only, 0.2.0 bump).
 
 ## Next steps
-1. T11 quality re-review → fix loop if needed.
+1. T11 final confirmation → DONE.
 2. Merge T12-prep fixes → re-review (reviewer a666025).
-3. T12 remainder: README/known issues/CHANGELOG; PA-12: set `bundle.targets` to `["msi"]` in
-   tauri.conf.json and delete PR-2's top-level `*.exe` skip in datastore.rs;
-   Overlay.tsx:316-321 under-indented; final whole-implementation review.
+3. Merge T12 docs/PA-12/version → review → final whole-implementation review.
 4. Delete HANDOVER.md in the final commit.
 
 ## Verify
