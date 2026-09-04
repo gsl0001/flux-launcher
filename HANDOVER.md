@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-05T02:00:00Z · branch: feat/production-h1 · last commit: f47ffb2_
+_Updated: 2026-09-05T02:00:00Z · branch: feat/production-h1 · last commit: ebad40e_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -52,10 +52,13 @@ show, PA-38 toggle ships, ST-12 note repaired, PR-8 disclosure at the setting);
 fixer a441727 running.
 T15 spec review → rulings dd5c4c2 (SI-84 budgets STAND; root cause: toResult on
 every corpus item; 10 items incl. gate fails open); fixer a930157 running.
-T16 spec review → 4 code items + 8 amendments (A–H); fixer af288c9 running,
-also applying the amendments.
-T14: DONE — spec-compliant and quality APPROVED (f47ffb2; a named slot on the
-launcher's chord now reports Taken, not bound).
+T16 spec review → 4 code items + 8 amendments (A–H) MERGED (ebad40e via
+c5925df + 07a8ff0); re-check running (a91be94); quality review next.
+T17 spec review → 9 code items + 4 owner rulings (01 PA-48/PA-62, 03 WS-57/
+WS-58) → fixer a437c16 running (also applies those rulings; its PR-4/PR-9 notes
+for 05 come to me).
+T14: DONE — spec-compliant and quality APPROVED (f47ffb2 + c03ae3a: a named
+slot on the launcher's chord reports Taken, not bound).
 NOTE: `Onboarding.steps.test.tsx` "asks with two buttons and pre-selects
 neither" failed once under the full suite and passed alone and on a rerun —
 order-dependent; hand to the second whole-implementation review.
