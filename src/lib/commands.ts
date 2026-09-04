@@ -653,3 +653,32 @@ export const listToggles = () => invoke<ToggleInfo[]>("list_toggles");
  *  the action. Never confirms, always reports (QT-4). */
 export const setToggle = (id: string, on: boolean) =>
   invoke<ToggleOutcome>("set_toggle", { id, on });
+
+/** What Settings → Diagnostics shows for the audio half (AU-2). The probe runs
+ *  once at startup, so this is a read of a cached fact and not a COM call. */
+export interface AudioDiagnostics {
+  switching_available: boolean;
+  /** The HRESULT message from the failed probe, when there was one. */
+  probe_error: string | null;
+  /** `RtlGetVersion`'s build number — the number that identifies *which*
+   *  Windows stopped answering, when a future one does. */
+  windows_build: number;
+  /** Counted rather than listed: Diagnostics is a screenshot people paste into
+   *  an issue, and device names are the user's hardware. */
+  endpoint_count: number;
+}
+
+export const audioDiagnostics = () =>
+  invoke<AudioDiagnostics>("audio_diagnostics");
+
+/** One thing that went wrong with an undocumented blob (QT-2). The build and
+ *  the length are exactly the data needed to fix the layout later. */
+export interface ToggleDiagnostic {
+  toggle: string;
+  reason: string;
+  windows_build: number;
+  blob_len: number;
+}
+
+export const togglesDiagnostics = () =>
+  invoke<ToggleDiagnostic[]>("toggles_diagnostics");

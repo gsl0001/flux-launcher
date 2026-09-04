@@ -26,6 +26,8 @@
 #![allow(dead_code)]
 
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
@@ -33,34 +35,146 @@ use serde::{Deserialize, Serialize};
 // Settings that live in FluxConfig
 // ---------------------------------------------------------------------------
 
-/// `quick_toggles_experimental` (QT-2) and `dark_mode_apps_only` (QT-1) belong
-/// to `config::FluxConfig`, which section 04 §8 adds and another task owns.
-/// They are held here as process state with a setter each so that wiring them
-/// is one call from `setup`, and so that nothing in this file has to reach into
-/// the config on the show path.
+/// `quick_toggles_experimental` (QT-2), `dark_mode_apps_only` (QT-1) and
+/// `quick_toggles` (§8) live in `config::FluxConfig` and are read into process
+/// state once, by `init`, from `setup`.
+///
+/// Read here rather than through `config::load` per call because `list_toggles`
+/// runs on every showing and a JSON read is not what the 20 ms budget is for.
 static EXPERIMENTAL: AtomicBool = AtomicBool::new(false);
 static DARK_MODE_APPS_ONLY: AtomicBool = AtomicBool::new(false);
+static DRAW_ORDER: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
-/// Set once at startup from the config, and again when Settings changes it.
-pub fn set_experimental(on: bool) {
-    EXPERIMENTAL.store(on, Ordering::Relaxed);
+/// Called from `setup`, and again whenever Settings writes a new config.
+pub fn init(experimental: bool, apps_only: bool, draw_order: Vec<String>) {
+    EXPERIMENTAL.store(experimental, Ordering::Relaxed);
+    DARK_MODE_APPS_ONLY.store(apps_only, Ordering::Relaxed);
+    *DRAW_ORDER
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = draw_order;
+    // The cached reading was taken under the old settings — most visibly, the
+    // experimental pair's presence — so it is not an answer to the new ones.
+    invalidate_toggle_cache();
 }
 
 pub fn experimental() -> bool {
     EXPERIMENTAL.load(Ordering::Relaxed)
 }
 
-pub fn set_dark_mode_apps_only(on: bool) {
-    DARK_MODE_APPS_ONLY.store(on, Ordering::Relaxed);
-}
-
 pub fn dark_mode_apps_only() -> bool {
     DARK_MODE_APPS_ONLY.load(Ordering::Relaxed)
+}
+
+/// `quick_toggles` — the order the card draws in. Empty means "the order the
+/// backend produced", which is what an install that has never touched the
+/// setting gets.
+pub fn draw_order() -> Vec<String> {
+    DRAW_ORDER
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone()
+}
+
+/// Reorders rows to match `quick_toggles`, dropping nothing.
+///
+/// §8's rule is that an unknown id is skipped rather than rejected — so an id
+/// in the config that no build produces simply finds no row, and a row the
+/// config does not mention keeps its place after the ones it does. A filter
+/// here would mean a config from an older build hiding a toggle that exists,
+/// which is the mirror of the bug the rule is written against.
+pub fn in_draw_order(rows: Vec<ToggleInfo>, order: &[String]) -> Vec<ToggleInfo> {
+    if order.is_empty() {
+        return rows;
+    }
+    let rank = |row: &ToggleInfo| {
+        order
+            .iter()
+            .position(|id| id == &row.id)
+            .unwrap_or(usize::MAX)
+    };
+    let mut rows = rows;
+    // Stable, so everything the config does not name keeps the backend's order
+    // among itself rather than being shuffled by a tie.
+    rows.sort_by_key(rank);
+    rows
 }
 
 /// QT-2's revert-and-disable, remembered for the rest of the session. Once a
 /// build has proved it does not honour the write, Flux stops offering it.
 static NIGHT_LIGHT_DISABLED: AtomicBool = AtomicBool::new(false);
+
+// ---------------------------------------------------------------------------
+// QT-2 — diagnostics
+// ---------------------------------------------------------------------------
+
+/// One thing that went wrong with an undocumented blob.
+///
+/// QT-2: "A Diagnostics entry records the build number and the observed blob
+/// length, which is the data needed to fix it later." That is exactly these two
+/// numbers, and they are useless without the build they were seen on.
+#[derive(Serialize, Debug, Clone, PartialEq, Eq)]
+pub struct ToggleDiagnostic {
+    /// The toggle's id — `night_light`, `focus_assist`.
+    pub toggle: String,
+    /// What happened, in the vocabulary of QT-2: an unrecognised layout, or a
+    /// write the build accepted and then ignored.
+    pub reason: String,
+    /// `RtlGetVersion`'s build number.
+    pub windows_build: u32,
+    /// How many bytes the value actually held.
+    pub blob_len: usize,
+}
+
+pub const REASON_UNKNOWN_LAYOUT: &str = "the blob layout did not match the expected shape";
+pub const REASON_NOT_HONOURED: &str = "the write was accepted and then not honoured";
+pub const REASON_UNREADABLE: &str = "the setting could not be read";
+
+static DIAGNOSTICS: Mutex<Vec<ToggleDiagnostic>> = Mutex::new(Vec::new());
+
+/// A handful is plenty: the interesting entry is the first one, and a toggle
+/// that keeps failing is disabled for the session after the first failure
+/// anyway. The cap exists so a loop nobody predicted cannot grow without bound.
+const MAX_DIAGNOSTICS: usize = 16;
+
+/// Records one entry and prints it.
+///
+/// The print is not redundant with the command: T11 has not built the
+/// Diagnostics page yet, and until it does stderr is the only place this is
+/// legible — a user reporting "night light stopped working" can be asked for
+/// the log rather than for a build number they will have to go and look up.
+pub fn record_diagnostic(toggle: &str, reason: &str, blob_len: usize) {
+    let entry = ToggleDiagnostic {
+        toggle: toggle.to_string(),
+        reason: reason.to_string(),
+        windows_build: crate::audio_devices::build_number(),
+        blob_len,
+    };
+    eprintln!(
+        "flux: {} is unavailable on build {} — {} (blob was {} bytes)",
+        entry.toggle, entry.windows_build, entry.reason, entry.blob_len
+    );
+    let mut guard = DIAGNOSTICS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if guard.len() < MAX_DIAGNOSTICS {
+        guard.push(entry);
+    }
+}
+
+pub fn diagnostics() -> Vec<ToggleDiagnostic> {
+    DIAGNOSTICS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone()
+}
+
+#[cfg(test)]
+fn clear_diagnostics() {
+    DIAGNOSTICS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clear();
+}
 
 // ---------------------------------------------------------------------------
 // The rows
@@ -437,31 +551,37 @@ pub fn disabled_message(label: &str) -> String {
 }
 
 /// QT-2, entire: validate, write, read back, and on a mismatch put the original
-/// bytes back and disable the toggle for the session.
+/// bytes back, record why, and disable the toggle for the session.
 ///
-/// `disable` is the session flag as a closure so the same routine serves any
-/// blob-backed toggle and so the test can watch it being set.
+/// `on_failure` is handed the reason and the observed blob length. It both
+/// records the diagnostic entry QT-2 asks for and sets the session flag; a
+/// single closure rather than two so there is no path that disables a toggle
+/// without saying why, which is the failure mode that makes a build-specific
+/// breakage impossible to fix later.
 pub fn set_blob_state<S: BlobStore>(
     store: &S,
     id: &str,
     label: &str,
     on: bool,
-    disable: &dyn Fn(),
+    on_failure: &dyn Fn(&str, usize),
 ) -> ToggleOutcome {
     let original = match store.read() {
         Ok(bytes) => bytes,
         Err(e) => {
+            // Not a disable: a value that is not there yet is a machine that
+            // has never turned night light on, not a build Flux cannot read.
+            on_failure(REASON_UNREADABLE, 0);
             return ToggleOutcome::Failed {
                 id: id.into(),
                 message: format!("could not read the {label} setting: {e}"),
-            }
+            };
         }
     };
 
     // An unrecognised layout is never written to. This is the whole reason the
     // flagged toggles are shippable at all.
     let Some(next) = night_light_bytes(&original, on) else {
-        disable();
+        on_failure(REASON_UNKNOWN_LAYOUT, original.len());
         return ToggleOutcome::DisabledForSession {
             id: id.into(),
             message: disabled_message(label),
@@ -477,10 +597,10 @@ pub fn set_blob_state<S: BlobStore>(
 
     // The read-back. A build that accepts the write and then ignores it is the
     // failure this exists to catch, and it is silent without this step.
-    let verified = store
-        .read()
-        .ok()
-        .and_then(|bytes| parse_night_light(&bytes))
+    let read_back = store.read().ok();
+    let verified = read_back
+        .as_deref()
+        .and_then(parse_night_light)
         .map(|blob| blob.enabled == on)
         .unwrap_or(false);
 
@@ -492,7 +612,10 @@ pub fn set_blob_state<S: BlobStore>(
     // answer — the toggle is disabled either way — so its error is swallowed
     // rather than replacing the message that explains what happened.
     let _ = store.write(&original);
-    disable();
+    on_failure(
+        REASON_NOT_HONOURED,
+        read_back.map(|b| b.len()).unwrap_or(original.len()),
+    );
     ToggleOutcome::DisabledForSession {
         id: id.into(),
         message: disabled_message(label),
@@ -1028,12 +1151,20 @@ mod live {
         }
     }
 
+    /// Night light's state, and — when the blob is there but unreadable — the
+    /// diagnostic entry that says which build and how many bytes (QT-2).
+    ///
+    /// A missing value is silent: it means the user has never turned night
+    /// light on, not that this build stores it in a shape Flux cannot parse.
     pub fn night_light_state() -> Option<bool> {
-        RegistryBlob
-            .read()
-            .ok()
-            .and_then(|bytes| parse_night_light(&bytes))
-            .map(|blob| blob.enabled)
+        let bytes = RegistryBlob.read().ok()?;
+        match parse_night_light(&bytes) {
+            Some(blob) => Some(blob.enabled),
+            None => {
+                record_diagnostic("night_light", REASON_UNKNOWN_LAYOUT, bytes.len());
+                None
+            }
+        }
     }
 
     /// Focus Assist, through the one documented door. It reads; it does not
@@ -1053,36 +1184,77 @@ mod live {
 // Commands
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// QT-1's 2 s state cache
+// ---------------------------------------------------------------------------
+
+/// The budget table: "toggle state read, all toggles, p99 20 ms (cached 2 s
+/// while visible)". Two seconds is also the poll interval the card uses, so a
+/// state changed outside Flux shows up within QT-1's 500 ms of the next poll
+/// rather than being served stale from here.
+const TOGGLE_CACHE_TTL: Duration = Duration::from_secs(2);
+
+static TOGGLE_CACHE: Mutex<Option<(Instant, Vec<ToggleInfo>)>> = Mutex::new(None);
+
+/// Dropped whenever something changes the answer: any successful `set_toggle`,
+/// and `init`. A toggle that still read "off" for two seconds after the user
+/// turned it on would look broken.
+pub fn invalidate_toggle_cache() {
+    *TOGGLE_CACHE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+}
+
 /// Every toggle, its state, and — when it cannot be used — why (QT-1, QT-4).
 #[tauri::command]
 pub async fn list_toggles() -> Result<Vec<ToggleInfo>, String> {
+    {
+        let guard = TOGGLE_CACHE
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some((at, rows)) = guard.as_ref() {
+            if at.elapsed() < TOGGLE_CACHE_TTL {
+                return Ok(rows.clone());
+            }
+        }
+    }
+
     #[cfg(windows)]
-    {
-        live::on_apartment(|| {
-            let mut rows = live::radio_rows();
-            rows.push(ToggleInfo {
-                id: "dark_mode".into(),
-                label: "Dark mode".into(),
-                group: ToggleGroup::Appearance,
-                on: live::dark_mode_state(),
-                available: true,
-                unavailable_reason: None,
-            });
-            rows.extend(live::power_plan_rows());
-            rows.extend(experimental_rows(
-                experimental(),
-                live::night_light_state(),
-                NIGHT_LIGHT_DISABLED.load(Ordering::Relaxed),
-                live::focus_assist_state(),
-            ));
-            Ok(rows)
-        })
-        .await
-    }
+    let rows = live::on_apartment(|| {
+        let mut rows = live::radio_rows();
+        rows.push(ToggleInfo {
+            id: "dark_mode".into(),
+            label: "Dark mode".into(),
+            group: ToggleGroup::Appearance,
+            on: live::dark_mode_state(),
+            available: true,
+            unavailable_reason: None,
+        });
+        rows.extend(live::power_plan_rows());
+        rows.extend(experimental_rows(
+            experimental(),
+            live::night_light_state(),
+            NIGHT_LIGHT_DISABLED.load(Ordering::Relaxed),
+            live::focus_assist_state(),
+        ));
+        Ok(rows)
+    })
+    .await?;
     #[cfg(not(windows))]
-    {
-        Ok(Vec::new())
-    }
+    let rows: Vec<ToggleInfo> = Vec::new();
+
+    let rows = in_draw_order(rows, &draw_order());
+    *TOGGLE_CACHE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((Instant::now(), rows.clone()));
+    Ok(rows)
+}
+
+/// QT-2. What Settings → Diagnostics shows for the flagged toggles: which build
+/// refused what, and how long the blob it refused was.
+#[tauri::command]
+pub fn toggles_diagnostics() -> Result<Vec<ToggleDiagnostic>, String> {
+    Ok(diagnostics())
 }
 
 /// Sets one toggle. `id` is a `ToggleInfo::id`, so a power plan carries its
@@ -1096,7 +1268,7 @@ pub async fn set_toggle(id: String, on: bool) -> Result<ToggleOutcome, String> {
     #[cfg(windows)]
     {
         use windows::Devices::Radios::RadioKind;
-        live::on_apartment(move || {
+        let outcome = live::on_apartment(move || {
             Ok(match target {
                 Target::Wifi => live::set_radio(&id, RadioKind::WiFi, on),
                 Target::Bluetooth => live::set_radio(&id, RadioKind::Bluetooth, on),
@@ -1119,9 +1291,21 @@ pub async fn set_toggle(id: String, on: bool) -> Result<ToggleOutcome, String> {
                             message: disabled_message("Night light"),
                         }
                     } else {
-                        set_blob_state(&live::RegistryBlob, &id.clone(), "Night light", on, &|| {
-                            NIGHT_LIGHT_DISABLED.store(true, Ordering::Relaxed)
-                        })
+                        set_blob_state(
+                            &live::RegistryBlob,
+                            &id.clone(),
+                            "Night light",
+                            on,
+                            &|reason, blob_len| {
+                                record_diagnostic("night_light", reason, blob_len);
+                                // A read that simply found nothing is not a
+                                // build that refuses the write, so it does not
+                                // cost the toggle the rest of the session.
+                                if reason != REASON_UNREADABLE {
+                                    NIGHT_LIGHT_DISABLED.store(true, Ordering::Relaxed);
+                                }
+                            },
+                        )
                     }
                 }
                 // QT-2: the documented read path cannot write, and Flux is not
@@ -1134,7 +1318,12 @@ pub async fn set_toggle(id: String, on: bool) -> Result<ToggleOutcome, String> {
                 },
             })
         })
-        .await
+        .await;
+        // Any answer but "nothing happened" means the cached reading is now a
+        // description of the past. Dropped on every outcome rather than only on
+        // `Ok`, because a denial can itself be new information.
+        invalidate_toggle_cache();
+        outcome
     }
     #[cfg(not(windows))]
     {
@@ -1418,13 +1607,13 @@ mod tests {
     }
 
     #[test]
-    fn the_checked_in_fixtures_parse_to_the_states_their_names_claim() {
+    fn the_checked_in_synthetic_fixtures_parse_to_the_states_their_names_claim() {
         assert_eq!(
-            parse_night_light(&fixture("night_light_off_35.bin")),
+            parse_night_light(&fixture("night_light_off_35.synthetic.bin")),
             Some(NightLightBlob { enabled: false })
         );
         assert_eq!(
-            parse_night_light(&fixture("night_light_on_41.bin")),
+            parse_night_light(&fixture("night_light_on_41.synthetic.bin")),
             Some(NightLightBlob { enabled: true })
         );
     }
@@ -1511,13 +1700,33 @@ mod tests {
         }
     }
 
+    /// Everything `on_failure` was told, so a test can assert the diagnostic
+    /// QT-2 requires rather than merely that something went wrong.
+    #[derive(Default)]
+    struct Failures(RefCell<Vec<(String, usize)>>);
+
+    impl Failures {
+        fn record(&self) -> impl Fn(&str, usize) + '_ {
+            move |reason, len| self.0.borrow_mut().push((reason.to_string(), len))
+        }
+        fn only(&self) -> (String, usize) {
+            let calls = self.0.borrow();
+            assert_eq!(calls.len(), 1, "expected exactly one failure: {calls:?}");
+            calls[0].clone()
+        }
+    }
+
     #[test]
     fn a_write_that_takes_is_reported_as_done() {
         let store = FakeBlobStore::new(blob_off(39), true);
-        let disabled = RefCell::new(false);
-        let outcome = set_blob_state(&store, "night_light", "Night light", true, &|| {
-            *disabled.borrow_mut() = true
-        });
+        let failures = Failures::default();
+        let outcome = set_blob_state(
+            &store,
+            "night_light",
+            "Night light",
+            true,
+            &failures.record(),
+        );
         assert_eq!(
             outcome,
             ToggleOutcome::Ok {
@@ -1525,19 +1734,23 @@ mod tests {
                 on: true
             }
         );
-        assert!(!*disabled.borrow());
-        assert_eq!(parse_night_light(&store.read().unwrap()).unwrap().enabled, true);
+        assert!(failures.0.borrow().is_empty());
+        assert!(parse_night_light(&store.read().unwrap()).unwrap().enabled);
     }
 
     #[test]
-    fn a_write_that_does_not_take_is_reverted_and_the_toggle_disabled() {
+    fn a_write_that_does_not_take_is_reverted_disabled_and_recorded() {
         let original = blob_off(39);
         let store = FakeBlobStore::new(original.clone(), false);
-        let disabled = RefCell::new(false);
+        let failures = Failures::default();
 
-        let outcome = set_blob_state(&store, "night_light", "Night light", true, &|| {
-            *disabled.borrow_mut() = true
-        });
+        let outcome = set_blob_state(
+            &store,
+            "night_light",
+            "Night light",
+            true,
+            &failures.record(),
+        );
 
         match outcome {
             ToggleOutcome::DisabledForSession { id, message } => {
@@ -1547,7 +1760,11 @@ mod tests {
             }
             other => panic!("expected the toggle to be disabled, got {other:?}"),
         }
-        assert!(*disabled.borrow(), "the session flag must be set");
+        assert_eq!(
+            failures.only(),
+            (REASON_NOT_HONOURED.to_string(), original.len()),
+            "QT-2 wants the observed blob length recorded, not only the failure"
+        );
         assert_eq!(
             store.writes.borrow().last().unwrap(),
             &original,
@@ -1556,18 +1773,101 @@ mod tests {
     }
 
     #[test]
-    fn an_unrecognised_blob_is_never_written_to() {
-        let store = FakeBlobStore::new(vec![0xde, 0xad, 0xbe, 0xef], true);
-        let disabled = RefCell::new(false);
-        let outcome = set_blob_state(&store, "night_light", "Night light", true, &|| {
-            *disabled.borrow_mut() = true
-        });
+    fn an_unrecognised_blob_is_never_written_to_and_its_length_is_recorded() {
+        let bytes = vec![0xde, 0xad, 0xbe, 0xef];
+        let store = FakeBlobStore::new(bytes.clone(), true);
+        let failures = Failures::default();
+        let outcome = set_blob_state(
+            &store,
+            "night_light",
+            "Night light",
+            true,
+            &failures.record(),
+        );
         assert!(matches!(outcome, ToggleOutcome::DisabledForSession { .. }));
         assert!(
             store.writes.borrow().is_empty(),
             "an unknown layout must not be written to at all"
         );
-        assert!(*disabled.borrow());
+        assert_eq!(
+            failures.only(),
+            (REASON_UNKNOWN_LAYOUT.to_string(), bytes.len())
+        );
+    }
+
+    #[test]
+    fn a_setting_that_is_not_there_is_a_failure_rather_than_a_disable() {
+        // A machine that has never turned night light on has no value to read.
+        // That is not a build whose layout Flux cannot parse, and it must not
+        // cost the toggle the rest of the session.
+        struct Absent;
+        impl BlobStore for Absent {
+            fn read(&self) -> Result<Vec<u8>, String> {
+                Err("the setting is not present".into())
+            }
+            fn write(&self, _: &[u8]) -> Result<(), String> {
+                panic!("nothing should be written when the value cannot be read");
+            }
+        }
+        let failures = Failures::default();
+        let outcome = set_blob_state(
+            &Absent,
+            "night_light",
+            "Night light",
+            true,
+            &failures.record(),
+        );
+        assert!(matches!(outcome, ToggleOutcome::Failed { .. }));
+        assert_eq!(failures.only(), (REASON_UNREADABLE.to_string(), 0));
+    }
+
+    #[test]
+    fn a_recorded_diagnostic_carries_the_build_and_the_length() {
+        clear_diagnostics();
+        record_diagnostic("night_light", REASON_UNKNOWN_LAYOUT, 37);
+        let entries = diagnostics();
+        let entry = entries.last().expect("one entry");
+        assert_eq!(entry.toggle, "night_light");
+        assert_eq!(entry.reason, REASON_UNKNOWN_LAYOUT);
+        assert_eq!(entry.blob_len, 37);
+        // Zero off Windows and a real build number on it — either way the field
+        // is filled in, which is what makes the entry actionable later.
+        assert_eq!(entry.windows_build, crate::audio_devices::build_number());
+        clear_diagnostics();
+    }
+
+    fn toggle_row(id: &str, group: ToggleGroup) -> ToggleInfo {
+        ToggleInfo {
+            id: id.into(),
+            label: id.into(),
+            group,
+            on: Some(false),
+            available: true,
+            unavailable_reason: None,
+        }
+    }
+
+    #[test]
+    fn the_draw_order_reorders_without_dropping() {
+        let rows = vec![
+            toggle_row("dark_mode", ToggleGroup::Appearance),
+            toggle_row("wifi", ToggleGroup::Radio),
+            toggle_row("bluetooth", ToggleGroup::Radio),
+        ];
+        let ordered = in_draw_order(rows.clone(), &["wifi".into(), "bluetooth".into()]);
+        assert_eq!(
+            ordered.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(),
+            vec!["wifi", "bluetooth", "dark_mode"],
+            "a row the config does not name keeps its place after the ones it does"
+        );
+
+        // An id no build produces finds no row and changes nothing (§8).
+        let ordered = in_draw_order(rows.clone(), &["airplane_mode".into(), "bluetooth".into()]);
+        assert_eq!(ordered.len(), 3);
+        assert_eq!(ordered[0].id, "bluetooth");
+
+        // An empty list means "whatever the backend produced".
+        assert_eq!(in_draw_order(rows.clone(), &[]), rows);
     }
 
     #[test]

@@ -121,6 +121,33 @@ pub struct FluxConfig {
     /// The global shortcut that opens the clipboard view directly — section
     /// 05's KB-1 row.
     pub clipboard_hotkey: String,
+
+    // Audio devices — section 04, AU-3 and AU-5 -----------------------------
+    /// Keeps the communications role on whatever device already has it, so a
+    /// headset stays the meeting device while everything else moves (AU-3).
+    /// False — the default — sets all three roles, which is what makes a switch
+    /// look like a switch rather than leaving system sounds behind.
+    pub audio_keep_comms_device: bool,
+    /// Endpoint ids the cycle hotkey walks, in order (AU-5). Empty means every
+    /// active render endpoint in enumeration order. An id that is not currently
+    /// connected is skipped rather than dropped — the device may be a dock the
+    /// user plugs in every morning — which is why nothing here prunes.
+    pub audio_favourites: Vec<String>,
+    /// The combo that moves the default output to the next device — section
+    /// 05's KB-1 row for this action.
+    pub audio_cycle_hotkey: String,
+
+    // Quick toggles — section 04, QT-1 and QT-2 -----------------------------
+    /// Which toggles the card draws, in the order it draws them. An unknown id
+    /// is skipped rather than rejected, the same rule `widget_tools` follows:
+    /// a config from a newer build loses a tile instead of failing to load.
+    pub quick_toggles: Vec<String>,
+    /// Night light and Focus assist (QT-2). Off by default and labelled
+    /// experimental, because both depend on undocumented Windows internals and
+    /// may stop working after an update.
+    pub quick_toggles_experimental: bool,
+    /// Writes only `AppsUseLightTheme`, leaving the taskbar light (QT-1).
+    pub dark_mode_apps_only: bool,
 }
 
 /// The password managers CL-8 ships excluded by default. Not a security
@@ -210,6 +237,15 @@ impl Default for FluxConfig {
             clipboard_max_age_days: None,
             clipboard_exclude: default_clipboard_exclude(),
             clipboard_hotkey: "Ctrl+Alt+V".into(),
+            audio_keep_comms_device: false,
+            audio_favourites: Vec::new(),
+            audio_cycle_hotkey: "Ctrl+Alt+O".into(),
+            // The three that are documented APIs and that everybody wants; the
+            // power-plan picker is drawn from the machine's own schemes rather
+            // than being named here.
+            quick_toggles: vec!["wifi".into(), "bluetooth".into(), "dark_mode".into()],
+            quick_toggles_experimental: false,
+            dark_mode_apps_only: false,
         }
     }
 }
@@ -272,7 +308,24 @@ fn sanitize(mut cfg: FluxConfig) -> FluxConfig {
         .map(|e| e.trim().to_lowercase())
         .filter(|e| !e.is_empty() && !e.contains(['\\', '/', '*', '?']))
         .collect();
+    // A blank entry in either of these would be an id nothing matches, drawn
+    // as a missing tile or silently skipped in the cycle. Dropped on load so
+    // the file the user reads back says what Flux actually does. Duplicates go
+    // the same way: a favourite listed twice would make the cycle stutter.
+    cfg.audio_favourites = dedup_non_empty(cfg.audio_favourites);
+    cfg.quick_toggles = dedup_non_empty(cfg.quick_toggles);
     cfg
+}
+
+/// Trims, drops the empties and keeps the first of any repeat, preserving order
+/// — both lists above are draw or visit orders, so order is the content.
+fn dedup_non_empty(values: Vec<String>) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    values
+        .into_iter()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty() && seen.insert(v.clone()))
+        .collect()
 }
 
 fn back_up_corrupt(path: &Path) {

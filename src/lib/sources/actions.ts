@@ -3,9 +3,8 @@
  *
  * Spec 02 SI-18 (parameterised actions), spec 04 AU-4 and QT-1. Everything a
  * row needs — its key, its wording, what pressing it does — is decided here;
- * `buildResults` owns where it lands, and the pool's minimum-query rule is
- * enforced by the caller reading `minQueryLength` (AU-4 belongs to this source
- * to *declare*, not to police).
+ * `buildResults` owns where it lands, and `minQueryLength` is the AU-4 rule
+ * this source *declares* and the pool enforces.
  */
 
 import {
@@ -18,23 +17,8 @@ import {
   type AudioEndpoint,
   type ToggleInfo,
 } from "../commands";
-
-/** The registration shape `buildResults` consumes. */
-export interface ResultSource<T> {
-  kind: string;
-  load(): Promise<T[]>;
-  toResult(item: T): {
-    key: string;
-    kind: string;
-    title: string;
-    subtitle?: string;
-    icon?: string;
-    searchText: string[];
-    weights?: number[];
-    primary: () => Promise<void>;
-    secondary?: Array<{ label: string; run: () => Promise<void> }>;
-  };
-}
+import { keyFor } from "../kinds";
+import type { ResultRowSpec, ResultSource } from "./types";
 
 /** One row's worth of live state, before it is dressed as a result. */
 export type ActionItem =
@@ -48,14 +32,15 @@ export type ActionItem =
 export interface ActionDeps {
   listAudioDevices(): Promise<AudioDevices>;
   listToggles(): Promise<ToggleInfo[]>;
-  setDefaultAudioDevice(id: string): Promise<unknown>;
+  setDefaultAudioDevice(id: string, roles?: string[]): Promise<unknown>;
   setToggle(id: string, on: boolean): Promise<unknown>;
 }
 
 const REAL: ActionDeps = {
   listAudioDevices,
   listToggles,
-  setDefaultAudioDevice: (id) => setDefaultAudioDevice(id),
+  setDefaultAudioDevice: (id, roles) =>
+    setDefaultAudioDevice(id, roles as never),
   setToggle,
 };
 
@@ -64,24 +49,26 @@ const REAL: ActionDeps = {
  *  no reason. `/audio` lists them regardless and does not come through here. */
 export const MIN_QUERY_LENGTH = 2;
 
-/** SI-2's `act:` namespace. The target is the endpoint id or the scheme GUID —
+/** SI-2's `act:` namespace, through the shared builder so the prefix is stated
+ *  in exactly one place. The target is the endpoint id or the scheme GUID —
  *  never a display name, so renaming a device keeps its usage history. */
 export function endpointKey(endpoint: AudioEndpoint): string {
-  return `act:audio.default:${endpoint.id}`;
+  return keyFor("action", `audio.default:${endpoint.id}`);
 }
 
 export function toggleKey(toggle: ToggleInfo): string {
   const scheme = toggle.id.startsWith("power_plan:")
     ? toggle.id.slice("power_plan:".length)
     : null;
-  return scheme === null
-    ? `act:toggle.${toggle.id}`
-    : `act:power.plan:${scheme}`;
+  return keyFor(
+    "action",
+    scheme === null ? `toggle.${toggle.id}` : `power.plan:${scheme}`,
+  );
 }
 
 export function endpointTitle(endpoint: AudioEndpoint): string {
   const verb = endpoint.direction === "render" ? "output" : "input";
-  return `Switch ${verb} to ${endpoint.name}`;
+  return `Switch audio ${verb} to ${endpoint.name}`;
 }
 
 /** The subtitle SI-18 asks for: the provider, and the current state when there
@@ -118,13 +105,19 @@ export function toggleSubtitle(toggle: ToggleInfo): string {
  *
  * The device's own name carries the most weight and the sentence around it the
  * least, so that `headphones` finds "Headphones (Arctis Nova)" rather than
- * every row that happens to contain the word "switch".
+ * every row that happens to contain the word "switch". The pool takes the best
+ * weighted field, so the sentence is there to catch `switch audio` and never to
+ * decide between two devices.
  */
 export function endpointSearchText(endpoint: AudioEndpoint): string[] {
-  const verb = endpoint.direction === "render" ? "output speakers" : "input microphone";
-  return [endpoint.name, endpoint.adapter, endpointTitle(endpoint), verb].filter(
-    (s) => s.length > 0,
-  );
+  const verb =
+    endpoint.direction === "render" ? "output speakers" : "input microphone";
+  return [
+    endpoint.name,
+    endpoint.adapter,
+    endpointTitle(endpoint),
+    verb,
+  ].filter((s) => s.length > 0);
 }
 
 export function toggleSearchText(toggle: ToggleInfo): string[] {
@@ -135,41 +128,80 @@ const ENDPOINT_WEIGHTS = [1, 0.6, 0.5, 0.4];
 const TOGGLE_WEIGHTS = [1, 0.5];
 
 /**
+ * AU-3's second command family, as `Ctrl+Enter` on an output row.
+ *
+ * It exists only when the user has asked to keep a separate communications
+ * device: with `audio_keep_comms_device` off, the primary verb already sets all
+ * three roles and this alternate would be a second button that does a subset of
+ * the first. `Ctrl+Enter` rather than `Shift+Enter` because KB-8 puts the
+ * narrowing, inspect-side verb there.
+ */
+export function commsAlternate(
+  endpoint: AudioEndpoint,
+  deps: ActionDeps,
+): ResultRowSpec["alternates"] {
+  if (endpoint.direction !== "render") return undefined;
+  return {
+    ctrl: {
+      label: `Set ${endpoint.name} as the communications device`,
+      run: async () => {
+        await deps.setDefaultAudioDevice(endpoint.id, ["communications"]);
+      },
+    },
+  };
+}
+
+/**
  * Builds the source. `deps` exists for the tests; production calls this with
  * nothing.
+ *
+ * `keepCommsDevice` mirrors `FluxConfig.audio_keep_comms_device` (AU-3) and
+ * decides whether the comms alternate is offered at all. It is passed in rather
+ * than read here because the config crosses the bridge once, at the controller,
+ * and a source that fetched it per epoch would be doing a round-trip per
+ * keystroke.
  */
-export function createActionSource(deps: ActionDeps = REAL): ResultSource<ActionItem> & {
-  minQueryLength: number;
-} {
+export function createActionSource(
+  deps: ActionDeps = REAL,
+  keepCommsDevice = false,
+): ResultSource<ActionItem> {
   return {
     kind: "action",
     minQueryLength: MIN_QUERY_LENGTH,
 
-    async load() {
+    async load(signal) {
       const [devices, toggles] = await Promise.all([
         deps.listAudioDevices(),
         deps.listToggles(),
       ]);
+      // Both calls are COM round-trips behind the bridge and neither is
+      // cancellable mid-flight, so the abort is honoured where it can be: by
+      // dropping the answer rather than letting a superseded epoch's rows into
+      // the pool (SI-76).
+      if (signal?.aborted) return [];
 
       // AU-2: with no `IPolicyConfig` the endpoint rows do not enter the pool
       // at all. A row that cannot do the thing it names is worse than no row;
       // `/audio` still lists the devices and sends the user to Settings.
       const endpoints: ActionItem[] = devices.switching_available
-        ? devices.endpoints.map((endpoint) => ({ sort: "endpoint", endpoint }))
+        ? devices.endpoints.map((endpoint) => ({
+            sort: "endpoint" as const,
+            endpoint,
+          }))
         : [];
 
-      // QT-4 draws an unavailable toggle as a disabled tile with its reason.
-      // A ranked row has no such affordance — it would look ordinary and then
-      // fail — so an unavailable toggle stays out of the pool and lives only
-      // on the Quick Actions card.
+      // QT-4 draws an unavailable toggle as a disabled tile with its reason. A
+      // ranked row has no such affordance — it would look ordinary and then
+      // fail — so an unavailable toggle stays out of the pool and lives only on
+      // the Quick Actions card.
       const available: ActionItem[] = toggles
         .filter((toggle) => toggle.available)
-        .map((toggle) => ({ sort: "toggle", toggle }));
+        .map((toggle) => ({ sort: "toggle" as const, toggle }));
 
       return [...endpoints, ...available];
     },
 
-    toResult(item) {
+    toResult(item): ResultRowSpec {
       if (item.sort === "endpoint") {
         const { endpoint } = item;
         return {
@@ -183,6 +215,9 @@ export function createActionSource(deps: ActionDeps = REAL): ResultSource<Action
           primary: async () => {
             await deps.setDefaultAudioDevice(endpoint.id);
           },
+          alternates: keepCommsDevice
+            ? commsAlternate(endpoint, deps)
+            : undefined,
         };
       }
 
@@ -196,9 +231,9 @@ export function createActionSource(deps: ActionDeps = REAL): ResultSource<Action
         searchText: toggleSearchText(toggle),
         weights: TOGGLE_WEIGHTS,
         primary: async () => {
-          // A picker is selected, not flipped: `on` is ignored backend-side
-          // for a power plan, and sending `false` would read as "unset the
-          // scheme", which is not a thing.
+          // A picker is selected, not flipped: `on` is ignored backend-side for
+          // a power plan, and sending `false` would read as "unset the scheme",
+          // which is not a thing.
           const next = toggle.group === "power_plan" ? true : toggle.on !== true;
           await deps.setToggle(toggle.id, next);
         },
@@ -210,3 +245,5 @@ export function createActionSource(deps: ActionDeps = REAL): ResultSource<Action
 /** The cycle hotkey's command, re-exported so T11 can bind it without reaching
  *  past this module into `commands.ts`. */
 export { cycleOutputDevice };
+
+export default createActionSource();

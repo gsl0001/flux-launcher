@@ -1401,6 +1401,37 @@ Windows builds (checked into `src-tauri/tests/fixtures/`), asserting the
 unknown-layout path disables rather than guesses; a write-verify test asserting
 revert-and-disable on mismatch.
 
+> **Implementation note — the fixtures are synthetic, and this acceptance
+> criterion is not yet met.** The two files in `src-tauri/tests/fixtures/` are
+> named `night_light_off_35.synthetic.bin` and `night_light_on_41.synthetic.bin`
+> because they are *constructed* to the layout `toggles::layout` declares, not
+> captured from a running machine. They exercise both lengths and both states
+> through the parser, which is what proves the unknown-layout path refuses
+> rather than guesses — but they cannot prove the layout constants themselves
+> are right, because they were built from the same constants they test.
+>
+> The constants come from community reverse-engineering: magic `43 42 01 00`, a
+> state byte at offset 18 of `0x15` (on) or `0x13` (off), and a two-byte
+> `10 00` payload at offset 23 present only while it is on. **Genuine captures
+> of `HKCU\…\CloudStore\…bluelightreductionstate\Data` from two different
+> Windows builds are outstanding**, and until they exist and the parser passes
+> against them unchanged, `quick_toggles_experimental` may not default to
+> `true` and Night light may not leave the experimental flag. The write path is
+> safe in the meantime by construction: an unrecognised layout is never written
+> to at all, and every write is read back and reverted on a mismatch.
+>
+> **Focus assist is read-only in v1.** QT-2 above already states that the
+> documented path, `SHQueryUserNotificationState`, cannot set anything, and that
+> the setting moved again in Windows 11's notification revamp. The
+> implementation therefore reads the state through that documented call and
+> `set_toggle` answers `Unsupported` with "Windows lets Flux read Focus assist
+> but not change it. Use the notification centre." Writing it would mean a
+> *second* undocumented blob writer with its own layout to validate, its own
+> per-build fragility and its own capture backlog — for a control whose one
+> documented reader already tells the user what they wanted to know. The row
+> still appears under the flag, showing the true state and disabled with that
+> reason, per QT-4.
+
 **QT-3. Airplane mode, mobile hotspot, location and VPN are not built.**
 Airplane mode has no supported API and the registry route is a
 `SystemRadioState` blob with the same fragility as QT-2, over a control that can
