@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-03T23:10:00Z · branch: feat/production-h1 · last commit: 132df6d_
+_Updated: 2026-09-04T00:40:00Z · branch: feat/production-h1 · last commit: 14d98ed_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -10,24 +10,40 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
 
 ## Done
 - Mission Control removed; spec + research committed (55cc12d)
-- T2 pool foundation landed (60cdceab); spec review → 11 fixes, fix loop running
-- T5 clipboard backend merged (4f485f4); spec review → 8 items, fix loop running
-- T9 audio/toggles merged (d18594a); spec review running
-- T4 settings catalogue merged (ebd4a08); spec review running
-- T1 capture ladder merged (88163fd); spec review running
+- T2 pool foundation (60cdceab) + fix round 1 (18f4337); re-review left 4 small items
+- T5 clipboard backend merged (4f485f4) + fix round 1 merged (4495501); re-review pending
+- T9 audio/toggles merged (d18594a); spec review → 9 items, fix loop running
+- T4 settings catalogue merged (ebd4a08); source converged + registered (8098ae9);
+  spec review → 6 items (SI-43 feedback, SI-39 CI drift guard, SI-36 list, tabs,
+  SI-93, rename to open_setting), fix loop running
+- T1 capture ladder merged (88163fd); spec review → 4 items, fix loop running
 
 ## In progress
-Wave-1 review loops. T2 is fixing in the MAIN tree (uncommitted edits to
-SearchBar/buildResults/sources — do not stash or sweep them into a commit).
-T5 is fixing in `.claude/worktrees/agent-af819e14b7726a899` after merging this
-branch in; re-merge its branch when it reports. Quality reviews not yet run.
+PAUSED 2026-09-04 ~00:40Z at the user's request (rate limit); resume ~02:40Z.
+Background agents may have finished meanwhile — check `git branch --list 'worktree-*'`
+and each worktree's latest commit vs what is merged:
+- T2 (main tree, agent ab67cbd): fixing SI-90 coverage assertion, SI-1 setting
+  fixtures, backslash cosmetics, kinds.test.ts collision coverage. Its WIP is
+  uncommitted in `src/lib/buildResults.test.ts`, `src/lib/kinds.test.ts`.
+- T5 re-review (agent a0eb267) on commit 943ed46.
+- T1 fix (worktree agent-a3f83db): WS-28 shotKey drop title, PA-23 spec amend +
+  DXGI narrowing, PA-24 OPEN_SESSIONS test + floor persistence.
+- T4 fix (worktree agent-a5db755): SI-43, SI-39 `.github/workflows/ci.yml` +
+  drift diff, SI-36 documented-URI list + 4 tab indices, SI-93, rename open_setting.
+- T9 fix (worktree agent-a70d143): QT-2 diagnostics + synthetic fixture rename,
+  AU-2 probe at startup, AU-3/AU-5/QT-1 FluxConfig fields, caches, actions.ts
+  convergence on shared ResultSource, deny.toml for windows 0.61.
 
 ## Next steps
-1. Close wave-1 spec-review loops (T2, T5 fixes; T1/T4/T9 verdicts), then run
-   a code-quality review per task and fix.
-2. Wave 2 sequentially on this tree: T3 → T6 → T7 → T8 → T10 → T11 → T12.
-   T6 now owns CL-15 (`//` prefix + clipboard hotkey); T10 owns PA-40 config
-   schema versioning and clipboard flush-on-exit.
+1. For each finished fix branch: `git merge --no-ff worktree-agent-<id>`; conflicts
+   are unions (Cargo.toml features, lib.rs mod/handler lines, commands.ts blocks).
+   After merging T9: register `actionSource` in `src/lib/sources/index.ts`.
+2. Re-run each task's spec reviewer on the fix commit (SendMessage to the same
+   reviewer agent, or a fresh one with the same brief) until SPEC-COMPLIANT.
+3. Then one code-quality review per task (opus), fix loop, mark done.
+4. Wave 2 sequentially on the main tree: T3 → T6 → T7 → T8 → T10 → T11 → T12
+   (plan: docs/superpowers/plans/2026-09-03-production-horizon-1.md).
+5. Keep HANDOVER.md current; delete it in the final commit.
 
 ## Verify
 `npx tsc --noEmit && npx vitest run` and `cd src-tauri && cargo test`
