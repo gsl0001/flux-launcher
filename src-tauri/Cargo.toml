@@ -90,3 +90,18 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter", "registry"]
 # bzip2, zstd, lzma and AES, none of which a diagnostics bundle needs.
 zip = { version = "8.6.0", default-features = false, features = ["deflate-flate2"] }
 
+# PA-62's profile half of reproducibility, so the shipped build and the
+# `reproducible` job agree without either passing a flag the other does not.
+#
+# `debug = 0` is already the release default; it is written down because the PDB
+# signature is a fresh GUID per link and the image's debug directory points at
+# it, so a build that quietly gained debug info would stop being reproducible
+# for a reason nobody would think to look for. The link half is
+# `.cargo/config.toml`, which is where a `/Brepro` can be said.
+#
+# `trim-paths` would be the third and is not here: it is still unstable in the
+# cargo the toolchain pins (1.98), and an unstable key in this file is a build
+# that does not parse rather than a build that ignores it.
+[profile.release]
+debug = 0
+

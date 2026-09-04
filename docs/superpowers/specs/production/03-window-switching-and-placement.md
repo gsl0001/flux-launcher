@@ -1062,6 +1062,19 @@ flux-testwin --class <name> --title <text> --size WxH --at X,Y
 It prints each created hwnd to stdout and exits on stdin EOF, so a test can
 create a known desktop, act on it, and tear it down deterministically.
 
+*Implementation note (2026-09-05).* The harness is an **unconditional
+`[[bin]]`**, not one gated on `cfg(test)` or a dev feature. Cargo cannot gate a
+binary on a test profile at all, and the feature-flag version of this was
+considered and rejected: a flag CI has to remember to pass is a job that
+silently tests nothing the first time somebody copies the workflow without it,
+and the failure mode is a green tick. So `cargo build --release` emits
+`flux-testwin.exe` beside `flux.exe`. Two consequences are handled rather than
+tolerated: PA-30's installed-footprint step excludes it from the `*.exe` glob
+**by name**, so the 40 MB ceiling is not charged for bytes nobody receives, and
+`tauri.conf.json` declares no `externalBin`, so the MSI carries the main binary
+and nothing else and the harness never reaches an installed machine. PA-62's reproducibility gate does not compare it either, for the same
+reason: it is not an artefact anyone is given.
+
 **WS-58.** Integration tests built on the harness, all `#[ignore]` (they need a
 real desktop, like the existing `lists_the_real_desktop`) and run in a dedicated
 CI job on a Windows runner with an interactive session:
@@ -1096,11 +1109,19 @@ desktop these need; the fallback if that proves flaky is a self-hosted
 label, recorded in `docs/KNOWN-ISSUES.md` rather than left to be
 rediscovered.
 
-Six rows have nothing to test in 0.2: place, min-size window, hung window,
-monitor move, layout round-trip and layout with a gone window are
-`placement.rs` and `layouts.rs`, which are Horizon 2. The harness already
-carries the flags they need. The other six run, and SI-94's
-two-windows-one-process case runs beside them.
+*Owner ruling, 2026-09-05, on the six rows that do not run.* Place, min-size
+window, hung window, monitor move, layout round-trip and layout with a gone
+window are **deferred with the code they test**, not dropped: every one of them
+exercises `placement.rs` or `layouts.rs`, and those are Horizon 2. They stay in
+the table above at full weight. The harness already carries the flags they need
+(`--min-size`, `--hang-after`, `--at`), so each is a test to write and not a
+harness to build, and the estimate is hours rather than a work item.
+
+The rule that follows from that, stated so it cannot be read as optional: **a
+build that ships placement with fewer than twelve rows passing has broken
+WS-58.** The six are not a lower bar that 0.2 met; they are the whole
+requirement, and six of them are simply not yet due. The other six run today,
+and SI-94's two-windows-one-process case runs beside them.
 
 
 **WS-59.** A **performance gate** in the same job: enumeration p99 < 25 ms on a

@@ -124,7 +124,14 @@ jobs:
           # Only what actually ships: the executable and the resources beside it.
           # `target/release` also holds build intermediates that never leave the
           # machine, and weighing those would report a number four times the truth.
-          bytes=$(find "$dir" -maxdepth 1 -type f \( -name '*.exe' -o -name '*.dll' \) \
+          #
+          # `flux-testwin.exe` is excluded by name for the same reason: WS-57's
+          # harness is an unconditional `[[bin]]` (cargo cannot gate a binary on
+          # a test profile), so a release build emits it, and it is never
+          # bundled. Weighing it would charge PA-30's 40 MB ceiling for bytes no
+          # installed machine receives.
+          bytes=$(find "$dir" -maxdepth 1 -type f \
+                    \( \( -name '*.exe' ! -name 'flux-testwin.exe' \) -o -name '*.dll' \) \
                     -printf '%s\n' 2>/dev/null | awk '{s+=$1} END {print s+0}')
           res=$(find "$dir/resources" -type f -printf '%s\n' 2>/dev/null | awk '{s+=$1} END {print s+0}')
           total=$(( ${bytes:-0} + ${res:-0} ))
@@ -302,6 +309,10 @@ jobs:
           # would change with the checkout and fail for a reason that has
           # nothing to do with permissions. The snapshot records the hash of the
           # content with carriage returns removed.
+          # `|| code=$?` rather than a bare call: the runner's shell is `set -e`,
+          # and the exit status is the message. 0 clean, 1 a file added or
+          # removed, 2 a file changed under a snapshot row that did not.
+          code=0
           node -e '
             const crypto = require("crypto");
             const fs = require("fs");
@@ -315,6 +326,9 @@ jobs:
                 .update(fs.readFileSync(`${dir}/${f}`, "utf8").split("\r").join(""))
                 .digest("hex");
             let drifted = false;
+            // A hash that no longer matches its row is kept apart from the
+            // other two drifts, because the label cannot excuse it: see below.
+            let stale = false;
             for (const file of live) {
               const want = snapshot[file];
               const got = hash(file);
@@ -324,6 +338,7 @@ jobs:
               } else if (want !== got) {
                 console.log(`::error file=${dir}/${file}::PA-54: ${file} changed (${want} -> ${got}).`);
                 drifted = true;
+                stale = true;
               }
             }
             for (const file of Object.keys(snapshot)) {
@@ -335,12 +350,32 @@ jobs:
             if (!drifted) {
               console.log("PA-54: the capability files match the reviewed snapshot.");
             }
-            process.exit(drifted ? 1 : 0);
-          ' && exit 0 || true
+            process.exit(stale ? 2 : drifted ? 1 : 0);
+          ' || code=$?
+
+          case "$code" in
+            0) exit 0 ;;
+            2)
+              # The label authorises a *reviewed and updated* snapshot, not a
+              # stale one. A row whose hash no longer matches its file is the
+              # one drift the label cannot mean: regenerating it is one command,
+              # and waving it through leaves the next pull request comparing
+              # against a snapshot that already lost. So this fails with the
+              # label as well as without it, and the label's own path below is
+              # reachable only for a file added or removed.
+              echo "::error file=src-tauri/capabilities.snapshot.json::PA-54: a"\
+          " capability file changed and its row in the snapshot did not. Commit"\
+          " the regenerated snapshot in this pull request; the"\
+          " \`capabilities-reviewed\` label authorises the new hashes, it does not"\
+          " authorise keeping the old ones."
+              exit 1
+              ;;
+          esac
 
           if echo "$LABELS" | grep -q '"capabilities-reviewed"'; then
-            echo "::warning::PA-54: capabilities changed, and this pull request"\
-          " carries the capabilities-reviewed label. Update the snapshot in it."
+            echo "::warning::PA-54: a capability file was added or removed, and"\
+          " this pull request carries the capabilities-reviewed label. Update the"\
+          " snapshot in it."
             exit 0
           fi
           echo "::error::PA-54: a capability change needs the"\
@@ -566,30 +601,65 @@ jobs:
         run: cargo build --bin flux-testwin --locked
         working-directory: src-tauri
 
+      # `--nocapture` so the skips are visible, and one of them is read rather
+      # than left to be scrolled past. SI-94's elevated row is vacuous on a
+      # hosted runner by construction — nothing there runs elevated, so it finds
+      # no restricted window and asserts nothing — and a green row that tests
+      # nothing is worse than a red one. The annotation says so on every run, so
+      # the fact is on the summary page rather than in `docs/KNOWN-ISSUES.md`
+      # alone.
       - name: WS-58 integration rows
+        shell: bash
         env:
           FLUX_INTEGRATION: "1"
-        run: 'cargo test --locked integration:: -- --test-threads=1 --nocapture'
+        run: |
+          # `|| status=$?` rather than a bare pipeline: the runner's shell is
+          # `set -eo pipefail`, and a failing test run must still reach the
+          # annotation below before the step reports it.
+          status=0
+          cargo test --locked integration:: -- --test-threads=1 --nocapture \
+            2>&1 | tee ../integration.log || status=$?
+          if grep -q 'skipped: no elevated window' ../integration.log; then
+            echo "::warning::SI-94:"\
+          " an_elevated_window_is_kept_and_marked_rather_than_dropped found no"\
+          " elevated window on this runner and asserted nothing. Expected on a"\
+          " hosted runner; the deliberate case is row 1 of WS-60's manual matrix."\
+          " See docs/KNOWN-ISSUES.md."
+          fi
+          exit "$status"
         working-directory: src-tauri
 
   # PA-62. Two clean builds of the same commit, same pinned toolchain,
   # `SOURCE_DATE_EPOCH` set, and the unsigned binaries compared by SHA-256.
   #
-  # Two flags are load-bearing and were found by measuring rather than by
-  # reading: `/Brepro` (the MSVC linker writes a wall-clock timestamp into the
-  # PE header otherwise) and `-Cdebuginfo=0` (the PDB signature is a fresh GUID
-  # per link, and the debug directory in the image points at it). The release
-  # profile carries no debug info anyway; the flag is passed so this job means
-  # the same thing if that ever changes.
+  # The two settings that make it work are load-bearing and were found by
+  # measuring rather than by reading: `/Brepro` (the MSVC linker writes a
+  # wall-clock timestamp into the PE header otherwise) and `debug = 0` (the PDB
+  # signature is a fresh GUID per link, and the debug directory in the image
+  # points at it). Neither is set here. They live in `src-tauri/.cargo/
+  # config.toml` and `[profile.release]`, so `cargo tauri build` links exactly
+  # the binary this job hashes — a flag only the gate passed would have made the
+  # gate prove a binary nobody ships. This job must therefore leave `RUSTFLAGS`
+  # unset: cargo replaces the configured `rustflags` with the environment
+  # variable rather than merging them, so one export here silently drops
+  # `/Brepro` and the gate starts failing on a timestamp.
   #
-  # Scope, stated rather than implied: this gates `flux.exe` and
-  # `flux-testwin.exe`. `flux-indexer.exe` does not exist in 0.2 — the helper is
-  # Horizon 2 — and the MSI is not built here for the same reason, so PA-62's
-  # third artefact and its packaging are residuals recorded in
-  # `docs/KNOWN-ISSUES.md`. The frontend bundle is covered by the `build` job
-  # producing it from content-hashed assets; a second `npm run build` here would
-  # compare Vite against itself on the same machine, which proves nothing about
-  # a fresh container.
+  # That is also why the old `--remap-path-prefix=$PWD=/flux` is gone. It cannot
+  # be written in the config (there is no `$PWD` there) and `trim-paths`, which
+  # can, is unstable in the pinned cargo. It was not what made the two builds
+  # equal either: both run in the same workspace, so the same absolute path is
+  # embedded in both. Making the *binary* path-independent is a separate job
+  # from making two builds of it identical, and it comes back with `trim-paths`.
+  #
+  # Scope, stated rather than implied: this gates `flux.exe`. `flux-testwin.exe`
+  # is deliberately not compared — WS-57's harness is never bundled, so its
+  # bytes are not an artefact anyone receives. `flux-indexer.exe` does not exist
+  # in 0.2 — the helper is Horizon 2 — and the MSI is not built here for the
+  # same reason, so PA-62's other artefacts and its packaging are residuals
+  # recorded in `docs/KNOWN-ISSUES.md`. The frontend bundle is covered by the
+  # `build` job producing it from content-hashed assets; a second `npm run
+  # build` here would compare Vite against itself on the same machine, which
+  # proves nothing about a fresh container.
   reproducible:
     runs-on: windows-latest
 
@@ -619,21 +689,27 @@ jobs:
         working-directory: src-tauri
         run: |
           export SOURCE_DATE_EPOCH=$(git log -1 --pretty=%ct)
-          export RUSTFLAGS="--remap-path-prefix=$PWD=/flux -Cdebuginfo=0 -Clink-arg=/Brepro"
           echo "SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH"
+          # Deliberately no RUSTFLAGS: see the comment above the job.
+          if [ -n "${RUSTFLAGS:-}" ]; then
+            echo "::error::PA-62: RUSTFLAGS is set ($RUSTFLAGS), which replaces"\
+          " src-tauri/.cargo/config.toml rather than adding to it. The gate would"\
+          " then hash a binary the shipped build does not produce."
+            exit 1
+          fi
 
-          cargo build --release --locked --bin flux --bin flux-testwin
+          cargo build --release --locked --bin flux
           mkdir -p ../first
-          cp target/release/flux.exe target/release/flux-testwin.exe ../first/
+          cp target/release/flux.exe ../first/
 
           # A clean rebuild of Flux's own crate. The dependency artefacts are
           # bit-identical inputs either way, and rebuilding the whole graph
           # twice buys nothing but twenty minutes of runner time.
           cargo clean --release -p flux
-          cargo build --release --locked --bin flux --bin flux-testwin
+          cargo build --release --locked --bin flux
 
           status=0
-          for exe in flux.exe flux-testwin.exe; do
+          for exe in flux.exe; do
             a=$(sha256sum "../first/$exe" | cut -d' ' -f1)
             b=$(sha256sum "target/release/$exe" | cut -d' ' -f1)
             echo "$exe: $a / $b"
