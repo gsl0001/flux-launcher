@@ -710,7 +710,34 @@ export interface ClipRow {
   unavailable: boolean;
 }
 
-/** The whole of one item, for Quick Look and for paste. */
+/**
+ * What Quick Look reads: one item at the size of a pane rather than the size of
+ * the payload.
+ *
+ * `ClipContent` is the paste path's read and is unbounded by design — 8 MiB of
+ * text, a rich blob nothing on screen consumes, a 64 MiB PNG as base64. Moving
+ * the selection through the list must not ask for that on every row.
+ */
+export interface ClipPreview {
+  id: string;
+  /** Capped at 16 KiB by the backend, whatever the payload holds. */
+  text: string | null;
+  /** That cap cut the text. Not a reason to refuse a paste — the store still
+   *  holds the whole of it. */
+  text_truncated: boolean;
+  files: string[] | null;
+  /** A `data:` URL: the stored thumbnail, or a small full-size image for a row
+   *  that has no thumbnail. */
+  image: string | null;
+  /** There is an image and it was too large to send: the pane says so. */
+  image_too_large: boolean;
+  truncated: boolean;
+  truncated_by_cap: boolean;
+  truncated_by_deadline: boolean;
+  unavailable: boolean;
+}
+
+/** The whole of one item, for paste. Quick Look reads `ClipPreview` instead. */
 export interface ClipContent {
   id: string;
   text: string | null;
@@ -764,6 +791,11 @@ export const clipboardList = (query?: string, limit?: number, generation?: numbe
 
 export const clipboardGet = (id: string) =>
   invoke<ClipContent>("clipboard_get", { id });
+
+/** CL-17's Quick Look read — capped text, no rich class, the thumbnail rather
+ *  than the full image. `clipboardGet` is the paste path's. */
+export const clipboardPreview = (id: string) =>
+  invoke<ClipPreview>("clipboard_preview", { id });
 
 /** Rejects with "you have pinned as much as Flux will hold" past the pinned
  *  ceiling. Pinned items are never evicted. */

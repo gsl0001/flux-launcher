@@ -112,13 +112,31 @@ pub fn take() -> Option<Queued> {
 /// listener is live and the strip has something to render into. A showing that
 /// has nothing queued costs one uncontended lock.
 pub fn flush<R: Runtime>(app: &tauri::AppHandle<R>) {
+    // The window is resolved before the queue is emptied: taking a message this
+    // call has no way to deliver would throw it away on a showing that never
+    // rendered it.
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    flush_into(crate::window_store::now_ms(), |message| {
+        window.emit_to("main", NOTICE_EVENT, message)
+    });
+}
+
+/// `flush`, with the emit as an argument so the failure has a test.
+fn flush_into<E: std::fmt::Display>(now_ms: u64, emit: impl FnOnce(String) -> Result<(), E>) {
     let Some(queued) = take() else {
         return;
     };
-    let message = aged(&queued, crate::window_store::now_ms());
-    if let Some(window) = app.get_webview_window("main") {
-        if let Err(e) = window.emit_to("main", NOTICE_EVENT, message) {
-            tracing::warn!("flux: could not deliver the queued notice: {e}");
+    if let Err(e) = emit(aged(&queued, now_ms)) {
+        tracing::warn!("flux: could not deliver the queued notice: {e}");
+        // Put it back. A message that did not reach the strip has not been
+        // shown, and the next showing is the next chance to show it — unless
+        // something newer arrived in the meantime, which wins as it always
+        // does.
+        let mut queue = queue();
+        if queue.is_none() {
+            *queue = Some(queued);
         }
     }
 }
@@ -126,6 +144,16 @@ pub fn flush<R: Runtime>(app: &tauri::AppHandle<R>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The queue is process-wide; the tests that write to it take turns, as
+    /// `paste`'s do with the prior-window record.
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+    fn alone() -> std::sync::MutexGuard<'static, ()> {
+        let guard = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        *queue() = None;
+        guard
+    }
 
     /// The channel name is half of a contract with `src/lib/commands.ts`'s
     /// `NOTICE_EVENTS`; a rename on one side alone loses every notice silently.
@@ -159,11 +187,55 @@ mod tests {
         );
     }
 
+    /// FR-4's point is that the user is told. An emit that fails is not a
+    /// telling, so the message waits for the next showing rather than being
+    /// spent on this one.
+    #[test]
+    fn a_failed_delivery_puts_the_message_back() {
+        let _turn = alone();
+        *queue() = Some(Queued {
+            message: "could not paste into Notepad".into(),
+            at_ms: 0,
+        });
+        flush_into(1_000, |_| Err("the window went away"));
+        assert_eq!(
+            take().map(|q| q.message),
+            Some("could not paste into Notepad".into())
+        );
+
+        // A newer failure is the one the user is asking about, so it is not
+        // overwritten by the message that could not be delivered.
+        *queue() = Some(Queued {
+            message: "old".into(),
+            at_ms: 0,
+        });
+        flush_into(1_000, |_| {
+            *queue() = Some(Queued {
+                message: "new".into(),
+                at_ms: 0,
+            });
+            Err("the window went away")
+        });
+        assert_eq!(take().map(|q| q.message), Some("new".into()));
+
+        let mut delivered = None;
+        *queue() = Some(Queued {
+            message: "landed".into(),
+            at_ms: 0,
+        });
+        flush_into(61_000, |m| {
+            delivered = Some(m);
+            Ok::<(), &str>(())
+        });
+        assert_eq!(delivered.as_deref(), Some("1 minute ago — landed"));
+        assert_eq!(take(), None, "and a delivered message is spent");
+    }
+
     /// The queue holds one message and clears on display: a third summon after
     /// one failure shows nothing, which is FR-4's acceptance.
     #[test]
     fn the_queue_holds_one_and_clears_when_taken() {
-        *queue() = None;
+        let _turn = alone();
         *queue() = Some(Queued {
             message: "first".into(),
             at_ms: 0,

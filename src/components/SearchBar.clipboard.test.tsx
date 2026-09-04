@@ -15,7 +15,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import SearchBar from "./SearchBar";
 import { MotionProvider } from "../lib/MotionProvider";
 import type { AppEntry, ClipRow } from "../lib/commands";
-import { HIDE_SETTLED_EVENT } from "../lib/hide";
 
 const NOW = 1_700_000_000_000;
 
@@ -58,7 +57,17 @@ vi.mock("@tauri-apps/api/event", () => ({
   },
 }));
 
-const hidden = vi.hoisted(() => ({ count: 0 }));
+/**
+ * `hold` is what makes CL-18's ordering testable: with it set, `hideAndSettle`
+ * stays pending until the test releases it, so "the paste waits for the hide"
+ * is an assertion about what has *not* happened yet rather than about the order
+ * two already-finished calls were logged in.
+ */
+const hidden = vi.hoisted(() => ({
+  count: 0,
+  hold: false,
+  release: () => {},
+}));
 vi.mock("../lib/hide", async () => {
   const HIDE_SETTLED_EVENT = "flux:hide-settled";
   return {
@@ -66,8 +75,12 @@ vi.mock("../lib/hide", async () => {
     default: () => {
       hidden.count += 1;
     },
-    hideAndSettle: async () => {
+    hideAndSettle: () => {
       hidden.count += 1;
+      if (!hidden.hold) return Promise.resolve();
+      return new Promise<void>((resolve) => {
+        hidden.release = resolve;
+      });
     },
   };
 });
@@ -147,6 +160,8 @@ beforeEach(() => {
   backend.fails.clear();
   notified.messages.length = 0;
   hidden.count = 0;
+  hidden.hold = false;
+  hidden.release = () => {};
   events.handlers.clear();
 });
 
@@ -376,6 +391,9 @@ describe("the row and its verbs (CL-17, CL-18, CL-19)", () => {
    * the user has lost nothing — and only then does Flux stand aside.
    */
   it("writes, hides, then pastes (CL-18)", async () => {
+    // The hide is held open, so each step can be asserted while the next one
+    // has provably not happened.
+    hidden.hold = true;
     show("//");
     await settle();
 
@@ -383,8 +401,15 @@ describe("the row and its verbs (CL-17, CL-18, CL-19)", () => {
     fireEvent.keyDown(field(), { key: "Enter" });
     await settle();
 
+    // The write finished — and it finished before the overlay stood aside,
+    // which is why a failing write still has a strip to report itself in.
     expect(invoked("clipboard_write")[0].args).toMatchObject({ id: "01", plainText: false });
     expect(hidden.count).toBe(1);
+    // And the paste is still waiting on the hide, rather than racing a window
+    // that is on its way down.
+    expect(invoked("paste_into_prior")).toHaveLength(0);
+
+    await act(async () => hidden.release());
     expect(invoked("paste_into_prior")).toHaveLength(1);
     const order = backend.calls.map((c) => c.cmd);
     expect(order.indexOf("clipboard_write")).toBeLessThan(order.indexOf("paste_into_prior"));
@@ -471,6 +496,35 @@ describe("the row and its verbs (CL-17, CL-18, CL-19)", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  /**
+   * KB-14: two deletions in a row are two announcements. The word is the same
+   * both times, and text rewritten to what it already said is not a DOM change
+   * — so the region said "Deleted." once and then went quiet, which reads as a
+   * key that did nothing.
+   */
+  it("announces every deletion, not only the first (KB-14)", async () => {
+    backend.clips = [clip(), clip({ id: "02", preview: "another thing" })];
+    show("//");
+    await settle();
+
+    const region = screen.getByRole("status");
+    const announced: string[] = [];
+    const observer = new MutationObserver(() => announced.push(region.textContent ?? ""));
+    observer.observe(region, { childList: true, characterData: true, subtree: true });
+    try {
+      fireEvent.keyDown(field(), { key: "ArrowDown" });
+      fireEvent.keyDown(field(), { key: "Delete" });
+      await settle();
+      fireEvent.keyDown(field(), { key: "Delete" });
+      await settle();
+
+      expect(invoked("clipboard_delete")).toHaveLength(2);
+      expect(announced.filter((text) => text === "Deleted.")).toHaveLength(2);
+    } finally {
+      observer.disconnect();
+    }
+  });
+
   it("pins and unpins on Ctrl+P", async () => {
     const first = show("//");
     await settle();
@@ -532,12 +586,5 @@ describe("the notice channel (FR-4)", () => {
 
     show("//");
     await waitFor(() => expect([...events.handlers.keys()]).toContain("clipboard://changed"));
-  });
-});
-
-/** The hide contract this mode depends on: awaited, and settled either way. */
-describe("hideAndSettle", () => {
-  it("names the event the real module dispatches", () => {
-    expect(HIDE_SETTLED_EVENT).toBe("flux:hide-settled");
   });
 });

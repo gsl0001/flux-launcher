@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import QuickLook from "./QuickLook";
 import { MotionProvider } from "../lib/MotionProvider";
 import type { Preview, PreviewBody, PreviewTarget } from "../lib/preview";
-import type { ClipContent } from "../lib/commands";
+import type { ClipPreview } from "../lib/commands";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: async () => null }));
 
@@ -520,13 +520,13 @@ describe("the renderers the spec review added", () => {
 
 /** CL-17: Space over a clip row previews the payload through §4's renderers. */
 describe("a clipboard payload (CL-17)", () => {
-  const content = (over: Partial<ClipContent> = {}): ClipContent => ({
+  const content = (over: Partial<ClipPreview> = {}): ClipPreview => ({
     id: "9f3a",
     text: null,
-    rich_kind: null,
-    rich: null,
+    text_truncated: false,
     files: null,
     image: null,
+    image_too_large: false,
     truncated: false,
     truncated_by_cap: false,
     truncated_by_deadline: false,
@@ -534,7 +534,7 @@ describe("a clipboard payload (CL-17)", () => {
     ...over,
   });
 
-  function showClip(over: Partial<ClipContent> = {}, target: Partial<PreviewTarget> = {}) {
+  function showClip(over: Partial<ClipPreview> = {}, target: Partial<PreviewTarget> = {}) {
     return render(
       <MotionProvider name="instant">
         <QuickLook
@@ -585,5 +585,66 @@ describe("a clipboard payload (CL-17)", () => {
   it("names an unavailable payload rather than painting nothing", async () => {
     showClip({ unavailable: true });
     expect(await screen.findByText("content unavailable")).toBeTruthy();
+  });
+
+  /** The other refusal PS-16 needs a sentence for: an image the preview read
+   *  would not carry, with no thumbnail to stand in for it. */
+  it("names an image that is too large to preview", async () => {
+    showClip({ image_too_large: true });
+    expect(await screen.findByText("too large to preview")).toBeTruthy();
+  });
+
+  /** The preview is capped and the payload is not — so the pane says which of
+   *  the two the user is looking at. */
+  it("says when the preview was shortened, and does not when it was not", async () => {
+    const trimmed = showClip({ text: "SELECT *", text_truncated: true });
+    expect(await screen.findByText(/Preview shortened/)).toBeTruthy();
+    trimmed.unmount();
+
+    showClip({ text: "SELECT *" });
+    await screen.findByText("SELECT *");
+    expect(screen.queryByText(/Preview shortened/)).toBeNull();
+  });
+
+  /**
+   * QL-3, on the clipboard side: the selection moves faster than a read, so a
+   * pane only asks once the selection has settled, and an answer for a clip it
+   * has already left is dropped rather than painted over the current one.
+   */
+  it("asks once the selection settles, and drops a superseded answer", async () => {
+    const asked: string[] = [];
+    let releaseFirst: ((value: ClipPreview) => void) | null = null;
+
+    const slow = (id: string) =>
+      new Promise<ClipPreview>((resolve) => {
+        asked.push(id);
+        releaseFirst = resolve;
+      });
+    const quick = async (id: string) => {
+      asked.push(id);
+      return content({ text: "the one the user is looking at" });
+    };
+
+    const target = { path: "clip:9f3a", name: "invoice #4471", clipId: "9f3a" };
+    const view = render(
+      <MotionProvider name="instant">
+        <QuickLook targets={[target]} loadClip={slow} />
+      </MotionProvider>,
+    );
+    // Nothing is asked for while the selection is still moving.
+    expect(asked).toHaveLength(0);
+    await waitFor(() => expect(asked).toEqual(["9f3a"]));
+
+    view.rerender(
+      <MotionProvider name="instant">
+        <QuickLook targets={[target]} loadClip={quick} />
+      </MotionProvider>,
+    );
+    expect(await screen.findByText("the one the user is looking at")).toBeTruthy();
+
+    // The first read, answering late.
+    await act(async () => releaseFirst?.(content({ text: "the clip left behind" })));
+    expect(screen.queryByText("the clip left behind")).toBeNull();
+    expect(screen.getByText("the one the user is looking at")).toBeTruthy();
   });
 });

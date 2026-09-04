@@ -113,7 +113,7 @@ fn refusal(exe: &str, pid: u32) -> Option<String> {
     if !inject::injection_blocked(target, own) {
         return None;
     }
-    let base = exe.rsplit(['\\', '/']).next().unwrap_or(exe);
+    let base = exe.rsplit_once(['\\', '/']).map_or(exe, |(_, base)| base);
     Some(if target >= inject::RID_HIGH {
         inject::elevated_message(base)
     } else {

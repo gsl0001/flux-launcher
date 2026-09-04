@@ -1704,6 +1704,14 @@ pub fn clipboard_get(id: String) -> Result<ClipContent, String> {
     with_store(|s| store::content(s, &id))?
 }
 
+/// CL-17's Quick Look read. `clipboard_get` is the paste path's and hands back
+/// the whole payload; this hands back what a pane can draw, which is what the
+/// selection moving through a list can afford to ask for on every move.
+#[tauri::command(async)]
+pub fn clipboard_preview(id: String) -> Result<store::ClipPreview, String> {
+    with_store(|s| store::preview(s, &id))?
+}
+
 #[tauri::command(async)]
 pub fn clipboard_pin(id: String, pinned: bool) -> Result<(), String> {
     with_store(|s| {

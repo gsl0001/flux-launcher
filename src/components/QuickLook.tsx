@@ -10,7 +10,7 @@ import {
 } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 
-import { clipboardGet, openPath, type ClipContent } from "../lib/commands";
+import { clipboardPreview, openPath, type ClipPreview } from "../lib/commands";
 import { useMotion } from "../lib/MotionProvider";
 import {
   clipPreviewBody,
@@ -60,9 +60,9 @@ interface QuickLookProps {
   scrollRef?: RefObject<((cmd: PreviewScroll) => void) | null>;
   /** Test seam: the command, so a render test needs no Tauri bridge. */
   load?: (path: string, generation: number) => Promise<Preview | null>;
-  /** CL-17's other fetch: one clipboard item's payload, the same command paste
-   *  uses. Test seam for the same reason `load` is. */
-  loadClip?: (id: string) => Promise<ClipContent>;
+  /** CL-17's other fetch: one clipboard item at preview size. Test seam for the
+   *  same reason `load` is. */
+  loadClip?: (id: string) => Promise<ClipPreview>;
 }
 
 /**
@@ -77,7 +77,7 @@ export function QuickLook({
   targets,
   scrollRef,
   load = previewFile,
-  loadClip = clipboardGet,
+  loadClip = clipboardPreview,
 }: QuickLookProps) {
   const { dropdown } = useMotion();
   const reducedMotion = useReducedMotion();
@@ -326,13 +326,16 @@ function Pane({
  * One previewed clipboard item (CL-17, §4's renderers on a payload).
  *
  * Its own component rather than a branch inside `Pane`, because everything
- * `Pane` is built around is a file: a generation counter that exists so a
- * cancellable Rust read can be abandoned mid-flight, the two lazily-loaded
- * renderer chunks, the `FileMeta` header. A clip has none of that — the payload
- * is already in the store, decrypted, and `clipboard_get` is the same fetch
- * paste uses, so there is no second path into the blob store and nothing to
- * cancel. What the two share is the chrome, which is small, and the file
- * renderer's list, which is imported rather than copied.
+ * `Pane` is built around is a file: the two lazily-loaded renderer chunks and
+ * the `FileMeta` header. A clip has neither — the payload is already in the
+ * store, decrypted. What the two share is the chrome, which is small, and the
+ * file renderer's list, which is imported rather than copied.
+ *
+ * What it does share is QL-3's shape: the fetch follows the selection settling
+ * rather than firing per row, and an answer for a clip the selection has left
+ * is dropped before it touches state. `clipboard_preview` rather than the
+ * paste path's `clipboard_get`, which hands back the whole payload — up to
+ * 8 MiB of text and a 64 MiB image, once per row the arrow keys pass through.
  */
 function ClipPane({
   target,
@@ -343,28 +346,33 @@ function ClipPane({
   target: PreviewTarget;
   summaryId: string;
   scrollRef?: RefObject<((cmd: PreviewScroll) => void) | null>;
-  load: (id: string) => Promise<ClipContent>;
+  load: (id: string) => Promise<ClipPreview>;
 }) {
-  const [content, setContent] = useState<ClipContent | null>(null);
+  const [content, setContent] = useState<ClipPreview | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const body = useRef<HTMLDivElement>(null);
   const clipId = target.clipId ?? "";
 
+  /** Which read this pane is waiting on. A store read is not cancellable, so
+   *  this is the whole of the abandonment: a late answer is dropped. */
+  const generation = useRef(0);
   useEffect(() => {
-    let live = true;
+    const mine = ++generation.current;
     setContent(null);
     setFailed(null);
-    load(clipId).then(
-      (next) => live && setContent(next),
-      (e: unknown) => {
-        if (!live) return;
-        console.error("flux: clipboard preview failed", clipId, e);
-        setFailed("Flux could not read this clipboard item.");
-      },
-    );
-    return () => {
-      live = false;
-    };
+    const timer = setTimeout(() => {
+      load(clipId).then(
+        (next) => {
+          if (generation.current === mine) setContent(next);
+        },
+        (e: unknown) => {
+          if (generation.current !== mine) return;
+          console.error("flux: clipboard preview failed", clipId, e);
+          setFailed("Flux could not read this clipboard item.");
+        },
+      );
+    }, FOLLOW_MS);
+    return () => clearTimeout(timer);
   }, [clipId, load]);
 
   const scroll = useCallback((cmd: PreviewScroll) => {
@@ -420,6 +428,19 @@ function ClipPane({
           <ClipBody body={rendered} name={target.name} />
         ) : null}
       </div>
+
+      {content?.text_truncated && (
+        // The preview is capped and the payload is not, so the pane says which
+        // it is showing: a clip that looks cut off would otherwise read as a
+        // paste that will be.
+        <p
+          data-flux-quicklook-cliptrimmed=""
+          style={{ fontSize: "var(--text-label)" }}
+          className="shrink-0 text-[var(--text-tertiary)]"
+        >
+          Preview shortened. The whole item is what pastes.
+        </p>
+      )}
 
       <p
         aria-hidden="true"
