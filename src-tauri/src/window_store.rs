@@ -1362,20 +1362,18 @@ pub(crate) mod tests {
             use std::sync::mpsc::RecvTimeoutError;
             writeln!(self.stdin, "{line}").expect("the harness is listening");
             self.stdin.flush().expect("the harness is listening");
-            loop {
-                let answer = match self.lines.recv_timeout(Duration::from_millis(COMMAND_MS)) {
-                    Ok(answer) => answer,
-                    Err(RecvTimeoutError::Timeout) => {
-                        panic!("the harness did not answer `{line}` within {COMMAND_MS} ms")
-                    }
-                    Err(RecvTimeoutError::Disconnected) => {
-                        panic!("the harness died answering `{line}`")
-                    }
-                };
-                let answer = answer.trim().to_string();
-                assert!(!answer.starts_with("error "), "`{line}` -> {answer}");
-                return answer;
-            }
+            let answer = match self.lines.recv_timeout(Duration::from_millis(COMMAND_MS)) {
+                Ok(answer) => answer,
+                Err(RecvTimeoutError::Timeout) => {
+                    panic!("the harness did not answer `{line}` within {COMMAND_MS} ms")
+                }
+                Err(RecvTimeoutError::Disconnected) => {
+                    panic!("the harness died answering `{line}`")
+                }
+            };
+            let answer = answer.trim().to_string();
+            assert!(!answer.starts_with("error "), "`{line}` -> {answer}");
+            answer
         }
 
         /// Creates a window and returns its hwnd, once it is one

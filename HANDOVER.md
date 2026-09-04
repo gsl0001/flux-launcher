@@ -90,8 +90,9 @@ wedged harness hangs CI; PA-54 gate misses toml/json5/subdirs; About sentence
 hardcodes 0.2) → fixes MERGED (9657a29, nine commits; integration rows 8→13;
 1076 vitest / 572 cargo) + my e431107 (the min-size row failed here: an
 unchanged SetWindowPos never re-queries WM_GETMINMAXINFO; masked by a stale
-target/debug/flux-testwin.exe — build the harness before the rows); re-review
-running (a9da538).
+target/debug/flux-testwin.exe); re-review APPROVED. T17: DONE. Residuals
+done inline (adfeb0e): the driver now builds the harness itself, --elevated-fake
+and the note channel are gone, the panic hook's guard covers its log line.
 T14: DONE — spec-compliant and quality APPROVED (f47ffb2 + c03ae3a: a named
 slot on the launcher's chord reports Taken, not bound).
 NOTE: `Onboarding.steps.test.tsx` "asks with two buttons and pre-selects
