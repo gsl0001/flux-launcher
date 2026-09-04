@@ -400,6 +400,58 @@ describe("General", () => {
   });
 
   /**
+   * AU-5 cycles the favourites in list order, so the order is a setting and not
+   * an accident of the sequence they were added in.
+   *
+   * Up and Down buttons rather than a drag, for the reason `QuickToggleOrder`
+   * gives: AX-8 asks that every control be operable from the keyboard, and a
+   * drag handle is the one interaction that is not.
+   */
+  it("moves a favourite up the cycle order", async () => {
+    answers.list_audio_devices = {
+      switching_available: true,
+      endpoints: [
+        {
+          id: "{speakers}",
+          name: "Speakers",
+          adapter: "",
+          direction: "render",
+          default_console: true,
+          default_multimedia: true,
+          default_communications: true,
+        },
+        {
+          id: "{headset}",
+          name: "Headset",
+          adapter: "",
+          direction: "render",
+          default_console: false,
+          default_multimedia: false,
+          default_communications: false,
+        },
+      ],
+    };
+    const update = vi.fn(async () => true);
+    render(
+      <General
+        config={config({ audio_favourites: ["{speakers}", "{headset}"] })}
+        update={update}
+        apps={[]}
+      />,
+    );
+
+    const up = await screen.findByRole("button", { name: "Move Headset up in Audio favourites" });
+    // The first row cannot go up, and the last cannot go down: the ends of the
+    // list are where a move that does nothing would otherwise be offered.
+    expect(
+      (screen.getByRole("button", { name: "Move Speakers up in Audio favourites" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+    fireEvent.click(up);
+    expect(update).toHaveBeenCalledWith({ audio_favourites: ["{headset}", "{speakers}"] });
+  });
+
+  /**
    * The select says which of three things it is: still reading, nothing left to
    * add, or pick one. The list's own empty note is about the favourites below
    * it and says nothing useful in the field that adds one.
