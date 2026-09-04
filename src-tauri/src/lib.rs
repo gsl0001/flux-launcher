@@ -15,6 +15,8 @@ mod thumbs;
 mod toggles;
 mod usage;
 mod widgets;
+mod window_focus;
+mod window_store;
 mod windows_list;
 
 use std::sync::Mutex;
@@ -337,7 +339,9 @@ pub fn run() {
             toggles::set_toggle,
             toggles::toggles_diagnostics,
             windows_list::get_active_apps,
-            windows_list::focus_window,
+            windows_list::list_windows,
+            window_focus::focus_window,
+            window_focus::switch_to_window,
             thumbs::capture_window,
             usage::get_usage,
             media::get_now_playing,
@@ -430,6 +434,11 @@ pub fn run() {
                 cfg.dark_mode_apps_only,
                 cfg.quick_toggles.clone(),
             );
+
+            // The window store's hooks and its sweep (WS-21–WS-23, SI-6). Up
+            // before the first showing, so the window pool is warm rather than
+            // enumerated on the first keystroke.
+            window_store::start(app.handle());
 
             // The clipboard store opens either way; the listener itself is
             // installed only if the user has turned capture on (CL-9).
