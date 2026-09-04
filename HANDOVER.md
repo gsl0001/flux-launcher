@@ -51,7 +51,9 @@ T13 spec review → 4 code items + 4 amendments (applied 11e71e4: SI-87 warm on
 show, PA-38 toggle ships, ST-12 note repaired, PR-8 disclosure at the setting);
 fixer MERGED (b710ddc via 0fa5a81: warm on show via defaultSources, PA-38
 toggle `show_over_fullscreen`, weather hint at the setting; 1020 vitest / 548
-cargo) → SPEC-COMPLIANT; quality review running (ae1f5e2).
+cargo) → SPEC-COMPLIANT; quality review → 11 items (Important: recovery notice
+claims a tooltip with no tray yet → tray stuck on "starting"; weather geocoded
+per keystroke vs the disclosure); fixer acc8d88 running.
 T15 spec review → rulings dd5c4c2 (SI-84 budgets STAND; root cause: toResult on
 every corpus item; 10 items incl. gate fails open); fixer a930157 running.
 T16 spec review → 4 code items + 8 amendments (A–H) MERGED (ebad40e via
