@@ -1,0 +1,131 @@
+// KB-8's matrix, cell by cell, at the level the verbs are declared: a source
+// says what `Shift+Enter` and `Ctrl+Enter` do on its rows, and `SearchBar`'s
+// `activate` binds the modifier to whatever it finds. The keys themselves are
+// asserted in `SearchBar.actions.test.tsx`; this is the other half — that the
+// cells the table fills are filled, and the cells it leaves as "—" are empty.
+
+import { describe, expect, it, vi } from "vitest";
+
+import { appSource } from "./apps";
+import { recentSource } from "./recents";
+import { openInstallFolder, openTerminalAt, openWith, revealInExplorer } from "./shell";
+import type { AppEntry, RecentFile } from "../commands";
+
+const shell = () => {
+  const run = vi.fn<(path: string, args: string[]) => void>();
+  return { verbs: { run }, run };
+};
+
+const app = (over: Partial<AppEntry> = {}): AppEntry => ({
+  name: "Google Chrome",
+  path: "C:\\Start Menu\\Chrome.lnk",
+  target: "C:\\Program Files\\Google\\Chrome\\chrome.exe",
+  icon: null,
+  kind: "win32",
+  ...over,
+});
+
+const file = (over: Partial<RecentFile> = {}): RecentFile => ({
+  name: "report.pdf",
+  path: "C:\\Users\\me\\Docs\\report.pdf",
+  icon: null,
+  kind: "file",
+  last_used_ms: 0,
+  ...over,
+});
+
+describe("KB-8: an app row", () => {
+  it("starts another instance on Shift+Enter", async () => {
+    const launch = vi.fn();
+    const row = appSource([app()], launch).toResult(app());
+    expect(row.alternates?.shift?.label).toBe("Launch a new Google Chrome window");
+    await row.alternates?.shift?.run();
+    expect(launch).toHaveBeenCalledWith("C:\\Start Menu\\Chrome.lnk");
+  });
+
+  it("opens the install folder on Ctrl+Enter — the target's folder, not the shortcut's", async () => {
+    const { verbs, run } = shell();
+    const row = appSource([app()], vi.fn(), verbs).toResult(app());
+    await row.alternates?.ctrl?.run();
+    expect(run).toHaveBeenCalledWith("explorer.exe", ["C:\\Program Files\\Google\\Chrome"]);
+  });
+
+  it("offers no folder for a packaged app, whose target is an AUMID", () => {
+    const packaged = app({ kind: "packaged", target: "Microsoft.Todos_8wek!App" });
+    const row = appSource([packaged], vi.fn()).toResult(packaged);
+    expect(row.alternates?.ctrl).toBeUndefined();
+    expect(row.alternates?.shift).toBeDefined();
+  });
+});
+
+describe("KB-8 / SI-12: a file row", () => {
+  it("opens the chooser on Shift+Enter", async () => {
+    const { verbs, run } = shell();
+    const row = recentSource([file()], vi.fn(), verbs).toResult(file());
+    expect(row.alternates?.shift?.label).toBe("Open with…");
+    await row.alternates?.shift?.run();
+    expect(run).toHaveBeenCalledWith("rundll32.exe", [
+      "shell32.dll,OpenAs_RunDLL",
+      "C:\\Users\\me\\Docs\\report.pdf",
+    ]);
+  });
+
+  it("reveals it in Explorer on Ctrl+Enter, with the file selected", async () => {
+    const { verbs, run } = shell();
+    const row = recentSource([file()], vi.fn(), verbs).toResult(file());
+    await row.alternates?.ctrl?.run();
+    // The comma belongs to the switch: `/select, path` with a space opens
+    // Documents instead of the folder asked for.
+    expect(run).toHaveBeenCalledWith("explorer.exe", ["/select,C:\\Users\\me\\Docs\\report.pdf"]);
+  });
+});
+
+describe("KB-8: a folder row is its own line in the table", () => {
+  const folder = file({ name: "Docs", path: "C:\\Users\\me\\Docs", kind: "folder" });
+
+  it("opens a terminal there on Shift+Enter", async () => {
+    const { verbs, run } = shell();
+    const row = recentSource([folder], vi.fn(), verbs).toResult(folder);
+    await row.alternates?.shift?.run();
+    expect(run.mock.calls[0][0]).toBe("cmd.exe");
+    expect(run.mock.calls[0][1].join(" ")).toContain('cd /d "C:\\Users\\me\\Docs"');
+  });
+
+  it("copies the path on Ctrl+Enter", async () => {
+    const written: string[] = [];
+    Object.assign(navigator, {
+      clipboard: { writeText: async (text: string) => void written.push(text) },
+    });
+    const row = recentSource([folder], vi.fn()).toResult(folder);
+    await row.alternates?.ctrl?.run();
+    expect(written).toEqual(["C:\\Users\\me\\Docs"]);
+  });
+});
+
+describe("the shell verbs", () => {
+  it("are four invocations of one command, and each names its own program", async () => {
+    const { verbs, run } = shell();
+    await revealInExplorer(verbs, "C:\\a.txt");
+    await openWith(verbs, "C:\\a.txt");
+    await openTerminalAt(verbs, "C:\\dir");
+    await openInstallFolder(verbs, "C:\\dir\\app.exe");
+    expect(run.mock.calls.map((call) => call[0])).toEqual([
+      "explorer.exe",
+      "rundll32.exe",
+      "cmd.exe",
+      "explorer.exe",
+    ]);
+  });
+
+  it("closes no window, on any row — 03's non-goal 6", () => {
+    const rows = [
+      appSource([app()], vi.fn()).toResult(app()),
+      recentSource([file()], vi.fn()).toResult(file()),
+    ];
+    const labels = rows.flatMap((row) => [
+      row.alternates?.shift?.label ?? "",
+      row.alternates?.ctrl?.label ?? "",
+    ]);
+    expect(labels.some((label) => /close|quit|kill|end task/i.test(label))).toBe(false);
+  });
+});

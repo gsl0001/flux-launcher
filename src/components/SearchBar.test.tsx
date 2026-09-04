@@ -518,9 +518,10 @@ describe("stale rows in the rendered list (SI-75)", () => {
     });
 
     // Rows 3-8 keep their indices, the selection has not moved, and the row is
-    // still there — dimmed, not removed.
-    expect(rowNames()).toEqual(before);
-    expect(selectedName()).toBe(selectedBefore);
+    // still there — dimmed and marked, not removed. AX-10 is the `Gone` on the
+    // one row: dimming alone is a colour-only distinction.
+    expect(rowNames()).toEqual(before.map((name, i) => (i === 1 ? `${name}Gone` : name)));
+    expect(selectedName()).toBe(`${selectedBefore}Gone`);
     const row = screen.queryAllByRole("option")[1].querySelector("button")!;
     expect(row.className).toContain("opacity-50");
   });

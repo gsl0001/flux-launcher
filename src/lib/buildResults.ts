@@ -41,6 +41,9 @@ export interface Result {
   glyph?: RowGlyph;
   /** Set on apps only — the value stored in `config.pins`. */
   pinPath?: string;
+  /** KB-6: what `Ctrl+C` copies, where the key is not it — a setting's URI,
+   *  the web row's URL. `lib/resultName.ts` defines the rest per kind. */
+  copyText?: string;
   run: () => void | Promise<void>;
   /** The alternate verbs, named by the modifier that reaches them (KB-8): the
    *  matrix has "—" cells, so a named shape lets a kind leave one out rather
@@ -97,6 +100,7 @@ export function rowFromSpec(spec: ResultRowSpec): Result {
     icon: spec.icon ?? null,
     glyph: spec.meta?.glyph,
     pinPath: spec.meta?.pinPath,
+    copyText: spec.meta?.copyText,
     run: spec.primary,
     alternates: spec.alternates,
     keepOpen: spec.meta?.keepOpen,
@@ -186,8 +190,22 @@ export const webSearch = (
   name: `Search the web for "${query.trim()}"`,
   detail: "google.com",
   icon: null,
-  run: () => openPath(`https://www.google.com/search?q=${encodeURIComponent(query.trim())}`),
+  run: () => openPath(webSearchUrl(query)),
+  // KB-8's web row: `Ctrl+Enter` copies the link. The `Shift+Enter` cell —
+  // "search in a private window" — has no verb here, because opening one means
+  // naming the user's browser and its private-window flag, which is a Rust
+  // command this horizon does not have. An absent alternate does nothing, which
+  // is the honest state; a cell that pretended would open an ordinary window.
+  copyText: webSearchUrl(query),
+  alternates: {
+    ctrl: { label: "Copy the search link", run: () => navigator.clipboard.writeText(webSearchUrl(query)) },
+  },
 });
+
+/** The one place the query becomes a URL, so the row's verb and the text it
+ *  copies cannot drift apart. */
+export const webSearchUrl = (query: string) =>
+  `https://www.google.com/search?q=${encodeURIComponent(query.trim())}`;
 
 /**
  * The stand-in for the web fallback while the Start Menu scan is still running.

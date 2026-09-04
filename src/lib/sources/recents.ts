@@ -1,7 +1,14 @@
 import type { RecentFile } from "../commands";
 import { keyFor } from "../kinds";
 import { dirname } from "../paths";
-import type { ResultSource } from "./types";
+import {
+  openTerminalAt,
+  openWith,
+  revealInExplorer,
+  shellVerbs,
+  type ShellVerbs,
+} from "./shell";
+import type { Alternates, ResultSource } from "./types";
 
 /**
  * The recents ledger as a `ResultSource` (SI-4, SI-12).
@@ -13,6 +20,7 @@ import type { ResultSource } from "./types";
 export function recentSource(
   recents: RecentFile[],
   openPath: (path: string) => void | Promise<void>,
+  verbs: ShellVerbs = shellVerbs,
 ): ResultSource<RecentFile> {
   return {
     kind: "file",
@@ -29,10 +37,51 @@ export function recentSource(
       primary: async () => {
         await openPath(recent.path);
       },
+      alternates: fileAlternates(recent, verbs),
       meta: {
         tooltip: `${recent.name}\n${recent.path}`,
         glyph: recent.kind === "folder" ? "folder" : undefined,
       },
     }),
+  };
+}
+
+/**
+ * KB-8's two file rows, which are two rows and not one.
+ *
+ * A file's alternates are "open with…" and "reveal in Explorer" (SI-12); a
+ * folder's are "open a terminal there" and "copy the path", because a folder is
+ * already open in Explorer when you press Enter on it and revealing it would be
+ * the same window twice. Copying is `navigator.clipboard` rather than a shell
+ * verb for the same reason the settings row's is.
+ */
+function fileAlternates(recent: RecentFile, verbs: ShellVerbs): Alternates {
+  if (recent.kind === "folder") {
+    return {
+      shift: {
+        label: "Open a terminal here",
+        run: async () => {
+          await openTerminalAt(verbs, recent.path);
+        },
+      },
+      ctrl: {
+        label: "Copy the path",
+        run: () => navigator.clipboard.writeText(recent.path),
+      },
+    };
+  }
+  return {
+    shift: {
+      label: "Open with…",
+      run: async () => {
+        await openWith(verbs, recent.path);
+      },
+    },
+    ctrl: {
+      label: "Show in Explorer",
+      run: async () => {
+        await revealInExplorer(verbs, recent.path);
+      },
+    },
   };
 }

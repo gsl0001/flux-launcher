@@ -163,7 +163,10 @@ export const settingsSource: ResultSource<SettingEntry> = {
     // in `meta.glyph` and not in `icon`, which is a PNG path or data URL that
     // `convertFileSrc` would turn into an asset-protocol request for a file
     // that does not exist.
-    meta: { glyph: entry.glyph },
+    // KB-6: `Ctrl+C` copies the same string `Ctrl+Enter` does. The catalogue id
+    // in the key is Flux's own name for the page and is worth nothing outside
+    // this process, so the URI travels on the row.
+    meta: { glyph: entry.glyph, copyText: entry.command },
     // KB-8: a setting has a Ctrl+Enter verb and no Shift+Enter verb.
     alternates: {
       ctrl: {
