@@ -6,10 +6,15 @@ import {
   KIND_PRIOR,
   KIND_TIEBREAK,
   KNOWN_PREFIXES,
+  WEB_KEY,
+  commandKey,
   hasKnownPrefix,
   keyFor,
   type ResultKind,
 } from "./kinds";
+import { appKey } from "./frecency";
+import { toolKey } from "./sources/tools";
+import { settingKey } from "./sources/settings";
 
 const KINDS = Object.keys(KEY_PREFIX) as ResultKind[];
 
@@ -30,9 +35,25 @@ describe("key namespaces (SI-2, SI-3)", () => {
     expect(new Set(prefixes).size).toBe(prefixes.length);
   });
 
-  it("cannot let two kinds collide on the same id", () => {
-    const keys = KINDS.map((kind) => keyFor(kind, "same"));
-    expect(new Set(keys).size).toBe(keys.length);
+  it("cannot let two key builders collide on the same id", () => {
+    // Every builder that ships, not just `keyFor`: a `/command` and a built-in
+    // tool of the same name are different things with different histories, and
+    // the web fallback is the one key with no namespace at all (SI-2).
+    const keys = [...KINDS.map((kind) => keyFor(kind, "same")), commandKey("same"), WEB_KEY];
+
+    expect(new Set(keys).size, keys.join(" ")).toBe(keys.length);
+  });
+
+  it("agrees with `keyFor` wherever a source builds its own keys", () => {
+    // The per-source builders are conveniences, not second opinions: a drift
+    // between them and the namespace table is what SI-2 exists to prevent.
+    expect(appKey("C:\\a.lnk")).toBe(keyFor("app", "C:\\a.lnk"));
+    expect(toolKey("Calculator")).toBe(keyFor("tool", "Calculator"));
+    expect(settingKey("ms-settings.powersleep")).toBe(
+      keyFor("setting", "ms-settings.powersleep"),
+    );
+    expect(commandKey("gh")).toBe("cmd:gh");
+    expect(WEB_KEY).toBe("web");
   });
 
   it("recognises a key from every namespace, and nothing else", () => {

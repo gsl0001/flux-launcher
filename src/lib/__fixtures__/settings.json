@@ -1,0 +1,148 @@
+[
+  {
+    "id": "cplfile.powercfg.advanced",
+    "type": "cpl-file",
+    "title": "Power Options (advanced)",
+    "group": "Control Panel",
+    "glyph": "controlpanel",
+    "path": [
+      "System",
+      "Power & sleep",
+      "Advanced settings"
+    ],
+    "aliases": [
+      "usb selective suspend",
+      "hard disk sleep",
+      "turn off hard disk after",
+      "processor power management",
+      "minimum processor state",
+      "maximum processor state",
+      "pci express link state power management",
+      "advanced power settings",
+      "change advanced power settings"
+    ],
+    "keywords": [
+      "battery",
+      "sleep",
+      "hibernate",
+      "power",
+      "usb",
+      "processor"
+    ],
+    "command": "powercfg.cpl,,3"
+  },
+  {
+    "id": "cplfile.powercfg",
+    "type": "cpl-file",
+    "title": "Power Options (applet)",
+    "group": "Control Panel",
+    "glyph": "controlpanel",
+    "path": [
+      "Control Panel",
+      "Power Options (applet)"
+    ],
+    "aliases": [
+      "choose what the power button does",
+      "power plans"
+    ],
+    "keywords": [
+      "power",
+      "plan",
+      "button",
+      "lid"
+    ],
+    "command": "powercfg.cpl"
+  },
+  {
+    "id": "ms-settings.bluetooth",
+    "type": "ms-settings",
+    "title": "Bluetooth & devices",
+    "group": "Devices",
+    "glyph": "devices",
+    "path": [
+      "Devices",
+      "Bluetooth & devices"
+    ],
+    "aliases": [
+      "add a bluetooth device",
+      "pair a device"
+    ],
+    "keywords": [
+      "bluetooth",
+      "pair",
+      "device",
+      "wireless"
+    ],
+    "command": "ms-settings:bluetooth"
+  },
+  {
+    "id": "ms-settings.display",
+    "type": "ms-settings",
+    "title": "Display",
+    "group": "System",
+    "glyph": "system",
+    "path": [
+      "System",
+      "Display"
+    ],
+    "aliases": [
+      "screen resolution",
+      "change my resolution",
+      "scaling",
+      "multiple displays"
+    ],
+    "keywords": [
+      "display",
+      "resolution",
+      "monitor",
+      "scale",
+      "screen"
+    ],
+    "command": "ms-settings:display"
+  },
+  {
+    "id": "ms-settings.autoplay",
+    "type": "ms-settings",
+    "title": "AutoPlay",
+    "group": "Devices",
+    "glyph": "devices",
+    "path": [
+      "Devices",
+      "AutoPlay"
+    ],
+    "aliases": [
+      "what happens when i insert a usb drive"
+    ],
+    "keywords": [
+      "autoplay",
+      "usb",
+      "removable",
+      "insert"
+    ],
+    "command": "ms-settings:autoplay"
+  },
+  {
+    "id": "ms-settings.powersleep",
+    "type": "ms-settings",
+    "title": "Power & sleep",
+    "group": "System",
+    "glyph": "system",
+    "path": [
+      "System",
+      "Power & sleep"
+    ],
+    "aliases": [
+      "when to turn off the screen",
+      "when the pc goes to sleep",
+      "power mode"
+    ],
+    "keywords": [
+      "power",
+      "sleep",
+      "screen",
+      "timeout",
+      "hibernate"
+    ],
+    "command": "ms-settings:powersleep"
+  }
+]

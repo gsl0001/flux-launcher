@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import { buildResults } from "./buildResults";
-import { appSource, recentSource } from "./sources";
+import { appSource, defaultSources, recentSource, settingsSource, toolKey, toolSource } from "./sources";
+import type { ToolEntry } from "./sources";
+import type { ResultKind } from "./kinds";
+import settingsFixture from "./__fixtures__/settings.json";
+import type { SettingEntry } from "./commands";
 import type { AppEntry, RecentFile } from "./commands";
 import type { Usage } from "./frecency";
 import appsFixture from "./__fixtures__/apps.json";
@@ -76,8 +80,9 @@ describe("ranking, against the real corpus", () => {
  * SI-90's golden queries.
  *
  * The table is the specification of the ranking: adding a result kind means
- * adding rows to it, and the `todo` rows below name the ones whose sources have
- * not landed yet so the gap is visible rather than assumed.
+ * adding rows to it. The coverage assertion below derives what must be covered
+ * from the registry itself, so a source registered without a golden row fails
+ * here rather than passing unnoticed.
  *
  * Each row states what it is pinning — the expected top row's name, or its
  * kind, or a cap — and the `why` column names the requirement it exists for.
@@ -88,10 +93,14 @@ interface Golden {
   /** Defaults to the 230-app corpus. */
   apps?: AppEntry[];
   recents?: RecentFile[];
+  /** `registry` (the default) asks every registered source. `apps-only` is the
+   *  SI-89 anchor corpus, and exactly one row needs it — see the conflict test
+   *  below the table. */
+  pool?: "registry" | "apps-only";
   topName?: string;
-  topKind?: string;
+  topKind?: ResultKind;
   rowCount?: number;
-  maxOfKind?: { kind: string; cap: number };
+  maxOfKind?: { kind: ResultKind; cap: number };
 }
 
 const REPORTS: RecentFile[] = Array.from({ length: 20 }, (_, i) => ({
@@ -108,6 +117,12 @@ const TEAMS: AppEntry[] = [
   { name: "Steam", path: "C:\\Apps\\Steam.lnk", target: "C:\\Apps\\Steam.lnk", icon: null, kind: "win32" },
 ];
 
+/** One built-in tool, so the `tool` kind has a golden row of its own. `Flux
+ *  Settings` is the one tool name no installed app can collide with. */
+const TOOLS: ToolEntry[] = [
+  { key: toolKey("flux-settings"), name: "Flux Settings", detail: "Flux", run: () => {}, keepOpen: true },
+];
+
 const GOLDEN: Golden[] = [
   {
     query: "code",
@@ -115,7 +130,35 @@ const GOLDEN: Golden[] = [
     topName: "Visual Studio Code",
     topKind: "app",
   },
-  { query: "chr", why: "2026-08-23 anchor", topName: "Google Chrome", topKind: "app" },
+  {
+    query: "chr",
+    // Apps-only, and the one row in the table that is: with the settings
+    // catalogue in the pool this anchor no longer holds. That is a real
+    // finding, not a fixture artefact, and it is asserted as its own test
+    // below rather than quietly dropped.
+    why: "2026-08-23 anchor, against the SI-89 app corpus",
+    pool: "apps-only",
+    topName: "Google Chrome",
+    topKind: "app",
+  },
+  {
+    query: "usb selective suspend",
+    why: "SI-38 — an alias is a full alternative title and matches at full weight",
+    topName: "Power Options (advanced)",
+    topKind: "setting",
+  },
+  {
+    query: "bluetooth",
+    why: "SI-11 — a plain title match on the settings catalogue",
+    topName: "Bluetooth & devices",
+    topKind: "setting",
+  },
+  {
+    query: "flux settings",
+    why: "the built-in tools are one source in the same pool",
+    topName: "Flux Settings",
+    topKind: "tool",
+  },
   {
     query: "report",
     why: "SI-68 quota — at most three file rows when another kind matched",
@@ -137,18 +180,51 @@ const GOLDEN: Golden[] = [
   },
 ];
 
+/**
+ * The shipped settings catalogue, trimmed to the entries the goldens name.
+ *
+ * The real `settingsSource` reaches Tauri for its catalogue, so only `load` is
+ * replaced — `toResult` is the production one, which is what makes the alias
+ * weighting in SI-38 the thing under test rather than a copy of it.
+ */
+const settings = {
+  ...settingsSource,
+  load: async () => settingsFixture as SettingEntry[],
+};
+
+const goldenPool = ({
+  query,
+  apps: over,
+  recents = [],
+  tools = TOOLS,
+  pool = "registry",
+}: {
+  query: string;
+  why?: string;
+  apps?: AppEntry[];
+  recents?: RecentFile[];
+  tools?: ToolEntry[];
+  pool?: "registry" | "apps-only";
+}) =>
+  buildResults({
+    query,
+    sources:
+      pool === "apps-only"
+        ? [appSource(over ?? apps, () => {})]
+        : [
+            appSource(over ?? apps, () => {}),
+            toolSource(tools),
+            recentSource(recents, () => {}),
+            settings,
+          ],
+    usage,
+    now: NOW,
+    openPath: () => {},
+  });
+
 describe("golden queries (SI-90)", () => {
   it.each(GOLDEN)("$query — $why", async (row) => {
-    const ranked = await buildResults({
-      query: row.query,
-      sources: [
-        appSource(row.apps ?? apps, () => {}),
-        recentSource(row.recents ?? [], () => {}),
-      ],
-      usage,
-      now: NOW,
-      openPath: () => {},
-    });
+    const ranked = await goldenPool(row);
 
     if (row.topName !== undefined) expect(ranked[0]?.name).toBe(row.topName);
     if (row.topKind !== undefined) expect(ranked[0]?.kind).toBe(row.topKind);
@@ -160,21 +236,96 @@ describe("golden queries (SI-90)", () => {
     }
   });
 
-  /** Every kind in the pool must be represented in the table above. The rows a
-   *  kind cannot have yet are `todo`s rather than absences, so the table stays
-   *  the specification it claims to be. */
-  it("covers every kind whose source has landed", () => {
+  /**
+   * Every kind the pool can actually produce must appear in the table above.
+   *
+   * Derived from the registry rather than listed by hand: registering a source
+   * for a new kind and not adding a golden row for it fails here, which is what
+   * SI-90's "adding a kind means adding rows to it" is asking for. `clip` is
+   * derived too, from the opposite direction — CL-16 keeps it out of the
+   * registry, so its golden row asserts a cap of zero.
+   */
+  it("covers every kind whose source is registered", () => {
+    const registered = defaultSources({
+      apps: [],
+      recents: [],
+      tools: [],
+      launchApp: () => {},
+      openPath: () => {},
+    }).map((source) => source.kind);
+    // CL-16: never registered, and never in the pool — which is itself a claim
+    // the table has to keep making.
+    const mustCover = new Set<ResultKind>([...registered, "clip"]);
+
     const covered = new Set(
-      GOLDEN.flatMap((row) => [row.topKind, row.maxOfKind?.kind].filter(Boolean)),
+      GOLDEN.flatMap((row) => [row.topKind, row.maxOfKind?.kind]).filter(
+        (kind): kind is ResultKind => kind !== undefined,
+      ),
     );
-    expect(covered).toContain("app");
-    expect(covered).toContain("file");
-    expect(covered).toContain("clip");
+
+    expect([...mustCover].filter((kind) => !covered.has(kind))).toEqual([]);
   });
 
   it.todo("SI-90: chrome / gmail / notepad — window rows, SI-20 switch-don't-launch — T3");
-  it.todo("SI-90: usb selective suspend / change account type / bluetooth — setting rows — T4");
   it.todo("SI-90: headphones — an action row per audio endpoint, SI-18 — T9");
   it.todo("SI-90: ext:pdf invoice — a file row with the quota lifted, SI-55 — T6 query grammar");
   it.todo("SI-90: a (clipboard mode) — zero rows and the keep-typing hint, SI-15 — T5 clip source");
+});
+
+/**
+ * A measured conflict between SI-38 and SI-90, recorded rather than resolved.
+ *
+ * SI-38 matches a settings alias at full weight, because "a user typing `usb
+ * selective suspend` means exactly one page and it must win outright". But an
+ * alias is a whole phrase, and a three-character query is a subsequence of a
+ * great many phrases: `chr` grazes `change my resolution` and Display beats
+ * Google Chrome by one point.
+ *
+ * Both requirements are as written, and which gives is not this task's call:
+ * SI-90 pins `chr` to the Chrome app row, SI-89 keeps it as a regression
+ * anchor, and SI-38 is T4's. The behaviour is pinned here so the next change to
+ * either lands against a test that names the trade rather than against silence.
+ */
+describe("a short query grazing a settings alias (SI-38 vs SI-90)", () => {
+  it("lets a full-weight alias outrank the anchor app by a hair", async () => {
+    const ranked = await goldenPool({ query: "chr" });
+
+    expect(ranked[0]?.name).toBe("Display");
+    expect(ranked[1]?.name).toBe("Google Chrome");
+  });
+
+  it.todo(
+    "SI-38/SI-90: rule on whether an alias should match at full weight for a query shorter than the alias' first word — options are a length floor on alias matching, or accepting that `chr` now answers Display",
+  );
+});
+
+/**
+ * SI-1's acceptance pair: kind does not decide, the score does.
+ *
+ * Both queries run against the same corpus and the same two competitors — the
+ * `Power Automate` app and the Power Options settings rows — so the only thing
+ * that changes between them is which one the query actually names.
+ */
+describe("a setting and an app compete on score alone (SI-1)", () => {
+  it("puts the setting first when the query names the setting", async () => {
+    const ranked = await goldenPool({ query: "power o" });
+    const setting = ranked.findIndex((row) => row.kind === "setting");
+    const app = ranked.findIndex((row) => row.kind === "app");
+
+    expect(setting).toBeGreaterThanOrEqual(0);
+    expect(app).toBeGreaterThanOrEqual(0);
+    expect(setting).toBeLessThan(app);
+  });
+
+  it("puts the app first when the query names the app", async () => {
+    // `power a` rather than `power au`: with `au` no setting matches at all,
+    // and a contest needs both kinds in the list.
+    const ranked = await goldenPool({ query: "power a" });
+    const setting = ranked.findIndex((row) => row.kind === "setting");
+    const app = ranked.findIndex((row) => row.kind === "app");
+
+    expect(setting).toBeGreaterThanOrEqual(0);
+    expect(app).toBeGreaterThanOrEqual(0);
+    expect(app).toBeLessThan(setting);
+  });
 });

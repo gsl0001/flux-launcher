@@ -640,17 +640,17 @@ describe("bounded work after the last keystroke (PA-33, SI-91)", () => {
  */
 describe("score composition (SI-65)", () => {
   const usage: Usage = {
-    "app:C:\Apps\Slack.lnk": { count: 50, last_used_ms: NOW },
-    "app:C:\Apps\Signal.lnk": { count: 2, last_used_ms: NOW - 40 * 86_400_000 },
+    "app:C:\\Apps\\Slack.lnk": { count: 50, last_used_ms: NOW },
+    "app:C:\\Apps\\Signal.lnk": { count: 2, last_used_ms: NOW - 40 * 86_400_000 },
   };
 
   /** Every row in the table, with the three terms named separately. */
   const table = [
-    { key: "app:C:\Apps\Slack.lnk", kind: "app" as const, name: "Slack" },
-    { key: "app:C:\Apps\Signal.lnk", kind: "app" as const, name: "Signal" },
-    { key: "app:C:\Apps\Simple Sticky Notes.lnk", kind: "app" as const, name: "Simple Sticky Notes" },
-    { key: "win:c:\slack.exe#0x1", kind: "window" as const, name: "Slack | general" },
-    { key: "file:C:\Docs\summary.md", kind: "file" as const, name: "summary.md" },
+    { key: "app:C:\\Apps\\Slack.lnk", kind: "app" as const, name: "Slack" },
+    { key: "app:C:\\Apps\\Signal.lnk", kind: "app" as const, name: "Signal" },
+    { key: "app:C:\\Apps\\Simple Sticky Notes.lnk", kind: "app" as const, name: "Simple Sticky Notes" },
+    { key: "win:c:\\slack.exe#0x1", kind: "window" as const, name: "Slack | general" },
+    { key: "file:C:\\Docs\\summary.md", kind: "file" as const, name: "summary.md" },
   ];
 
   const reconstruct = (query: string) =>
@@ -679,14 +679,14 @@ describe("score composition (SI-65)", () => {
       sources: [
         appSource(
           [
-            app("Slack", "C:\Apps\Slack.lnk"),
-            app("Signal", "C:\Apps\Signal.lnk"),
-            app("Simple Sticky Notes", "C:\Apps\Simple Sticky Notes.lnk"),
+            app("Slack", "C:\\Apps\\Slack.lnk"),
+            app("Signal", "C:\\Apps\\Signal.lnk"),
+            app("Simple Sticky Notes", "C:\\Apps\\Simple Sticky Notes.lnk"),
           ],
           () => {},
         ),
-        fakeSource("window", [{ key: "win:c:\slack.exe#0x1", title: "Slack | general" }]),
-        recentSource([file("summary.md", "C:\Docs\summary.md")], () => {}),
+        fakeSource("window", [{ key: "win:c:\\slack.exe#0x1", title: "Slack | general" }]),
+        recentSource([file("summary.md", "C:\\Docs\\summary.md")], () => {}),
       ],
       usage,
       now: NOW,
@@ -754,10 +754,7 @@ describe("score composition (SI-65)", () => {
   });
 });
 
-describe("kinds not yet in the pool", () => {
-  // T4 lands `settingSource` and its catalogue fixture; until then there is no
-  // `setting` row to rank against an `app` row.
-  it.todo(
-    "SI-1: a fixture query exists for which a setting row outranks an app row, and another for which the reverse holds — T4 fixture",
-  );
-});
+// SI-1's setting-vs-app pair now that `settingsSource` is registered: see
+// "a setting and an app compete on score alone (SI-1)" in
+// `ranking.fixture.test.ts`, which runs it against the real 230-app corpus and
+// the shipped settings catalogue rather than against hand-built rows.
