@@ -30,11 +30,23 @@ fn usage_path(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(dir.join(USAGE_FILE))
 }
 
-/// The namespaces a key may already carry.
+/// The namespaces a key may already carry (SI-2, SI-3).
 ///
 /// This list is the one fact the migration below depends on. A namespace added
-/// later must be added here too, or its keys will be rewritten as app keys.
-const KNOWN_PREFIXES: [&str; 3] = ["app:", "file:", "tool:"];
+/// later must be added here too, or its keys will be rewritten as app keys —
+/// and since that would be silent, `known_prefixes_match_the_frontend` checks
+/// this list against `src/lib/keyPrefixes.json`, which is the same file the
+/// frontend's key builders are checked against. Adding a kind without adding a
+/// namespace fails the build rather than losing a user's launch history.
+const KNOWN_PREFIXES: [&str; 10] = [
+    "app:", "win:", "set:", "file:", "clip:", "snip:", "act:", "tool:", "cmd:", "sem:",
+];
+
+/// The shared namespace list, compiled in from the frontend's copy.
+///
+/// `include_str!` rather than a runtime read: a missing or moved file is a
+/// compile error, which is the point.
+const FRONTEND_PREFIXES: &str = include_str!("../../src/lib/keyPrefixes.json");
 
 /// Brings keys written by an older build into the form `appKey()` produces.
 ///
@@ -265,6 +277,45 @@ mod tests {
         let entry = migrated.get("app:X!App").expect("merged");
         assert_eq!(entry.count, 8, "both halves of the history count");
         assert_eq!(entry.last_used_ms, 900, "the newer timestamp wins");
+    }
+
+    /// SI-3: every namespace the frontend can emit survives `migrate` unchanged.
+    ///
+    /// The list is read from the frontend's own file rather than retyped, so a
+    /// kind added there without a namespace here fails this test instead of
+    /// quietly having its keys rewritten as app keys.
+    #[test]
+    fn known_prefixes_match_the_frontend() {
+        let shared: Vec<String> =
+            serde_json::from_str(FRONTEND_PREFIXES).expect("keyPrefixes.json parses");
+
+        let mut mine: Vec<String> = KNOWN_PREFIXES.iter().map(|p| p.to_string()).collect();
+        // "web" is the one key with no colon; it is handled by name in `migrate`.
+        mine.push("web".into());
+        mine.sort();
+        let mut theirs = shared.clone();
+        theirs.sort();
+        assert_eq!(
+            mine, theirs,
+            "src/lib/keyPrefixes.json and KNOWN_PREFIXES must name the same namespaces"
+        );
+
+        // And every one of them round-trips.
+        let mut usage = Usage::new();
+        for prefix in &shared {
+            let key = if prefix == "web" {
+                "web".to_string()
+            } else {
+                format!("{prefix}an-id")
+            };
+            usage.insert(key, UsageEntry { count: 1, last_used_ms: 7 });
+        }
+
+        assert_eq!(
+            migrate(usage.clone()),
+            usage,
+            "a key in a known namespace must never be rewritten"
+        );
     }
 
     #[test]

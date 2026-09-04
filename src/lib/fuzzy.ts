@@ -74,7 +74,7 @@ const LENGTH_CAP = 5;
  * Ordering must never fall through to input position again: that is what let
  * an alphabetical index decide which of three tied apps won.
  */
-function score(query: string, haystack: string): number | null {
+export function score(query: string, haystack: string): number | null {
   const hay = haystack.toLowerCase();
   const preferred = walk(query, hay, true);
   const greedy = walk(query, hay, false);

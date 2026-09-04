@@ -1,20 +1,21 @@
-import { fuzzyScored, type Scored } from "./fuzzy";
-import { rankByFrecency, type Usage, appKey } from "./frecency";
+import { score as matchScore } from "./fuzzy";
+import { boost, type Usage } from "./frecency";
 import {
-  allCommands,
-  expand,
-  matchCommands,
-  parseSlash,
-  takesArguments,
-  FLUX_SETTINGS,
-  type CustomCommand,
-} from "./customCommands";
-import type { AppEntry, RecentFile } from "./commands";
+  KIND_TIEBREAK,
+  MAX_PER_KIND,
+  kindPrior,
+  type ResultKind,
+} from "./kinds";
+import { allCommands, matchCommands, parseSlash, type CustomCommand } from "./customCommands";
+import { commandSource } from "./sources/customCommands";
+import type { AnySource, ResultRowSpec, SecondaryAction } from "./sources/types";
+
+export { dirname } from "./paths";
 
 /** One row of the search dropdown, whatever source it was built from. */
 export interface Result {
   key: string;
-  kind: "app" | "file" | "tool";
+  kind: ResultKind;
   name: string;
   /** Dim second line: a containing folder for apps and files, a category for
    *  tools. Never the full path — the row above it already names the file, so a
@@ -25,35 +26,75 @@ export interface Result {
   title?: string;
   icon: string | null;
   /** Rows that are not apps and have no image draw this instead of a letter
-   *  avatar: `folder` for a recent folder (still `kind: "file"` for ranking —
-   *  see `KIND_ORDER`), `command` for a `/command` row. */
+   *  avatar: `folder` for a recent folder, `command` for a `/command` row. */
   glyph?: "folder" | "command";
   /** Set on apps only — the value stored in `config.pins`. */
   pinPath?: string;
   run: () => void | Promise<void>;
+  /** The alternate verbs, per section 05's Enter matrix (KB-8). Index 0 is
+   *  `Shift+Enter` — the new-instance-style alternate — and index 1 is
+   *  `Ctrl+Enter`. T11 owns the full key model; this is the data it binds. */
+  secondary?: SecondaryAction[];
   /** Flux Settings swaps the view instead of launching, so the overlay stays. */
   keepOpen?: boolean;
   /** A status row, not an action: picking it must do nothing at all. */
   hint?: boolean;
+  /** SI-75: the thing this row points at is gone. Dimmed, kept in place, and
+   *  reported rather than launched — removing it would shift every row below it
+   *  under a cursor already sitting on one of them. */
+  stale?: boolean;
+  /** SI-70: an exact-name match that collapsed the list; how many candidates
+   *  the query actually had, for the `1 of 14 — press → for all` footer. */
+  collapsedOf?: number;
+}
+
+/** How many rows survive into the dropdown (SI-69, PS-6). */
+export const LIMITS = { total: 8 };
+
+/**
+ * How many candidates a single source may contribute to the ranker (SI-69).
+ *
+ * Not the display cap: ranking needs material to work with and the quota needs
+ * something to drop, so the pool is deep and the list is short.
+ */
+export const POOL_CANDIDATES = 50;
+
+/** Turns what a source said about an item into the row the dropdown renders. */
+export function rowFromSpec(spec: ResultRowSpec): Result {
+  return {
+    key: spec.key,
+    kind: spec.kind as ResultKind,
+    name: spec.title,
+    detail: spec.subtitle ?? "",
+    title: spec.meta?.tooltip,
+    icon: spec.icon ?? null,
+    glyph: spec.meta?.glyph,
+    pinPath: spec.meta?.pinPath,
+    run: spec.primary,
+    secondary: spec.secondary,
+    keepOpen: spec.meta?.keepOpen,
+    hint: spec.meta?.hint,
+  };
 }
 
 /**
- * "D:\vids\gola\mini-ready\foo.m4v" → "D:\vids\gola\mini-ready".
+ * The best of a row's search fields, or `null` when the query matches none.
  *
- * A path with no separator — a Store app's AUMID — is its own answer, and a file
- * sitting in a drive root keeps the trailing slash so it reads as "C:\" and not
- * as the drive letter on its own.
+ * `max` rather than a sum, because a snippet that matches on its trigger has not
+ * matched worse for failing to match on its name (SI-16, SI-23). One unweighted
+ * field — the ordinary case — scores exactly what `fuzzyScored` scored.
  */
-export const dirname = (path: string) => {
-  const cut = Math.max(path.lastIndexOf("\\"), path.lastIndexOf("/"));
-  if (cut <= 0) return path;
-  const dir = path.slice(0, cut);
-  return dir.endsWith(":") ? `${dir}\\` : dir;
-};
-
-/** How many rows survive into the dropdown. One pool, so one cap: per-kind
- *  limits would re-impose the grouping the frecency merge exists to remove. */
-export const LIMITS = { total: 8 };
+export function scoreSpec(needle: string, spec: ResultRowSpec): number | null {
+  if (!needle) return 0;
+  let best: number | null = null;
+  spec.searchText.forEach((field, i) => {
+    const raw = matchScore(needle, field);
+    if (raw === null) return;
+    const weighted = raw * (spec.weights?.[i] ?? 1);
+    if (best === null || weighted > best) best = weighted;
+  });
+  return best;
+}
 
 /**
  * The web-search fallback row.
@@ -117,6 +158,9 @@ export interface BuildCommandResultsInput {
  * Slash mode is exclusive on purpose. A mode that also offered apps and files
  * would make `/` a hint rather than a switch, and the value of a command prefix
  * is that you know exactly what you are looking at before you finish typing.
+ *
+ * Synchronous, unlike `buildResults`: every command is already in memory, and a
+ * mode that answers from a config array has nothing to cancel.
  */
 export function buildCommandResults({
   query,
@@ -128,151 +172,213 @@ export function buildCommandResults({
   const parsed = parseSlash(query);
   if (!parsed) return null;
 
-  const rows = matchCommands(parsed.name, allCommands(commands)).map<Scored<Result>>(
-    (command) => {
-      const wanted = takesArguments(command);
-      const detail = wanted || !parsed.args
-        ? (command.description ?? expand(command.target, parsed.args, { encode: false }))
-        : // Typing arguments at a command with nowhere to put them would
-          // otherwise look like it was working.
-          "Takes no arguments";
+  const source = commandSource(commands, parsed, run);
+  // `matchCommands` has already ordered them, so every match scores 0 and
+  // frecency alone decides — which puts the command you actually use at the top
+  // of a bare `/`.
+  const rows = matchCommands(parsed.name, allCommands(commands)).map((command) => ({
+    row: rowFromSpec(source.toResult(command)),
+    score: 0,
+  }));
 
-      return {
-        // Every match is equally good — `matchCommands` has already ordered
-        // them — so frecency alone decides, which puts the command you actually
-        // use at the top of a bare `/`.
-        score: 0,
-        item: {
-          key: `cmd:${command.id}`,
-          kind: "tool",
-          name: wanted && parsed.args ? `/${command.name} ${parsed.args}` : `/${command.name}`,
-          detail,
-          icon: null,
-          glyph: "command" as const,
-          // Settings swaps the view; hiding would close the overlay it opens in.
-          keepOpen: command.kind === "action" && command.target === FLUX_SETTINGS,
-          run: () => run(command, parsed.args),
-        },
-      };
-    },
-  );
+  return rank(rows, usage, now).slice(0, LIMITS.total);
+}
 
-  return rankByFrecency(rows, (result) => result.key, usage, now).slice(0, LIMITS.total);
+interface Candidate {
+  row: Result;
+  score: number;
+}
+
+/**
+ * Final ordering: match quality, plus a capped usage boost, plus the kind prior
+ * (SI-65). Kind breaks a genuine tie and nothing more (SI-67).
+ */
+function rank(candidates: Candidate[], usage: Usage, now: number): Result[] {
+  return candidates
+    .map((candidate) => ({
+      row: candidate.row,
+      total:
+        candidate.score + boost(usage[candidate.row.key], now) + kindPrior(candidate.row.kind),
+    }))
+    .sort(
+      (a, b) =>
+        b.total - a.total || KIND_TIEBREAK[a.row.kind] - KIND_TIEBREAK[b.row.kind],
+    )
+    .map((entry) => entry.row);
+}
+
+/**
+ * The diversity quota (SI-68), applied after ranking by dropping the
+ * lowest-ranked surplus, then the one shared cap (SI-69).
+ *
+ * The file cap lifts when the query carries a file filter token or when nothing
+ * but files matched: a quota that hid the file index from a query that was
+ * plainly about files would be the "files only when nothing else matched" rule
+ * SI-68 rejects, wearing a cap.
+ */
+export function applyQuota(ranked: Result[], fileFilter = false): Result[] {
+  const onlyFiles = ranked.every((row) => row.kind === "file");
+  const lifted = fileFilter || onlyFiles;
+  const seen = new Map<ResultKind, number>();
+  const out: Result[] = [];
+  for (const row of ranked) {
+    if (out.length >= LIMITS.total) break;
+    const cap = lifted && row.kind === "file" ? undefined : MAX_PER_KIND[row.kind];
+    const used = seen.get(row.kind) ?? 0;
+    if (cap !== undefined && used >= cap) continue;
+    seen.set(row.kind, used + 1);
+    out.push(row);
+  }
+  return out;
+}
+
+/**
+ * The single-result collapse (SI-70).
+ *
+ * When exactly one candidate's display name equals the trimmed query, that row
+ * is the whole list: typing `notepad` means the thing called Notepad. Ambiguity
+ * is handled by not collapsing (SI-71) — two rows both named `Settings` produce
+ * the ordinary list, because a collapse that guesses is worse than no collapse.
+ */
+export function collapseExact(ranked: Result[], query: string): Result[] | null {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return null;
+  const exact = ranked.filter((row) => row.name.trim().toLowerCase() === needle);
+  if (exact.length !== 1) return null;
+  return [{ ...exact[0], collapsedOf: ranked.length }];
 }
 
 export interface BuildResultsInput {
   query: string;
-  apps: AppEntry[];
-  recents: RecentFile[];
-  /** Already-built rows, because a tool's `run` is a closure the component owns. */
-  tools: Result[];
+  /** Every source the pool asks — see `sources/index.ts` (SI-4). */
+  sources: AnySource[];
   /** Launch history from `get_usage`; `{}` ranks by match score alone. */
   usage: Usage;
+  now: number;
   /** While true, only apps are offered — the only thing that can be pinned. */
-  addMode: boolean;
+  addMode?: boolean;
   /** True until the app index has come back. An index in flight is not an index
    *  that matched nothing, so the fallbacks below must not treat it as one. */
-  indexing: boolean;
-  now: number;
+  indexing?: boolean;
+  /** SI-70: `→` has expanded a collapsed exact match, one-way for this query. */
+  expanded?: boolean;
+  /** SI-68: the query carries a file filter token, so the file quota lifts. */
+  fileFilter?: boolean;
   /** Injected so this stays pure and testable without a Tauri bridge. */
-  launchApp: (path: string) => void | Promise<void>;
   openPath: (path: string) => void | Promise<void>;
+  /** PA-33/SI-76: aborted the moment a newer keystroke starts an epoch. */
+  signal?: AbortSignal;
+  /** Called with the ranked pool each time a source answers, so a slow source
+   *  appends rather than holding back the rows that are already good (SI-73). */
+  onPartial?: (rows: Result[]) => void;
+}
+
+/** Thrown, not returned, so a superseded epoch cannot be mistaken for "nothing
+ *  matched" and render an empty list or a web fallback. */
+export class QueryAborted extends Error {
+  constructor() {
+    super("query aborted");
+    this.name = "AbortError";
+  }
 }
 
 /**
- * Turns the query and the three sources into the ranked rows the dropdown shows.
+ * Turns the query and the registered sources into the ranked rows the dropdown
+ * shows.
  *
- * One pool, ranked by match score plus a capped usage boost: the old
- * apps-then-tools-then-files order was an artifact of the three sources being
- * built separately, not a decision about what you meant. Adding a fourth source
- * means adding its `Scored<Result>[]` to the merge and nothing else.
+ * One pool, ranked by match score plus a capped usage boost plus the one kind
+ * prior: the old apps-then-tools-then-files order was an artifact of the sources
+ * being built separately, not a decision about what you meant. Adding a source
+ * means pushing it into the array in `sources/index.ts` and nothing else.
  */
-export function buildResults({
+export async function buildResults({
   query,
-  apps,
-  recents,
-  tools,
+  sources,
   usage,
-  addMode,
-  indexing,
   now,
-  launchApp,
+  addMode = false,
+  indexing = false,
+  expanded = false,
+  fileFilter = false,
   openPath,
-}: BuildResultsInput): Result[] {
-  if (!query.trim()) return [];
+  signal,
+  onPartial,
+}: BuildResultsInput): Promise<Result[]> {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return [];
 
-  const appRows = fuzzyScored(query, apps, (a) => a.name).map<Scored<Result>>((scored) => ({
-    score: scored.score,
-    item: {
-      key: appKey(scored.item.path),
-      kind: "app",
-      name: scored.item.name,
-      // A packaged app's target is just its AUMID again, so it says nothing.
-      detail:
-        scored.item.kind === "packaged" ? "Store app" : dirname(scored.item.target),
-      title:
-        scored.item.kind === "packaged"
-          ? scored.item.name
-          : `${scored.item.name}\n${scored.item.target}`,
-      icon: scored.item.icon,
-      pinPath: scored.item.path,
-      run: () => launchApp(scored.item.path),
-    },
-  }));
+  // Add-mode can only pin apps, so every other kind would be a dead row.
+  const asked = sources.filter(
+    (source) =>
+      (!addMode || source.kind === "app") && needle.length >= (source.minQueryLength ?? 0),
+  );
 
-  /** Kind is the only tiebreak outside the scorer, and deliberately the weakest
-   *  signal in the stack.
-   *
-   *  The single-pool merge here replaced an apps-then-tools-then-files order
-   *  that was an artifact of three sources being built separately. A hard tier
-   *  would put that back. Applying kind only when score and boost are level
-   *  gives apps-first without letting a barely-matching app beat a file the
-   *  user plainly meant. */
-  const KIND_ORDER: Record<Result["kind"], number> = { app: 0, tool: 1, file: 2 };
+  const gathered = new Map<AnySource, Candidate[]>();
 
-  const rank = (rows: Scored<Result>[]) =>
-    rankByFrecency(
-      rows,
-      (result) => result.key,
-      usage,
-      now,
-      (result) => KIND_ORDER[result.kind],
-    ).slice(0, LIMITS.total);
+  const compose = () => {
+    // Source order, not arrival order, so a slow source cannot change the
+    // ordering of the rows a fast one already produced.
+    const pool: Candidate[] = [];
+    for (const source of asked) pool.push(...(gathered.get(source) ?? []));
+    return rank(pool, usage, now);
+  };
 
-  // Add-mode can only pin apps, so the other kinds would be dead rows. An empty
-  // list mid-scan reads as "you own no apps by that name", which is a lie.
+  await Promise.all(
+    asked.map(async (source) => {
+      const items = await source.load(signal);
+      if (signal?.aborted) return;
+      const candidates: Candidate[] = [];
+      for (const item of items) {
+        const spec = source.toResult(item);
+        const score = scoreSpec(needle, spec);
+        if (score === null) continue;
+        candidates.push({ row: rowFromSpec(spec), score });
+      }
+      // Best-first within the source, then capped: the ranker gets the material
+      // it can use and not a million rows it cannot.
+      candidates.sort((a, b) => b.score - a.score);
+      gathered.set(source, candidates.slice(0, POOL_CANDIDATES));
+
+      // A partial pool with nothing in it is not an answer — the web fallback
+      // and the indexing row belong to the finished list, not to a source that
+      // has not spoken yet.
+      if (!onPartial || signal?.aborted) return;
+      const partial = compose();
+      if (partial.length > 0) onPartial(finish(partial, query, { expanded, fileFilter }));
+    }),
+  );
+
+  if (signal?.aborted) throw new QueryAborted();
+
+  const ranked = compose();
+
   if (addMode) {
-    const pinnable = rank(appRows);
+    const pinnable = ranked.slice(0, LIMITS.total);
+    // An empty list mid-scan reads as "you own no apps by that name", which is
+    // a lie.
     if (pinnable.length === 0 && indexing) return [indexingRow()];
     return pinnable;
   }
-
-  const toolRows = fuzzyScored(query, tools, (t) => t.name);
-
-  const fileRows = fuzzyScored(query, recents, (f) => f.name).map<Scored<Result>>((scored) => ({
-    score: scored.score,
-    item: {
-      key: `file:${scored.item.path}`,
-      kind: "file",
-      name: scored.item.name,
-      detail: dirname(scored.item.path),
-      title: `${scored.item.name}\n${scored.item.path}`,
-      // The scan already cached the type icon; dropping it here was why every
-      // file in the dropdown wore a letter avatar.
-      icon: scored.item.icon,
-      glyph: scored.item.kind === "folder" ? ("folder" as const) : undefined,
-      run: () => openPath(scored.item.path),
-    },
-  }));
-
-  const merged = rank([...appRows, ...toolRows, ...fileRows]);
 
   // Only when nothing else matched: a permanent row at the bottom of every
   // result list would be clutter, and this is a fallback, not a feature. And
   // only once the index has genuinely answered — offering the web while the
   // scan is still running sends people off to Google for an app they have.
-  if (merged.length === 0) {
+  if (ranked.length === 0) {
     return [indexing ? indexingRow() : webSearch(query, openPath)];
   }
-  return merged;
+  return finish(ranked, query, { expanded, fileFilter });
+}
+
+/** Collapse, then quota, then the shared cap — the order SI-68/SI-70 specify. */
+function finish(
+  ranked: Result[],
+  query: string,
+  { expanded, fileFilter }: { expanded: boolean; fileFilter: boolean },
+): Result[] {
+  if (!expanded) {
+    const collapsed = collapseExact(ranked, query);
+    if (collapsed) return collapsed;
+  }
+  return applyQuota(ranked, fileFilter);
 }

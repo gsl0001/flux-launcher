@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { buildResults, dirname, LIMITS, type Result } from "./buildResults";
+import { buildResults, dirname, LIMITS, POOL_CANDIDATES } from "./buildResults";
+import { appSource, recentSource, toolSource, type ToolEntry } from "./sources";
+import type { AnySource } from "./sources";
 import type { Usage } from "./frecency";
 import type { AppEntry, RecentFile } from "./commands";
 
@@ -22,41 +24,66 @@ const file = (name: string, path = `C:\\Docs\\${name}`): RecentFile => ({
   kind: "file",
 });
 
-const tool = (name: string): Result => ({
+const tool = (name: string): ToolEntry => ({
   key: `tool:${name}`,
-  kind: "tool",
   name,
   detail: "Tool",
-  icon: null,
   run: () => {},
 });
 
+interface BuildOver {
+  query?: string;
+  apps?: AppEntry[];
+  recents?: RecentFile[];
+  tools?: ToolEntry[];
+  usage?: Usage;
+  addMode?: boolean;
+  indexing?: boolean;
+  expanded?: boolean;
+  fileFilter?: boolean;
+  extra?: AnySource[];
+  launchApp?: (path: string) => void | Promise<void>;
+  openPath?: (path: string) => void | Promise<void>;
+}
+
 /** Everything the seam needs, with the sources empty unless a test fills them. */
-const build = (over: Partial<Parameters<typeof buildResults>[0]> = {}) =>
+const build = ({
+  query = "",
+  apps = [],
+  recents = [],
+  tools = [],
+  usage = {},
+  addMode = false,
+  indexing = false,
+  expanded = false,
+  fileFilter = false,
+  extra = [],
+  launchApp = () => {},
+  openPath = () => {},
+}: BuildOver = {}) =>
   buildResults({
-    query: "",
-    apps: [],
-    recents: [],
-    tools: [],
-    usage: {},
-    addMode: false,
-    indexing: false,
+    query,
+    // The registration order `defaultSources` uses: apps, tools, files.
+    sources: [appSource(apps, launchApp), toolSource(tools), recentSource(recents, openPath), ...extra],
+    usage,
     now: NOW,
-    launchApp: () => {},
-    openPath: () => {},
-    ...over,
+    addMode,
+    indexing,
+    expanded,
+    fileFilter,
+    openPath,
   });
 
 describe("buildResults", () => {
-  it("is empty for a blank query, so the dropdown stays shut", () => {
-    expect(build({ query: "   ", apps: [app("Notepad")] })).toEqual([]);
+  it("is empty for a blank query, so the dropdown stays shut", async () => {
+    expect(await build({ query: "   ", apps: [app("Notepad")] })).toEqual([]);
   });
 
-  it("ranks a well-matching recent file above a poorly-matching app", () => {
+  it("ranks a well-matching recent file above a poorly-matching app", async () => {
     // "notes" starts a word in the file name and is only a scattered
     // subsequence inside the app name. This is the case the old
     // apps-then-tools-then-files order got wrong: the app won on being an app.
-    const results = build({
+    const results = await build({
       query: "notes",
       apps: [app("OneNote Sync")],
       recents: [file("budget notes.md")],
@@ -66,9 +93,9 @@ describe("buildResults", () => {
     expect(results[0].kind).toBe("file");
   });
 
-  it("still lets a much better app match beat a weak file match", () => {
+  it("still lets a much better app match beat a weak file match", async () => {
     // The ordering follows match quality, not source, in both directions.
-    const results = build({
+    const results = await build({
       query: "note",
       apps: [app("Notepad")],
       recents: [file("annotate-later.log")],
@@ -77,8 +104,8 @@ describe("buildResults", () => {
     expect(results.map((r) => r.name)).toEqual(["Notepad", "annotate-later.log"]);
   });
 
-  it("merges all three sources into one pool rather than grouping by kind", () => {
-    const results = build({
+  it("merges all three sources into one pool rather than grouping by kind", async () => {
+    const results = await build({
       query: "cal",
       apps: [app("Calculator")],
       recents: [file("calendar.ics")],
@@ -88,28 +115,28 @@ describe("buildResults", () => {
     expect(new Set(results.map((r) => r.kind))).toEqual(new Set(["app", "file", "tool"]));
   });
 
-  it("offers the web fallback only when every other source came up empty", () => {
-    const nothing = build({ query: "zzzqqq" });
+  it("offers the web fallback only when every other source came up empty", async () => {
+    const nothing = await build({ query: "zzzqqq" });
     expect(nothing.map((r) => r.key)).toEqual(["web"]);
 
-    const something = build({ query: "note", apps: [app("Notepad")] });
+    const something = await build({ query: "note", apps: [app("Notepad")] });
     expect(something.map((r) => r.key)).not.toContain("web");
   });
 
-  it("says it is still indexing rather than offering the web mid-scan", () => {
+  it("says it is still indexing rather than offering the web mid-scan", async () => {
     // The bug: typing "chrome" in the first frames of a showing hit an index
     // that was still empty, and the fallback then offered to google an app the
     // user has installed.
-    const results = build({ query: "chrome", indexing: true });
+    const results = await build({ query: "chrome", indexing: true });
 
     expect(results.map((r) => r.key)).toEqual(["indexing"]);
     expect(results[0].hint).toBe(true);
   });
 
-  it("keeps the rows it can already answer with while indexing", () => {
+  it("keeps the rows it can already answer with while indexing", async () => {
     // Only the fallback is held back: a recent file or a tool that matches is a
     // real answer whatever the app scan is doing.
-    const results = build({
+    const results = await build({
       query: "notes",
       indexing: true,
       recents: [file("budget notes.md")],
@@ -118,19 +145,22 @@ describe("buildResults", () => {
     expect(results.map((r) => r.key)).toEqual(["file:C:\\Docs\\budget notes.md"]);
   });
 
-  it("falls back to the web once the index has genuinely matched nothing", () => {
-    expect(build({ query: "zzzqqq", indexing: false }).map((r) => r.key)).toEqual(["web"]);
+  it("falls back to the web once the index has genuinely matched nothing", async () => {
+    expect((await build({ query: "zzzqqq", indexing: false })).map((r) => r.key)).toEqual(["web"]);
   });
 
-  it("offers the indexing row in add-mode too, where the web never applies", () => {
-    expect(build({ query: "chrome", addMode: true, indexing: true }).map((r) => r.key)).toEqual([
-      "indexing",
-    ]);
-    expect(build({ query: "chrome", addMode: true, indexing: false })).toEqual([]);
+  it("offers the indexing row in add-mode too, where the web never applies", async () => {
+    expect(
+      (await build({ query: "chrome", addMode: true, indexing: true })).map((r) => r.key),
+    ).toEqual(["indexing"]);
+    expect(await build({ query: "chrome", addMode: true, indexing: false })).toEqual([]);
   });
 
-  it("shows the containing folder, not a second copy of the name", () => {
-    const [row] = build({ query: "gola", recents: [file("gola.m4v", "D:\\vids\\mini\\gola.m4v")] });
+  it("shows the containing folder, not a second copy of the name", async () => {
+    const [row] = await build({
+      query: "gola",
+      recents: [file("gola.m4v", "D:\\vids\\mini\\gola.m4v")],
+    });
 
     expect(row.detail).toBe("D:\\vids\\mini");
     expect(row.title).toBe("gola.m4v\nD:\\vids\\mini\\gola.m4v");
@@ -143,11 +173,11 @@ describe("buildResults", () => {
     );
   });
 
-  it("percent-encodes the whole multi-word query into the fallback URL", () => {
+  it("percent-encodes the whole multi-word query into the fallback URL", async () => {
     // The bug this covers: a single-token test query encodes to nothing, so
     // spaces went untested and the launcher refused the `%20` it never saw.
     const openPath = vi.fn();
-    const [web] = build({ query: "budget spreadsheet notes", openPath });
+    const [web] = await build({ query: "budget spreadsheet notes", openPath });
 
     void web.run();
 
@@ -156,8 +186,8 @@ describe("buildResults", () => {
     );
   });
 
-  it("yields apps only in add-mode, and never the web fallback", () => {
-    const results = build({
+  it("yields apps only in add-mode, and never the web fallback", async () => {
+    const results = await build({
       query: "cal",
       addMode: true,
       apps: [app("Calculator")],
@@ -168,13 +198,13 @@ describe("buildResults", () => {
     expect(results.map((r) => r.name)).toEqual(["Calculator"]);
     expect(results[0].pinPath).toBe("C:\\Apps\\Calculator.lnk");
 
-    expect(build({ query: "zzzqqq", addMode: true })).toEqual([]);
+    expect(await build({ query: "zzzqqq", addMode: true })).toEqual([]);
   });
 
-  it("lets usage break a tie without overturning a clearly better match", () => {
+  it("lets usage break a tie without overturning a clearly better match", async () => {
     const usage: Usage = { "app:C:\\Apps\\Slack.lnk": { count: 50, last_used_ms: NOW } };
 
-    const tie = build({
+    const tie = await build({
       query: "s",
       apps: [app("Signal"), app("Slack")],
       usage,
@@ -182,12 +212,12 @@ describe("buildResults", () => {
     expect(tie[0].name).toBe("Slack");
 
     // Slack is not even a subsequence match for "sig", so no boost applies.
-    const better = build({ query: "sig", apps: [app("Signal"), app("Slack")], usage });
+    const better = await build({ query: "sig", apps: [app("Signal"), app("Slack")], usage });
     expect(better.map((r) => r.name)).toEqual(["Signal"]);
   });
 
-  it("caps the pool at one shared limit instead of per-kind ones", () => {
-    const results = build({
+  it("caps the pool at one shared limit instead of per-kind ones", async () => {
+    const results = await build({
       query: "a",
       apps: Array.from({ length: 20 }, (_, i) => app(`App ${i}`, `C:\\Apps\\a${i}.lnk`)),
     });
@@ -195,25 +225,18 @@ describe("buildResults", () => {
     expect(results).toHaveLength(LIMITS.total);
   });
 
-  it("puts an app above a file when nothing else separates them", () => {
-    const rows = buildResults({
+  it("puts an app above a file when nothing else separates them", async () => {
+    const rows = await build({
       query: "report",
-      apps: [{ name: "report", path: "C:\\r.exe", target: "C:\\r.exe", icon: null, kind: "win32" }],
-      recents: [{ name: "report", path: "C:\\docs\\report", icon: null, last_used_ms: 1, kind: "file" }],
-      tools: [],
-      usage: {},
-      addMode: false,
-      indexing: false,
-      now: 1_000,
-      launchApp: () => {},
-      openPath: () => {},
+      apps: [app("report", "C:\\r.exe")],
+      recents: [file("report", "C:\\docs\\report")],
     });
 
     expect(rows.map((r) => r.kind)).toEqual(["app", "file"]);
   });
 
-  it("keeps a recent's type icon and marks folders as folders", () => {
-    const rows = build({
+  it("keeps a recent's type icon and marks folders as folders", async () => {
+    const rows = await build({
       query: "x",
       recents: [
         { name: "x.mp4", path: "C:\\x.mp4", icon: "C:\\icons\\mp4.png", last_used_ms: 2, kind: "file" },
@@ -221,17 +244,17 @@ describe("buildResults", () => {
       ],
     });
 
-    const file = rows.find((r) => r.name === "x.mp4");
+    const found = rows.find((r) => r.name === "x.mp4");
     const folder = rows.find((r) => r.name === "xdir");
-    expect(file?.icon).toBe("C:\\icons\\mp4.png");
-    expect(file?.glyph).toBeUndefined();
+    expect(found?.icon).toBe("C:\\icons\\mp4.png");
+    expect(found?.glyph).toBeUndefined();
     expect(folder?.glyph).toBe("folder");
   });
 
-  it("labels a packaged app rather than repeating its AUMID", () => {
+  it("labels a packaged app rather than repeating its AUMID", async () => {
     const aumid = "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App";
     const launchApp = vi.fn();
-    const [result] = build({
+    const [result] = await build({
       query: "calc",
       apps: [{ name: "Calculator", path: aumid, target: aumid, icon: null, kind: "packaged" }],
       launchApp,
@@ -240,5 +263,338 @@ describe("buildResults", () => {
     expect(result.detail).toBe("Store app");
     void result.run();
     expect(launchApp).toHaveBeenCalledWith(aumid);
+  });
+});
+
+/** A source that answers from a literal list of rows, for the pool rules. */
+const fakeSource = (
+  kind: string,
+  rows: Array<{ key: string; title: string; searchText?: string[]; weights?: number[] }>,
+  { delay = 0, minQueryLength }: { delay?: number; minQueryLength?: number } = {},
+): AnySource => ({
+  kind,
+  minQueryLength,
+  load: async () => {
+    if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+    return rows;
+  },
+  toResult: (item) => {
+    const row = item as (typeof rows)[number];
+    return {
+      key: row.key,
+      kind,
+      title: row.title,
+      searchText: row.searchText ?? [row.title],
+      weights: row.weights,
+      primary: async () => {},
+    };
+  },
+});
+
+describe("the kind prior (SI-66)", () => {
+  it("lets an open window beat an equally-matching app", async () => {
+    const rows = await build({
+      query: "notepad",
+      // Collapse would otherwise fire on the exact name, and this is about
+      // ordering rather than about SI-70.
+      expanded: true,
+      apps: [app("Notepad")],
+      extra: [fakeSource("window", [{ key: "win:c:\\notepad.exe#0x1", title: "Notepad" }])],
+    });
+
+    expect(rows.map((r) => r.kind)).toEqual(["window", "app"]);
+  });
+
+  it("is small enough that a materially better match still wins", async () => {
+    const rows = await build({
+      query: "note",
+      apps: [app("Notepad")],
+      extra: [fakeSource("window", [{ key: "win:c:\\x.exe#0x1", title: "Quarterly note review" }])],
+    });
+
+    expect(rows[0].name).toBe("Notepad");
+  });
+});
+
+describe("the tiebreak (SI-67)", () => {
+  it("orders a genuine tie by kind and ignores input order", async () => {
+    const forward = await build({
+      query: "report",
+      apps: [app("report", "C:\\r.exe")],
+      tools: [{ key: "tool:report", name: "report", detail: "Tool", run: () => {} }],
+      recents: [file("report", "C:\\docs\\report")],
+    });
+    expect(forward.map((r) => r.kind)).toEqual(["app", "tool", "file"]);
+
+    // The same rows, registered the other way round.
+    const reversed = await buildResults({
+      query: "report",
+      sources: [
+        recentSource([file("report", "C:\\docs\\report")], () => {}),
+        toolSource([{ key: "tool:report", name: "report", detail: "Tool", run: () => {} }]),
+        appSource([app("report", "C:\\r.exe")], () => {}),
+      ],
+      usage: {},
+      now: NOW,
+      openPath: () => {},
+    });
+    expect(reversed.map((r) => r.kind)).toEqual(["app", "tool", "file"]);
+  });
+});
+
+describe("the diversity quota (SI-68)", () => {
+  const manyFiles = Array.from({ length: 40 }, (_, i) =>
+    file(`report-${i}.txt`, `C:\\Docs\\report-${i}.txt`),
+  );
+
+  it("caps files at three when another kind matched", async () => {
+    const rows = await build({
+      query: "report",
+      recents: manyFiles,
+      apps: [app("Reporter"), app("Reportinator")],
+    });
+
+    expect(rows.filter((r) => r.kind === "file")).toHaveLength(3);
+  });
+
+  it("lifts the cap when a file filter token is present", async () => {
+    const rows = await build({
+      query: "report",
+      fileFilter: true,
+      recents: manyFiles,
+      apps: [app("Reporter")],
+    });
+
+    expect(rows.filter((r) => r.kind === "file").length).toBeGreaterThan(3);
+  });
+
+  it("lifts the cap when nothing but files matched", async () => {
+    const rows = await build({ query: "report", recents: manyFiles });
+
+    expect(rows).toHaveLength(LIMITS.total);
+    expect(rows.every((r) => r.kind === "file")).toBe(true);
+  });
+
+  it("does not cap apps, because five matching apps means five rows", async () => {
+    const rows = await build({
+      query: "app",
+      apps: Array.from({ length: 5 }, (_, i) => app(`App ${i}`, `C:\\Apps\\a${i}.lnk`)),
+    });
+
+    expect(rows.filter((r) => r.kind === "app")).toHaveLength(5);
+  });
+
+  it("asks each source for at most POOL_CANDIDATES and still renders eight", async () => {
+    const rows = await build({
+      query: "a",
+      apps: Array.from({ length: 500 }, (_, i) => app(`Alpha ${i}`, `C:\\Apps\\a${i}.lnk`)),
+    });
+
+    expect(rows).toHaveLength(LIMITS.total);
+    expect(POOL_CANDIDATES).toBe(50);
+  });
+});
+
+describe("the single-result collapse (SI-70, SI-71)", () => {
+  const corpus = {
+    apps: [app("Notepad"), app("Notepad++"), app("Note Station")],
+  };
+
+  it("collapses to the one row whose name is exactly the query", async () => {
+    const rows = await build({ query: "notepad", ...corpus });
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0].name).toBe("Notepad");
+    expect(rows[0].collapsedOf).toBeGreaterThan(1);
+  });
+
+  it("expands to the ordinary list once → has been pressed", async () => {
+    const rows = await build({ query: "notepad", expanded: true, ...corpus });
+
+    expect(rows.length).toBeGreaterThan(1);
+    expect(rows[0].name).toBe("Notepad");
+  });
+
+  it("does not collapse when two candidates share the exact name", async () => {
+    const rows = await build({
+      query: "settings",
+      apps: [app("Settings", "C:\\Apps\\s1.lnk"), app("Settings", "C:\\Apps\\s2.lnk")],
+    });
+
+    expect(rows.length).toBe(2);
+  });
+
+  it("does not collapse on a partial name", async () => {
+    const rows = await build({ query: "note", ...corpus });
+
+    expect(rows.length).toBeGreaterThan(1);
+  });
+});
+
+describe("weighted search fields (SI-16, SI-23)", () => {
+  it("takes the best field rather than the first", async () => {
+    const rows = await build({
+      query: ";sig",
+      extra: [
+        fakeSource("snippet", [
+          { key: "snip:sig-work", title: "Work signature", searchText: ["Work signature", ";sig"] },
+        ]),
+      ],
+    });
+
+    expect(rows.map((r) => r.key)).toEqual(["snip:sig-work"]);
+  });
+
+  it("scales a field by its weight", async () => {
+    const rows = await build({
+      query: "gmail",
+      extra: [
+        fakeSource("window", [
+          // The title matches at full weight; the app name only at a fifth.
+          { key: "win:a#1", title: "Inbox — Gmail", searchText: ["Inbox — Gmail", "Chrome"], weights: [1, 0.2] },
+          { key: "win:b#2", title: "Other", searchText: ["Other", "Gmail"], weights: [1, 0.2] },
+        ]),
+      ],
+      expanded: true,
+    });
+
+    expect(rows[0].key).toBe("win:a#1");
+  });
+});
+
+describe("cancellation (PA-33, SI-72, SI-76)", () => {
+  it("refuses to answer once the epoch has been superseded", async () => {
+    const controller = new AbortController();
+    const pending = buildResults({
+      query: "note",
+      sources: [appSource([app("Notepad")], () => {})],
+      usage: {},
+      now: NOW,
+      openPath: () => {},
+      signal: controller.signal,
+    });
+    controller.abort();
+
+    await expect(pending).rejects.toThrow(/aborted/);
+  });
+
+  it("hands the signal to every source it asks", async () => {
+    const controller = new AbortController();
+    const seen: Array<AbortSignal | undefined> = [];
+    const spy: AnySource = {
+      kind: "tool",
+      load: async (signal) => {
+        seen.push(signal);
+        return [];
+      },
+      toResult: () => ({ key: "tool:x", kind: "tool", title: "x", searchText: ["x"], primary: async () => {} }),
+    };
+
+    await buildResults({
+      query: "x",
+      sources: [spy],
+      usage: {},
+      now: NOW,
+      openPath: () => {},
+      signal: controller.signal,
+    });
+
+    expect(seen).toEqual([controller.signal]);
+  });
+
+  it("does not ask a source below its minimum query length", async () => {
+    let asked = 0;
+    const clipish: AnySource = {
+      kind: "clip",
+      minQueryLength: 3,
+      load: async () => {
+        asked += 1;
+        return [];
+      },
+      toResult: () => ({ key: "clip:x", kind: "clip", title: "x", searchText: ["x"], primary: async () => {} }),
+    };
+
+    await buildResults({ query: "ap", sources: [clipish], usage: {}, now: NOW, openPath: () => {} });
+    expect(asked).toBe(0);
+
+    await buildResults({ query: "api", sources: [clipish], usage: {}, now: NOW, openPath: () => {} });
+    expect(asked).toBe(1);
+  });
+
+  it("emits what it already has before a slow source answers", async () => {
+    const partials: string[][] = [];
+    const rows = await buildResults({
+      query: "note",
+      sources: [
+        appSource([app("Notepad")], () => {}),
+        fakeSource("file", [{ key: "file:C:\\note.txt", title: "note.txt" }], { delay: 5 }),
+      ],
+      usage: {},
+      now: NOW,
+      openPath: () => {},
+      onPartial: (partial) => partials.push(partial.map((r) => r.key)),
+    });
+
+    expect(partials[0]).toEqual(["app:C:\\Apps\\Notepad.lnk"]);
+    expect(rows.map((r) => r.key)).toEqual(["app:C:\\Apps\\Notepad.lnk", "file:C:\\note.txt"]);
+  });
+});
+
+/**
+ * PA-33's criterion, approximated by call counts rather than by a CPU clock:
+ * the work attributable to search after the last keystroke must stay near the
+ * cost of one query, not eight.
+ */
+describe("bounded work after the last keystroke (PA-33, SI-91)", () => {
+  it("scores exactly one epoch when eight keystrokes arrive in a row", async () => {
+    let scored = 0;
+    const resolveLoad: Array<() => void> = [];
+    const counting: AnySource = {
+      kind: "app",
+      load: (signal) =>
+        new Promise((resolve) => {
+          resolveLoad.push(() => resolve(signal?.aborted ? [] : [{ key: "app:a", title: "alpha" }]));
+        }),
+      toResult: (item) => {
+        scored += 1;
+        const row = item as { key: string; title: string };
+        return {
+          key: row.key,
+          kind: "app",
+          title: row.title,
+          searchText: [row.title],
+          primary: async () => {},
+        };
+      },
+    };
+
+    const settled: Array<Promise<unknown>> = [];
+    const controllers: AbortController[] = [];
+    for (const query of ["a", "al", "alp", "alph", "alpha", "alphab", "alphabe", "alphabet"]) {
+      // A keystroke: cancel the epoch before it, hard (SI-76).
+      controllers[controllers.length - 1]?.abort();
+      const controller = new AbortController();
+      controllers.push(controller);
+      settled.push(
+        buildResults({
+          query,
+          sources: [counting],
+          usage: {},
+          now: NOW,
+          openPath: () => {},
+          signal: controller.signal,
+        }).catch(() => "aborted"),
+      );
+    }
+
+    // Every source answers at once, seven of them already cancelled.
+    for (const resolve of resolveLoad) resolve();
+    const outcomes = await Promise.all(settled);
+
+    expect(outcomes.filter((o) => o === "aborted")).toHaveLength(7);
+    expect(Array.isArray(outcomes[outcomes.length - 1])).toBe(true);
+    // One row, scored once: the seven superseded epochs abandoned their work
+    // rather than finishing it and discarding the result.
+    expect(scored).toBe(1);
   });
 });

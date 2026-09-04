@@ -12,6 +12,19 @@ import { AnimatePresence, motion, useReducedMotion, type Transition } from "fram
 import AppIcon from "./AppIcon";
 import Card from "./Card";
 import { buildCommandResults, buildResults, type Result } from "../lib/buildResults";
+import { defaultSources, type AnySource, type ToolEntry } from "../lib/sources";
+import {
+  emptyList,
+  freeze,
+  moveSelection,
+  receive,
+  selectEdge,
+  selectKey,
+  selectedIndex,
+  startEpoch,
+  SETTLE_MS,
+  type ListModel,
+} from "../lib/resultList";
 import hide from "../lib/hide";
 import { useMotion } from "../lib/MotionProvider";
 import { useNotify } from "../lib/notify";
@@ -165,6 +178,9 @@ interface SearchBarProps {
   onOpenSettings: () => void;
   /** Owned by Overlay so the "+ Add" pin tile can focus the bar. */
   inputRef: RefObject<HTMLInputElement | null>;
+  /** Extra sources appended to `defaultSources` — the seam a test uses to hand
+   *  the pool a deliberately slow source, and nothing in the app passes it. */
+  extraSources?: AnySource[];
 }
 
 export function SearchBar({
@@ -179,10 +195,15 @@ export function SearchBar({
   onPin,
   onOpenSettings,
   inputRef,
+  extraSources,
 }: SearchBarProps) {
   const { dropdown, reticle } = useMotion();
   const notify = useNotify();
-  const [active, setActive] = useState(0);
+  const [list, setList] = useState<ListModel>(() => emptyList(0));
+  /** SI-70: `→` has opened a collapsed exact match. One-way for this query — a
+   *  second `→` does not toggle back — and cleared when the query changes. */
+  const [expanded, setExpanded] = useState(false);
+  useEffect(() => setExpanded(false), [query]);
   const refreshKey = useRefresh();
   const reducedMotion = useReducedMotion();
   const layerRef = useRef<HTMLDivElement>(null);
@@ -194,29 +215,36 @@ export function SearchBar({
     inputRef.current?.focus();
   }, [refreshKey, inputRef]);
 
-  const tools: Result[] = useMemo(
+  const tools: ToolEntry[] = useMemo(
     () => [
       { label: "Terminal", run: () => runAction("terminal") },
       { label: "Calculator", run: () => runAction("calculator") },
       { label: "Settings", run: () => runAction("settings_app") },
       { label: "Snipping Tool", run: () => runAction("snipping") },
-    ].map<Result>(({ label, run }) => ({
+    ].map<ToolEntry>(({ label, run }) => ({
       key: `tool:${label}`,
-      kind: "tool",
       name: label,
       detail: "Tool",
-      icon: null,
       run,
     })).concat({
       key: "tool:flux-settings",
-      kind: "tool",
       name: "Flux Settings",
       detail: "Flux",
-      icon: null,
       run: onOpenSettings,
       keepOpen: true,
     }),
     [onOpenSettings],
+  );
+
+  // The registry (SI-4). Windows, settings, snippets and actions join it in
+  // `defaultSources`, not here — this component knows how many sources there
+  // are only in the sense that it hands them their effects.
+  const sources = useMemo<AnySource[]>(
+    () => [
+      ...defaultSources({ apps, recents, tools, launchApp, openPath }),
+      ...(extraSources ?? []),
+    ],
+    [apps, recents, tools, extraSources],
   );
 
   // A `/` query is a different question, so it gets a different answer: only
@@ -244,36 +272,71 @@ export function SearchBar({
     [query, commands, usage, addMode, onOpenSettings],
   );
 
+  // Every keystroke is a new epoch (SI-72, PA-33): the previous one's sources
+  // are hard-cancelled through their `AbortSignal`, and any answer that arrives
+  // for it afterwards is discarded by `receive` before it touches state.
+  //
   // The ranking itself lives in `buildResults`, where it can be tested without a
-  // rendered component — three more sub-projects are about to add sources to it.
-  const searchRows = useMemo<Result[]>(
-    () =>
-      buildResults({
-        query,
-        apps,
-        recents,
-        tools,
-        usage,
-        addMode,
-        indexing,
-        now: Date.now(),
-        launchApp,
-        openPath,
-      }),
-    [query, apps, recents, tools, addMode, indexing, usage],
-  );
+  // rendered component; the freeze/append rules live in `resultList`, where they
+  // can be tested without a clock. What this effect owns is only the epoch, the
+  // cancellation and the 250 ms settle.
+  const epochRef = useRef(0);
+  useEffect(() => {
+    const epoch = ++epochRef.current;
+    setList((model) => startEpoch(model, epoch));
 
-  const results = commandRows ?? searchRows;
+    if (commandRows) {
+      // Slash mode answers from memory, so there is nothing to cancel and
+      // nothing to settle.
+      setList((model) => receive(model, epoch, commandRows));
+      return;
+    }
 
-  // A shrinking result list must not leave the highlight past the end, where
-  // Enter would silently do nothing.
-  useEffect(() => setActive(0), [query, addMode]);
+    const controller = new AbortController();
+    const apply = (rows: Result[]) =>
+      setList((model) => receive(model, epoch, rows));
+
+    void buildResults({
+      query,
+      sources,
+      usage,
+      now: Date.now(),
+      addMode,
+      indexing,
+      expanded,
+      openPath,
+      signal: controller.signal,
+      onPartial: apply,
+    })
+      .then(apply)
+      // A superseded epoch rejects rather than resolving empty, so there is
+      // nothing to report and nothing to render.
+      .catch(() => {});
+
+    // Settle: a user who pauses to read never sees a re-sort, even without
+    // touching the keyboard (SI-74).
+    const settle = setTimeout(() => setList(freeze), SETTLE_MS);
+
+    return () => {
+      controller.abort();
+      clearTimeout(settle);
+    };
+  }, [query, sources, usage, addMode, indexing, expanded, commandRows]);
+
+  const results = list.rows;
+  const active = Math.max(0, selectedIndex(list));
 
   const pick = async (result: Result) => {
     // "Indexing apps…" is a status line that happens to be shaped like a row.
     // Falling through would clear the query the user is waiting on an answer to
     // and then hide the overlay on a `run` that does nothing.
     if (result.hint) return;
+    // SI-75: a row whose target is gone stays where it is and says so, rather
+    // than being removed under the cursor or launching something else.
+    if (result.stale) {
+      notify(`${result.name} is no longer there.`);
+      return;
+    }
     if (addMode) {
       // Pinning is not launching, so it must not colour the ranking.
       if (result.pinPath) onPin(result.pinPath);
@@ -301,19 +364,55 @@ export function SearchBar({
     if (!result.keepOpen) hide();
   };
 
+  /**
+   * `Enter`, `Shift+Enter`, `Ctrl+Enter` (KB-8).
+   *
+   * The alternates come off the row itself: index 0 of `secondary` is the
+   * new-instance-style alternate and index 1 the reveal/inspect one, so a source
+   * declares its verbs and no key handler has to know what kind it is offering.
+   * T11 owns the rest of the keyboard model; this is the dispatch it binds to.
+   */
+  const activate = (result: Result, e: KeyboardEvent<HTMLInputElement>) => {
+    const alternate = e.shiftKey ? result.secondary?.[0] : e.ctrlKey ? result.secondary?.[1] : null;
+    if (!alternate) return pick(result);
+    return pick({ ...result, run: alternate.run });
+  };
+
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    // Every one of these is a commitment: the list freezes and late arrivals
+    // append below it from here on (PA-34, SI-74).
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       if (results.length === 0) return;
       e.preventDefault();
-      const step = e.key === "ArrowDown" ? 1 : -1;
-      setActive((i) => (i + step + results.length) % results.length);
+      setList((model) => moveSelection(model, e.key === "ArrowDown" ? 1 : -1));
+      return;
+    }
+    if (e.key === "PageDown" || e.key === "PageUp") {
+      if (results.length === 0) return;
+      e.preventDefault();
+      setList((model) => moveSelection(model, e.key === "PageDown" ? 5 : -5, { wrap: false }));
+      return;
+    }
+    if (e.key === "Home" || e.key === "End") {
+      // Text navigation wins unless the caret is already at that edge (KB-6).
+      const input = e.currentTarget;
+      const atEdge =
+        e.key === "Home" ? input.selectionStart === 0 : input.selectionEnd === query.length;
+      if (results.length === 0 || !atEdge) return;
+      e.preventDefault();
+      setList((model) => selectEdge(model, e.key === "Home" ? "first" : "last"));
+      return;
+    }
+    if (e.key === "ArrowRight" && results[0]?.collapsedOf !== undefined) {
+      e.preventDefault();
+      setExpanded(true);
       return;
     }
     if (e.key === "Enter") {
       const result = results[active];
       if (!result) return;
       e.preventDefault();
-      void pick(result);
+      void activate(result, e);
       return;
     }
     if (e.key === "Escape" && query) {
@@ -474,7 +573,9 @@ export function SearchBar({
                   // the bar losing focus mid-launch reads as the overlay
                   // glitching.
                   onMouseDown={(e) => e.preventDefault()}
-                  onMouseEnter={() => setActive(i)}
+                  // A hover sets the selection, which is a commitment: the list
+                  // must not re-sort under a pointer that is already on a row.
+                  onMouseEnter={() => setList((model) => selectKey(model, result.key))}
                   onClick={() => void pick(result)}
                   // The reticle answers "what will Enter open"; the fill here is
                   // only the at-a-glance echo of it, which is why it is quieter
@@ -483,9 +584,12 @@ export function SearchBar({
                   // on the popover — grey on grey under the slate accent — and
                   // a white wash that had to carry the row on its own had to be
                   // loud enough to compete with the bracket above it.
+                  // Dimmed rather than dropped when the target is gone (SI-75):
+                  // removing it would shift every row below it under a cursor
+                  // that is already sitting on one of them.
                   className={`flex w-full items-center gap-3 px-3 py-2 text-left transition-colors ${
                     i === active ? "bg-white/6" : "hover:bg-white/5"
-                  }`}
+                  } ${result.stale ? "opacity-50" : ""}`}
                 >
                   <AppIcon name={result.name} icon={result.icon} size={28} glyph={result.glyph} />
                   <span className="min-w-0 flex-1">
@@ -523,6 +627,17 @@ export function SearchBar({
                 </button>
               </li>
             ))}
+            {/* SI-70: an exact name collapsed the list to one row, and this says
+                so rather than leaving the other candidates unaccounted for. */}
+            {results[0]?.collapsedOf !== undefined && (
+              <li
+                role="presentation"
+                style={{ fontSize: "var(--text-label)" }}
+                className="px-3 py-1.5 text-[var(--text-tertiary)]"
+              >
+                {`1 of ${results[0].collapsedOf} — press → for all`}
+              </li>
+            )}
           </motion.ul>
         )}
       </AnimatePresence>

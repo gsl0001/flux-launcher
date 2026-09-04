@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import SearchBar from "./SearchBar";
 import { MotionProvider } from "../lib/MotionProvider";
 import type { AppEntry, CustomCommand, RecentFile } from "../lib/commands";
+import type { AnySource } from "../lib/sources";
 
 const calls = vi.hoisted(() => ({ list: [] as Array<{ cmd: string; args: Record<string, unknown> }> }));
 
@@ -91,9 +92,15 @@ describe("slash mode", () => {
     expect(rowNames().some((n) => n.includes("Google Chrome"))).toBe(false);
   });
 
-  it("still searches normally without the slash", () => {
+  /** `await` rather than a bare assertion because PA-33 made the general pool
+   *  async: every keystroke starts an epoch, hands each source an `AbortSignal`
+   *  and renders whatever answers for the current epoch. Slash mode above still
+   *  paints synchronously — it answers from memory and has nothing to cancel. */
+  it("still searches normally without the slash", async () => {
     show("chrome");
-    expect(rowNames().some((n) => n.includes("Google Chrome"))).toBe(true);
+    await waitFor(() =>
+      expect(rowNames().some((n) => n.includes("Google Chrome"))).toBe(true),
+    );
   });
 
   it("opens the expanded URL when a command is picked", async () => {
@@ -115,5 +122,85 @@ describe("slash mode", () => {
 
     await waitFor(() => expect(calls.list.some((c) => c.cmd === "media_control")).toBe(true));
     expect(calls.list.find((c) => c.cmd === "media_control")?.args.action).toBe("playpause");
+  });
+});
+
+/**
+ * PA-34's integration test: the row under the cursor is byte-identical before
+ * and after a deliberately delayed source answers.
+ *
+ * The four pure cases live in `src/lib/resultList.test.ts`; this is the one that
+ * proves the component wired them up — that ArrowDown really does freeze the
+ * list, and that a late arrival really does append rather than re-sort.
+ */
+describe("result stability under the cursor (PA-34)", () => {
+  const teaApps: AppEntry[] = [
+    { name: "Teams", path: "C:\\teams.exe", target: "C:\\teams.exe", icon: null, kind: "win32" },
+    { name: "TeaTimer", path: "C:\\tea.exe", target: "C:\\tea.exe", icon: null, kind: "win32" },
+  ];
+
+  it("keeps the selected row identical when a slow source lands", async () => {
+    // Resolved by the test, after the ArrowDown, with a row that outranks every
+    // displayed one. Frozen, it must still append last.
+    let answer: (() => void) | null = null;
+    const slow: AnySource = {
+      kind: "window",
+      load: () =>
+        new Promise((resolve) => {
+          answer = () => resolve([{ key: "win:c:\\tea.exe#0x1", title: "tea" }]);
+        }),
+      toResult: (item) => {
+        const row = item as { key: string; title: string };
+        return {
+          key: row.key,
+          kind: "window",
+          title: row.title,
+          searchText: [row.title],
+          primary: async () => {},
+        };
+      },
+    };
+
+    render(
+      <MotionProvider name="instant">
+        <SearchBar
+          apps={teaApps}
+          commands={[]}
+          recents={[]}
+          usage={{}}
+          indexing={false}
+          query="tea"
+          onQueryChange={() => {}}
+          addMode={false}
+          onPin={() => {}}
+          onOpenSettings={() => {}}
+          inputRef={createRef<HTMLInputElement>()}
+          extraSources={[slow]}
+        />
+      </MotionProvider>,
+    );
+
+    // The fast sources have answered; the slow one has not.
+    await waitFor(() => expect(rowNames().some((n) => n.includes("TeaTimer"))).toBe(true));
+    fireEvent.keyDown(screen.getByRole("combobox"), { key: "ArrowDown" });
+
+    const before = screen.queryAllByRole("option").map((row) => row.textContent);
+    const selectedBefore = screen
+      .queryAllByRole("option")
+      .find((row) => row.getAttribute("aria-selected") === "true")!.textContent;
+
+    answer!();
+    await waitFor(() => expect(rowNames().length).toBe(before.length + 1));
+
+    const after = screen.queryAllByRole("option").map((row) => row.textContent);
+    const selectedAfter = screen
+      .queryAllByRole("option")
+      .find((row) => row.getAttribute("aria-selected") === "true")!.textContent;
+
+    // Every row that was displayed is still where it was; the late winner is
+    // last; and the cursor is on the same bytes it was on.
+    expect(after.slice(0, before.length)).toEqual(before);
+    expect(after[after.length - 1]).toContain("tea");
+    expect(selectedAfter).toBe(selectedBefore);
   });
 });

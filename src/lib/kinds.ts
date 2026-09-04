@@ -1,0 +1,118 @@
+import KEY_PREFIXES from "./keyPrefixes.json";
+
+/**
+ * Every kind of row that can sit in the one ranked pool (SI-1).
+ *
+ * They are kinds, not tiers: nothing renders in a fixed positional block, and
+ * the only two places kind is allowed to touch ordering are the +2 window prior
+ * (SI-66) and the tiebreak that fires only on a genuine tie (SI-67).
+ */
+export type ResultKind =
+  | "app" // installed application (win32 or packaged)
+  | "window" // an open top-level window
+  | "setting" // ms-settings: page or Control Panel applet
+  | "file" // recent file/folder, or indexed file
+  | "clip" // clipboard history entry — clipboard mode only, CL-16
+  | "snippet" // text snippet / expansion
+  | "action" // parameterised system action
+  | "tool" // built-in tool, /command, web fallback
+  | "semantic"; // Horizon 3
+
+/**
+ * The identity namespace each kind writes its keys under (SI-2).
+ *
+ * The prefix is what keeps an app and a file of the same path apart, and it is
+ * load-bearing on both sides of the bridge: `usage.rs::migrate` rewrites any key
+ * whose prefix it does not recognise as an app key, so a namespace that exists
+ * here and not in `keyPrefixes.json` silently loses its launch history.
+ */
+export const KEY_PREFIX = {
+  app: "app:",
+  window: "win:",
+  setting: "set:",
+  file: "file:",
+  clip: "clip:",
+  snippet: "snip:",
+  action: "act:",
+  tool: "tool:",
+  semantic: "sem:",
+} as const satisfies Record<ResultKind, string>;
+
+/**
+ * Namespaces that belong to no single kind: a `/command` row and the web
+ * fallback are both `kind: "tool"` but key themselves apart from `tool:`.
+ */
+export const EXTRA_PREFIXES = ["cmd:", "web"] as const;
+
+/**
+ * The canonical namespace list, shared with Rust.
+ *
+ * It lives in JSON rather than in this file because `usage.rs` reads the same
+ * bytes through `include_str!` — one list, checked from both languages, so
+ * adding a kind without adding its namespace fails the build (SI-3).
+ */
+export const KNOWN_PREFIXES: readonly string[] = KEY_PREFIXES;
+
+/** `keyFor("setting", "ms-settings.powersleep")` → `set:ms-settings.powersleep`. */
+export const keyFor = (kind: ResultKind, id: string) => `${KEY_PREFIX[kind]}${id}`;
+
+/** True when `key` sits in a namespace both sides of the bridge know about. */
+export const hasKnownPrefix = (key: string) =>
+  KNOWN_PREFIXES.some((prefix) => (prefix === "web" ? key === "web" : key.startsWith(prefix)));
+
+/**
+ * The tiebreak, and the only ordering kind is allowed outside SI-66's prior
+ * (SI-67). Lower sorts first. It replaces `KIND_ORDER` and keeps its documented
+ * property: kind is the weakest signal in the stack, applied to genuine ties and
+ * never as a tier.
+ *
+ * `clip` and `semantic` are absent from the spec's list — clipboard rows never
+ * reach the general pool (CL-16) and semantic rows never compete on this scale
+ * (SI-82) — so they sort last rather than being given a place they cannot use.
+ */
+export const KIND_TIEBREAK: Record<ResultKind, number> = {
+  window: 0,
+  app: 1,
+  setting: 2,
+  action: 3,
+  tool: 4,
+  snippet: 5,
+  file: 6,
+  clip: 7,
+  semantic: 8,
+};
+
+/**
+ * Added to the score before ranking (SI-66). Exactly two arms are non-zero, and
+ * a test asserts that, because a second prior is a second knob tuning the same
+ * thing the frecency boost already tunes.
+ *
+ * `window` is +2 on the report's top recommendation: a window that matches is
+ * nearly always the better answer, because the user already decided that thing
+ * mattered enough to have it open. Small enough that it cannot beat a materially
+ * better match.
+ */
+export const KIND_PRIOR: Record<ResultKind, number> = {
+  window: 2,
+  semantic: -Infinity,
+  app: 0,
+  setting: 0,
+  file: 0,
+  clip: 0,
+  snippet: 0,
+  action: 0,
+  tool: 0,
+};
+
+export const kindPrior = (kind: ResultKind) => KIND_PRIOR[kind] ?? 0;
+
+/**
+ * The diversity quota (SI-68), applied after ranking by dropping the
+ * lowest-ranked surplus. It caps composition; it does not order.
+ *
+ * Only files are capped, and only because only a million-file index can produce
+ * thousands of equally-good matches. A user with five matching apps installed
+ * wants to see five, so apps — and everything else — stay uncapped. Windows are
+ * bounded per app by the collapse rule instead (SI-27).
+ */
+export const MAX_PER_KIND: Partial<Record<ResultKind, number>> = { file: 3 };
