@@ -288,6 +288,28 @@ cargo's own `trim-paths`, which would put it back without an environment
 variable, is unstable in the pinned 1.98 toolchain. So the binary is
 reproducible and not yet path-independent, and that is the residual.
 
+**PA-48 — a crash file from a shipped build carries addresses, not names.**
+The panic hook captures a backtrace with `Backtrace::force_capture` and writes
+it into `crash-<ms>.json`, and PA-48's acceptance asks for a *resolvable*
+backtrace. It is resolvable in a debug build, which is where
+`a_worker_panic_is_captured_and_the_process_survives` asserts it. It is not in
+the binary a user runs: `debug = 0` in `[profile.release]` is what PA-62's
+reproducibility gate needs — the PDB signature is a fresh GUID per link, so
+debug info makes two builds of one commit differ — and without it there is no
+PDB for the frames to be resolved against. The shipped crash file therefore
+names the module and the offset in it and stops there.
+
+The two requirements pull against each other and the profile is not being
+changed to settle it: reproducible bytes are checkable by anyone who receives
+them, and symbols are recoverable afterwards from a PDB kept beside the
+release. What is missing is that keeping one is not yet a step anywhere, which
+is why this is written down rather than quietly relied on. It lands with
+signing, when there is a release process to hang it on: build once, archive
+`flux.pdb` with the same hash the gate printed, and a crash file's addresses
+become names again. Until then a crash report from a user is a module and an
+offset, and a developer reproducing the panic locally is what turns it into a
+line.
+
 **WS-58 — the integration rows run on GitHub-hosted runners, for now.** The
 `integration` job needs an interactive desktop and runs on `windows-latest`,
 which provides one; the existing `#[ignore]`d live-desktop tests are the
