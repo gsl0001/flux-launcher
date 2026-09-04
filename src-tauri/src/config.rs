@@ -22,9 +22,9 @@ const OPACITY_MAX: f32 = 1.0;
 const COLUMNS_MIN: usize = 3;
 const COLUMNS_MAX: usize = 15;
 
-/// The clipboard history's byte budget and the range Settings offers, CL-11.
-/// Taken from the store rather than restated, so the clamp the config applies
-/// on load and the clamp the store applies on write cannot drift apart.
+// The clipboard history's byte budget and the range Settings offers, CL-11.
+// Imported from the store rather than restated here, so the clamp the config
+// applies on load and the clamp the store applies on write cannot drift apart.
 use crate::clipboard_store::{
     DEFAULT_BUDGET_BYTES as CLIPBOARD_BUDGET_DEFAULT, MAX_BUDGET_BYTES as CLIPBOARD_BUDGET_MAX,
     MIN_BUDGET_BYTES as CLIPBOARD_BUDGET_MIN,
@@ -417,6 +417,19 @@ pub fn set_config(app: AppHandle, cfg: FluxConfig) -> Result<(), String> {
     // once when they open. Without this, changing the theme there would restyle
     // nothing until the next restart.
     crate::widgets::announce_change(&app);
+
+    // The backend's own copies of the audio and toggle settings (AU-3, AU-5,
+    // QT-1, QT-2). They are read into process state at startup so that neither
+    // a keystroke nor a hotkey has to touch the disk, which means a save has to
+    // hand them the new values — otherwise turning a toggle on in Settings
+    // would take a restart to do anything. Re-seeding also drops the caches
+    // those settings feed.
+    crate::audio_devices::init(cfg.audio_keep_comms_device, cfg.audio_favourites.clone());
+    crate::toggles::init(
+        cfg.quick_toggles_experimental,
+        cfg.dark_mode_apps_only,
+        cfg.quick_toggles.clone(),
+    );
     Ok(())
 }
 

@@ -6,7 +6,6 @@ import { createActionSource } from "./sources/actions";
 import type { ToggleGroup } from "./commands";
 import type { ToolEntry } from "./sources";
 import type { ResultKind } from "./kinds";
-import settingsFixture from "./__fixtures__/settings.json";
 import type { SettingEntry } from "./commands";
 import type { AppEntry, RecentFile, WindowInfo } from "./commands";
 import { windowFixture } from "./__fixtures__/window";
@@ -14,6 +13,7 @@ import { windowSource } from "./sources/windows";
 import type { Usage } from "./frecency";
 import appsFixture from "./__fixtures__/apps.json";
 import usageFixture from "./__fixtures__/usage.json";
+import shippedCatalogue from "../../src-tauri/resources/settings-index.json";
 
 /**
  * A frozen snapshot of one real machine: 230 apps and its launch history.
@@ -100,10 +100,6 @@ interface Golden {
   /** The open windows the pool is asked about (SI-5). Empty by default, which
    *  is what keeps every pre-T3 row in this table answering as it did. */
   windows?: WindowInfo[];
-  /** `registry` (the default) asks every registered source. `apps-only` is the
-   *  SI-89 anchor corpus, and exactly one row needs it — see the conflict test
-   *  below the table. */
-  pool?: "registry" | "apps-only";
   topName?: string;
   topKind?: ResultKind;
   rowCount?: number;
@@ -162,17 +158,7 @@ const GOLDEN: Golden[] = [
     topName: "Visual Studio Code",
     topKind: "app",
   },
-  {
-    query: "chr",
-    // Apps-only, and the one row in the table that is: with the settings
-    // catalogue in the pool this anchor no longer holds. That is a real
-    // finding, not a fixture artefact, and it is asserted as its own test
-    // below rather than quietly dropped.
-    why: "2026-08-23 anchor, against the SI-89 app corpus",
-    pool: "apps-only",
-    topName: "Google Chrome",
-    topKind: "app",
-  },
+  { query: "chr", why: "2026-08-23 anchor", topName: "Google Chrome", topKind: "app" },
   {
     query: "usb selective suspend",
     why: "SI-38 — an alias is a full alternative title and matches at full weight",
@@ -241,16 +227,32 @@ const GOLDEN: Golden[] = [
 ];
 
 /**
- * The shipped settings catalogue, trimmed to the entries the goldens name.
+ * The catalogue that ships, imported from `resources/` rather than trimmed.
  *
- * The real `settingsSource` reaches Tauri for its catalogue, so only `load` is
- * replaced — `toResult` is the production one, which is what makes the alias
- * weighting in SI-38 the thing under test rather than a copy of it.
+ * A hand-picked subset is not a fixture of the pool, it is a fixture of the
+ * queries someone already knew about: the first version of this file carried
+ * six entries and hid a second broken anchor, because the page that breaks
+ * `code` was not one of the six. All 320 entries, or the table measures
+ * something the user will never run.
+ *
+ * The build gating and the `.cpl` probe (SI-41, SI-42) are the backend's and are
+ * not applied here, so this is the superset a fully-capable machine sees — the
+ * worst case for collisions, which is the case worth pinning.
+ *
+ * Only `load` is replaced; `toResult` is the production one, so SI-38's alias
+ * and keyword weighting is the thing under test rather than a copy of it.
  */
-const settings = {
-  ...settingsSource,
-  load: async () => settingsFixture as SettingEntry[],
-};
+interface ShippedEntry extends Omit<SettingEntry, "command"> {
+  /** The catalogue calls it `invoke`; `settings_index.rs` renames it on the way
+   *  across, and this is that rename. */
+  invoke: string;
+}
+
+const CATALOGUE: SettingEntry[] = (
+  shippedCatalogue as unknown as { entries: ShippedEntry[] }
+).entries.map(({ invoke, ...entry }) => ({ ...entry, command: invoke }));
+
+const settings = { ...settingsSource, load: async () => CATALOGUE };
 
 /**
  * A sound card and a radio, so the `action` kind has a golden row (SI-18). The
@@ -278,7 +280,6 @@ const goldenPool = ({
   recents = [],
   windows = [],
   tools = TOOLS,
-  pool = "registry",
 }: {
   query: string;
   why?: string;
@@ -286,21 +287,22 @@ const goldenPool = ({
   recents?: RecentFile[];
   windows?: WindowInfo[];
   tools?: ToolEntry[];
-  pool?: "registry" | "apps-only";
 }) =>
   buildResults({
     query,
-    sources:
-      pool === "apps-only"
-        ? [appSource(over ?? apps, () => {})]
-        : [
-            appSource(over ?? apps, () => {}),
-            windowSource(windows, { apps: over ?? apps, switchTo: async () => ({ outcome: "focused", steps: 4 }) }),
-            toolSource(tools),
-            recentSource(recents, () => {}),
-            settings,
-            actions,
-          ],
+    // Every registered source, always: an apps-only pool is what hid the
+    // catalogue's collisions for two commits (SI-38).
+    sources: [
+      appSource(over ?? apps, () => {}),
+      windowSource(windows, {
+        apps: over ?? apps,
+        switchTo: async () => ({ outcome: "focused", steps: 4 }),
+      }),
+      toolSource(tools),
+      recentSource(recents, () => {}),
+      settings,
+      actions,
+    ],
     usage,
     now: NOW,
     openPath: () => {},
@@ -355,30 +357,37 @@ describe("golden queries (SI-90)", () => {
 });
 
 /**
- * A measured conflict between SI-38 and SI-90, recorded rather than resolved.
+ * SI-89's four anchors, against the pool that ships (SI-38's acceptance).
  *
- * SI-38 matches a settings alias at full weight, because "a user typing `usb
- * selective suspend` means exactly one page and it must win outright". But an
- * alias is a whole phrase, and a three-character query is a subsequence of a
- * great many phrases: `chr` grazes `change my resolution` and Display beats
- * Google Chrome by one point.
+ * They ran apps-only for two commits, because the settings catalogue took
+ * `code` and `chr`: `Connected devices` reached `code` on a title subsequence
+ * and `change my resolution` reached `chr` on an alias. Word-anchored matching
+ * for `setting` rows refuses both — a query token must be a prefix of a whole
+ * word — and the anchors hold in the ordinary pool again.
  *
- * Both requirements are as written, and which gives is not this task's call:
- * SI-90 pins `chr` to the Chrome app row, SI-89 keeps it as a regression
- * anchor, and SI-38 is T4's. The behaviour is pinned here so the next change to
- * either lands against a test that names the trade rather than against silence.
+ * Kept as its own block rather than folded back into the golden table: the
+ * table asserts the top row, and what this needs to say is that all four hold
+ * *together, with every registered source asked*, which is the thing that was
+ * not true before.
  */
-describe("a short query grazing a settings alias (SI-38 vs SI-90)", () => {
-  it("lets a full-weight alias outrank the anchor app by a hair", async () => {
-    const ranked = await goldenPool({ query: "chr" });
-
-    expect(ranked[0]?.name).toBe("Display");
-    expect(ranked[1]?.name).toBe("Google Chrome");
+describe("the SI-89 anchors, in the registry pool (SI-38)", () => {
+  it.each([
+    { query: "code", top: "Visual Studio Code" },
+    { query: "chr", top: "Google Chrome" },
+    { query: "cla", top: "Claude" },
+    { query: "vs", top: "Visual Studio Code" },
+  ])("$query still answers $top with the catalogue in the pool", async ({ query, top }) => {
+    expect((await goldenPool({ query }))[0]?.name).toBe(top);
   });
 
-  it.todo(
-    "SI-38/SI-90: rule on whether an alias should match at full weight for a query shorter than the alias' first word — options are a length floor on alias matching, or accepting that `chr` now answers Display",
-  );
+  /** The two that never broke, asserted alongside the two that did, so a future
+   *  change to the rule cannot fix one pair by breaking the other. */
+  it("keeps the settings rows the catalogue is there for", async () => {
+    expect((await goldenPool({ query: "usb selective suspend" }))[0]?.name).toBe(
+      "Power Options (advanced)",
+    );
+    expect((await goldenPool({ query: "display" }))[0]?.name).toBe("Display");
+  });
 });
 
 /**

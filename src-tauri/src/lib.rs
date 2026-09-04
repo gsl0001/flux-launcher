@@ -1,8 +1,8 @@
 mod actions;
 mod apps;
+mod audio_devices;
 mod clipboard;
 mod clipboard_store;
-mod audio_devices;
 mod config;
 mod packaged;
 mod recent;
@@ -29,12 +29,6 @@ use tauri::{
 use tauri_plugin_autostart::MacosLauncher;
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
-/// The combo Flux falls back to when the config holds something unparseable.
-///
-/// Built rather than parsed, so the fallback itself cannot fail and startup has
-/// no path that ends without a usable combo. It has to agree with
-/// `config::FluxConfig::default`, which `fallback_matches_the_config_default`
-/// pins.
 /// The tray icon's id.
 ///
 /// Named rather than left to the generated default so that code outside `setup`
@@ -42,6 +36,12 @@ use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut,
 /// tooltip after a cycle (AU-5), and `tray_by_id` is the only way there.
 pub const TRAY_ID: &str = "flux";
 
+/// The combo Flux falls back to when the config holds something unparseable.
+///
+/// Built rather than parsed, so the fallback itself cannot fail and startup has
+/// no path that ends without a usable combo. It has to agree with
+/// `config::FluxConfig::default`, which `fallback_matches_the_config_default`
+/// pins.
 fn fallback() -> Shortcut {
     Shortcut::new(Some(Modifiers::CONTROL), Code::Space)
 }
@@ -470,8 +470,18 @@ pub fn run() {
 
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running flux");
+        .build(tauri::generate_context!())
+        .expect("error while running flux")
+        // The clipboard index is written on a debounce (PA-43), so quitting
+        // inside that window used to lose it — including a delete or a pin the
+        // user had just made, which came back on the next start. `Exit` is
+        // after the last window has gone and before the process ends, which is
+        // the one place that write is guaranteed to happen.
+        .run(|_app, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                clipboard::shutdown();
+            }
+        });
 }
 
 #[cfg(test)]

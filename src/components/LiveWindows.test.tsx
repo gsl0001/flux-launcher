@@ -8,14 +8,18 @@ import type { WindowInfo } from "../lib/commands";
 import { windowFixture } from "../lib/__fixtures__/window";
 
 const captured = vi.hoisted(() => ({ hwnds: [] as number[] }));
+/** Handles `capture_window` should reject for — PA-26's "that window is gone". */
+const gone = vi.hoisted(() => ({ hwnds: new Set<number>() }));
 const overlay = vi.hoisted(() => ({ visible: true, refreshKey: 0 }));
 const onScreen = vi.hoisted(() => ({ hwnds: null as Set<number> | null }));
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: async (cmd: string, args: Record<string, unknown> = {}) => {
     if (cmd === "capture_window") {
-      captured.hwnds.push(args.hwnd as number);
-      return `data:image/jpeg;base64,shot-${args.hwnd}`;
+      const hwnd = args.hwnd as number;
+      captured.hwnds.push(hwnd);
+      if (gone.hwnds.has(hwnd)) throw "that window is gone";
+      return `data:image/jpeg;base64,shot-${hwnd}`;
     }
     return null;
   },
@@ -44,6 +48,7 @@ class StubObserver {
 
 beforeEach(() => {
   captured.hwnds.length = 0;
+  gone.hwnds.clear();
   overlay.visible = true;
   overlay.refreshKey = 0;
   onScreen.hwnds = null;
@@ -268,11 +273,47 @@ describe("the active-apps strip", () => {
   });
 
   it("takes no pictures at all while the overlay is hidden", async () => {
+    vi.useFakeTimers();
     overlay.visible = false;
     render(<LiveWindows windows={[win(1), win(2)]} onRefresh={() => {}} live />);
 
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await vi.advanceTimersByTimeAsync(10_000);
     expect(captured.hwnds).toEqual([]);
+  });
+
+  /** PA-26: `capture_window` rejects for exactly one reason — the handle is
+   *  not a window at all, which means this list is stale. Nothing consumed
+   *  that before. */
+  it("re-reads the window list once when a capture reports a gone handle", async () => {
+    gone.hwnds.add(2);
+    const refreshed = vi.fn();
+    render(
+      <LiveWindows windows={[win(1), win(2), win(3)]} onRefresh={refreshed} />,
+    );
+
+    await waitFor(() => expect(refreshed).toHaveBeenCalled());
+    // Once for the pass, not once per dead tile.
+    expect(refreshed).toHaveBeenCalledTimes(1);
+    // And the windows that are still there were photographed anyway.
+    expect([...captured.hwnds].sort()).toEqual([1, 2, 3]);
+  });
+
+  it("re-reads the list only once when a whole app closes mid-pass", async () => {
+    gone.hwnds.add(1);
+    gone.hwnds.add(2);
+    const refreshed = vi.fn();
+    render(<LiveWindows windows={[win(1), win(2)]} onRefresh={refreshed} />);
+
+    await waitFor(() => expect(refreshed).toHaveBeenCalled());
+    expect(refreshed).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not re-read the list when every capture succeeds", async () => {
+    const refreshed = vi.fn();
+    render(<LiveWindows windows={[win(1), win(2)]} onRefresh={refreshed} />);
+
+    await waitFor(() => expect(captured.hwnds).toHaveLength(2));
+    expect(refreshed).not.toHaveBeenCalled();
   });
 
   it("says so when nothing is open", () => {

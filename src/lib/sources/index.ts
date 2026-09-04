@@ -1,7 +1,7 @@
 import type { AppEntry, RecentFile, WindowInfo } from "../commands";
 import { appSource } from "./apps";
 import { recentSource } from "./recents";
-import actionSource from "./actions";
+import { createActionSource } from "./actions";
 import { settingsSource } from "./settings";
 import { toolSource, type ToolEntry } from "./tools";
 import { windowSource } from "./windows";
@@ -12,7 +12,7 @@ export { recentSource } from "./recents";
 export { toolKey, toolSource, type ToolEntry } from "./tools";
 export { commandSource } from "./customCommands";
 export { settingsSource } from "./settings";
-export { default as actionSource } from "./actions";
+export { createActionSource } from "./actions";
 export {
   collapseWindowGroups,
   windowKey,
@@ -25,6 +25,7 @@ export type {
   Alternates,
   AnySource,
   Frecency,
+  MatchMode,
   ResultRowSpec,
   ResultSource,
   RowMeta,
@@ -47,6 +48,21 @@ export interface SourceDeps {
   expandedGroups?: ReadonlySet<string>;
   launchApp: (path: string) => void | Promise<void>;
   openPath: (path: string) => void | Promise<void>;
+  /**
+   * `FluxConfig.audio_keep_comms_device` (AU-3).
+   *
+   * It reaches the pool as a dep rather than being read inside the source
+   * because the config crosses the bridge once, at the view, and a source that
+   * fetched it per epoch would be doing a round-trip per keystroke. When it is
+   * on, an output row grows the second command family — "Set X as the
+   * communications device" — as its `Ctrl+Enter` verb; when it is off the
+   * primary already sets all three roles and the alternate would be a second
+   * button doing a subset of the first.
+   *
+   * Optional so that the seven existing call sites in tests keep compiling and
+   * keep the shipped default.
+   */
+  keepCommsDevice?: boolean;
 }
 
 /**
@@ -75,7 +91,10 @@ export function defaultSources(deps: SourceDeps): AnySource[] {
     toolSource(deps.tools),
     recentSource(deps.recents, deps.openPath),
     settingsSource,
-    actionSource,
+    // Built per call rather than shared, because AU-3's comms family depends on
+    // a setting: a module-level singleton would be built before the config was
+    // read and would never see it change.
+    createActionSource(undefined, deps.keepCommsDevice ?? false),
 
     // The rest of Horizon 1 plugs in here. Each is one `push`, and nothing
     // below this comment changes when they land:

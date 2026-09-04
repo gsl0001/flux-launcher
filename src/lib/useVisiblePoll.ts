@@ -24,8 +24,14 @@ import { useVisibility } from "./RefreshProvider";
  *   rethrow to stop the loop.
  *
  * `poll` may be a fresh closure on every render; the latest one is always used.
+ *
+ * A null `intervalMs` runs `poll` once per showing and never repeats it — for a
+ * caller whose work is triggered by what changed rather than by a clock. It is
+ * a distinct case rather than a very large interval, because an interval that
+ * exists only in order never to fire is a timer the reader has to do arithmetic
+ * on before they can dismiss it.
  */
-export function useVisiblePoll(poll: () => Promise<void>, intervalMs: number): void {
+export function useVisiblePoll(poll: () => Promise<void>, intervalMs: number | null): void {
   const visible = useVisibility();
   const latest = useRef(poll);
 
@@ -54,7 +60,7 @@ export function useVisiblePoll(poll: () => Promise<void>, intervalMs: number): v
     };
 
     void tick();
-    timer = setInterval(() => void tick(), intervalMs);
+    if (intervalMs !== null) timer = setInterval(() => void tick(), intervalMs);
 
     return () => {
       // A call already in flight is left to settle; `stopped` keeps its result

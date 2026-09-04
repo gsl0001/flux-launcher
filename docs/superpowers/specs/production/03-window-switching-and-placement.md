@@ -499,6 +499,11 @@ and `REFRESH_MS`, scoped to visibility.
 *Acceptance:* with 30 windows open and 6 tiles on screen, one refresh pass
 issues ≤ 6 captures.
 
+> **Reconciled 2026-09-04.** PA-24's unconditional 2 s re-capture floor and this
+> requirement's 1 Hz refresh cannot both hold for one tile; the floor wins, so
+> with live previews on a visible tile refreshes at most every 2 s (~0.5 Hz).
+> The 1 Hz figure is the pass cadence, not a per-tile rate.
+
 **WS-28.** Minimized windows are never captured; their tile shows the last
 remembered shot with the "Minimized" badge, which is what `shotCache.ts` and
 `useShotSweep.ts` already do. The `shotCache` key becomes `hwnd + identity_key`

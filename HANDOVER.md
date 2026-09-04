@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-04T00:40:00Z · branch: feat/production-h1 · last commit: 14d98ed_
+_Updated: 2026-09-04T15:10Z · branch: feat/production-h1 · last commit: 593bf55_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -10,39 +10,31 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
 
 ## Done
 - Mission Control removed; spec + research committed (55cc12d)
-- T2 pool foundation (60cdceab) + fix round 1 (18f4337); re-review left 4 small items
-- T5 clipboard backend merged (4f485f4) + fix round 1 merged (4495501); re-review pending
-- T9 audio/toggles merged (d18594a); spec review → 9 items, fix loop running
-- T4 settings catalogue merged (ebd4a08); source converged + registered (8098ae9);
-  spec review → 6 items (SI-43 feedback, SI-39 CI drift guard, SI-36 list, tabs,
-  SI-93, rename to open_setting), fix loop running
-- T1 capture ladder merged (88163fd); spec review → 4 items, fix loop running
+- Wave 1 all merged with fix rounds: T2 pool (116bdef), T5 clipboard (4495501,
+  SPEC-COMPLIANT), T9 audio/toggles (1036d62), T4 settings (a3f0d69), T1 capture
+  (53bcbdd); action source registered + golden row (fe533e4)
 
 ## In progress
-PAUSED 2026-09-04 ~00:40Z at the user's request (rate limit); resume ~02:40Z.
-Background agents may have finished meanwhile — check `git branch --list 'worktree-*'`
-and each worktree's latest commit vs what is merged:
-- T2 (main tree, agent ab67cbd): fixing SI-90 coverage assertion, SI-1 setting
-  fixtures, backslash cosmetics, kinds.test.ts collision coverage. Its WIP is
-  uncommitted in `src/lib/buildResults.test.ts`, `src/lib/kinds.test.ts`.
-- T5 re-review (agent a0eb267) on commit 943ed46.
-- T1 fix (worktree agent-a3f83db): WS-28 shotKey drop title, PA-23 spec amend +
-  DXGI narrowing, PA-24 OPEN_SESSIONS test + floor persistence.
-- T4 fix (worktree agent-a5db755): SI-43, SI-39 `.github/workflows/ci.yml` +
-  drift diff, SI-36 documented-URI list + 4 tab indices, SI-93, rename open_setting.
-- T9 fix (worktree agent-a70d143): QT-2 diagnostics + synthetic fixture rename,
-  AU-2 probe at startup, AU-3/AU-5/QT-1 FluxConfig fields, caches, actions.ts
-  convergence on shared ResultSource, deny.toml for windows 0.61.
+- T2: quality fixes committed (37b74b5, "once painted, committed" ruling
+  accepted); quality re-review running (ae92f44).
+- T9: SPEC-COMPLIANT; quality → 1 critical (set_default_endpoint has no COM
+  apartment → every real switch fails) + 5; implementer a70d143 fixing (worktree).
+  Must run `cargo test -- --ignored live_switch_and_restore` before merge.
+- T1: DONE — spec-compliant and quality APPROVED (merged bfef4c6).
+- T4: quality fixes merged; quality re-review running (a830853).
+- T5: quality fixes merged (b00b9df, 212 cargo); quality re-review running (a6b4474).
+- Implementing in worktrees pinned to the branch: T3 windows (a2679f3), T10 platform
+  (a114ec7), T8 Quick Look (aeba323), T7 snippets (a62e52a). Expect SearchBar.tsx
+  and sources/index.ts conflicts at merge (T3/T8/T7 all touch them) — unions.
+- T6 deliberately held until T3 lands (needs the focus chain and would be a
+  fourth concurrent SearchBar editor). T11 after all of the above; T12 last.
 
 ## Next steps
-1. For each finished fix branch: `git merge --no-ff worktree-agent-<id>`; conflicts
-   are unions (Cargo.toml features, lib.rs mod/handler lines, commands.ts blocks).
-   After merging T9: register `actionSource` in `src/lib/sources/index.ts`.
-2. Re-run each task's spec reviewer on the fix commit (SendMessage to the same
-   reviewer agent, or a fresh one with the same brief) until SPEC-COMPLIANT.
-3. Then one code-quality review per task (opus), fix loop, mark done.
-4. Wave 2 sequentially on the main tree: T3 → T6 → T7 → T8 → T10 → T11 → T12
-   (plan: docs/superpowers/plans/2026-09-03-production-horizon-1.md).
+1. Close spec re-reviews (fix loops if ISSUES); apply the SI-38 alias ruling.
+2. Code-quality review per wave-1 task (T5 running; then T2, T9, T4, T1); fix.
+3. Merge T3 when green; spec review; quality review.
+4. Then T6 → T7 → T8 → T10 → T11 → T12 sequentially (plan file). T11 must add the
+   six T9 `FluxConfig` fields to the TS interface and a `flux://notice` listener.
 5. Keep HANDOVER.md current; delete it in the final commit.
 
 ## Verify

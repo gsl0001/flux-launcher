@@ -1,5 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 
+import type { SettingGlyph } from "./kinds";
+
 import type { CustomCommand } from "./customCommands";
 import type { Usage } from "./frecency";
 
@@ -73,6 +75,27 @@ export interface FluxConfig {
   clipboard_exclude: string[];
   /** The global shortcut that opens the clipboard view directly. */
   clipboard_hotkey: string;
+
+  // Audio devices and quick toggles — section 04, AU-3, AU-5, QT-1, QT-2.
+  /** Keeps the communications role on whatever device already has it, so a
+   *  headset stays the meeting device while everything else moves (AU-3).
+   *  False sets all three roles, which is what makes a switch look like one. */
+  audio_keep_comms_device: boolean;
+  /** Endpoint ids the cycle hotkey walks, in order (AU-5). Empty means every
+   *  active output in enumeration order. An id that is not connected right now
+   *  is skipped rather than dropped — it may be a dock. */
+  audio_favourites: string[];
+  /** The combo that moves the default output to the next device. */
+  audio_cycle_hotkey: string;
+  /** Which toggles the card draws, in the order it draws them. An unknown id
+   *  finds no tile rather than being rejected; a toggle this list does not name
+   *  still draws, after the ones it does. */
+  quick_toggles: string[];
+  /** Night light and Focus assist (QT-2). Off by default: both depend on
+   *  undocumented Windows internals and may stop working after an update. */
+  quick_toggles_experimental: boolean;
+  /** Writes only `AppsUseLightTheme`, leaving the taskbar light (QT-1). */
+  dark_mode_apps_only: boolean;
 }
 
 export type AppKind = "win32" | "packaged";
@@ -309,8 +332,11 @@ export interface SettingEntry {
   type: SettingKind;
   title: string;
   group: string;
-  /** One of the fourteen category glyphs — never an extracted shell icon. */
-  glyph: string;
+  /** One of the fourteen category glyphs — never an extracted shell icon.
+   *  Typed as the union `AppIcon` has geometry for; `settings_index.rs` only
+   *  ever emits a name from `GROUPS`, and a Rust test holds the two lists
+   *  together. */
+  glyph: SettingGlyph;
   /** Breadcrumb for the subtitle, e.g. `["System", "Power & sleep"]`. */
   path: string[];
   /** Full alternative titles; matched at full weight (SI-38). */
@@ -334,14 +360,24 @@ export interface SettingLaunchError {
   retired?: boolean;
 }
 
+/** The reasons this build knows how to describe. Narrowed to the literals
+ *  rather than to `string`: an unrecognised reason must fall out of the guard
+ *  and take the generic message, not fall through a `switch` that has no arm
+ *  for it and leave the user reading `Error: undefined`. */
+const LAUNCH_REASONS: readonly SettingLaunchError["reason"][] = [
+  "unknown-setting",
+  "rejected",
+  "failed",
+];
+
 /** True for the shape `open_setting` rejects with. A bridge rejection is
  *  `unknown` and may be anything — a serde failure crosses as a plain string —
- *  so the reason is checked rather than assumed. */
+ *  so the reason is checked against the closed list rather than assumed. */
 export const isSettingLaunchError = (e: unknown): e is SettingLaunchError =>
   typeof e === "object" &&
   e !== null &&
   "reason" in e &&
-  typeof (e as { reason: unknown }).reason === "string";
+  (LAUNCH_REASONS as readonly unknown[]).includes((e as { reason: unknown }).reason);
 
 /** The catalogue, gated to this machine and minus anything this session has
  *  retired (SI-43). The first call probes the OS build, the hardware and
@@ -675,10 +711,22 @@ export const clipboardSetCapture = (enabled: boolean, deleteExisting?: boolean) 
 export const clipboardSetExclusions = (exclude: string[]) =>
   invoke<void>("clipboard_set_exclusions", { exclude });
 
+/**
+ * Each setting is left alone unless it is named. Passing no `maxAgeDays` means
+ * "not saying" rather than "no limit" — saving the budget alone used to wipe
+ * the age policy — so clearing it is `clearMaxAge: true`, which is the
+ * "Until I delete it" option.
+ */
 export const clipboardSetRetention = (
   budgetBytes?: number,
-  maxAgeDays?: number | null,
-) => invoke<void>("clipboard_set_retention", { budgetBytes, maxAgeDays });
+  maxAgeDays?: number,
+  clearMaxAge?: boolean,
+) =>
+  invoke<void>("clipboard_set_retention", {
+    budgetBytes,
+    maxAgeDays,
+    clearMaxAge,
+  });
 
 export const clipboardStatus = () => invoke<ClipStatus>("clipboard_status");
 
