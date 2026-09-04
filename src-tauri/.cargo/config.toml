@@ -1,5 +1,10 @@
 # PA-62's link flag, at the level the shipped build reads it.
 #
+# Cargo discovers this file from its *working directory*, not the manifest:
+# `cargo tauri build` and CI both run with cwd `src-tauri`, so it applies; a
+# `cargo build --manifest-path src-tauri/Cargo.toml` from the repo root links
+# without it.
+#
 # `/Brepro` was found by measuring: without it the MSVC linker writes a
 # wall-clock timestamp into the PE header, so two builds of the same commit
 # differ in four bytes and the reproducibility gate fails on nothing.

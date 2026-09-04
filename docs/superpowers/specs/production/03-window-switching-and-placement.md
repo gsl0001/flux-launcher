@@ -1075,7 +1075,7 @@ tolerated: PA-30's installed-footprint step excludes it from the `*.exe` glob
 and nothing else and the harness never reaches an installed machine. PA-62's reproducibility gate does not compare it either, for the same
 reason: it is not an artefact anyone is given.
 
-**WS-58.** Integration tests built on the harness, all `#[ignore]` (they need a
+**WS-58.** Integration tests built on the harness, gated on `FLUX_INTEGRATION=1` (they need a
 real desktop, like the existing `lists_the_real_desktop`) and run in a dedicated
 CI job on a Windows runner with an interactive session:
 
