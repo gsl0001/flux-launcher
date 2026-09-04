@@ -37,9 +37,13 @@ import {
 import { useWindowsChanged } from "../lib/useWindowList";
 import { useRowCapture, type CaptureTarget } from "../lib/useRowCapture";
 import hide from "../lib/hide";
+import { FillPrompt, useFillPrompt } from "./FillPrompt";
 import { useMotion } from "../lib/MotionProvider";
 import { useNotify } from "../lib/notify";
 import { useRefresh } from "../lib/RefreshProvider";
+import { snippetsList, type Snippet } from "../lib/commands";
+import { takeStagedSnippet } from "../lib/openView";
+import { snippetSource } from "../lib/sources/snippets";
 import { runCommand, type CommandEffects } from "../lib/runCommand";
 import {
   mediaControl,
@@ -246,6 +250,64 @@ export function SearchBar({
     inputRef.current?.focus();
   }, [refreshKey, inputRef]);
 
+  /**
+   * SI-16's pool material, fetched once per showing rather than per epoch.
+   *
+   * `snippetSource` will fetch for itself when handed nothing, and that is a
+   * bridge round trip on every keystroke (SI-85). A showing is the right grain:
+   * the editor is in Settings, so the set cannot change while the overlay is
+   * up, and `refreshKey` bumps on every show.
+   */
+  const [snippets, setSnippets] = useState<Snippet[]>([]);
+  useEffect(() => {
+    let live = true;
+    snippetsList()
+      .then((list) => {
+        if (live) setSnippets(list);
+      })
+      // An empty list, not a broken overlay: every other source still answers.
+      .catch((e) => console.error("flux: could not load snippets", e));
+    return () => {
+      live = false;
+    };
+  }, [refreshKey]);
+
+  /** SN-9's `{name}` question, asked inline above the results. */
+  const fill = useFillPrompt();
+
+  /**
+   * SN-10 step 2: the snippet this showing was opened *for*, if any.
+   *
+   * Taken on the showing and held until the snippet set it names has arrived,
+   * because the two land in either order: the stage is set before the window is
+   * shown and the list is fetched after.
+   */
+  const [staged, setStaged] = useState<string | null>(null);
+  useEffect(() => setStaged(takeStagedSnippet()), [refreshKey]);
+
+  useEffect(() => {
+    if (!staged) return;
+    const snippet = snippets.find((s) => s.id === staged);
+    // Not found *yet* is the ordinary case on the first pass — the list is
+    // still in flight — so the id is held rather than dropped. A list that has
+    // arrived without it means the snippet was deleted between the keystroke
+    // and the showing, and there is nothing to ask about.
+    if (!snippet) {
+      if (snippets.length) setStaged(null);
+      return;
+    }
+    setStaged(null);
+    // The same verb the row runs, through the same source, so the prompt loop,
+    // the exclusions and the `Ctrl+Enter` sibling are one implementation.
+    void snippetSource([snippet], { promptFill: fill.promptFill })
+      .toResult(snippet)
+      .primary()
+      .catch((e) => {
+        console.error("flux: could not expand the staged snippet", staged, e);
+        notify(e instanceof Error && e.message ? e.message : "That snippet could not be expanded.");
+      });
+  }, [staged, snippets, fill.promptFill, notify]);
+
   const tools: ToolEntry[] = useMemo(
     () => [
       { label: "Terminal", run: () => runAction("terminal") },
@@ -287,10 +349,27 @@ export function SearchBar({
         launchApp,
         openPath,
         keepCommsDevice,
+        // SN-9: without these two the shipped overlay has a snippet source that
+        // cannot answer a `{name}` placeholder and tells the user to open
+        // Settings instead. `promptFill` is stable across renders, so the
+        // source array is not rebuilt for it.
+        snippets,
+        promptFill: fill.promptFill,
       }),
       ...(extraSources ?? []),
     ],
-    [apps, recents, tools, windows, monitors, expandedGroups, keepCommsDevice, extraSources],
+    [
+      apps,
+      recents,
+      tools,
+      windows,
+      monitors,
+      expandedGroups,
+      keepCommsDevice,
+      extraSources,
+      snippets,
+      fill.promptFill,
+    ],
   );
 
   // A `/` query is a different question, so it gets a different answer: only
@@ -699,6 +778,11 @@ export function SearchBar({
         <span className="h-1.5 w-1.5 rounded-full" style={{ background: "var(--nominal)" }} />
       </span>
       </div>
+
+      {/* SN-9's inline question, between the field and the results: the snippet
+          the user picked is waiting on it, so it sits where their eyes already
+          are rather than in a dialog over the top of everything. */}
+      <FillPrompt pending={fill.pending} onSubmit={fill.submit} onCancel={fill.cancel} />
 
       {/* Fast and small: the dropdown appears and disappears as fast as the user
           types, so anything longer than a blink would lag behind the query it is

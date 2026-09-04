@@ -52,9 +52,21 @@ enum Gate {
 
 /// SN-11, in its stated order: password field, then the deny-list, then the
 /// allow-list mode. Every arm that cannot answer confidently blocks.
-fn gate(exe: &str, exclude: &[String], is_allowlist: bool) -> Gate {
+///
+/// `is_password` is passed in rather than called, because the real probe needs
+/// a focused UI element, a COM apartment and a UI Automation provider, none of
+/// which a test has. SN-11's acceptance is about what the gate *does* with the
+/// answer, and in particular about the answer it gets when the probe times out
+/// or the provider is not there: on the real path that is `true`, and on this
+/// one it is a parameter.
+fn gate_with(
+    is_password: impl FnOnce() -> bool,
+    exe: &str,
+    exclude: &[String],
+    is_allowlist: bool,
+) -> Gate {
     // 1. The password field, fail-closed on a timeout (SN-11 step 1).
-    if inject::focused_is_password(inject::UIA_TIMEOUT_MS) {
+    if is_password() {
         return Gate::Blocked("Flux does not expand snippets into password fields.".into());
     }
     // 2 and 3. The exe lists.
@@ -65,6 +77,34 @@ fn gate(exe: &str, exclude: &[String], is_allowlist: bool) -> Gate {
         ));
     }
     Gate::Allowed
+}
+
+/// The shipped gate: the same rules, over the real probe.
+fn gate(exe: &str, exclude: &[String], is_allowlist: bool) -> Gate {
+    gate_with(
+        || inject::focused_is_password(inject::UIA_TIMEOUT_MS),
+        exe,
+        exclude,
+        is_allowlist,
+    )
+}
+
+/// SN-3's non-fatal notes, on their way to §3.4's queued strip.
+///
+/// An empty `{clipboard}` is the case that exists: the expansion happened, it
+/// is just shorter than the user expected, and the difference between "Flux
+/// ignored my snippet" and "your clipboard was empty" is the whole value of
+/// saying so. The strip is the right surface rather than a toast because the
+/// trigger path has no overlay on screen to toast into (SN-10 step 1), and the
+/// strip is read on the next showing.
+///
+/// Joined into one line: two warnings from one expansion is one thing that
+/// happened, and the strip shows one message.
+fn queue_warnings(resolved: &Resolved) {
+    if resolved.warnings.is_empty() {
+        return;
+    }
+    snippets::queue_strip(resolved.warnings.join(" "));
 }
 
 /// Resolves the body and reports what is still missing (SN-3, SN-9).
@@ -182,9 +222,16 @@ pub fn fire_from_hook(app: &AppHandle, id: &str, trigger_units: usize) {
 
     let resolved = resolve(&snippet, Default::default());
     if !resolved.needs_fill.is_empty() {
-        // SN-10 step 2: a named fill opens the overlay with the snippet staged
-        // rather than expanding blind.
-        crate::request_view(app, crate::VIEW_OVERLAY);
+        // SN-10 step 2: a named fill opens the overlay with *this* snippet
+        // staged, rather than expanding blind or opening an overlay that has
+        // forgotten what the user typed.
+        crate::request_view_staged(
+            app,
+            crate::VIEW_OVERLAY,
+            Some(crate::Stage {
+                snippet: id.to_string(),
+            }),
+        );
         return;
     }
 
@@ -192,7 +239,10 @@ pub fn fire_from_hook(app: &AppHandle, id: &str, trigger_units: usize) {
     {
         let mut sender = inject::WinSender;
         match deliver(&mut sender, &resolved, trigger_units, clipboard_is_saveable()) {
-            Ok(()) => snippets::record_use(app, id),
+            Ok(()) => {
+                snippets::record_use(app, id);
+                queue_warnings(&resolved);
+            }
             Err(e) => snippets::queue_strip(format!("Flux could not expand that snippet: {e}")),
         }
     }
@@ -267,6 +317,7 @@ pub fn snippets_expand(
         let mut sender = inject::WinSender;
         deliver(&mut sender, &resolved, 0, clipboard_is_saveable())?;
         snippets::record_use(&app, &id);
+        queue_warnings(&resolved);
         // FR-1: the record belongs to one showing, and this showing is over.
         inject::clear_prior();
         Ok(ExpandOutcome::Expanded {
@@ -297,6 +348,7 @@ pub fn snippets_copy(
     #[cfg(windows)]
     {
         crate::clipboard::write_text_as_self(&resolved.text)?;
+        queue_warnings(&resolved);
         Ok(ExpandOutcome::Copied)
     }
     #[cfg(not(windows))]
@@ -353,6 +405,73 @@ mod tests {
             4
         }
         fn release_chord(&mut self) {}
+    }
+
+    // --- SN-3: the warnings ------------------------------------------------
+
+    /// SN-3's empty-`{clipboard}` note reaches §3.4's strip rather than dying
+    /// in the `Resolved` nobody looked at.
+    #[test]
+    fn an_empty_clipboard_leaves_a_note_on_the_strip() {
+        let _ = crate::snippets::take_strip();
+
+        let resolved = crate::snippets::expand(
+            "Dear {clipboard},",
+            &crate::snippets::ExpandCtx::live(None, Default::default()),
+        );
+        assert_eq!(resolved.warnings.len(), 1);
+
+        queue_warnings(&resolved);
+        let said = crate::snippets::take_strip().expect("the warning must be queued");
+        assert_eq!(said, resolved.warnings[0]);
+        assert!(said.to_lowercase().contains("clipboard"), "{said}");
+    }
+
+    #[test]
+    fn an_expansion_with_nothing_to_say_queues_nothing() {
+        let _ = crate::snippets::take_strip();
+        queue_warnings(&resolved("plain", None));
+        assert_eq!(crate::snippets::take_strip(), None);
+    }
+
+    // --- SN-11: the gate --------------------------------------------------
+
+    /// The acceptance SN-11 states in words: the probe timing out means "no
+    /// expansion", never "carry on".
+    ///
+    /// The real `focused_is_password` returns `true` on a timeout, on a COM
+    /// failure, and on a provider that will not answer, so this covers all
+    /// three: the gate is handed the answer those produce and must block on it
+    /// even when the foreground exe is on nobody's list.
+    #[test]
+    fn a_uia_timeout_blocks_expansion() {
+        let gate = gate_with(|| true, "notepad.exe", &[], false);
+        match gate {
+            Gate::Blocked(reason) => assert!(reason.contains("password")),
+            Gate::Allowed => panic!("a timed-out password probe must not allow expansion"),
+        }
+    }
+
+    #[test]
+    fn the_password_probe_is_checked_before_the_exe_lists() {
+        // An exe that is explicitly allowed still loses to a password field:
+        // SN-11's order is the point, not the lists.
+        assert!(matches!(
+            gate_with(|| true, "notepad.exe", &["notepad.exe".into()], true),
+            Gate::Blocked(_)
+        ));
+        assert!(matches!(
+            gate_with(|| false, "notepad.exe", &["notepad.exe".into()], true),
+            Gate::Allowed
+        ));
+    }
+
+    #[test]
+    fn a_denied_exe_blocks_even_with_no_password_field() {
+        assert!(matches!(
+            gate_with(|| false, "C:/x/keepass.exe", &["keepass.exe".into()], false),
+            Gate::Blocked(_)
+        ));
     }
 
     fn resolved(text: &str, cursor: Option<usize>) -> Resolved {

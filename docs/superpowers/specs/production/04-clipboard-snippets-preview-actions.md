@@ -643,6 +643,19 @@ erroring — a bad format is a typo the user can see in the output.
 *Acceptance:* a pure-TS/Rust test table covering each placeholder, escaping,
 double `{cursor}`, an empty clipboard, and a malformed date format.
 
+*Implementation note (2026-09-04, accepted deviation):* `{date}` and `{time}` are a
+hand-written `strftime` subset over `GetLocalTime` (`snippets::strftime`), and
+`{uuid}` is a v4 laid out over `sha2`, which is already in the tree for CL-13's
+dedupe key. Neither `chrono` nor `uuid` is a dependency. The subset covers the
+directives a snippet body plausibly uses; an unrecognised `%Q` is left literal,
+which is the same rule as an unrecognised `{placeholder}`.
+
+*Implementation note (2026-09-04):* `Resolved.warnings` — the empty-`{clipboard}`
+case — is surfaced through §3.4's queued strip rather than dropped, on all three
+paths (trigger, overlay `Enter`, `Ctrl+Enter`). The expansion still happens; the
+note is what distinguishes "Flux ignored my snippet" from "your clipboard was
+empty".
+
 **SN-4. Import and export are plain JSON; one importer, for Espanso.**
 Export writes `{ "version": 1, "snippets": [...] }` — the exact stored shape.
 Import accepts that, and accepts **Espanso YAML** (`matches: [{trigger, replace}]`),
@@ -687,6 +700,17 @@ a removed hook fails silently.
 procedure and asserts p99 and max against the budget; a CI test asserts the
 grep rule; a test asserts the ring drops oldest rather than blocking when full.
 
+*Implementation note (2026-09-04, accepted deviation):* the worker polls the ring on a
+4 ms interval instead of waiting on the semaphore described above. The trade is
+250 wakes a second of a thread that usually does nothing, against a second
+synchronisation primitive that the *hook procedure* would have to touch — and
+the procedure's budget is the one this requirement exists to protect. 4 ms sits
+well inside §3.4's 60 ms keystroke-to-first-character budget. The bench is
+present as `the_hook_procedure_stays_inside_its_budget`, `#[ignore]`d because a
+loaded CI runner would fail it for being loaded; it times the procedure with
+`QueryPerformanceCounter` over 100,000 synthetic `KBDLLHOOKSTRUCT`s, including
+its `CallNextHookEx`, and asserts p99 ≤ 0.05 ms.
+
 **SN-6. The buffer is 64 UTF-16 code units, and it resets aggressively.**
 Reset on any of:
 
@@ -710,6 +734,16 @@ buffer is empty afterwards; a test asserts that typing 200 characters leaves a
 64-unit buffer; a test asserts that a trigger typed across a foreground change
 does not fire.
 
+*Implementation note (2026-09-04, accepted deviation):* the foreground reset is a
+`GetForegroundWindow` poll on the worker rather than a third global hook
+(`SetWinEventHook(EVENT_SYSTEM_FOREGROUND)`). The reset is what matters and both
+produce it; a third hook is a third thing to justify under PA-19 for no
+behaviour the poll does not already give. The mouse reset is unchanged and is
+still the click-only `WH_MOUSE_LL` procedure. Note also that a *full* buffer is
+not a reset: at 64 units the oldest unit is dropped and the newest kept, because
+the last 32 characters are where a trigger can be, and clearing on full would
+make a long line silently un-expandable.
+
 **SN-7. The hook is watchdogged.**
 Every 30 s a worker checks that the hook handle is still installed and that the
 last event timestamp is not older than the last known keystroke (detected via
@@ -731,6 +765,16 @@ keylogger deserves the reputation it would get.
 *Acceptance:* with the flag off, `SetWindowsHookExW` is never called (asserted
 against a fake); with it on, exactly once.
 
+*Implementation note (2026-09-04, accepted deviation):* the gate is the flag **and**
+at least one enabled snippet carrying a trigger. The second half is not in this
+requirement's letter and is in its spirit: a global keyboard hook that cannot
+possibly fire is a global keyboard hook for nothing, which is exactly what
+PA-19 asks Flux not to install. `config::set_config` calls
+`keyhook::set_expand_enabled` and `keyhook::refresh` on every save, so turning
+the flag off uninstalls the hook immediately rather than at the next restart.
+The one-screen explanation before enabling is T11's; the gate does not depend on
+it.
+
 ### 3.3 Expanding
 
 **SN-9. The overlay path is the primary one.**
@@ -747,6 +791,13 @@ expects to find by name, and they carry launch history.
 *Acceptance:* a component test types a snippet name, presses Enter, and asserts
 the resolved body reached `paste_into_prior`; a snippet with `{first}` and
 `{last}` prompts twice, in order of first appearance.
+
+*Implementation note (2026-09-04, accepted deviation):* the inline named-fill field
+ships as `components/FillPrompt.tsx`, deliberately plain — one labelled line
+above the results, `Enter` for the next fill, `Esc` to cancel — because T11 owns
+the overlay's visual language and will restyle it. What it must not do before
+then is not exist: without it the shipped overlay refuses any snippet holding a
+`{name}` and refers the user to a Settings editor that does not exist yet.
 
 **SN-10. Trigger firing: erase, then type.**
 On a matched trigger the worker:
@@ -795,6 +846,16 @@ should favour the majority case.
 *Acceptance:* a test asserts a UIA timeout produces no expansion; a test over
 the deny-list matcher; a test that the terminal preset adds exactly that list.
 
+*Implementation note (2026-09-04, accepted deviation):* an **empty allow-list means
+nowhere**: with `snippets_exclude_is_allowlist` on and no entries, no
+application is allowed and nothing expands. The alternative reading — an empty
+allow-list allows everything — turns the strictest setting into the loosest one
+by deleting a row, which is the wrong direction for a rule whose job is keeping
+snippets out of password managers. A config that cannot be read is treated the
+same way. `focused_is_password` is injectable into the gate
+(`expand::gate_with`) so the fail-closed behaviour on a UIA timeout is a test
+and not a claim.
+
 **SN-12. Two typing strategies, chosen by body length.**
 
 - **≤ 512 UTF-16 code units → `SendInput` with `KEYEVENTF_UNICODE`.** No
@@ -823,6 +884,14 @@ in a syntax-highlighting editor that is seconds of visible typing.
 clipboard-restore test asserts the original text is back within 300 ms and that
 neither write was captured into history (CL-6).
 
+*Implementation note (2026-09-04, accepted deviation):* save-for-restore covers
+`CF_UNICODETEXT` only, not all five clipboard classes. A clipboard holding
+something it cannot save reports so and the strategy downgrades to typing,
+which touches no clipboard at all — so the user's clipboard is never destroyed,
+only the fast path is given up. Both writes on the paste path claim
+`clipboard.rs`'s self-write sequence number, so CL-6 drops them and the
+expansion never enters the history.
+
 ### 3.4 Budgets and failure modes (snippets)
 
 | Budget | Value |
@@ -832,6 +901,16 @@ neither write was captured into history (CL-6).
 | Trigger keystroke → first character of body | ≤ 60 ms p99 |
 | Idle RSS added by hook + worker | ≤ 2 MiB |
 | Snippet count before the editor paginates | 2,000 |
+
+*Implementation note (2026-09-04):* the 2,000 above is **pagination**, not a
+limit on what may be stored. Section 01 §6.2's 5 MB is the store's ceiling and
+is enforced in bytes at save time; a 2,001st snippet is saved normally.
+
+*Implementation note (2026-09-04):* a trigger that no longer validates is
+cleared on load rather than kept — a stored trigger Flux will not honour is
+worse than none, because the user types it and nothing explains the silence —
+and the clearing raises a strip on the next showing, the same surface the
+corrupt-file row above uses.
 
 | Failure | User sees |
 | --- | --- |

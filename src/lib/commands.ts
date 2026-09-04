@@ -1010,3 +1010,11 @@ export const snippetsTerminalPreset = () =>
 /** The one-line message §3.4 queues for the next showing, taken once. */
 export const snippetsTakeNotice = () =>
   invoke<string | null>("snippets_take_notice");
+
+/**
+ * FR-1: forget the window the overlay was summoned in front of.
+ *
+ * Called from `hide.ts` on every dismissal, because the record belongs to one
+ * showing and this is where a showing ends.
+ */
+export const clearPriorWindow = () => invoke<void>("clear_prior_window");

@@ -76,6 +76,36 @@ pub fn clear_prior() {
     PRIOR.store(0, Ordering::SeqCst);
 }
 
+/// FR-1: the record belongs to one showing, so the showing ending ends it.
+///
+/// Called from `lib/hide.ts`, which is the one place a dismissal is announced
+/// — Escape, a click outside, a launched row, a failed one. Without it the
+/// record outlives its showing, and a later path that reads `prior()` without
+/// a showing of its own would type into whatever window the user happened to
+/// be in the *last* time the overlay came up.
+///
+/// It is safe against the expansion path because the ordering there is fixed
+/// and the other way round: `SearchBar`'s `pick` awaits `run()` — which is
+/// `snippets_expand`, and which takes the record and clears it itself — before
+/// it calls `hide()`.
+#[tauri::command(async)]
+pub fn clear_prior_window() {
+    clear_prior();
+}
+
+/// What FR-1 recorded, for a developer build only.
+///
+/// `#[cfg(debug_assertions)]` rather than a setting: the paste target is the
+/// one thing in the snippet path with no visible state, so debugging "it typed
+/// into the wrong window" otherwise means adding a print and rebuilding. It is
+/// compiled out of a release build entirely, which is why it may return a raw
+/// handle without PA-30 having anything to say about it.
+#[cfg(debug_assertions)]
+#[tauri::command(async)]
+pub fn debug_prior_window() -> Option<isize> {
+    prior()
+}
+
 pub fn prior() -> Option<isize> {
     match PRIOR.load(Ordering::SeqCst) {
         0 => None,
@@ -84,18 +114,16 @@ pub fn prior() -> Option<isize> {
 }
 
 // ---------------------------------------------------------------------------
-// FR-2 — the seam T3 replaces
+// FR-2 — the return to the prior window
 // ---------------------------------------------------------------------------
 
 /// Brings the window the user was in back to the foreground (FR-2).
 ///
-/// **This is the one line T3 replaces.** WS-5's chain adds the `IsWindow`
-/// guard, the `AttachThreadInput`/`BringWindowToTop`/`SetForegroundWindow`
-/// sequence, WS-6's poll-and-verify and its 450 ms ceiling, and returns a
-/// `SwitchOutcome`. Until it exists, this calls the unverified
-/// `windows_list::focus_window` and reports its error, which is the same
-/// contract — `Ok` means "believed focused", `Err(String)` is user-facing — at
-/// a weaker guarantee.
+/// FR-2 step 3, through T3's `window_focus::switch_to_window`: WS-5's chain
+/// with its `IsWindow` guard and its
+/// `AttachThreadInput`/`BringWindowToTop`/`SetForegroundWindow` sequence,
+/// WS-6's poll-and-verify and its 450 ms ceiling. The `SwitchOutcome` it
+/// returns is mapped onto FR-2 step 4's wording below.
 ///
 /// Note what is deliberately *not* here: FR-2's step 1 (hiding the overlay
 /// first) belongs to the caller on the frontend, because the awaited

@@ -223,13 +223,50 @@ fn prior_foreground_hwnd() -> isize {
     0
 }
 
+/// What `flux:open-view` carries.
+///
+/// A struct rather than the bare view string it used to be, because SN-10 step
+/// 2 needs the showing to say *what it is for*: a trigger whose body has a
+/// `{name}` in it opens the overlay so the user can answer, and an overlay that
+/// opened with no idea which snippet asked would make them find it again by
+/// typing its name — which is the thing they just avoided by typing the
+/// trigger.
+///
+/// `src/lib/openView.ts` reads both this and the bare string, so the two sides
+/// may be updated in either order.
+#[derive(serde::Serialize, Clone)]
+pub struct ViewRequest {
+    pub view: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stage: Option<Stage>,
+}
+
+/// What the showing is for, when it is for something. One field so far.
+#[derive(serde::Serialize, Clone)]
+pub struct Stage {
+    pub snippet: String,
+}
+
 pub(crate) fn request_view<R: tauri::Runtime>(app: &tauri::AppHandle<R>, view: &str) {
+    request_view_staged(app, view, None)
+}
+
+/// `request_view`, with SN-10 step 2's "and it is about this snippet".
+pub(crate) fn request_view_staged<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    view: &str,
+    stage: Option<Stage>,
+) {
     let Some(window) = app.get_webview_window("main") else {
         return;
     };
+    let payload = ViewRequest {
+        view: view.to_string(),
+        stage,
+    };
     // Emitted even when the window is already up: that showing is exactly the
     // case only the frontend can resolve.
-    if let Err(e) = window.emit_to("main", OPEN_VIEW_EVENT, view) {
+    if let Err(e) = window.emit_to("main", OPEN_VIEW_EVENT, payload) {
         tracing::warn!("flux: open-view emit failed: {e}");
     }
     if !window.is_visible().unwrap_or(false) {
@@ -438,6 +475,9 @@ pub fn run() {
             expand::snippets_copy,
             expand::snippets_terminal_preset,
             expand::snippets_take_notice,
+            inject::clear_prior_window,
+            #[cfg(debug_assertions)]
+            inject::debug_prior_window,
             settings_index::get_settings_index,
             settings_index::open_setting,
             perf::perf_epoch,
