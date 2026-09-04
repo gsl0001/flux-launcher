@@ -15,7 +15,7 @@ import Overlay from "./Overlay";
 import Onboarding from "./Onboarding";
 import { MotionProvider } from "../lib/MotionProvider";
 import { focusableWithin } from "../lib/a11y/focus";
-import { unreachableClickables } from "../lib/a11y/sweep";
+import { hasClickHandler, unreachableClickables } from "../lib/a11y/sweep";
 import type { FluxConfig } from "../lib/commands";
 
 /**
@@ -208,14 +208,23 @@ describe("AX-9: every click handler has a way in from the keyboard", () => {
   });
 
   it("sweeps the confirmation CL-17 puts in front of a bulk delete", async () => {
-    const view = overlay();
+    overlay();
     const input = screen.getByRole("combobox");
     await waitFor(() => expect(document.activeElement).toBe(input));
     fireEvent.change(input, { target: { value: "//" } });
     await act(async () => {});
     fireEvent.keyDown(input, { key: "Delete", ctrlKey: true, shiftKey: true });
     await waitFor(() => expect(screen.getByRole("alertdialog")).toBeTruthy());
-    expect(unreachableClickables(view.container)).toEqual([]);
+    // `document.body`, not the render container: `ConfirmDialog` portals to the
+    // body, so a sweep of the container walks a subtree the dialog has never
+    // been in and answers `[]` whatever the dialog contains.
+    const dialog = screen.getByRole("alertdialog");
+    const inDialog = Array.from(dialog.querySelectorAll("*")).filter(hasClickHandler);
+    // Cancel and confirm, seen by the same reader the assertion below uses —
+    // otherwise a sweep that found nothing would be indistinguishable from a
+    // sweep that found nothing wrong.
+    expect(inDialog.map((node) => node.tagName)).toEqual(["BUTTON", "BUTTON"]);
+    expect(unreachableClickables(document.body)).toEqual([]);
   });
 
   it("sweeps onboarding", async () => {
