@@ -1,6 +1,37 @@
+//! Window thumbnails, taken as one still per request.
+//!
+//! `PrintWindow` used to be the whole of this file, and it is wrong on the
+//! modern desktop: on a GPU-composited window — every Chromium browser, every
+//! Electron app — it hands back a black rectangle, which the flat-colour guard
+//! turned into an icon card. So the bug read as "some windows just show icons"
+//! rather than as a capture that never worked. Windows.Graphics.Capture is now
+//! the first tier and `PrintWindow` the second (PA-23, PA-24).
+//!
+//! WGC draws a yellow border around whatever it is capturing, and suppressing
+//! it needs `graphicsCaptureWithoutBorder`, which needs package identity, which
+//! an unpackaged Tauri app does not have. So every capture is one session that
+//! takes one frame and closes: the border is a flash on the captured window,
+//! not a frame painted around it (PA-24, WS-24, WS-25).
+
 use base64::Engine;
 use image::codecs::jpeg::JpegEncoder;
-use windows::Win32::Foundation::{HWND, RECT};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicIsize, AtomicU8, Ordering};
+use std::time::{Duration, Instant};
+
+use windows::core::Interface;
+use windows::Graphics::Capture::{
+    Direct3D11CaptureFramePool, GraphicsCaptureItem, GraphicsCaptureSession,
+};
+use windows::Graphics::DirectX::DirectXPixelFormat;
+use windows::Win32::Foundation::{CloseHandle, HMODULE, HWND, RECT};
+use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP};
+use windows::Win32::Graphics::Direct3D11::{
+    D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D,
+    D3D11_CPU_ACCESS_READ, D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_MAPPED_SUBRESOURCE,
+    D3D11_MAP_READ, D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC, D3D11_USAGE_STAGING,
+};
+use windows::Win32::Graphics::Dxgi::IDXGIDevice;
 use windows::Win32::Graphics::Gdi::{
     CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits, PatBlt,
     ReleaseDC, SelectObject, SetBrushOrgEx, SetStretchBltMode, StretchBlt, BITMAPINFO,
@@ -9,39 +40,98 @@ use windows::Win32::Graphics::Gdi::{
 // `PrintWindow` lives under Storage::Xps in the windows crate even though it is
 // a plain user32 call — the metadata files it by the header it appears in.
 use windows::Win32::Storage::Xps::{PrintWindow, PRINT_WINDOW_FLAGS};
+use windows::Win32::System::Threading::{
+    OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+};
+use windows::Win32::System::WinRT::Direct3D11::{
+    CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess,
+};
+use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetWindowRect, IsHungAppWindow, IsIconic, IsWindow, PW_RENDERFULLCONTENT,
+    GetClassNameW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsHungAppWindow,
+    IsIconic, IsWindow, PW_RENDERFULLCONTENT,
 };
 
-// ponytail: the capture is the whole window rect, so it includes the invisible
-// resize border DWM leaves around a window — a few pixels of desktop on three
-// sides. Trimming needs DwmGetWindowAttribute(DWMWA_EXTENDED_FRAME_BOUNDS) and a
-// clipped blit; at thumbnail scale the border is under a pixel wide.
+// ponytail: the PrintWindow tier captures the whole window rect, so it includes
+// the invisible resize border DWM leaves around a window — a few pixels of
+// desktop on three sides. Trimming needs
+// DwmGetWindowAttribute(DWMWA_EXTENDED_FRAME_BOUNDS) and a clipped blit; at
+// thumbnail scale the border is under a pixel wide. WGC has no such margin.
 
-/// The flag that makes `PrintWindow` work on the modern desktop. Without it,
-/// anything drawing through the compositor — Chromium, Electron, WebView2, which
-/// is most of what is open — comes back black.
+/// The flag that keeps `PrintWindow` useful at all. Without it every composited
+/// window comes back black; with it, only most of them do — see the module
+/// comment on why this is tier 2 rather than tier 1.
 const RENDER_FULL_CONTENT: PRINT_WINDOW_FLAGS = PRINT_WINDOW_FLAGS(PW_RENDERFULLCONTENT);
 
 /// JPEG rather than PNG: these are photographic, need no alpha, and land around
-/// 40 KB each instead of several hundred. They cross to the webview as data URLs
-/// rather than files — a thumbnail is good for one showing, so writing a dozen
-/// of them to disk every time the grid opens would be churn for nothing.
+/// 40 KB each instead of several hundred. They cross to the webview as data URLs.
 const JPEG_QUALITY: u8 = 70;
+
+/// How long one window gets to produce its first WGC frame (PA-23, WS-25).
+/// A window that misses it is a miss, not a hang: the ladder moves on.
+const WGC_FIRST_FRAME_MS: u64 = 250;
+
+/// How often the poll below asks the frame pool. Short enough that a prompt
+/// window costs one or two sleeps, long enough that a slow one is not a spin.
+const WGC_POLL_MS: u64 = 4;
+
+/// Tier 3, `DwmRegisterThumbnail`, is **specified and disabled** (PA-24 §3.4).
+/// A DWM thumbnail composites *above* the destination window's content, so no
+/// selection ring, label or hover chrome can be drawn over it, and it yields no
+/// pixels to inspect — it is a composition primitive, not a readback. It may be
+/// switched on only for a surface that draws nothing over the image, and no
+/// such surface exists in Flux today.
+const DWM_THUMBNAIL_TIER: bool = false;
+
+/// How stale a cached still may be before a fresh capture rewrites it. Without
+/// this the live-preview setting would rewrite every window's file once a
+/// second; a fallback picture does not need to be that fresh.
+const CACHE_REWRITE_AFTER: Duration = Duration::from_secs(10);
+
+/// How many WGC sessions are open right now. Every capture opens exactly one
+/// and closes it before returning, so this is zero between captures — which is
+/// the observable form of "no session outlives its `capture()` call"
+/// (PA-24's acceptance, WS-24, WS-25), asserted by `wgc_closes_every_session`.
+static OPEN_SESSIONS: AtomicIsize = AtomicIsize::new(0);
+
+/// A frame that has already been shrunk to the caller's cap, as packed RGB.
+/// Every live tier produces one of these, so the flat-colour rule and the
+/// encoder see exactly the same shape whichever tier won.
+#[derive(Debug, Clone, PartialEq)]
+struct Frame {
+    width: u32,
+    height: u32,
+    rgb: Vec<u8>,
+}
+
+/// The rungs of the ladder, behind a trait so the ordering and the flat-colour
+/// rejection can be tested with no desktop, no GPU and no windows at all.
+/// `Windows` below is the only implementation that ships.
+trait Backend {
+    /// Tier 1: Windows.Graphics.Capture.
+    fn wgc(&self, hwnd: isize, max_width: u32) -> Option<Frame>;
+    /// Tier 2: `PrintWindow(PW_RENDERFULLCONTENT)`.
+    fn print_window(&self, hwnd: isize, max_width: u32) -> Option<Frame>;
+    /// Tier 3: DWM thumbnail. Never called unless `DWM_THUMBNAIL_TIER`.
+    fn dwm(&self, hwnd: isize, max_width: u32) -> Option<Frame>;
+    /// Tier 4: the last good still for this window's identity, as a data URL.
+    fn recall(&self, key: &str) -> Option<String>;
+    /// Records a live capture as tier 4's answer next time.
+    fn remember(&self, key: &str, jpeg: &[u8]);
+}
 
 /// Captures `hwnd` and returns a `data:image/jpeg;base64,…` URL.
 ///
-/// `Ok(None)` means "there is no usable image, draw the icon card instead". That
-/// covers every way a capture of a live window can come to nothing — protected
-/// content, a minimized or hung window, a driver that refuses the blit — because
-/// none of them are anything the frontend can act on and all of them have the
-/// same answer. `Err` is reserved for a handle that is not a window at all, the
-/// one case that tells the frontend something useful: its list is stale.
+/// `Ok(None)` means "there is no usable image, draw the icon card instead" —
+/// tier 5, and the settled answer for a window that has never been seen and
+/// cannot be photographed now. `Err` is reserved for a handle that is not a
+/// window at all, the one case that tells the frontend something useful: its
+/// list is stale (PA-26).
 ///
-/// Runs on the blocking pool rather than the IPC runtime. `PrintWindow` sends
-/// WM_PRINT synchronously and waits for the target to answer, so a window that
-/// stops pumping messages holds this thread for as long as it likes; on a Tokio
-/// IPC worker a few of those would stall every other command behind them.
+/// Runs on the blocking pool rather than the IPC runtime. The `PrintWindow`
+/// tier sends WM_PRINT synchronously, and WGC's first frame is allowed a
+/// quarter of a second; either would stall every other command behind it on a
+/// Tokio IPC worker.
 #[tauri::command]
 pub async fn capture_window(hwnd: isize, max_width: u32) -> Result<Option<String>, String> {
     tauri::async_runtime::spawn_blocking(move || capture(hwnd, max_width))
@@ -57,61 +147,526 @@ pub async fn capture_window(hwnd: isize, max_width: u32) -> Result<Option<String
 }
 
 fn capture(hwnd: isize, max_width: u32) -> Result<Option<String>, String> {
-    let hwnd = HWND(hwnd as *mut core::ffi::c_void);
+    let handle = HWND(hwnd as *mut core::ffi::c_void);
     // SAFETY: a stale handle fails the `IsWindow` guard rather than reaching
-    // deeper into user32; the other two tolerate a window that died meanwhile.
-    unsafe {
-        if !IsWindow(Some(hwnd)).as_bool() {
-            return Err("that window is gone".into());
-        }
-        // A minimized window has nothing on screen to copy; PrintWindow returns
-        // stale or empty pixels for one. The caller skips these anyway — this is
-        // the backstop for a window minimized between listing and capture.
-        if IsIconic(hwnd).as_bool() {
-            eprintln!("flux: no thumbnail for {hwnd:?}: minimized");
-            return Ok(None);
-        }
-        // A window that has stopped answering messages will never answer WM_PRINT
-        // either, and asking would pin this thread until it recovers. The same
-        // hazard `windows_list` sidesteps before it calls GetWindowTextW.
-        if IsHungAppWindow(hwnd).as_bool() {
-            eprintln!("flux: no thumbnail for {hwnd:?}: the window is not answering");
-            return Ok(None);
-        }
+    // deeper into user32; `IsIconic` tolerates a window that died meanwhile.
+    let (live, minimized) = unsafe {
+        (
+            IsWindow(Some(handle)).as_bool(),
+            IsIconic(handle).as_bool(),
+        )
+    };
+    if !live {
+        return Err("that window is gone".into());
     }
 
     // The cap comes from the webview, and 0 would ask for a zero-width image.
     let max_width = max_width.max(1);
-    let Some((width, height)) = window_size(hwnd) else {
-        return Ok(None);
-    };
-    let (tw, th) = scaled_size(width, height, max_width);
+    let key = identity_key(handle);
+    Ok(run_ladder(&Windows, hwnd, max_width, minimized, &key))
+}
 
-    let Some(bgra) = grab_pixels(hwnd, width, height, tw, th) else {
-        eprintln!("flux: no thumbnail for {hwnd:?}: the capture itself failed");
-        return Ok(None);
+/// Walks the tiers in order and returns the first frame that is a picture of
+/// something (PA-24 §3.4, PA-25).
+///
+/// A minimized window is never photographed — Windows renders nothing for one —
+/// so it skips straight to the remembered still (WS-28). The flat-colour rule
+/// applies to every live tier and to none of tier 4: a cached still was checked
+/// when it was written, and checking it again would only cost CPU.
+fn run_ladder(
+    backend: &dyn Backend,
+    hwnd: isize,
+    max_width: u32,
+    minimized: bool,
+    key: &str,
+) -> Option<String> {
+    let fresh = if minimized {
+        None
+    } else {
+        accept("Windows.Graphics.Capture", hwnd, backend.wgc(hwnd, max_width))
+            .or_else(|| accept("PrintWindow", hwnd, backend.print_window(hwnd, max_width)))
+            .or_else(|| {
+                accept(
+                    "DWM thumbnail",
+                    hwnd,
+                    DWM_THUMBNAIL_TIER.then(|| backend.dwm(hwnd, max_width))?,
+                )
+            })
     };
-    let rgb = bgra_to_rgb(&bgra);
-    if is_blank(&rgb) {
-        eprintln!("flux: no thumbnail for {hwnd:?}: the frame came back one flat colour");
-        return Ok(None);
+
+    if let Some(jpeg) = fresh {
+        backend.remember(key, &jpeg);
+        return Some(data_url(&jpeg));
     }
 
-    // Both of these can only fail if this function has contradicted itself about
-    // the buffer size, so they are bugs rather than conditions: logged, and
-    // answered with the icon card, because the frontend can do nothing either way.
-    let Some(image) = image::RgbImage::from_raw(tw, th, rgb) else {
-        eprintln!("flux: a {tw}x{th} capture did not match its own dimensions");
-        return Ok(None);
+    if let Some(cached) = backend.recall(key) {
+        return Some(cached);
+    }
+
+    eprintln!("flux: no thumbnail for {hwnd:#x}: every tier came up empty");
+    None
+}
+
+/// One live tier's frame, kept only if it is a picture rather than a fill.
+fn accept(tier: &str, hwnd: isize, frame: Option<Frame>) -> Option<Vec<u8>> {
+    let frame = frame?;
+    if is_blank(&frame.rgb) {
+        eprintln!("flux: {tier} returned one flat colour for {hwnd:#x}");
+        return None;
+    }
+    encode_jpeg(&frame)
+}
+
+fn data_url(jpeg: &[u8]) -> String {
+    format!(
+        "data:image/jpeg;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(jpeg)
+    )
+}
+
+fn encode_jpeg(frame: &Frame) -> Option<Vec<u8>> {
+    // Only reachable if this file has contradicted itself about a buffer size,
+    // so it is a bug rather than a condition: logged, and answered with the
+    // icon card, because the frontend can do nothing either way.
+    let Some(image) = image::RgbImage::from_raw(frame.width, frame.height, frame.rgb.clone())
+    else {
+        eprintln!(
+            "flux: a {}x{} capture did not match its own dimensions",
+            frame.width, frame.height
+        );
+        return None;
     };
     let mut jpeg = Vec::new();
     if let Err(e) = JpegEncoder::new_with_quality(&mut jpeg, JPEG_QUALITY).encode_image(&image) {
         eprintln!("flux: could not encode a thumbnail: {e}");
+        return None;
+    }
+    Some(jpeg)
+}
+
+// ---------------------------------------------------------------------------
+// Tier 4: the remembered still
+// ---------------------------------------------------------------------------
+
+/// What a cached still is filed under: window class, executable path and a hash
+/// of the title (PA-24 §3.4). Class and executable are what survive the target
+/// app restarting under a new HWND, which is the whole point of persisting.
+///
+/// ponytail: this is the interim form. WS-1 puts a real `identity_key` on every
+/// window — AUMID or lowercased exe path, plus class, plus a same-key ordinal
+/// (WS-41) — computed once in the window store rather than re-read off the
+/// HWND here. Swap this for that field when it lands.
+fn identity_key(hwnd: HWND) -> String {
+    let class = window_class(hwnd).unwrap_or_default();
+    let exe = window_exe(hwnd).unwrap_or_default().to_lowercase();
+    format!("{class}|{exe}|{:08x}", fnv1a(&window_title(hwnd)))
+}
+
+/// FNV-1a, 32-bit. A title only has to land in a stable, filename-safe slot;
+/// pulling in a hash crate for that would be a dependency for eight lines.
+fn fnv1a(s: &str) -> u32 {
+    let mut hash: u32 = 0x811c_9dc5;
+    for b in s.as_bytes() {
+        hash ^= *b as u32;
+        hash = hash.wrapping_mul(0x0100_0193);
+    }
+    hash
+}
+
+/// `%LocalAppData%\Flux\cache\thumbs\<key>.jpg`, with the key hashed down to a
+/// filename — the raw key holds a full path, and paths are not filenames.
+fn cache_path(key: &str) -> Option<PathBuf> {
+    let dir = dirs::data_local_dir()?.join("Flux").join("cache").join("thumbs");
+    Some(dir.join(format!("{:08x}.jpg", fnv1a(key))))
+}
+
+fn read_cached(key: &str) -> Option<String> {
+    let jpeg = std::fs::read(cache_path(key)?).ok()?;
+    if jpeg.is_empty() {
+        return None;
+    }
+    Some(data_url(&jpeg))
+}
+
+fn write_cached(key: &str, jpeg: &[u8]) {
+    let Some(path) = cache_path(key) else {
+        return;
+    };
+    // A still that is already recent enough is left alone. With live previews on
+    // this file would otherwise be rewritten once a second per window, which is
+    // disk churn for a picture nobody reads until the window is minimized.
+    if let Ok(meta) = std::fs::metadata(&path) {
+        if meta.modified().is_ok_and(|t| {
+            t.elapsed().is_ok_and(|age| age < CACHE_REWRITE_AFTER)
+        }) {
+            return;
+        }
+    }
+    if let Some(parent) = path.parent() {
+        if std::fs::create_dir_all(parent).is_err() {
+            return;
+        }
+    }
+    // Through the config module's atomic write: a half-written JPEG read back
+    // as a fallback would decode to garbage in the webview, and there is no
+    // version field here to notice it by.
+    if let Err(e) = crate::config::write_atomic(&path, jpeg) {
+        eprintln!("flux: could not cache a thumbnail: {e}");
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The shipping backend
+// ---------------------------------------------------------------------------
+
+struct Windows;
+
+impl Backend for Windows {
+    fn wgc(&self, hwnd: isize, max_width: u32) -> Option<Frame> {
+        if !wgc_supported() {
+            return None;
+        }
+        match wgc_capture(HWND(hwnd as *mut core::ffi::c_void), max_width) {
+            Ok(frame) => frame,
+            Err(e) => {
+                eprintln!("flux: WGC refused {hwnd:#x}: {e}");
+                None
+            }
+        }
+    }
+
+    fn print_window(&self, hwnd: isize, max_width: u32) -> Option<Frame> {
+        print_window_capture(HWND(hwnd as *mut core::ffi::c_void), max_width)
+    }
+
+    fn dwm(&self, _hwnd: isize, _max_width: u32) -> Option<Frame> {
+        // Unreachable while `DWM_THUMBNAIL_TIER` is false, which it is. See that
+        // constant: a DWM thumbnail is a composition primitive and yields no
+        // pixels, so this tier can only ever be wired to a surface that draws
+        // nothing over the image.
+        None
+    }
+
+    fn recall(&self, key: &str) -> Option<String> {
+        read_cached(key)
+    }
+
+    fn remember(&self, key: &str, jpeg: &[u8]) {
+        write_cached(key, jpeg);
+    }
+}
+
+/// Whether this machine has Windows.Graphics.Capture at all, asked once. On a
+/// machine where it says no, the ladder simply starts at tier 2 (PA-23).
+fn wgc_supported() -> bool {
+    // 0 = not asked, 1 = yes, 2 = no. An atomic rather than `OnceLock` because
+    // the answer is one bit and the race is harmless: two threads asking Windows
+    // the same question get the same answer.
+    static SUPPORTED: AtomicU8 = AtomicU8::new(0);
+    match SUPPORTED.load(Ordering::Relaxed) {
+        1 => true,
+        2 => false,
+        _ => {
+            let yes = GraphicsCaptureSession::IsSupported().unwrap_or(false);
+            if !yes {
+                eprintln!("flux: Windows.Graphics.Capture is unavailable; thumbnails start at PrintWindow");
+            }
+            SUPPORTED.store(if yes { 1 } else { 2 }, Ordering::Relaxed);
+            yes
+        }
+    }
+}
+
+/// The D3D11 device the capture reads through.
+///
+/// Per thread rather than per process. The spec asks for one device, and the
+/// reason it does — not paying to create one per capture — is met by a
+/// thread-local on the blocking pool, whose threads are reused. A single shared
+/// device would not be: its *immediate context* is the thing captures read
+/// through and it must be externally synchronised, so one device would put a
+/// mutex across the three concurrent captures the strip issues and serialise
+/// exactly the work that was made concurrent on purpose.
+struct Gpu {
+    device: ID3D11Device,
+    context: ID3D11DeviceContext,
+    winrt: windows::Graphics::DirectX::Direct3D11::IDirect3DDevice,
+}
+
+thread_local! {
+    static GPU: std::cell::RefCell<Option<Gpu>> = const { std::cell::RefCell::new(None) };
+}
+
+fn create_gpu() -> windows::core::Result<Gpu> {
+    let mut device: Option<ID3D11Device> = None;
+    let mut context: Option<ID3D11DeviceContext> = None;
+    // Hardware first, WARP when there is no usable adapter — a remote session,
+    // a machine with the display driver in a bad way. WARP is slow and correct,
+    // which for a 280px thumbnail is the right trade.
+    let mut result = unsafe {
+        D3D11CreateDevice(
+            None,
+            D3D_DRIVER_TYPE_HARDWARE,
+            HMODULE::default(),
+            D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+            None,
+            D3D11_SDK_VERSION,
+            Some(&mut device),
+            None,
+            Some(&mut context),
+        )
+    };
+    if result.is_err() {
+        result = unsafe {
+            D3D11CreateDevice(
+                None,
+                D3D_DRIVER_TYPE_WARP,
+                HMODULE::default(),
+                D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                None,
+                D3D11_SDK_VERSION,
+                Some(&mut device),
+                None,
+                Some(&mut context),
+            )
+        };
+    }
+    result?;
+
+    let device = device.ok_or_else(windows::core::Error::from_thread)?;
+    let context = context.ok_or_else(windows::core::Error::from_thread)?;
+    let dxgi: IDXGIDevice = device.cast()?;
+    let winrt = unsafe { CreateDirect3D11DeviceFromDXGIDevice(&dxgi)? };
+    Ok(Gpu {
+        device,
+        context,
+        winrt: winrt.cast()?,
+    })
+}
+
+/// Runs `f` against this thread's device, making one if there is none.
+///
+/// A device that has been removed — a driver reset, an adapter pulled — fails
+/// every call made through it forever, so the failure drops it and the next
+/// capture builds a fresh one. One retry per attempt, not a loop: if the second
+/// device fails too, the ladder should move on rather than keep trying.
+fn with_gpu<T>(f: impl Fn(&Gpu) -> windows::core::Result<T>) -> windows::core::Result<T> {
+    for attempt in 0..2 {
+        let outcome = GPU.with(|slot| {
+            let mut slot = slot.borrow_mut();
+            if slot.is_none() {
+                *slot = Some(create_gpu()?);
+            }
+            f(slot.as_ref().expect("just created"))
+        });
+        match outcome {
+            Ok(value) => return Ok(value),
+            Err(e) => {
+                GPU.with(|slot| *slot.borrow_mut() = None);
+                if attempt == 1 {
+                    return Err(e);
+                }
+            }
+        }
+    }
+    unreachable!("the loop returns on both outcomes of its last pass")
+}
+
+/// One session, one frame, closed before this function returns.
+///
+/// `Ok(None)` is an honest miss — no frame inside the timeout, or a window with
+/// no area. `Err` is a call that failed, which the caller logs and treats the
+/// same way: move down the ladder.
+fn wgc_capture(hwnd: HWND, max_width: u32) -> windows::core::Result<Option<Frame>> {
+    let interop: IGraphicsCaptureItemInterop =
+        windows::core::factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
+    // SAFETY: `hwnd` was checked live at the top of `capture`; a window that
+    // died since fails the call rather than faulting.
+    let item: GraphicsCaptureItem = unsafe { interop.CreateForWindow(hwnd)? };
+    let size = item.Size()?;
+    if size.Width <= 0 || size.Height <= 0 {
         return Ok(None);
     }
 
-    let b64 = base64::engine::general_purpose::STANDARD.encode(&jpeg);
-    Ok(Some(format!("data:image/jpeg;base64,{b64}")))
+    with_gpu(|gpu| {
+        // Free-threaded, because captures run on the blocking pool and there is
+        // no message pump on those threads for the apartment-bound pool to
+        // deliver frames through.
+        let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(
+            &gpu.winrt,
+            DirectXPixelFormat::B8G8R8A8UIntNormalized,
+            1,
+            size,
+        )?;
+        let session = pool.CreateCaptureSession(&item)?;
+        // Not part of the window, and a cursor frozen mid-thumbnail reads as an
+        // artefact rather than as information.
+        let _ = session.SetIsCursorCaptureEnabled(false);
+
+        // Closed on every path out, including the error ones, so no session can
+        // outlive this call and leave a yellow border painted on the window
+        // (PA-24, WS-24, WS-25). `OPEN_SESSIONS` is what a test can see that by.
+        struct Open<'a>(&'a GraphicsCaptureSession, &'a Direct3D11CaptureFramePool);
+        impl Drop for Open<'_> {
+            fn drop(&mut self) {
+                let _ = self.0.Close();
+                let _ = self.1.Close();
+                OPEN_SESSIONS.fetch_sub(1, Ordering::Relaxed);
+            }
+        }
+        OPEN_SESSIONS.fetch_add(1, Ordering::Relaxed);
+        let _open = Open(&session, &pool);
+        session.StartCapture()?;
+
+        // Polled rather than event-driven: a `FrameArrived` handler would need a
+        // channel and a handler object to deliver one frame to a thread that is
+        // doing nothing else but waiting for it.
+        let deadline = Instant::now() + Duration::from_millis(WGC_FIRST_FRAME_MS);
+        let frame = loop {
+            if let Ok(frame) = pool.TryGetNextFrame() {
+                break Some(frame);
+            }
+            if Instant::now() >= deadline {
+                break None;
+            }
+            std::thread::sleep(Duration::from_millis(WGC_POLL_MS));
+        };
+        let Some(frame) = frame else {
+            return Ok(None);
+        };
+
+        let surface = frame.Surface()?;
+        let access: IDirect3DDxgiInterfaceAccess = surface.cast()?;
+        // SAFETY: the surface came from a B8G8R8A8 frame pool, so the interface
+        // behind it is an ID3D11Texture2D by construction.
+        let texture: ID3D11Texture2D = unsafe { access.GetInterface()? };
+        read_texture(gpu, &texture, frame.ContentSize().ok(), max_width)
+    })
+}
+
+/// Copies a captured texture into a staging one, maps it, and shrinks it.
+///
+/// The pool's texture is as large as the window was when the session opened; a
+/// window that shrank since is drawn into the top-left corner of it, and
+/// `ContentSize` is how much of it is the window. Reading the whole texture
+/// would frame the thumbnail with whatever the pool last held there.
+fn read_texture(
+    gpu: &Gpu,
+    texture: &ID3D11Texture2D,
+    content: Option<windows::Graphics::SizeInt32>,
+    max_width: u32,
+) -> windows::core::Result<Option<Frame>> {
+    let mut desc = D3D11_TEXTURE2D_DESC::default();
+    // SAFETY: `desc` is ours and correctly sized; the texture is live.
+    unsafe { texture.GetDesc(&mut desc) };
+
+    let width = content
+        .map(|s| (s.Width.max(0) as u32).min(desc.Width))
+        .unwrap_or(desc.Width);
+    let height = content
+        .map(|s| (s.Height.max(0) as u32).min(desc.Height))
+        .unwrap_or(desc.Height);
+    if width == 0 || height == 0 {
+        return Ok(None);
+    }
+
+    let mut staging = D3D11_TEXTURE2D_DESC {
+        Usage: D3D11_USAGE_STAGING,
+        BindFlags: 0,
+        CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
+        MiscFlags: 0,
+        ..desc
+    };
+    // A staging copy of a multisampled texture is not allowed, and a captured
+    // frame is never multisampled — but the desc is Windows', not ours.
+    staging.SampleDesc.Count = 1;
+    staging.SampleDesc.Quality = 0;
+
+    let mut copy: Option<ID3D11Texture2D> = None;
+    // SAFETY: every pointer here is to a local this function owns, and the
+    // device is this thread's.
+    unsafe {
+        gpu.device.CreateTexture2D(&staging, None, Some(&mut copy))?;
+    }
+    let copy = copy.ok_or_else(windows::core::Error::from_thread)?;
+    // SAFETY: source and destination share a description bar the usage flags,
+    // which is exactly what CopyResource requires.
+    unsafe { gpu.context.CopyResource(&copy, texture) };
+
+    let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+    // SAFETY: subresource 0 exists on a non-array, non-mipped texture, and the
+    // unmap below runs before `copy` is dropped.
+    unsafe { gpu.context.Map(&copy, 0, D3D11_MAP_READ, 0, Some(&mut mapped))? };
+
+    // SAFETY: `Map` filled `pData` with `RowPitch * desc.Height` readable bytes;
+    // only the first `height` rows and `width * 4` bytes of each are touched.
+    let rgb = unsafe {
+        let mut rgb = Vec::with_capacity((width * height * 3) as usize);
+        for row in 0..height {
+            let start = (mapped.pData as *const u8).add((row as usize) * (mapped.RowPitch as usize));
+            let line = std::slice::from_raw_parts(start, (width as usize) * 4);
+            for px in line.as_chunks::<4>().0 {
+                // BGRA from the compositor; its alpha is premultiplied and a
+                // window's own transparency is not something a thumbnail wants.
+                rgb.extend_from_slice(&[px[2], px[1], px[0]]);
+            }
+        }
+        rgb
+    };
+    // SAFETY: paired with the `Map` above, on the same subresource.
+    unsafe { gpu.context.Unmap(&copy, 0) };
+
+    Ok(shrink(rgb, width, height, max_width))
+}
+
+/// Fits an RGB buffer inside `max_width`, or leaves it alone if it already is.
+fn shrink(rgb: Vec<u8>, width: u32, height: u32, max_width: u32) -> Option<Frame> {
+    let (tw, th) = scaled_size(width, height, max_width);
+    if (tw, th) == (width, height) {
+        return Some(Frame { width, height, rgb });
+    }
+    let image = image::RgbImage::from_raw(width, height, rgb)?;
+    // `thumbnail` rather than `resize`: it is the downscale-only path and
+    // averages the pixels it drops, which is what keeps shrunk text legible.
+    let small = image::imageops::thumbnail(&image, tw, th);
+    Some(Frame {
+        width: tw,
+        height: th,
+        rgb: small.into_raw(),
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Tier 2: PrintWindow, kept verbatim
+// ---------------------------------------------------------------------------
+
+/// The GDI path, retained including its `IsIconic` and `IsHungAppWindow` guards.
+/// It still works for plain GDI and WPF windows and costs nothing to keep.
+fn print_window_capture(hwnd: HWND, max_width: u32) -> Option<Frame> {
+    // SAFETY: `hwnd` was checked live in `capture`; both calls tolerate a
+    // window that died in between.
+    unsafe {
+        // A minimized window has nothing on screen to copy. The ladder does not
+        // call this tier for one, so this is the backstop for a window minimized
+        // between listing and capture.
+        if IsIconic(hwnd).as_bool() {
+            return None;
+        }
+        // A window that has stopped answering messages will never answer
+        // WM_PRINT either, and asking would pin this thread until it recovers.
+        if IsHungAppWindow(hwnd).as_bool() {
+            eprintln!("flux: PrintWindow skipped {hwnd:?}: the window is not answering");
+            return None;
+        }
+    }
+
+    let (width, height) = window_size(hwnd)?;
+    let (tw, th) = scaled_size(width, height, max_width);
+    let bgra = grab_pixels(hwnd, width, height, tw, th)?;
+    Some(Frame {
+        width: tw,
+        height: th,
+        rgb: bgra_to_rgb(&bgra),
+    })
 }
 
 fn window_size(hwnd: HWND) -> Option<(u32, u32)> {
@@ -130,9 +685,7 @@ fn window_size(hwnd: HWND) -> Option<(u32, u32)> {
 }
 
 /// Every GDI object a capture needs, freed in `Drop` so that no way out of
-/// `grab_pixels` — early return or panic — can leak one. The grid calls that a
-/// dozen times per showing, and a handle lost there is lost for the life of the
-/// process.
+/// `grab_pixels` — early return or panic — can leak one.
 #[derive(Default)]
 struct Surface {
     screen: HDC,
@@ -188,12 +741,7 @@ impl Drop for Surface {
 ///
 /// The downscale happens in GDI rather than in user space because the source is
 /// as big as the window: a 4K window is 33 MB of BGRA to read back and another
-/// 25 MB to convert, and resizing 8 megapixels is most of the CPU cost of a
-/// capture. Shrinking first makes the readback a few hundred kilobytes, and the
-/// grid runs four of these at once.
-///
-/// `None` for every failure — see `capture_window` on why none of them are
-/// errors.
+/// 25 MB to convert, and resizing 8 megapixels is most of the CPU cost.
 fn grab_pixels(hwnd: HWND, width: u32, height: u32, tw: u32, th: u32) -> Option<Vec<u8>> {
     // SAFETY: `Surface` frees everything below on every path out, including the
     // early returns. Each call's result is checked before it is used.
@@ -300,6 +848,10 @@ fn grab_pixels(hwnd: HWND, width: u32, height: u32, tw: u32, th: u32) -> Option<
     }
 }
 
+// ---------------------------------------------------------------------------
+// Shared helpers
+// ---------------------------------------------------------------------------
+
 /// GDI hands back BGRA whose alpha byte is meaningless for most windows — often
 /// zero, which would render the whole thumbnail invisible if it were trusted.
 /// Drop it and keep BGR, reordered to RGB.
@@ -328,8 +880,8 @@ fn scaled_size(w: u32, h: u32, max_width: u32) -> (u32, u32) {
 
 /// True when every *pixel* is the same colour, which is what a capture of
 /// protected or GPU-exclusive content looks like: one flat fill, usually black.
-/// Callers treat that as "no image" and fall back to the app icon rather than
-/// showing the user a coloured rectangle and calling it a thumbnail.
+/// Callers treat that as "no image" and drop to the next tier rather than
+/// showing the user a coloured rectangle and calling it a thumbnail (PA-25).
 ///
 /// Compared per pixel rather than per byte: a window that captures as solid navy
 /// repeats `0, 0, 128`, whose bytes are plainly not all equal, and a byte-wise
@@ -342,9 +894,224 @@ fn is_blank(pixels: &[u8]) -> bool {
     }
 }
 
+fn window_class(hwnd: HWND) -> Option<String> {
+    let mut buf = [0u16; 256];
+    // SAFETY: the buffer is ours; the call writes at most its own length.
+    let len = unsafe { GetClassNameW(hwnd, &mut buf) };
+    (len > 0).then(|| String::from_utf16_lossy(&buf[..len as usize]))
+}
+
+/// Read rather than taken from the window list, because `capture_window` is
+/// given a handle and nothing else. Costs one 256-char copy per capture.
+fn window_title(hwnd: HWND) -> String {
+    let mut buf = [0u16; 256];
+    // SAFETY: as above.
+    let len = unsafe { GetWindowTextW(hwnd, &mut buf) };
+    if len <= 0 {
+        return String::new();
+    }
+    String::from_utf16_lossy(&buf[..len as usize])
+}
+
+fn window_exe(hwnd: HWND) -> Option<String> {
+    let mut pid = 0u32;
+    // SAFETY: `pid` is ours; the call reports 0 for a dead window.
+    unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+    if pid == 0 {
+        return None;
+    }
+    // SAFETY: the handle is closed on every path out; the buffer is ours and
+    // its length is passed by reference exactly as the call expects.
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let mut buf = [0u16; 512];
+        let mut len = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(
+            handle,
+            PROCESS_NAME_WIN32,
+            windows::core::PWSTR(buf.as_mut_ptr()),
+            &mut len,
+        )
+        .is_ok();
+        let _ = CloseHandle(handle);
+        ok.then(|| String::from_utf16_lossy(&buf[..len as usize]))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::RefCell;
+
+    /// A ladder with no Windows under it: each tier answers from a script, and
+    /// every call is recorded so the *order* can be asserted rather than only
+    /// the outcome.
+    #[derive(Default)]
+    struct Mock {
+        wgc: Option<Frame>,
+        print_window: Option<Frame>,
+        dwm: Option<Frame>,
+        cached: Option<String>,
+        calls: RefCell<Vec<&'static str>>,
+        remembered: RefCell<Vec<String>>,
+    }
+
+    impl Backend for Mock {
+        fn wgc(&self, _hwnd: isize, _max_width: u32) -> Option<Frame> {
+            self.calls.borrow_mut().push("wgc");
+            self.wgc.clone()
+        }
+        fn print_window(&self, _hwnd: isize, _max_width: u32) -> Option<Frame> {
+            self.calls.borrow_mut().push("print_window");
+            self.print_window.clone()
+        }
+        fn dwm(&self, _hwnd: isize, _max_width: u32) -> Option<Frame> {
+            self.calls.borrow_mut().push("dwm");
+            self.dwm.clone()
+        }
+        fn recall(&self, key: &str) -> Option<String> {
+            self.calls.borrow_mut().push("recall");
+            let _ = key;
+            self.cached.clone()
+        }
+        fn remember(&self, key: &str, _jpeg: &[u8]) {
+            self.calls.borrow_mut().push("remember");
+            self.remembered.borrow_mut().push(key.to_string());
+        }
+    }
+
+    /// A 2x1 frame of two different colours: a picture of something.
+    fn picture() -> Frame {
+        Frame {
+            width: 2,
+            height: 1,
+            rgb: vec![10, 20, 30, 200, 100, 50],
+        }
+    }
+
+    /// A 2x1 frame of one flat colour: what a protected or GPU-exclusive window
+    /// gives back, and what every live tier must reject.
+    fn flat() -> Frame {
+        Frame {
+            width: 2,
+            height: 1,
+            rgb: vec![0, 0, 0, 0, 0, 0],
+        }
+    }
+
+    #[test]
+    fn wgc_wins_and_nothing_below_it_is_asked() {
+        let mock = Mock {
+            wgc: Some(picture()),
+            print_window: Some(picture()),
+            ..Default::default()
+        };
+        let url = run_ladder(&mock, 1, 400, false, "k").expect("a picture is a thumbnail");
+        assert!(url.starts_with("data:image/jpeg;base64,"));
+        assert_eq!(*mock.calls.borrow(), ["wgc", "remember"]);
+        assert_eq!(*mock.remembered.borrow(), ["k"]);
+    }
+
+    /// PA-25's acceptance: a black WGC frame falls through to PrintWindow, then
+    /// to the cache, then to the icon.
+    #[test]
+    fn a_blank_wgc_frame_falls_through_the_whole_ladder() {
+        // Blank WGC, good PrintWindow: tier 2 wins.
+        let mock = Mock {
+            wgc: Some(flat()),
+            print_window: Some(picture()),
+            ..Default::default()
+        };
+        assert!(run_ladder(&mock, 1, 400, false, "k").is_some());
+        assert_eq!(*mock.calls.borrow(), ["wgc", "print_window", "remember"]);
+
+        // Both blank, a remembered still: tier 4 wins, and nothing is recorded
+        // over it. The DWM tier is skipped because it is switched off.
+        let mock = Mock {
+            wgc: Some(flat()),
+            print_window: Some(flat()),
+            dwm: Some(picture()),
+            cached: Some("data:image/jpeg;base64,old".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            run_ladder(&mock, 1, 400, false, "k").as_deref(),
+            Some("data:image/jpeg;base64,old")
+        );
+        assert_eq!(*mock.calls.borrow(), ["wgc", "print_window", "recall"]);
+        assert!(mock.remembered.borrow().is_empty());
+
+        // Both blank and nothing remembered: the icon card, which is `None`.
+        let mock = Mock {
+            wgc: Some(flat()),
+            print_window: Some(flat()),
+            ..Default::default()
+        };
+        assert_eq!(run_ladder(&mock, 1, 400, false, "k"), None);
+        assert_eq!(*mock.calls.borrow(), ["wgc", "print_window", "recall"]);
+    }
+
+    /// The DWM tier is specified and off (PA-24 §3.4). Asserted against the
+    /// constant so that switching it on turns this into a failing test to
+    /// revisit rather than a silent behaviour change.
+    #[test]
+    fn the_dwm_tier_is_specified_and_disabled() {
+        // Through a binding: asserting on the constant directly is an
+        // assertion clippy can see the answer to, and it says so.
+        let enabled: bool = DWM_THUMBNAIL_TIER;
+        assert!(!enabled, "tier 3 is specified and off; see the constant");
+        let mock = Mock {
+            wgc: Some(flat()),
+            print_window: Some(flat()),
+            dwm: Some(picture()),
+            ..Default::default()
+        };
+        assert_eq!(run_ladder(&mock, 1, 400, false, "k"), None);
+        assert!(!mock.calls.borrow().contains(&"dwm"));
+    }
+
+    /// WS-28: a minimized window is never photographed, at any tier.
+    #[test]
+    fn a_minimized_window_is_never_captured() {
+        let mock = Mock {
+            wgc: Some(picture()),
+            print_window: Some(picture()),
+            cached: Some("data:image/jpeg;base64,old".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            run_ladder(&mock, 1, 400, true, "k").as_deref(),
+            Some("data:image/jpeg;base64,old")
+        );
+        assert_eq!(*mock.calls.borrow(), ["recall"]);
+    }
+
+    /// PA-25: the flat-colour rule does not apply to tier 4. A cached still was
+    /// checked when it was written, and it is returned byte for byte.
+    #[test]
+    fn a_cached_still_is_not_re_validated() {
+        let mock = Mock {
+            cached: Some("data:image/jpeg;base64,anything".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            run_ladder(&mock, 1, 400, true, "k").as_deref(),
+            Some("data:image/jpeg;base64,anything")
+        );
+    }
+
+    /// The cache key must separate two windows of different programs, and two
+    /// windows of the same program showing different things, while a window
+    /// keeps its slot as long as it is the same window showing the same thing.
+    #[test]
+    fn the_cache_key_separates_identities() {
+        assert_ne!(fnv1a("Chrome_WidgetWin_1"), fnv1a("CabinetWClass"));
+        assert_eq!(fnv1a("same"), fnv1a("same"));
+        assert_ne!(
+            cache_path("a|c:\\chrome.exe|1"),
+            cache_path("a|c:\\code.exe|1")
+        );
+    }
 
     #[test]
     fn scaled_size_keeps_aspect_and_never_upscales() {
@@ -357,6 +1124,17 @@ mod tests {
         // Degenerate sizes must not divide by zero or return zero dimensions.
         assert_eq!(scaled_size(0, 0, 400), (1, 1));
         assert_eq!(scaled_size(1000, 1, 400), (400, 1));
+    }
+
+    #[test]
+    fn shrink_leaves_a_small_frame_alone_and_resizes_a_big_one() {
+        let small = shrink(vec![1, 2, 3, 4, 5, 6], 2, 1, 400).unwrap();
+        assert_eq!((small.width, small.height), (2, 1));
+        assert_eq!(small.rgb, vec![1, 2, 3, 4, 5, 6]);
+
+        let big = shrink(vec![9u8; 8 * 4 * 3], 8, 4, 4).unwrap();
+        assert_eq!((big.width, big.height), (4, 2));
+        assert_eq!(big.rgb.len(), 4 * 2 * 3);
     }
 
     #[test]
@@ -389,8 +1167,51 @@ mod tests {
         assert!(bgra_to_rgb(&[]).is_empty());
     }
 
+    /// PA-26: a handle that is not a window at all is the one error the frontend
+    /// can act on — it means its list is stale.
+    #[test]
+    fn a_bogus_handle_is_an_error_not_an_empty_thumbnail() {
+        assert!(capture(0x7fff_ffff, 400).is_err());
+    }
+
     /// Opt-in: needs a real window on a real desktop. Flux's own enumeration is
     /// not available here, so this drives the foreground window, whatever it is.
+    #[test]
+    #[ignore]
+    fn captures_a_real_window_through_wgc() {
+        use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+        assert!(
+            wgc_supported(),
+            "this desktop has no Windows.Graphics.Capture"
+        );
+        let hwnd = unsafe { GetForegroundWindow() };
+        let frame = wgc_capture(hwnd, 400)
+            .expect("WGC call failed")
+            .expect("no frame inside the timeout");
+        assert!(frame.width <= 400 && frame.width > 0);
+        assert!(!is_blank(&frame.rgb), "the foreground window came back flat");
+        println!("captured {}x{} through WGC", frame.width, frame.height);
+    }
+
+    /// PA-24's acceptance, in the form this process can actually observe: after
+    /// a run of captures no session is still open, so no window is left wearing
+    /// a yellow border.
+    #[test]
+    #[ignore]
+    fn wgc_closes_every_session() {
+        use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+        let hwnd = unsafe { GetForegroundWindow() };
+        for _ in 0..20 {
+            let _ = wgc_capture(hwnd, 200);
+            assert_eq!(
+                OPEN_SESSIONS.load(Ordering::Relaxed),
+                0,
+                "a capture session outlived its capture() call"
+            );
+        }
+    }
+
+    /// Opt-in: the whole command, ladder and all, against a real desktop.
     #[test]
     #[ignore]
     fn captures_a_real_window() {
@@ -398,7 +1219,7 @@ mod tests {
         let hwnd = unsafe { GetForegroundWindow() };
         let url = capture(hwnd.0 as isize, 400)
             .expect("capture failed")
-            .expect("foreground window produced a blank frame");
+            .expect("foreground window produced no thumbnail at any tier");
         assert!(url.starts_with("data:image/jpeg;base64,"));
         // A real capture is not a handful of bytes.
         assert!(

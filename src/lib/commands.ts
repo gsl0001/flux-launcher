@@ -28,6 +28,10 @@ export interface FluxConfig {
    *  hand-edited value cannot fail to deserialise. */
   motion: string;
   autostart: boolean;
+  /** Whether window previews keep refreshing while the overlay is up. Off by
+   *  default (PA-24): Windows paints a yellow capture border on anything a
+   *  capture session is open on, so the default is one still per showing. */
+  live_window_previews: boolean;
   /** Whether the desktop widget layer is up. */
   widgets: boolean;
   /** Where each card was left, in physical pixels, keyed by card name. A card
