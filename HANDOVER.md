@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-05T05:50Z · branch: feat/production-h1 · last commit: 136f8d2_
+_Updated: 2026-09-05T06:30Z · branch: feat/production-h1 · last commit: 8e92b0a_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -51,8 +51,11 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
   lock across icon I/O; every windows-changed emission restarts the epoch and
   kills the settle freeze) + 10; fresh implementer aa22e33 fixing in a new
   worktree (the original T3 worktree was removed).
-- T11 Settings/onboarding/Diagnostics: implementer started in a worktree pinned to
-  the current tip (all backends merged; T6's hotkey helper adopted at merge).
+- T11 product surface MERGED (715 vitest / 410 cargo on its base); spec review
+  running. Worktree removed. Known gaps it reported: ST-14 high-contrast not
+  built; Search page placement/file-index controls are honest placeholders;
+  Privacy inventory sizes partial (needs a dir-walk command); clipboard hotkey
+  opens the overlay until T6 lands mode entry.
 
 ## Next steps
 1. As each wave-2 task lands: merge → spec review → fix loop → quality review →
