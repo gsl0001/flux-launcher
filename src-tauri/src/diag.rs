@@ -632,6 +632,7 @@ fn record_panic(info: &std::panic::PanicHookInfo<'_>, dir: Option<&Path>) {
         .to_string();
     let backtrace = std::backtrace::Backtrace::force_capture().to_string();
 
+    let _leaving = Leaving;
     tracing::error!(
         panic = %message,
         location = %location,
@@ -650,7 +651,6 @@ fn record_panic(info: &std::panic::PanicHookInfo<'_>, dir: Option<&Path>) {
             IN_HOOK.store(false, Ordering::SeqCst);
         }
     }
-    let _leaving = Leaving;
 
     if let Some(dir) = dir {
         write_crash_file_in(dir, &message, &location, &thread, &backtrace);

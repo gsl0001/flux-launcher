@@ -1309,10 +1309,18 @@ pub(crate) mod tests {
                 .ok()
                 .and_then(|p| Some(p.parent()?.parent()?.join("flux-testwin.exe")))
                 .expect("a test binary has a path");
+            // Built here, not merely checked for: `cargo test` never rebuilds
+            // a plain binary, so an existence check lets a stale harness run
+            // the rows and pass against yesterday's code.
+            let built = std::process::Command::new(env!("CARGO"))
+                .args(["build", "--bin", "flux-testwin", "--quiet"])
+                .current_dir(env!("CARGO_MANIFEST_DIR"))
+                .status()
+                .expect("cargo runs");
+            assert!(built.success(), "WS-57's harness failed to build");
             assert!(
                 exe.exists(),
-                "WS-57's harness is not built: run `cargo build --bin flux-testwin` first \
-                 (looked in {})",
+                "WS-57's harness did not land where the rows look ({})",
                 exe.display()
             );
             let mut child = std::process::Command::new(exe)
@@ -1365,10 +1373,8 @@ pub(crate) mod tests {
                     }
                 };
                 let answer = answer.trim().to_string();
-                if !answer.starts_with("note ") {
-                    assert!(!answer.starts_with("error "), "`{line}` -> {answer}");
-                    return answer;
-                }
+                assert!(!answer.starts_with("error "), "`{line}` -> {answer}");
+                return answer;
             }
         }
 

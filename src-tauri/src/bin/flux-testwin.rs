@@ -13,7 +13,7 @@
 //! ```text
 //! flux-testwin --class <name> --title <text> --size WxH --at X,Y
 //!              [--tool] [--owned-by <hwnd>] [--min-size WxH]
-//!              [--minimized] [--maximized] [--elevated-fake]
+//!              [--minimized] [--maximized]
 //! ```
 //!
 //! Thereafter it reads **one command per line** from stdin and answers one line
@@ -39,11 +39,10 @@
 //! ever run, which is what `--hang-after`, `--no-taskbar` and `list` turned out
 //! to be, so they are gone rather than waiting for a caller.
 //!
-//! `--elevated-fake` cannot make a window elevated: `restricted` comes from
+//! There is no flag for an elevated window: `restricted` comes from
 //! `OpenProcess` being refused, and an unelevated harness cannot be refused by
-//! itself. It marks the window (its title gains no suffix; a line is printed on
-//! creation saying so) purely so a test can record the gap rather than pretend
-//! to have covered it — the real case is WS-60's manual matrix.
+//! itself. That case is WS-60's manual matrix, and the SI-94 row says so when
+//! it finds no elevated window to assert over.
 //!
 //! `println!` rather than `tracing` here, and PA-46's guard test excludes
 //! `src/bin/` for it: stdout is this binary's protocol, not a diagnostic.
@@ -113,7 +112,6 @@ struct Spec {
     min_size: Option<(i32, i32)>,
     minimized: bool,
     maximized: bool,
-    elevated_fake: bool,
 }
 
 impl Spec {
@@ -128,7 +126,6 @@ impl Spec {
             min_size: None,
             minimized: false,
             maximized: false,
-            elevated_fake: false,
         }
     }
 }
@@ -196,7 +193,6 @@ fn parse(args: &[String]) -> Result<Option<Spec>, String> {
             "--tool" => built.tool = true,
             "--minimized" => built.minimized = true,
             "--maximized" => built.maximized = true,
-            "--elevated-fake" => built.elevated_fake = true,
             other => return Err(format!("unknown flag {other}")),
         }
     }
@@ -291,12 +287,6 @@ fn create(spec: &Spec, registered: &mut Vec<String>) -> Result<isize, String> {
     };
     // SAFETY: a live window this thread created.
     let _ = unsafe { ShowWindow(hwnd, how) };
-    if spec.elevated_fake {
-        println!(
-            "note --elevated-fake cannot make a window elevated; \
-             WS-60's manual matrix owns that case"
-        );
-    }
     Ok(hwnd.0 as isize)
 }
 

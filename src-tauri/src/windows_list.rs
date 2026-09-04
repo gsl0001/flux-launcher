@@ -1360,7 +1360,7 @@ mod tests {
         ///
         /// An unelevated harness cannot be refused
         /// `PROCESS_QUERY_LIMITED_INFORMATION` by itself, so `restricted`
-        /// cannot be produced to order — `--elevated-fake` says so rather than
+        /// cannot be produced to order — the harness has no flag for it, and the row says so rather than
         /// pretending. What is asserted instead is the invariant SI-34 changed,
         /// over whatever elevated windows the machine happens to have: such a
         /// window is *kept*, with an empty `exe` and `restricted` set, rather
