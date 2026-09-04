@@ -94,19 +94,19 @@ describe("the settings source", () => {
     ]);
   });
 
-  it("offers exactly one secondary action, which copies the command (SI-11)", async () => {
+  it("offers one Ctrl+Enter alternate, which copies the command (SI-11, KB-8)", async () => {
     const writeText = vi.fn(() => Promise.resolve());
     vi.stubGlobal("navigator", { clipboard: { writeText } });
 
     const cpl = settingsSource.toResult(powerAdvanced);
-    expect(cpl.secondary).toHaveLength(1);
-    expect(cpl.secondary?.[0].label).toBe("Copy command");
-    await cpl.secondary?.[0].run();
+    expect(cpl.alternates?.shift).toBeUndefined();
+    expect(cpl.alternates?.ctrl?.label).toBe("Copy command");
+    await cpl.alternates?.ctrl?.run();
     expect(writeText).toHaveBeenCalledWith("control.exe powercfg.cpl,,3");
 
     const uri = settingsSource.toResult(powerSleep);
-    expect(uri.secondary?.[0].label).toBe("Copy URI");
-    await uri.secondary?.[0].run();
+    expect(uri.alternates?.ctrl?.label).toBe("Copy URI");
+    await uri.alternates?.ctrl?.run();
     expect(writeText).toHaveBeenCalledWith("ms-settings:powersleep");
 
     vi.unstubAllGlobals();

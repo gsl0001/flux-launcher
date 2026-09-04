@@ -3,30 +3,7 @@ import {
   launchSetting,
   type SettingEntry,
 } from "../commands";
-
-/**
- * The shape every source hands the pool (SI-4).
- *
- * Declared here as a local type rather than imported, so this module compiles
- * and is testable before the pool is widened to take sources; the controller
- * change that registers it replaces this declaration with the shared one and
- * nothing else in this file moves.
- */
-export interface ResultSource<T> {
-  kind: string;
-  load(): Promise<T[]>;
-  toResult(item: T): {
-    key: string;
-    kind: string;
-    title: string;
-    subtitle?: string;
-    icon?: string;
-    searchText: string[];
-    weights?: number[];
-    primary: () => Promise<void>;
-    secondary?: Array<{ label: string; run: () => Promise<void> }>;
-  };
-}
+import type { ResultSource } from "./types";
 
 /**
  * What a keyword scores against a title (SI-38).
@@ -91,12 +68,13 @@ export const settingsSource: ResultSource<SettingEntry> = {
       ...entry.keywords.map(() => KEYWORD_WEIGHT),
     ],
     primary: () => launchSetting(entry.id),
-    secondary: [
-      {
+    // KB-8: a setting has a Ctrl+Enter verb and no Shift+Enter verb.
+    alternates: {
+      ctrl: {
         label: entry.type === "ms-settings" ? "Copy URI" : "Copy command",
         run: () => copy(entry.command),
       },
-    ],
+    },
   }),
 };
 

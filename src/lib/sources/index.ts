@@ -1,6 +1,7 @@
 import type { AppEntry, RecentFile } from "../commands";
 import { appSource } from "./apps";
 import { recentSource } from "./recents";
+import { settingsSource } from "./settings";
 import { toolSource, type ToolEntry } from "./tools";
 import type { AnySource } from "./types";
 
@@ -8,6 +9,7 @@ export { appSource } from "./apps";
 export { recentSource } from "./recents";
 export { toolKey, toolSource, type ToolEntry } from "./tools";
 export { commandSource } from "./customCommands";
+export { settingsSource } from "./settings";
 export type {
   Alternates,
   AnySource,
@@ -43,6 +45,7 @@ export function defaultSources(deps: SourceDeps): AnySource[] {
     appSource(deps.apps, deps.launchApp),
     toolSource(deps.tools),
     recentSource(deps.recents, deps.openPath),
+    settingsSource,
 
     // The rest of Horizon 1 plugs in here. Each is one `push`, and nothing
     // below this comment changes when they land:
@@ -52,7 +55,6 @@ export function defaultSources(deps: SourceDeps): AnySource[] {
     //       signal: when a refresh drops a hwnd that is in the frozen list,
     //       `SearchBar` must call `markStale` with that `win:` key rather than
     //       rebuilding the list. The hook point is marked in `SearchBar.tsx`.
-    //   T4  settingSource(catalogue, openSetting)   — SI-11, SI-36…SI-44
     //   T5  fileIndexSource(queryFiles)             — SI-12, SI-45…SI-59
     //   T7  snippetSource(snippets, expand)         — SI-16, SI-17
     //   T8  actionSource(audioDevices, toggles)     — SI-18, SI-19
