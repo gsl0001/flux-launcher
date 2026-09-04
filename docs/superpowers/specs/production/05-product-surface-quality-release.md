@@ -1452,11 +1452,12 @@ ways, all of which are corrected in place rather than left as "indicative":
 and `every_path_on_disk_has_a_row` walks the real roots. Three things the walk
 had to settle, recorded because each is a decision rather than a detail:
 
-- **What a walk of a real root is allowed to skip.** Exactly two things, each
-  named in code with its reason rather than passed over silently: WebView2's
+- **What a walk of a real root is allowed to skip.** Exactly one thing, named
+  in code with its reason rather than passed over silently: WebView2's
   `EBWebView` folder, which the runtime writes beside Flux's stores because
   Tauri points the webview at the app data directory and which PR-3 leaves
-  alone; and top-level `*.exe` at the local root, for the reason below.
+  alone. A second skip — top-level `*.exe` at the local root — was deleted when
+  PA-12 landed, for the reason below.
 - **The config-backups row claims `flux.config.*`, not `flux.config.json.*`.**
   A real profile turned out to hold `flux.config.backup-<date>.json`, which the
   narrower prefix did not claim. Anything named from the config, beside the
@@ -1470,14 +1471,18 @@ had to settle, recorded because each is a decision rather than a detail:
   one asserts the walk can still find an unclaimed store, which is the property
   a real-root walk cannot demonstrate on a machine that is not already broken.
 
-*Ruling — the install directory does not move.* The `*.exe` skip exists because
-Tauri's NSIS target installs per-user into `%LocalAppData%\<product>`, which is
-this build's local **data** root, so a developer's machine has `flux.exe` and
-`uninstall.exe` sitting beside the stores. That is not a reason to move the data
-root or to give the binaries a row: an installed program is not data. It is a
-reason to land 01's PA-12, which removes the NSIS target and installs
-per-machine to `%ProgramFiles%\Flux\` — at which point the skip has nothing to
-skip and should go with it. See the implementation note added to PA-12.
+*Ruling — the install directory does not move; PA-12 landed, 2026-09-04.* The
+`*.exe` skip existed because Tauri's NSIS target installs per-user into
+`%LocalAppData%\<product>`, which is this build's local **data** root, so a
+developer's machine had `flux.exe` and `uninstall.exe` sitting beside the
+stores. That was not a reason to move the data root or to give the binaries a
+row: an installed program is not data. It was a reason to land 01's PA-12,
+which removes the NSIS target and installs per-machine to `%ProgramFiles%\Flux\`
+— and PA-12 has now landed (`bundle.targets` is `["msi"]`), so the skip has
+nothing to skip and has been deleted with the condition that created it. A
+machine carrying binaries in `%LocalAppData%\Flux\` from an earlier NSIS
+install is a stale install, and the walk now reports those files by name rather
+than hiding them.
 
 **PR-3.** "Delete everything Flux has stored" removes every row above except
 the user's own exported diagnostics, and Flux keeps running on defaults.
