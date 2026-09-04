@@ -42,9 +42,7 @@ pub struct Capabilities {
     pub bluetooth: bool,
     pub touch: bool,
     pub pen: bool,
-    pub multi_monitor: bool,
     pub domain_joined: bool,
-    pub hyper_v: bool,
 }
 
 impl Capabilities {
@@ -58,9 +56,7 @@ impl Capabilities {
             "bluetooth" => self.bluetooth,
             "touch" => self.touch,
             "pen" => self.pen,
-            "multi-monitor" => self.multi_monitor,
             "domain-joined" => self.domain_joined,
-            "hyper-v" => self.hyper_v,
             _ => false,
         }
     }
@@ -124,7 +120,7 @@ pub fn available(
     entries
         .iter()
         .filter(|e| caps.build >= e.min_build)
-        .filter(|e| e.max_build.map_or(true, |max| caps.build < max))
+        .filter(|e| e.max_build.is_none_or(|max| caps.build < max))
         .filter(|e| e.requires.iter().all(|p| caps.satisfies(p)))
         .filter(|e| match (present_cpls, cpl_file_name(e)) {
             (Some(present), Some(file)) => present.contains(&file.to_lowercase()),
@@ -187,7 +183,7 @@ mod probe {
     };
     use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetSystemMetrics, SM_CMONITORS, SM_DIGITIZER, SM_TABLETPC,
+        GetSystemMetrics, SM_DIGITIZER, SM_TABLETPC,
     };
 
     /// `NID_INTEGRATED_TOUCH` / `NID_EXTERNAL_TOUCH` and their pen counterparts,
@@ -219,6 +215,21 @@ mod probe {
         use windows::core::s;
         use windows::Win32::System::LibraryLoader::{GetModuleHandleA, GetProcAddress};
 
+        // SAFETY: `GetModuleHandleA` does not take a reference on the module,
+        // so the handle would dangle if ntdll could be unloaded — it cannot.
+        // ntdll is mapped into every Win32 process before any user code runs
+        // and is never freed, so the handle outlives this function and the
+        // pointer resolved from it stays valid for the call below.
+        //
+        // The `transmute` reinterprets the `FARPROC` that `GetProcAddress`
+        // returns as the documented signature of `RtlGetVersion`:
+        // `NTSTATUS (*)(PRTL_OSVERSIONINFOW)`, `extern "system"`. That is what
+        // ntdll exports under that name, and `OsVersionInfoW` below is
+        // `#[repr(C)]` and field-for-field `RTL_OSVERSIONINFOW` — `u32` size,
+        // major, minor, build and platform, then `[u16; 128]` for
+        // `szCSDVersion` — with `size` set to its own byte length, which is the
+        // contract the function documents. A `None` from `GetProcAddress` is
+        // handled above rather than transmuted.
         unsafe {
             let Ok(ntdll) = GetModuleHandleA(s!("ntdll.dll")) else {
                 return 0;
@@ -247,6 +258,9 @@ mod probe {
         // desktop is common enough that treating it as a battery would put three
         // dead rows in front of every desktop user.
         let mut status = SYSTEM_POWER_STATUS::default();
+        // SAFETY: `GetSystemPowerStatus` writes one `SYSTEM_POWER_STATUS`
+        // through the pointer. `status` is a live, correctly sized, correctly
+        // aligned local, and the call does not retain the pointer.
         let read = unsafe { GetSystemPowerStatus(&mut status) };
         read.is_ok() && status.BatteryFlag != 128 && status.BatteryFlag != 255
     }
@@ -255,12 +269,16 @@ mod probe {
     /// A radio that is switched off still makes the Bluetooth pages worth
     /// offering; a machine with no radio makes them a dead end.
     fn has_bluetooth() -> bool {
-        let mut params = BLUETOOTH_FIND_RADIO_PARAMS {
+        let params = BLUETOOTH_FIND_RADIO_PARAMS {
             dwSize: std::mem::size_of::<BLUETOOTH_FIND_RADIO_PARAMS>() as u32,
         };
         let mut radio = Default::default();
+        // SAFETY: both pointers are to live locals of the right type, `dwSize`
+        // is set as the API requires, and the search handle returned on success
+        // is closed on the same line it is observed — the failure arm returns
+        // no handle to close.
         unsafe {
-            match BluetoothFindFirstRadio(&mut params, &mut radio) {
+            match BluetoothFindFirstRadio(&params, &mut radio) {
                 Ok(find) => {
                     let _ = BluetoothFindRadioClose(find);
                     true
@@ -295,6 +313,10 @@ mod probe {
     }
 
     pub fn capabilities() -> Capabilities {
+        // SAFETY: `GetSystemMetrics` reads one integer system metric. It takes
+        // no pointers, allocates nothing and cannot fail — an unsupported index
+        // returns 0 — so the only reason these are `unsafe` at all is that the
+        // binding is `extern "system"`.
         let digitizer = unsafe { GetSystemMetrics(SM_DIGITIZER) };
         Capabilities {
             build: build_number(),
@@ -303,11 +325,7 @@ mod probe {
             touch: digitizer & (NID_INTEGRATED_TOUCH | NID_EXTERNAL_TOUCH) != 0,
             pen: digitizer & (NID_INTEGRATED_PEN | NID_EXTERNAL_PEN) != 0
                 || unsafe { GetSystemMetrics(SM_TABLETPC) } != 0,
-            multi_monitor: unsafe { GetSystemMetrics(SM_CMONITORS) } > 1,
             domain_joined: std::env::var("USERDNSDOMAIN").is_ok(),
-            hyper_v: system_directory()
-                .map(|dir| std::path::Path::new(&format!("{dir}\\vmms.exe")).exists())
-                .unwrap_or(false),
         }
     }
 }
@@ -315,8 +333,17 @@ mod probe {
 // --------------------------------------------------------------- The state --
 
 struct Loaded {
+    /// Everything the catalogue holds, shipped plus user overlay. Kept whole
+    /// because `open_setting` must find an entry by id even after gating or a
+    /// launch failure has taken it out of the offered list.
     entries: Vec<Entry>,
-    caps: Capabilities,
+    /// The rows that survived gating, built once. Everything gating depends on
+    /// — the OS build, the hardware, the contents of System32 — is fixed for
+    /// the life of the process, so recomputing it per call meant a `read_dir`
+    /// over ~4,800 System32 entries and ~325 row clones on the keystroke path.
+    /// The retired set (SI-43) is the one thing that changes, and it is a
+    /// `HashSet` lookup per row over this.
+    offered: Vec<SettingRow>,
 }
 
 static LOADED: OnceLock<Loaded> = OnceLock::new();
@@ -326,21 +353,49 @@ fn overlay_path(app: &tauri::AppHandle) -> Option<std::path::PathBuf> {
     app.path().app_config_dir().ok().map(|d| d.join(OVERLAY_FILE))
 }
 
-/// Reads the shipped catalogue: the bundled resource when it resolves, the
-/// compiled-in copy otherwise. Both are the same bytes in a normal build.
+/// Reads the shipped catalogue: the bundled resource when it resolves *and*
+/// yields entries, the compiled-in copy otherwise.
+///
+/// The fallback is on the entries and not merely on the read, because the two
+/// failures that matter both parse: a resource file from a newer schema (SI-40
+/// refuses it) and one that has been truncated or hand-edited into nonsense.
+/// Either way the answer must be the catalogue this binary was built with, not
+/// an empty list — a launcher with no settings rows and a copy of them sitting
+/// unused inside the executable is the worst of both.
+///
+/// A resolve or read failure is logged rather than swallowed. In a dev build
+/// there is no resource directory at all and this is the ordinary path, so it
+/// says so once at the level it is: a note, not a warning.
 fn load_shipped(app: &tauri::AppHandle) -> Vec<Entry> {
     use tauri::Manager;
 
-    let from_resource = app
+    let resolved = app
         .path()
-        .resolve("resources/settings-index.json", tauri::path::BaseDirectory::Resource)
-        .ok()
-        .and_then(|path| std::fs::read_to_string(path).ok());
+        .resolve(
+            "resources/settings-index.json",
+            tauri::path::BaseDirectory::Resource,
+        )
+        .map_err(|e| format!("could not resolve the resource ({e})"))
+        .and_then(|path| {
+            std::fs::read_to_string(&path)
+                .map_err(|e| format!("could not read {} ({e})", path.display()))
+        });
 
-    match from_resource {
-        Some(source) => parse(&source, "the settings catalogue resource"),
-        None => parse(EMBEDDED, "the built-in settings catalogue"),
+    match resolved {
+        Ok(source) => {
+            let entries = parse(&source, "the settings catalogue resource");
+            if !entries.is_empty() {
+                return entries;
+            }
+            eprintln!(
+                "flux: the settings catalogue resource yielded no entries; \
+                 using the copy built into this binary"
+            );
+        }
+        Err(why) => eprintln!("flux: {why}; using the settings catalogue built into this binary"),
     }
+
+    parse(EMBEDDED, "the built-in settings catalogue")
 }
 
 fn loaded(app: &tauri::AppHandle) -> &'static Loaded {
@@ -351,10 +406,13 @@ fn loaded(app: &tauri::AppHandle) -> &'static Loaded {
             .map(|source| parse(&source, "the user settings catalogue"))
             .unwrap_or_default();
 
-        Loaded {
-            entries: merge_overlay(shipped, overlay),
-            caps: capabilities(),
-        }
+        let entries = merge_overlay(shipped, overlay);
+        let offered = available(&entries, &capabilities(), present_cpls().as_ref())
+            .iter()
+            .map(row)
+            .collect();
+
+        Loaded { entries, offered }
     })
 }
 
@@ -371,9 +429,7 @@ fn capabilities() -> Capabilities {
         bluetooth: false,
         touch: false,
         pen: false,
-        multi_monitor: false,
         domain_joined: false,
-        hyper_v: false,
     }
 }
 
@@ -409,17 +465,23 @@ fn lock(set: &Mutex<HashSet<String>>) -> std::sync::MutexGuard<'_, HashSet<Strin
 
 /// The catalogue entries this machine can actually open (SI-11, SI-41, SI-43).
 ///
-/// `(async)` for the same reason every other blocking command here is: the
-/// first call probes the capabilities and reads System32, and a synchronous
-/// command runs inline on the thread that pumps the message loop.
+/// `(async)` because the *first* call builds the whole thing: it reads the
+/// resource, probes the capabilities and lists System32, and a synchronous
+/// command runs inline on the thread that pumps the message loop. Every call
+/// after it clones a prebuilt vector minus whatever this session has retired,
+/// which is what keeps the source inside SI-84's 4 ms.
 #[tauri::command(async)]
 pub fn get_settings_index(app: tauri::AppHandle) -> Vec<SettingRow> {
     let state = loaded(&app);
-    let dead = lock(unavailable()).clone();
-    available(&state.entries, &state.caps, present_cpls().as_ref())
+    let dead = lock(unavailable());
+    if dead.is_empty() {
+        return state.offered.clone();
+    }
+    state
+        .offered
         .iter()
-        .filter(|entry| !dead.contains(&entry.id))
-        .map(row)
+        .filter(|row| !dead.contains(&row.id))
+        .cloned()
         .collect()
 }
 
@@ -464,8 +526,9 @@ pub enum ControlOutcome {
 ///
 /// SI-43 wants a non-zero exit detected; it does not want the launch path held
 /// open. 1.5 s is longer than the applets measured here take to either exit or
-/// put a window up, and it runs on a tokio worker rather than on the thread
-/// pumping the message loop, so an applet that outlives it costs nothing.
+/// put a window up. The wait itself runs on a blocking thread — see
+/// `open_setting` — so neither the message pump nor a tokio worker is parked
+/// for it, and an applet that outlives the window costs nothing.
 const EXIT_WATCH: std::time::Duration = std::time::Duration::from_millis(1500);
 const EXIT_POLL: std::time::Duration = std::time::Duration::from_millis(25);
 
@@ -573,23 +636,40 @@ pub fn run_control(args: &[&str], watch: std::time::Duration) -> ControlOutcome 
 
 /// Opens a catalogue entry by id (SI-44).
 ///
-/// `(async)` so the bounded exit watch above runs on a tokio worker: a
-/// synchronous command is called inline from the IPC handler on the thread that
-/// pumps the message loop, and 1.5 s there would freeze the overlay.
-#[tauri::command(async)]
-pub fn open_setting(app: tauri::AppHandle, id: String) -> Result<(), LaunchError> {
-    let state = loaded(&app);
-    let entry = state
-        .entries
-        .iter()
-        .find(|e| e.id == id)
-        .ok_or(LaunchError::UnknownSetting { id: id.clone() })?;
+/// A real `async fn` whose body is handed to `spawn_blocking`, rather than a
+/// synchronous `#[tauri::command(async)]`. The difference matters: the `(async)`
+/// attribute on a sync function is a plain `tokio::spawn`, so the `try_wait`
+/// poll loop and its `thread::sleep` would park one of the runtime's worker
+/// threads for up to 1.5 s — with a small worker pool, a few settings launches
+/// in a row would stall every other command. `spawn_blocking` is the pool that
+/// exists for exactly this, and the message pump is never involved either way.
+#[tauri::command]
+pub async fn open_setting(app: tauri::AppHandle, id: String) -> Result<(), LaunchError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = loaded(&app);
+        let entry = state
+            .entries
+            .iter()
+            .find(|e| e.id == id)
+            .ok_or(LaunchError::UnknownSetting { id: id.clone() })?;
 
-    let launcher = Launcher {
-        shell: &crate::apps::shell_open,
-        control: &|args| run_control(args, EXIT_WATCH),
-    };
-    open_with(entry, &launcher, unavailable())
+        let launcher = Launcher {
+            shell: &crate::apps::shell_open,
+            control: &|args| run_control(args, EXIT_WATCH),
+        };
+        open_with(entry, &launcher, unavailable())
+    })
+    .await
+    .unwrap_or_else(|e| {
+        // The blocking task panicked. Nothing above it can, but a panic that
+        // vanished into a dropped join handle would look to the user like a
+        // launch that silently did nothing.
+        Err(LaunchError::Failed {
+            id: "<unknown>".into(),
+            detail: format!("the launch task did not finish ({e})"),
+            retired: false,
+        })
+    })
 }
 
 #[cfg(test)]
@@ -607,9 +687,7 @@ mod tests {
             bluetooth: false,
             touch: false,
             pen: false,
-            multi_monitor: false,
             domain_joined: false,
-            hyper_v: false,
         }
     }
 
@@ -825,6 +903,56 @@ mod tests {
         assert!(entries.len() >= 300, "{}", entries.len());
     }
 
+    /// SI-11's fixed set of fourteen, checked across the bridge.
+    ///
+    /// A glyph name is only useful if `AppIcon` has geometry for it; a group
+    /// added here with no matching `SETTING_GLYPHS` entry would render every
+    /// row of that group as a letter avatar. Reading the frontend source is
+    /// crude but it is the only direction that can fail silently, and it fails
+    /// here instead.
+    #[test]
+    fn every_glyph_is_one_the_frontend_can_draw() {
+        let kinds_ts = include_str!("../../src/lib/kinds.ts");
+        assert_eq!(catalogue::GROUPS.len(), 14, "SI-11 fixes the set at fourteen");
+
+        for (group, glyph) in catalogue::GROUPS {
+            assert!(
+                kinds_ts.contains(&format!("\"{glyph}\"")),
+                "{group} draws `{glyph}`, which SETTING_GLYPHS in kinds.ts does not list"
+            );
+        }
+
+        let drawn: HashSet<&str> = catalogue::GROUPS.iter().map(|(_, g)| *g).collect();
+        for entry in shipped().entries {
+            assert!(drawn.contains(entry.glyph.as_str()), "{}", entry.id);
+        }
+    }
+
+    /// SI-40's overlay is hand-written, so it has to be writable by hand.
+    #[test]
+    fn a_minimal_overlay_entry_loads_and_gets_its_derived_fields() {
+        let source = r#"{
+          "schema": 1, "generated": "2026-09-04",
+          "entries": [
+            {"id":"mine.vpn","type":"ms-settings","invoke":"ms-settings:network-vpn",
+             "title":"My VPN","group":"Network"}
+          ]
+        }"#;
+
+        let entries = parse(source, "a hand-written overlay");
+
+        assert_eq!(entries.len(), 1, "five fields is a complete overlay entry");
+        assert_eq!(entries[0].glyph, "network", "the glyph follows the group");
+        assert_eq!(
+            entries[0].path,
+            vec!["Network", "My VPN"],
+            "the breadcrumb follows the group and title"
+        );
+        assert!(entries[0].aliases.is_empty());
+        assert_eq!(entries[0].min_build, 0);
+        assert_eq!(entries[0].max_build, None);
+    }
+
     #[test]
     fn every_shipped_entry_has_a_title_a_glyph_and_a_breadcrumb() {
         for entry in shipped().entries {
@@ -929,23 +1057,25 @@ mod tests {
 
     // ------------------------------------------------- SI-43 failure feedback --
 
+    /// The two halves of a fake `Launcher`, named so the signatures below read
+    /// as what they are rather than as three lines of `Box<dyn Fn…>`.
+    type FakeShell = Box<dyn Fn(&str) -> Result<(), String>>;
+    type FakeControl = Box<dyn Fn(&[&str]) -> ControlOutcome>;
+    /// What a fake control recorded: one entry per call, its argument vector.
+    type Recorded = std::sync::Arc<Mutex<Vec<Vec<String>>>>;
+
     /// A launcher that records what it was asked for and answers with `outcome`.
-    fn recording(
-        outcome: ControlOutcome,
-    ) -> (
-        Launcher<'static>,
-        std::sync::Arc<Mutex<Vec<Vec<String>>>>,
-    ) {
-        let seen = std::sync::Arc::new(Mutex::new(Vec::new()));
+    fn recording(outcome: ControlOutcome) -> (Launcher<'static>, Recorded) {
+        let seen: Recorded = std::sync::Arc::new(Mutex::new(Vec::new()));
         let recorder = seen.clone();
-        let control: Box<dyn Fn(&[&str]) -> ControlOutcome> = Box::new(move |args| {
+        let control: FakeControl = Box::new(move |args| {
             recorder
                 .lock()
                 .unwrap()
                 .push(args.iter().map(|a| a.to_string()).collect());
             outcome.clone()
         });
-        let shell: Box<dyn Fn(&str) -> Result<(), String>> = Box::new(|_| Ok(()));
+        let shell: FakeShell = Box::new(|_| Ok(()));
         (
             Launcher {
                 // Leaked so the returned `Launcher` can outlive this call. One
@@ -1037,9 +1167,8 @@ mod tests {
         // SI-43: `ms-settings:` failures are undetectable — a missing page opens
         // Settings at its home screen — so a shell refusal is reported once and
         // the page stays in the catalogue.
-        let shell: Box<dyn Fn(&str) -> Result<(), String>> =
-            Box::new(|_| Err("the shell refused it".into()));
-        let control: Box<dyn Fn(&[&str]) -> ControlOutcome> =
+        let shell: FakeShell = Box::new(|_| Err("the shell refused it".into()));
+        let control: FakeControl =
             Box::new(|_| panic!("an ms-settings entry must not reach control.exe"));
         let launcher = Launcher {
             shell: Box::leak(shell),

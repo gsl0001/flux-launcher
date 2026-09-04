@@ -1,4 +1,4 @@
-import type { ResultKind } from "../kinds";
+import type { ResultKind, RowGlyph } from "../kinds";
 
 /**
  * The one interface a search source implements (SI-4).
@@ -79,8 +79,10 @@ export interface ResultRowSpec {
 export interface RowMeta {
   /** Tooltip: the full path the subtitle abbreviates. */
   tooltip?: string;
-  /** Drawn instead of a letter avatar when there is no icon. */
-  glyph?: "folder" | "command";
+  /** Drawn instead of a letter avatar when there is no icon: `folder` for a
+   *  folder row, `command` for a `/command`, or one of the fourteen category
+   *  glyphs a `setting` row carries (SI-11). */
+  glyph?: RowGlyph;
   /** Apps only — the value stored in `config.pins`. */
   pinPath?: string;
   /** The row swaps the view instead of launching, so the overlay stays. */
