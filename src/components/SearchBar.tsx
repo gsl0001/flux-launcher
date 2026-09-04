@@ -1496,7 +1496,18 @@ export function SearchBar({
                     aria-label={`Preview ${result.name}`}
                     data-flux-preview-affordance=""
                     onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => onPreviewChange(previewTargetFor(result))}
+                    // QL-1: the click moves the selection onto this row before
+                    // it opens the panel. Pointing the panel here while the
+                    // highlight sat elsewhere left the two disagreeing, and the
+                    // follow-debounce above settled the argument sixty
+                    // milliseconds later by snapping the panel back to the
+                    // highlighted row. `selectKey` is the same commitment a
+                    // hover makes (PA-34): the list freezes rather than
+                    // re-sorting under the pointer.
+                    onClick={() => {
+                      setList((model) => selectKey(model, result.key));
+                      onPreviewChange(previewTargetFor(result));
+                    }}
                     className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-[var(--text-tertiary)] opacity-0 transition-opacity hover:bg-white/10 hover:text-[var(--text-primary)] focus:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100"
                   >
                     <svg

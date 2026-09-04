@@ -33,18 +33,31 @@
 //! boundary, not this file. `tauri.conf.json` therefore keeps the icon cache and
 //! nothing else, and the four classes that must reach the webview by URL
 //! (image, PDF, video, audio) are granted one path at a time, here, after
-//! `validate_path` and the classification have both passed. Grants are bounded
-//! at `GRANT_CAP`, evicted LRU, and dropped when the overlay hides.
+//! `validate_path` and the classification have both passed.
 //!
-//! *One deviation, recorded because it shapes the code:* `Scope::forbid_file`
-//! appends to a forbidden list that takes precedence over the allowed one and
-//! has no public removal, so a revoked path stays unservable for the life of the
-//! process. `grant` therefore returns whether the scope will actually serve the
-//! path — asking the scope rather than trusting the ledger — and a `false` falls
-//! through to the shell thumbnail and then to the metadata card (QL-8 → QL-10),
-//! which is the same degradation every undecodable file already gets. It is
-//! never a blank pane (PS-16).
+//! **Grants are allow-only, and a grant lasts until the process exits.**
+//! `Scope::forbid_file` appends to a forbidden list that `is_allowed` consults
+//! first and that has no removal API (`tauri` 2.11), so a "revoked" path is dead
+//! for the life of the process and a later `allow_file` on it does nothing —
+//! which made every file previewed once un-previewable after the next hide. So
+//! nothing here forbids, and the ledger below is a deduplicator, not a security
+//! control: without it every re-preview would push another pattern onto Tauri's
+//! allowed list, which is walked on every `is_allowed`.
+//!
+//! The residual is stated rather than hidden: a path granted for a preview stays
+//! servable over `http://asset.localhost` until Flux exits. Grant *lifetime* was
+//! never the load-bearing control — a renderer that can run script can ask
+//! `preview_file` for a fresh grant on any path `validate_path` admits. What the
+//! narrow static scope buys is that a path Flux was never asked to preview is
+//! not servable at all, and that property is untouched by dropping `forbid_file`.
+//!
+//! `grant` still returns whether the scope will *actually* serve the path,
+//! asking the scope rather than trusting the ledger; a `false` falls through to
+//! the shell thumbnail and then to the metadata card (QL-8 → QL-10), which is
+//! the same degradation every undecodable file already gets. It is never a blank
+//! pane (PS-16).
 
+use std::collections::HashSet;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -69,9 +82,6 @@ pub const IMAGE_CAP: u64 = 128 * 1024 * 1024;
 pub const PIXEL_CAP: u64 = 100_000_000;
 /// How many children a folder preview lists (QL-9).
 pub const FOLDER_CAP: usize = 200;
-/// How many asset-protocol grants are live at once (PA-55). The oldest is
-/// forbidden when the 65th arrives.
-pub const GRANT_CAP: usize = 64;
 /// What the uncached shell thumbnail extraction is given before the preview
 /// falls through to the metadata card (QL-8).
 pub const THUMBNAIL_TIMEOUT: Duration = Duration::from_secs(2);
@@ -470,14 +480,14 @@ pub fn asset_url(path: &str) -> String {
     format!("http://asset.localhost/{}", encode_uri_component(path))
 }
 
-/// The runtime asset-protocol scope, as the three calls this file makes of it.
+/// The runtime asset-protocol scope, as the two calls this file makes of it.
 ///
 /// A trait rather than `tauri::scope::fs::Scope` directly so the grant ledger
 /// can be exercised without an `AppHandle` — the tests below drive a
-/// `MemoryScope` with the same precedence rule Tauri's has (forbidden wins).
+/// `MemoryScope`. There is no `forbid`: PA-55 is allow-only, because Tauri's
+/// forbidden list has no removal (module header).
 pub trait AssetScope {
     fn allow(&self, path: &Path);
-    fn forbid(&self, path: &Path);
     fn is_allowed(&self, path: &Path) -> bool;
 }
 
@@ -487,65 +497,52 @@ impl AssetScope for tauri::scope::fs::Scope {
             tracing::warn!(?path, error = %e, "preview: asset grant refused");
         }
     }
-    fn forbid(&self, path: &Path) {
-        if let Err(e) = self.forbid_file(path) {
-            tracing::warn!(?path, error = %e, "preview: asset revoke refused");
-        }
-    }
     fn is_allowed(&self, path: &Path) -> bool {
         tauri::scope::fs::Scope::is_allowed(self, path)
     }
 }
 
-/// PA-55's bounded grant ledger: the paths this session has handed the asset
-/// protocol, most-recently-previewed last.
+/// PA-55's grant ledger: the paths this session has already handed the asset
+/// protocol.
+///
+/// This is a **deduplication ledger, not a security control**. Nothing is ever
+/// withdrawn from it — a granted path stays servable until the process exits —
+/// and its only job is to keep a re-preview from pushing a second copy of the
+/// same pattern onto Tauri's allowed list, which is walked on every
+/// `is_allowed`. It is therefore unbounded and unordered: a plain set of the
+/// paths already spoken for.
 #[derive(Default)]
-pub struct PreviewGrants(Mutex<Vec<PathBuf>>);
+pub struct PreviewGrants(Mutex<HashSet<PathBuf>>);
 
 impl PreviewGrants {
-    /// Grant one path, evicting the oldest once `GRANT_CAP` are live.
+    /// Grant one path, telling the scope about it only the first time.
     ///
     /// Returns whether the scope will *actually* serve it, which is asked of the
-    /// scope rather than inferred from the ledger — see the module header on
-    /// `forbid_file` having no removal. A `false` is not an error: the caller
-    /// falls through to the shell thumbnail and then to the metadata card.
+    /// scope rather than inferred from the ledger. A `false` is not an error:
+    /// the caller falls through to the shell thumbnail and then to the metadata
+    /// card.
     pub fn grant(&self, scope: &dyn AssetScope, path: &Path) -> bool {
         {
-            let mut live = self.0.lock().unwrap_or_else(|e| e.into_inner());
-            match live.iter().position(|p| p == path) {
-                // Already granted: it becomes the most recent, and nothing is
-                // said to the scope.
-                Some(at) => {
-                    let existing = live.remove(at);
-                    live.push(existing);
-                }
-                None => {
-                    while live.len() >= GRANT_CAP {
-                        let evicted = live.remove(0);
-                        scope.forbid(&evicted);
-                    }
-                    scope.allow(path);
-                    live.push(path.to_path_buf());
-                }
+            let mut granted = self.0.lock().unwrap_or_else(|e| e.into_inner());
+            if granted.insert(path.to_path_buf()) {
+                scope.allow(path);
             }
         }
         scope.is_allowed(path)
     }
 
-    /// Drop every live grant — the overlay hiding, per PA-55's point 3.
-    pub fn revoke_all(&self, scope: &dyn AssetScope) {
-        let granted = {
-            let mut live = self.0.lock().unwrap_or_else(|e| e.into_inner());
-            std::mem::take(&mut *live)
-        };
-        for path in granted {
-            scope.forbid(&path);
-        }
+    /// Forget which paths have been granted, so the next preview of one of them
+    /// says `allow_file` again — harmlessly, since it is already allowed.
+    ///
+    /// This revokes nothing (it cannot: see the module header); it only empties
+    /// the dedup ledger, which is what the overlay hiding is entitled to do.
+    pub fn clear(&self) {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).clear();
     }
 
-    /// How many grants are live. The bound `GRANT_CAP` names, for a test.
+    /// How many paths the ledger remembers, for a test.
     #[cfg(test)]
-    pub fn live(&self) -> usize {
+    pub fn remembered(&self) -> usize {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).len()
     }
 }
@@ -1195,39 +1192,35 @@ pub fn preview_file(
     )
 }
 
-/// PA-55's point 3: the overlay hiding drops every grant this session made.
-/// Called from `hide.ts`, which is the one place a hide is initiated.
+/// Empty the dedup ledger when the overlay hides. Called from `hide.ts`, which
+/// is the one place a hide is initiated.
+///
+/// This does **not** revoke anything — PA-55 is allow-only, because Tauri's
+/// forbidden list is permanent. It only lets the ledger stop growing across a
+/// long-lived session; the grants themselves last until the process exits.
 #[tauri::command]
-pub fn revoke_previews(app: tauri::AppHandle, state: tauri::State<'_, PreviewState>) {
-    use tauri::Manager;
-    state.grants.revoke_all(&app.asset_protocol_scope());
+pub fn clear_preview_grants(state: tauri::State<'_, PreviewState>) {
+    state.grants.clear();
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashSet;
     use std::sync::Arc;
 
-    /// Tauri's scope semantics without Tauri: a forbidden path stays forbidden
-    /// whatever the allowed set says, which is the property PA-55's revocation
-    /// leans on and the one that makes `grant` ask rather than assume.
+    /// Tauri's scope semantics without Tauri, for the half PA-55 still uses:
+    /// a path is servable once it has been allowed, and nothing takes it back.
     #[derive(Default)]
     struct MemoryScope {
         allowed: Mutex<HashSet<PathBuf>>,
-        forbidden: Mutex<HashSet<PathBuf>>,
     }
 
     impl AssetScope for MemoryScope {
         fn allow(&self, path: &Path) {
             self.allowed.lock().unwrap().insert(path.to_path_buf());
         }
-        fn forbid(&self, path: &Path) {
-            self.forbidden.lock().unwrap().insert(path.to_path_buf());
-        }
         fn is_allowed(&self, path: &Path) -> bool {
-            !self.forbidden.lock().unwrap().contains(path)
-                && self.allowed.lock().unwrap().contains(path)
+            self.allowed.lock().unwrap().contains(path)
         }
     }
 
@@ -1504,10 +1497,11 @@ mod tests {
         }
     }
 
-    /// PA-55, parts 2 and 3: a path Flux was never asked to preview is not
-    /// servable, a previewed one is, and the overlay hiding takes it back.
+    /// PA-55: a path Flux was never asked to preview is not servable and a
+    /// previewed one is. The hide empties the dedup ledger and nothing more —
+    /// the grant itself is not withdrawn, because it cannot be.
     #[test]
-    fn a_grant_is_issued_per_preview_and_dropped_on_hide() {
+    fn a_grant_is_issued_per_preview_and_outlives_the_hide() {
         let dir = temp_dir("grants");
         let previewed = dir.join("holiday.png");
         let untouched = dir.join("id_rsa");
@@ -1524,34 +1518,82 @@ mod tests {
         assert!(grants.grant(&scope, &previewed));
         assert!(scope.is_allowed(&previewed));
         assert!(!scope.is_allowed(&untouched));
-        // Granting the same path twice is one grant, not two.
+        // Granting the same path twice is one ledger entry, not two.
         assert!(grants.grant(&scope, &previewed));
-        assert_eq!(grants.live(), 1);
+        assert_eq!(grants.remembered(), 1);
 
-        grants.revoke_all(&scope);
-        assert_eq!(grants.live(), 0);
+        grants.clear();
+        assert_eq!(grants.remembered(), 0, "the hide empties the ledger");
         assert!(
-            !scope.is_allowed(&previewed),
-            "the hide took the grant back"
+            scope.is_allowed(&previewed),
+            "and nothing else: the grant is not revocable, so it stands"
         );
+        assert!(!scope.is_allowed(&untouched));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// PA-55, part 3: the ledger is bounded, and the oldest is forbidden — not
-    /// merely dropped — when the 65th arrives.
+    /// PA-55: the ledger deduplicates without a cap. The cap existed only to
+    /// drive LRU eviction, and eviction only made sense while eviction meant
+    /// `forbid_file`; a forgotten entry is not a withdrawn one, so capping it
+    /// would only re-`allow_file` paths that are already allowed.
     #[test]
-    fn grants_are_bounded_and_the_oldest_is_forbidden() {
+    fn the_ledger_deduplicates_and_is_not_capped() {
         let scope = MemoryScope::default();
         let grants = PreviewGrants::default();
-        let paths: Vec<PathBuf> = (0..GRANT_CAP + 1)
+        let paths: Vec<PathBuf> = (0..200)
             .map(|i| PathBuf::from(format!("C:\\flux-grants\\{i}.png")))
             .collect();
         for path in &paths {
-            grants.grant(&scope, path);
+            assert!(grants.grant(&scope, path));
+            assert!(grants.grant(&scope, path));
         }
-        assert_eq!(grants.live(), GRANT_CAP);
-        assert!(scope.forbidden.lock().unwrap().contains(&paths[0]));
-        assert!(!scope.is_allowed(&paths[0]));
+        assert_eq!(grants.remembered(), paths.len());
+        assert!(scope.is_allowed(&paths[0]), "the oldest is still servable");
+    }
+
+    /// PA-55's regression test for the 2026-09-04 ruling: a file previewed,
+    /// hidden, and previewed again still renders *as itself* — not as the
+    /// thumbnail or metadata-card degradation `forbid_file` used to force.
+    #[test]
+    fn a_second_preview_after_a_hide_still_serves_the_file() {
+        let dir = temp_dir("re-preview");
+        let path = dir.join("holiday.png");
+        std::fs::write(&path, b"\x89PNG\r\n\x1a\n").unwrap();
+
+        let state = PreviewState::default();
+        let scope = MemoryScope::default();
+        let preview = |generation: u64| {
+            preview_path(
+                &state,
+                &scope,
+                &path.to_string_lossy(),
+                generation,
+                Duration::from_millis(200),
+            )
+            .unwrap()
+            .expect("nothing supersedes a single read")
+        };
+
+        let first = preview(1);
+        assert!(
+            matches!(first.body, PreviewBody::Image { .. }),
+            "an image renders as an image, not {:?}",
+            first.body
+        );
+        assert!(scope.is_allowed(&path));
+
+        // The overlay hides: the ledger is emptied, the grant is not.
+        state.grants.clear();
+        assert!(scope.is_allowed(&path), "the grant survives the hide");
+
+        let second = preview(2);
+        assert!(
+            matches!(second.body, PreviewBody::Image { .. }),
+            "and the second look is the same look, not {:?}",
+            second.body
+        );
+        assert!(scope.is_allowed(&path));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// QL-3: twenty results in 200 ms leave at most one completed read. Each
@@ -1633,7 +1675,7 @@ mod tests {
             Duration::from_millis(200)
         )
         .is_err());
-        assert_eq!(state.grants.live(), 0);
+        assert_eq!(state.grants.remembered(), 0);
     }
 
     /// The asset URL is the string `convertFileSrc` builds, and the encoding is
