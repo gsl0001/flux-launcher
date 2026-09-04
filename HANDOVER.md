@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-04T11:00:00Z · branch: feat/production-h1 · last commit: 9c4019f_
+_Updated: 2026-09-04T11:00:00Z · branch: feat/production-h1 · last commit: 6cbbc01_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -44,8 +44,10 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
 - T11 product surface: spec fixes MERGED (9c4019f; 868 vitest / 469 cargo) —
   bundle picker, high contrast, Advanced rows, ST-2 named conflicts, wipe-all,
   data inventory, CL-9 turn-off panel, sources switches, OB-8/OB-11, SN-2.
-  Spec re-review running (ae296a1) incl. a KB-1 ruling (halves fallback chord
-  collides with monitor-move default); quality review next. Worktree removed.
+  Spec re-review → 6 code items (ST-16 previewed bytes written, PR-2 two
+  inventory rows + real walk, KB-1 halves fallback → Ctrl+Alt+Shift+[ ], AX-7
+  order, OB-8 in sheet layout); rulings in spec (6cbbc01); implementer a693af9
+  fixing. Quality review after. Worktree removed.
 
 ## Next steps
 1. As each wave-2 task lands: merge → spec review → fix loop → quality review →
