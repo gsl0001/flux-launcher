@@ -443,6 +443,47 @@ describe("General", () => {
     expect(update).toHaveBeenCalledWith({ quick_toggles: ["wifi", "dark_mode", "bluetooth"] });
   });
 
+  /**
+   * QT-1: a reorder keeps the ids this build does not offer.
+   *
+   * The picker can only draw toggles `list_toggles` named, so a config written
+   * by a build that had one this one does not carries an id with no row. It is
+   * not the user's to lose: the saved order is what a later build reads back.
+   */
+  it("keeps a toggle the build does not offer when the order is changed", async () => {
+    answers.list_toggles = [
+      {
+        id: "wifi",
+        label: "Wi-Fi",
+        group: "radio",
+        on: true,
+        available: true,
+        unavailable_reason: null,
+      },
+      {
+        id: "dark_mode",
+        label: "Dark mode",
+        group: "appearance",
+        on: false,
+        available: true,
+        unavailable_reason: null,
+      },
+    ];
+    const update = vi.fn(async () => true);
+    render(
+      <General
+        config={config({ quick_toggles: ["wifi", "bluetooth", "dark_mode"] })}
+        update={update}
+        apps={[]}
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Move Wi-Fi down" }));
+    expect(update).toHaveBeenCalledWith({
+      quick_toggles: ["dark_mode", "bluetooth", "wifi"],
+    });
+  });
+
   /** PA-38: the guard's opt-out, drawn off and writing the field it names. */
   it("writes the full-screen opt-out", async () => {
     const update = vi.fn(async () => true);
