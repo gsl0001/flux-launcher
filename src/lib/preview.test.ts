@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  clipPreviewBody,
   formatBytes,
   previewTargetFor,
   spacePreviews,
@@ -71,6 +72,73 @@ describe("what a row can be previewed from", () => {
     expect(previewTargetFor(undefined)).toBeNull();
     // A `file:` key with nothing after it is not a path.
     expect(previewTargetFor({ key: "file:", name: "" })).toBeNull();
+  });
+
+  /** CL-17: a clip row previews its payload, not a file. */
+  it("points a clip row at its payload", () => {
+    expect(previewTargetFor({ key: "clip:9f3a", name: "invoice #4471" })).toEqual({
+      path: "clip:9f3a",
+      name: "invoice #4471",
+      clipId: "9f3a",
+      clipThumb: null,
+    });
+    // CL-11: an image past the blob cap kept only its thumbnail, and Quick Look
+    // shows that rather than refusing.
+    expect(
+      previewTargetFor({ key: "clip:9f3a", name: "Image 8×8", clip: { thumb: "data:image/jpeg;base64,zz" } }),
+    ).toMatchObject({ clipId: "9f3a", clipThumb: "data:image/jpeg;base64,zz" });
+    expect(previewTargetFor({ key: "clip:", name: "" })).toBeNull();
+  });
+});
+
+/** §4's renderers, routed over a clipboard payload rather than a file (CL-17). */
+describe("what a clip previews as", () => {
+  const content = {
+    text: null as string | null,
+    files: null as string[] | null,
+    image: null as string | null,
+    unavailable: false,
+  };
+
+  it("routes text, and splits a lone URL out as a link", () => {
+    expect(clipPreviewBody({ ...content, text: "const a = 1" })).toEqual({
+      type: "text",
+      text: "const a = 1",
+    });
+    expect(clipPreviewBody({ ...content, text: "  https://example.com/a?b=c " })).toEqual({
+      type: "link",
+      url: "https://example.com/a?b=c",
+    });
+    // A URL inside a sentence is text: the link renderer offers to open what it
+    // shows, and it must not offer to open a fragment of a paragraph.
+    expect(clipPreviewBody({ ...content, text: "see https://example.com for more" }).type).toBe(
+      "text",
+    );
+    // Nothing but http(s) — a `file:` or `javascript:` payload is text.
+    expect(clipPreviewBody({ ...content, text: "javascript:alert(1)" }).type).toBe("text");
+  });
+
+  it("prefers the file list, and falls back to the thumbnail for an image", () => {
+    expect(
+      clipPreviewBody({ ...content, text: "C:\\a\\b.txt", files: ["C:\\a\\b.txt"] }),
+    ).toEqual({ type: "files", files: ["C:\\a\\b.txt"] });
+    expect(clipPreviewBody({ ...content, image: "data:image/png;base64,aa" })).toEqual({
+      type: "image",
+      url: "data:image/png;base64,aa",
+    });
+    expect(clipPreviewBody({ ...content }, "data:image/jpeg;base64,zz")).toEqual({
+      type: "image",
+      url: "data:image/jpeg;base64,zz",
+    });
+  });
+
+  /** CL-14: the panel says what is wrong rather than painting nothing. */
+  it("names an unavailable payload", () => {
+    expect(clipPreviewBody({ ...content, text: "still here", unavailable: true })).toEqual({
+      type: "unavailable",
+      reason: "content unavailable",
+    });
+    expect(clipPreviewBody({ ...content }).type).toBe("unavailable");
   });
 });
 

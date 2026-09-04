@@ -65,7 +65,7 @@ fn paste(hwnd: isize) -> Result<(), String> {
     // FR-2 steps 2–4, which is section 03's chain in full and WS-13's
     // re-resolution deliberately not applied: a paste must land in the window
     // the user was actually in, never in a look-alike.
-    inject::return_to_prior(hwnd)?;
+    inject::return_to_prior(hwnd).map_err(|reason| copied_but_not_switched(&reason))?;
     // FR-3: after a *verified* foreground change, so this is not a guess at
     // whether the switch worked — WS-6 answered that — but at when the target's
     // own message loop has finished reacting to it.
@@ -83,6 +83,17 @@ fn paste(hwnd: isize) -> Result<(), String> {
 #[cfg(not(windows))]
 fn paste(_hwnd: isize) -> Result<(), String> {
     Err("pasting is only implemented on Windows".into())
+}
+
+/// CL-18's sentence for a failure at step 3, when step 1 has already put the
+/// item on the clipboard.
+///
+/// Only this step gets the wrapper. Everything before it left the clipboard
+/// untouched, and everything after it happened *in* the target window, where
+/// "press Ctrl+V yourself" is advice the user can act on — which is the whole
+/// content of the sentence.
+fn copied_but_not_switched(reason: &str) -> String {
+    format!("Flux copied it, but {reason} — press Ctrl+V yourself")
 }
 
 /// FR-5, before anything is sent, so the user gets the real reason rather than
@@ -128,8 +139,30 @@ mod tests {
 
     #[test]
     fn the_prior_window_is_reported_to_the_frontend() {
-        inject::record_prior(0x1234);
+        inject::record_prior(0x1234, "Untitled - Notepad".into());
         assert_eq!(prior_window(), Some(0x1234));
+        inject::clear_prior();
+    }
+
+    /// CL-18's acceptance: `return_focus` failed, the clipboard was still set,
+    /// and the message says so and names the window FR-2 step 4 named.
+    #[test]
+    fn a_failed_switch_tells_the_user_to_paste_it_themselves() {
+        inject::record_prior(0x1234, "Notepad".into());
+        let reason = format!("could not switch back to {}", inject::prior_title(0x1234));
+        assert_eq!(
+            copied_but_not_switched(&reason),
+            "Flux copied it, but could not switch back to Notepad — press Ctrl+V yourself"
+        );
+        // FR-4 ages it onto the next showing's strip without rewording it.
+        let queued = crate::notices::Queued {
+            message: copied_but_not_switched(&reason),
+            at_ms: 1_000,
+        };
+        assert_eq!(
+            crate::notices::aged(&queued, 121_000),
+            "2 minutes ago — Flux copied it, but could not switch back to Notepad — press Ctrl+V yourself"
+        );
         inject::clear_prior();
     }
 

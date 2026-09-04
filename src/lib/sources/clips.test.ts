@@ -95,23 +95,78 @@ describe("what a clipboard row will and will not do", () => {
     // pastes; only the badge differs.
     expect(refusal(clip({ truncated_by_deadline: true }))).toBeNull();
     expect(refusal(clip({ unavailable: true }))).toMatch(/no longer available/);
-    expect(refusal(clip({ truncated_by_cap: true }))).toMatch(/only kept part/);
+    // CL-11's wording, which is `clipboard.rs`'s own, so the row's refusal and
+    // the store's are the same sentence.
+    expect(refusal(clip({ truncated_by_cap: true }))).toBe(
+      "this clipboard entry was too large to keep in full",
+    );
   });
 
-  it("carries the pinned, partial and unavailable badges (CL-17)", () => {
+  /** CL-11's "two badges, not one": truncated is damaged, unavailable is gone. */
+  it("keeps the truncated, partial and unavailable badges apart (CL-11, CL-14)", () => {
     const source = clipSource("", effects([]));
     expect(source.toResult(clip({ pinned: true })).meta?.clip).toMatchObject({
       pinned: true,
       partial: false,
+      truncated: false,
       unavailable: false,
     });
     expect(source.toResult(clip({ truncated_by_deadline: true })).meta?.clip).toMatchObject({
       partial: true,
+      truncated: false,
       unavailable: false,
     });
     expect(source.toResult(clip({ truncated_by_cap: true })).meta?.clip).toMatchObject({
+      truncated: true,
+      unavailable: false,
+    });
+    expect(source.toResult(clip({ unavailable: true })).meta?.clip).toMatchObject({
+      truncated: false,
       unavailable: true,
     });
+  });
+
+  /** CL-14: the row *reads* "content unavailable" — it is not only a badge. */
+  it("titles an unavailable item with what is wrong with it (CL-14)", () => {
+    expect(clipTitle(clip({ unavailable: true }))).toBe("content unavailable");
+    expect(clipSource("", effects([])).toResult(clip({ unavailable: true })).title).toBe(
+      "content unavailable",
+    );
+  });
+
+  /** SI-14: the source app's cached icon, and a type glyph when it is unknown. */
+  it("draws the source app's icon, falling back to a type glyph (SI-14)", () => {
+    const icons = new Map([["code.exe", "C:\\cache\\code.png"]]);
+    const source = clipSource(
+      "",
+      effects([], { appIcon: (exe) => (exe ? (icons.get(exe.toLowerCase()) ?? null) : null) }),
+    );
+
+    const known = source.toResult(clip({ source_exe: "Code.exe" }));
+    expect(known.icon).toBe("C:\\cache\\code.png");
+
+    // An exe the app index never saw, and a copy with no source at all.
+    expect(source.toResult(clip({ source_exe: "portable.exe" })).icon).toBeUndefined();
+    expect(source.toResult(clip({ source_exe: null })).icon).toBeUndefined();
+
+    // The glyph is the class, and it is carried whether or not the icon landed.
+    expect(known.meta?.glyph).toBe("clip-text");
+    expect(source.toResult(clip({ preview: "https://example.com/a" })).meta?.glyph).toBe(
+      "clip-link",
+    );
+    expect(
+      source.toResult(clip({ preview: "", kinds: ["image"] })).meta?.glyph,
+    ).toBe("clip-image");
+    expect(
+      source.toResult(clip({ preview: "", kinds: ["files"], files: ["C:\\a\\b.txt"] })).meta
+        ?.glyph,
+    ).toBe("clip-files");
+
+    // SI-14 gives the row the app's icon, not the clip's thumbnail — the
+    // thumbnail is Quick Look's, and it is carried there instead.
+    const image = source.toResult(clip({ preview: "", kinds: ["image"], thumb: "data:image/jpeg;base64,zz" }));
+    expect(image.icon).toBeUndefined();
+    expect(image.meta?.clip?.thumb).toBe("data:image/jpeg;base64,zz");
   });
 
   it("offers Shift+Enter always and Ctrl+Enter only where there is text (CL-19)", async () => {

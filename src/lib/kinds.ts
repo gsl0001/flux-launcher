@@ -101,7 +101,19 @@ export type SettingGlyph = (typeof SETTING_GLYPHS)[number];
  * because `AppIcon` already answers exactly one question — "there is no PNG,
  * so what should I draw?" — and two fields asking it would let a row set both.
  */
-export type RowGlyph = "folder" | "command" | "snippet" | SettingGlyph;
+export type RowGlyph = "folder" | "command" | "snippet" | ClipGlyph | SettingGlyph;
+
+/**
+ * SI-14's type glyphs: what a clipboard row draws when the app it was copied
+ * from has no cached icon — an exe Flux has never indexed, or a copy whose
+ * source was never captured at all.
+ */
+export type ClipGlyph = "clip-text" | "clip-link" | "clip-image" | "clip-files";
+
+/** True for a glyph name `AppIcon` has geometry for. Narrows the `string` that
+ *  crosses the bridge on `SettingEntry.glyph` before it reaches a row. */
+export const isClipGlyph = (value: string): value is ClipGlyph =>
+  value === "clip-text" || value === "clip-link" || value === "clip-image" || value === "clip-files";
 
 /** True for a glyph name `AppIcon` has geometry for. Narrows the `string` that
  *  crosses the bridge on `SettingEntry.glyph` before it reaches a row. */

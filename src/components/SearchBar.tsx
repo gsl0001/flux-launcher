@@ -219,8 +219,14 @@ function Reticle({ box, arm, transition }: { box: Box; arm: number; transition: 
 function ClipBadges({ clip }: { clip: NonNullable<Result["clip"]> }) {
   const badges = [
     clip.pinned && "Pinned",
+    // CL-11's "two badges, not one". "Truncated" is an item that is here with a
+    // piece missing; "Unavailable" is an item that is gone, and the row's own
+    // title already reads "content unavailable", so the badge is not the only
+    // place it is said. Both refuse to paste; "Partial" does not, which is why
+    // it steps aside for either of them rather than stacking.
     clip.unavailable && "Unavailable",
-    !clip.unavailable && clip.partial && "Partial",
+    !clip.unavailable && clip.truncated && "Truncated",
+    !clip.unavailable && !clip.truncated && clip.partial && "Partial",
   ].filter((badge): badge is string => typeof badge === "string");
   if (badges.length === 0) return null;
   return (
@@ -523,6 +529,21 @@ export function SearchBar({
   const clipMode = clipQuery !== null;
 
   /**
+   * The query KB-9's space rule is asked about: the text the user is editing,
+   * which inside clipboard mode is what is behind `//` rather than the prefix
+   * that put them there.
+   *
+   * The rule is unchanged — Space previews when it cannot be part of the query
+   * — but "the query" has to mean the same thing to the rule as it does to the
+   * user. Reading the raw field would make an empty clipboard query look like
+   * the two-character query `//`, and Space would type a space into the mode's
+   * resting state, where CL-17 says it previews.
+   */
+  const editedQuery = clipQuery ?? query;
+  const caretInEditedQuery = (caret: number | null) =>
+    caret === null ? null : caret - (query.length - editedQuery.length);
+
+  /**
    * CL-9 / OB-7 / SI-13: capture is off until the user answers the question,
    * and while it is off the source is not registered at all rather than
    * registered and returning nothing.
@@ -585,6 +606,25 @@ export function SearchBar({
   }, [clipMode]);
 
   /**
+   * SI-14's "the source app's cached icon", by exe base name.
+   *
+   * Built off the app index rather than through a new command: a clip records
+   * the exe it was copied from and the index already holds an extracted icon
+   * for every app it found, so the lookup is a map rather than a round trip on
+   * every row. An app the index never saw — a portable exe, an installer —
+   * falls through to SI-14's type glyph.
+   */
+  const appIcons = useMemo(() => {
+    const byExe = new Map<string, string>();
+    for (const app of apps) {
+      if (!app.icon) continue;
+      const exe = app.target.split(/[\\/]/u).pop()?.toLowerCase();
+      if (exe?.endsWith(".exe") && !byExe.has(exe)) byExe.set(exe, app.icon);
+    }
+    return byExe;
+  }, [apps]);
+
+  /**
    * CL-18 and CL-17's `Shift+Enter`, as the two verbs a clip row carries.
    *
    * The write happens *before* the hide on purpose (CL-18): a clipboard that
@@ -622,11 +662,12 @@ export function SearchBar({
         await clipboardWrite(row.id, false);
         hide();
       },
+      appIcon: (exe) => (exe ? (appIcons.get(exe.toLowerCase()) ?? null) : null),
     }),
     // `clipRevision` is in the list so a copy landing under an open list
     // rebuilds the source and re-asks the store; `now` is re-taken with it, so
     // the "4m ago" subtitles age rather than freezing at mode entry.
-    [clipRevision],
+    [clipRevision, appIcons],
   );
 
   /**
@@ -1061,8 +1102,8 @@ export function SearchBar({
       const previews =
         !!onPreviewChange &&
         spacePreviews({
-          query,
-          caret: e.currentTarget.selectionStart,
+          query: editedQuery,
+          caret: caretInEditedQuery(e.currentTarget.selectionStart),
           rowName: target ? target.name : null,
           always: quicklookSpaceAlways,
         });
@@ -1184,8 +1225,8 @@ export function SearchBar({
     !previewOpen &&
     !!onPreviewChange &&
     spacePreviews({
-      query,
-      caret: query.length,
+      query: editedQuery,
+      caret: editedQuery.length,
       rowName: previewTargetFor(results[active])?.name ?? null,
       always: quicklookSpaceAlways,
     });
@@ -1339,15 +1380,13 @@ export function SearchBar({
           style={{ fontSize: "var(--text-label)" }}
           className="mt-2 flex flex-wrap items-center gap-2 text-[var(--text-tertiary)]"
         >
+          {/* CL-20's coexistence line is Settings' and only Settings': the
+              requirement scopes it to first enable, and a sentence about
+              another app's clipboard on every showing of this one is noise
+              where the user came to pick something. */}
           <span className="rounded-md border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-2 py-0.5 text-[var(--accent-text)]">
             Clipboard
           </span>
-          {/* CL-20. One line, informational, and it never offers to change
-              Windows' setting — Flux does not touch
-              `EnableClipboardHistory`. */}
-          {clipStatus?.windows_history && (
-            <span>Windows also keeps a 25-item history on Win+V; Flux does not touch it.</span>
-          )}
         </div>
       )}
       {/* SN-9's inline question, between the field and the results: the snippet
@@ -1528,11 +1567,11 @@ export function SearchBar({
                 {`1 of ${results[0].collapsedOf} — press → for all`}
               </li>
             )}
-            {/* CL-17's footer. Only the verbs that are live: `⌃↵` is absent on
-                a row with no text class, because CL-19 is explicit that the
-                cell is a "—" rather than a second way of doing what Enter
-                does, and a hint for a key that does nothing is worse than no
-                hint at all. */}
+            {/* CL-17's footer. `⌃↵` on a row with no text class is shown
+                *disabled and explained* rather than dropped: CL-19 asks for the
+                cell to say so, and a hint that vanishes as the selection moves
+                reads as a footer that cannot make up its mind — the user is
+                left to guess whether the key is gone or was never there. */}
             {clipMode && (
               <li
                 role="presentation"
@@ -1540,7 +1579,13 @@ export function SearchBar({
                 className="flex flex-wrap gap-x-4 gap-y-1 border-t border-white/5 px-3 py-1.5 text-[var(--text-tertiary)]"
               >
                 <span>↵ paste</span>
-                {selectedRow(list)?.clip?.hasText && <span>⌃↵ paste as text</span>}
+                {selectedRow(list)?.clip?.hasText === false ? (
+                  <span data-flux-clip-plain-disabled="" className="opacity-50">
+                    ⌃↵ no text to paste plain
+                  </span>
+                ) : (
+                  <span>⌃↵ paste as text</span>
+                )}
                 <span>⇧↵ copy</span>
                 <span>⌃P pin</span>
                 <span>Del delete</span>

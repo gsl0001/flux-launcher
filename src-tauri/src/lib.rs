@@ -262,19 +262,22 @@ fn set_current_view(view: String) {
     remember_view(&view);
 }
 
-/// The foreground window right now, as a raw HWND — FR-1's one fact.
+/// The foreground window right now, as a raw HWND and its title — FR-1's facts.
 ///
 /// Zero when there is none or when this is not Windows, which
-/// `inject::record_prior` treats as "nothing recorded".
+/// `inject::record_prior` treats as "nothing recorded". The title comes with it
+/// because FR-2 step 4 names the window in an error raised long after the
+/// overlay hid, by which time the window may be gone (see `inject::prior_title`).
 #[cfg(windows)]
-fn prior_foreground_hwnd() -> isize {
+fn prior_foreground_window() -> (isize, String) {
     // SAFETY: no arguments, and a null return is handled as "no window".
-    unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow().0 as isize }
+    let hwnd = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
+    (hwnd.0 as isize, windows_list::title_for(hwnd.0 as isize))
 }
 
 #[cfg(not(windows))]
-fn prior_foreground_hwnd() -> isize {
-    0
+fn prior_foreground_window() -> (isize, String) {
+    (0, String::new())
 }
 
 /// What `flux:open-view` carries.
@@ -333,7 +336,8 @@ pub(crate) fn request_view_staged<R: tauri::Runtime>(
         // answers "which window was recently in front" and not FR-1's "which
         // window was in front when *this* showing began" — so this record is
         // its own, and it is one word rather than a second store.
-        inject::record_prior(prior_foreground_hwnd());
+        let (hwnd, title) = prior_foreground_window();
+        inject::record_prior(hwnd, title);
         show_overlay(&window);
     }
 }

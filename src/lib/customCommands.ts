@@ -208,7 +208,7 @@ export const BUILTIN_COMMANDS: CustomCommand[] = [
   { id: "builtin:taskview", name: "taskview", kind: "action", target: "task_view", description: "Task view" },
   { id: "builtin:desktop", name: "desktop", kind: "action", target: "show_desktop", description: "Show the desktop" },
   { id: "builtin:project", name: "project", kind: "action", target: "project", description: "Projection settings" },
-  { id: "builtin:clipboard", name: "clipboard", kind: "action", target: "clipboard", description: "Clipboard history" },
+  { id: "builtin:clipboard", name: "clipboard", kind: "action", target: "windows_clipboard", description: "Windows clipboard history (Win+V)" },
 
   // Flux's own settings. Not an `actions.rs` id: the settings view is a
   // frontend swap, so `runCommand` routes this target to `openSettings`.

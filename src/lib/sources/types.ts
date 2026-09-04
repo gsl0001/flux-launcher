@@ -142,13 +142,22 @@ export interface WindowRowFacts {
  */
 export interface ClipRowFacts {
   pinned: boolean;
-  /** Paste is refused — a size cap truncated it, or the payload will not
-   *  decrypt. The row says so rather than failing silently on Enter. */
+  /** CL-14: the payload went missing or will not decrypt. The row's *title* is
+   *  "content unavailable" — there is nothing left to name it by — and paste is
+   *  refused. */
   unavailable: boolean;
+  /** CL-11: a size cap threw part of the payload away. The row still shows what
+   *  was kept, and paste is refused because it is not what was copied. A
+   *  separate fact from `unavailable`: one item is damaged, the other is gone. */
+  truncated: boolean;
   /** The capture deadline skipped a later class. Paste is still allowed. */
   partial: boolean;
   /** Whether `Ctrl+Enter` (paste as plain text, CL-19) has anything to do. */
   hasText: boolean;
+  /** CL-17: the stored thumbnail, for Quick Look on an image clip whose full
+   *  blob was over CL-11's cap. Not the row's icon — SI-14 gives that to the
+   *  source app. */
+  thumb?: string | null;
 }
 
 /** One scored candidate, which is what a source's `refine` rearranges. */

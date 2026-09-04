@@ -29,6 +29,7 @@
 //! rather than desktop tests nobody runs.
 
 use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::Mutex;
 
 /// SN-12's boundary, in UTF-16 code units. At or below it Flux types; above it
 /// Flux pastes.
@@ -61,19 +62,56 @@ pub const PASTE_OBSERVE_MS: u64 = 250;
 /// reads it, and an HWND is a word.
 static PRIOR: AtomicIsize = AtomicIsize::new(0);
 
+/// The title of the window `PRIOR` names, kept beside its own HWND (FR-2).
+///
+/// Not cleared by [`clear_prior`], and that is deliberate rather than an
+/// oversight: the *handle* is the capability, so clearing it is what stops a
+/// later showing pasting into a window whose showing has ended, while the title
+/// is only ever used to word an error about a handle the caller already holds.
+/// FR-2 step 4 needs that wording *after* step 1 has hidden the overlay — which
+/// is the moment `lib/hide.ts` clears the record — so a title cleared with the
+/// handle would never be readable when it is wanted. Storing the handle
+/// alongside it is what keeps a stale title from being attached to a window it
+/// does not belong to: [`prior_title`] answers only for a matching handle.
+static PRIOR_TITLE: Mutex<(isize, String)> = Mutex::new((0, String::new()));
+
 /// FR-1, called from the show path **before** the overlay takes the foreground.
 ///
-/// ponytail: one HWND, not the PID and exe path FR-1 also asks for. The exe is
-/// wanted for two things — FR-4's "could not paste into Notepad" wording and
-/// SN-11's deny-list — and both re-derive it from the HWND at the moment they
-/// need it, which is also the moment it is true. Section 03's window store
-/// keeps the full record; when it lands this becomes a read of that.
-pub fn record_prior(hwnd: isize) {
+/// ponytail: an HWND and a title, not the PID and exe path FR-1 also asks for.
+/// The exe is wanted for SN-11's deny-list, which re-derives it from the HWND
+/// at the moment it needs it — which is also the moment it is true. The title
+/// cannot be re-derived that late: FR-2 step 4 names the window in an error
+/// raised after the overlay hid and the window may already be gone, so it is
+/// read here, while the window is definitely the one the user was in. Section
+/// 03's window store keeps the full record; when it lands this becomes a read
+/// of that (its `WindowInfo` carries the same title).
+pub fn record_prior(hwnd: isize, title: String) {
     PRIOR.store(hwnd, Ordering::SeqCst);
+    *title_record() = (hwnd, title);
 }
 
 pub fn clear_prior() {
     PRIOR.store(0, Ordering::SeqCst);
+}
+
+fn title_record() -> std::sync::MutexGuard<'static, (isize, String)> {
+    // Poison is stepped over as `notices::queue` steps over it: one value with
+    // no invariant a panic could half-write, and refusing it would mean an
+    // error that names no window rather than an error that names the wrong one.
+    PRIOR_TITLE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// How FR-2 step 4 names the window it could not switch back to.
+///
+/// The recorded title when it belongs to this handle, and the generic phrase
+/// otherwise — a blank title (a window that has none) is the generic phrase
+/// too, because "could not switch back to " is not a sentence.
+pub fn prior_title(hwnd: isize) -> String {
+    let record = title_record();
+    if record.0 == hwnd && !record.1.is_empty() {
+        return record.1.clone();
+    }
+    "the window you were in".to_string()
 }
 
 /// FR-1: the record belongs to one showing, so the showing ending ends it.
@@ -153,11 +191,11 @@ pub fn return_to_prior(hwnd: isize) -> Result<(), String> {
                 "the window you were in has stopped responding".to_string()
             }
             crate::window_focus::RefusedReason::Unknown => {
-                "could not switch back to the window you were in".to_string()
+                format!("could not switch back to {}", prior_title(hwnd))
             }
         }),
         crate::window_focus::SwitchOutcome::TimedOut { .. } => {
-            Err("could not switch back to the window you were in".to_string())
+            Err(format!("could not switch back to {}", prior_title(hwnd)))
         }
     }
 }
@@ -959,10 +997,24 @@ mod tests {
 
     #[test]
     fn the_prior_window_is_recorded_and_cleared() {
-        record_prior(0x1234);
+        record_prior(0x1234, "Untitled - Notepad".into());
         assert_eq!(prior(), Some(0x1234));
         clear_prior();
         assert_eq!(prior(), None);
+    }
+
+    /// FR-2 step 4 names the window, and it has to still name it once the hide
+    /// has cleared the handle — which is exactly when the error is worded.
+    #[test]
+    fn the_recorded_title_names_the_window_in_the_error() {
+        record_prior(0x4321, "Notepad".into());
+        assert_eq!(prior_title(0x4321), "Notepad");
+        clear_prior();
+        assert_eq!(prior_title(0x4321), "Notepad");
+        // Never another window's title, and never a half-sentence.
+        assert_eq!(prior_title(0x9999), "the window you were in");
+        record_prior(0x4321, String::new());
+        assert_eq!(prior_title(0x4321), "the window you were in");
     }
 
     /// A real expansion into Notepad. Desktop-only, per §3.4's acceptance.

@@ -137,6 +137,19 @@ red strip on the *next* showing, tagged with a relative timestamp
 and the next summon shows the strip with the aged message; a third summon does
 not (the queue holds one message and clears on display).
 
+> **Implementation note — the channel is a tray *tooltip* plus the queued
+> strip, not a balloon.** A failure raised after the hide sets the tray icon's
+> tooltip to `Flux — <message>` and queues the same sentence for the next
+> showing, which reaches the frontend as a **`flux://notice`** event (queue
+> depth one, aged on display, exactly as this requirement specifies). Only the
+> *now* half differs from the word "balloon": Flux has no balloon to fire, for
+> the reason already recorded under **AU-5** in this section and under
+> **PA-49** in section 01 — `tauri-plugin-notification` is not installed, and
+> the Win32 `Shell_NotifyIconW`/`NIF_INFO` route needs the `NOTIFYICONDATA` of
+> a tray icon Tauri owns and does not expose, so it would mean a second tray
+> icon flickering in and out on every failure. `notices.rs` is the one channel
+> all three sections share rather than a third invention.
+
 **FR-5. Input injection is never attempted over an elevated window.**
 If the prior window's process is elevated and Flux is not (the common case —
 see the research report's UIPI note; section 01's PA-15 and section 03's WS-9
@@ -489,7 +502,7 @@ prefix.
 | `Ctrl+Enter` | Paste as plain text (CL-19). |
 | `Shift+Enter` | Copy to clipboard **without** pasting and close the overlay. |
 | `Space` | Quick Look the item (§4 renderers, on the clip's payload rather than a file), under Section 05's KB-9 space-bar rule — the clipboard field is a query field like any other. |
-| `Ctrl+P` | Pin / unpin. Pinned items sort above unpinned within equal recency. |
+| `Ctrl+P` | Pin / unpin. Pinned items sort above unpinned items; within each group, most recent first. |
 | `Delete` | Delete the selected item. No confirmation — it is one item and undo is a re-copy. This is the single carve-out from KB-11's confirm-every-destructive-key rule, named there. |
 | `Ctrl+Shift+Delete` | Clear all. Confirmation via `ConfirmDialog` ("Delete all N clipboard items? This cannot be undone."). Pinned items are deleted too, and the dialog says so. |
 | `Backspace` on empty query | Leave the clipboard view, back to the pool. |

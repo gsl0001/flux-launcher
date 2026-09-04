@@ -276,6 +276,9 @@ export type ActionId =
   | "screenshot"
   | "screen_record"
   | "snipping"
+  // CL-21: Win+V. Named `windows_clipboard` because "clipboard" now means
+  // Flux's own view everywhere else; the old id is still accepted as an alias.
+  | "windows_clipboard"
   | "clipboard"
   | "terminal"
   | "calculator"

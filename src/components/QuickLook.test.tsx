@@ -10,7 +10,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import QuickLook from "./QuickLook";
 import { MotionProvider } from "../lib/MotionProvider";
-import type { Preview, PreviewBody } from "../lib/preview";
+import type { Preview, PreviewBody, PreviewTarget } from "../lib/preview";
+import type { ClipContent } from "../lib/commands";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: async () => null }));
 
@@ -514,5 +515,75 @@ describe("the renderers the spec review added", () => {
     await screen.findByText("C:\\a\\two.txt");
     expect(seen).toHaveLength(2);
     expect(seen[1]).toBeGreaterThan(seen[0]);
+  });
+});
+
+/** CL-17: Space over a clip row previews the payload through §4's renderers. */
+describe("a clipboard payload (CL-17)", () => {
+  const content = (over: Partial<ClipContent> = {}): ClipContent => ({
+    id: "9f3a",
+    text: null,
+    rich_kind: null,
+    rich: null,
+    files: null,
+    image: null,
+    truncated: false,
+    truncated_by_cap: false,
+    truncated_by_deadline: false,
+    unavailable: false,
+    ...over,
+  });
+
+  function showClip(over: Partial<ClipContent> = {}, target: Partial<PreviewTarget> = {}) {
+    return render(
+      <MotionProvider name="instant">
+        <QuickLook
+          targets={[{ path: "clip:9f3a", name: "invoice #4471", clipId: "9f3a", ...target }]}
+          loadClip={async () => content(over)}
+        />
+      </MotionProvider>,
+    );
+  }
+
+  it("renders copied text monospaced and wrapped", async () => {
+    showClip({ text: "SELECT *\n  FROM invoices" });
+    const pre = await screen.findByText(/FROM invoices/);
+    expect(pre.className).toContain("font-mono");
+    expect(pre.className).toContain("whitespace-pre-wrap");
+  });
+
+  /** A link shows its URL and offers to open it. Nothing is fetched. */
+  it("renders a copied link without reaching for it", async () => {
+    showClip({ text: "https://example.com/invoices/4471" });
+    expect(await screen.findByText("https://example.com/invoices/4471")).toBeTruthy();
+    const open = screen.getByRole("button", { name: /open in your browser/i });
+    // QL-14: like everything else in the panel, out of the tab order.
+    expect(open.getAttribute("tabindex")).toBe("-1");
+  });
+
+  it("renders an image from the stored blob, and from the thumbnail without one", async () => {
+    const full = showClip({ image: "data:image/png;base64,aa" });
+    await waitFor(() =>
+      expect(screen.getByRole("img").getAttribute("src")).toBe("data:image/png;base64,aa"),
+    );
+    full.unmount();
+
+    showClip({}, { clipThumb: "data:image/jpeg;base64,zz" });
+    await waitFor(() =>
+      expect(screen.getByRole("img").getAttribute("src")).toBe("data:image/jpeg;base64,zz"),
+    );
+  });
+
+  /** The file renderer's list, reused — two files of the same name included. */
+  it("lists a copied file list by name", async () => {
+    showClip({ files: ["C:\\a\\report.pdf", "D:\\b\\report.pdf"] });
+    await waitFor(() => expect(screen.getAllByText("report.pdf")).toHaveLength(2));
+    expect(screen.getByText("2 items")).toBeTruthy();
+  });
+
+  /** CL-14 / PS-16: named, never a blank pane. */
+  it("names an unavailable payload rather than painting nothing", async () => {
+    showClip({ unavailable: true });
+    expect(await screen.findByText("content unavailable")).toBeTruthy();
   });
 });

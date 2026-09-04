@@ -10,9 +10,10 @@ import {
 } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 
-import { openPath } from "../lib/commands";
+import { clipboardGet, openPath, type ClipContent } from "../lib/commands";
 import { useMotion } from "../lib/MotionProvider";
 import {
+  clipPreviewBody,
   formatBytes,
   formatDate,
   previewFile,
@@ -59,6 +60,9 @@ interface QuickLookProps {
   scrollRef?: RefObject<((cmd: PreviewScroll) => void) | null>;
   /** Test seam: the command, so a render test needs no Tauri bridge. */
   load?: (path: string, generation: number) => Promise<Preview | null>;
+  /** CL-17's other fetch: one clipboard item's payload, the same command paste
+   *  uses. Test seam for the same reason `load` is. */
+  loadClip?: (id: string) => Promise<ClipContent>;
 }
 
 /**
@@ -69,7 +73,12 @@ interface QuickLookProps {
  * single `tabIndex` or `autoFocus` in this file and why the panel is
  * `aria-modal="false"`: the list behind it is still live.
  */
-export function QuickLook({ targets, scrollRef, load = previewFile }: QuickLookProps) {
+export function QuickLook({
+  targets,
+  scrollRef,
+  load = previewFile,
+  loadClip = clipboardGet,
+}: QuickLookProps) {
   const { dropdown } = useMotion();
   const reducedMotion = useReducedMotion();
   const open = targets.length > 0;
@@ -107,15 +116,25 @@ export function QuickLook({ targets, scrollRef, load = previewFile }: QuickLookP
             backdropFilter: "blur(var(--panel-blur))",
           }}
         >
-          {targets.map((target, i) => (
-            <Pane
-              key={target.path}
-              target={target}
-              summaryId={`${summaryId}-${i}`}
-              scrollRef={scrollRef}
-              load={load}
-            />
-          ))}
+          {targets.map((target, i) =>
+            target.clipId ? (
+              <ClipPane
+                key={target.path}
+                target={target}
+                summaryId={`${summaryId}-${i}`}
+                scrollRef={scrollRef}
+                load={loadClip}
+              />
+            ) : (
+              <Pane
+                key={target.path}
+                target={target}
+                summaryId={`${summaryId}-${i}`}
+                scrollRef={scrollRef}
+                load={load}
+              />
+            ),
+          )}
         </motion.div>
       )}
     </AnimatePresence>
@@ -303,6 +322,201 @@ function Pane({
   );
 }
 
+/**
+ * One previewed clipboard item (CL-17, §4's renderers on a payload).
+ *
+ * Its own component rather than a branch inside `Pane`, because everything
+ * `Pane` is built around is a file: a generation counter that exists so a
+ * cancellable Rust read can be abandoned mid-flight, the two lazily-loaded
+ * renderer chunks, the `FileMeta` header. A clip has none of that — the payload
+ * is already in the store, decrypted, and `clipboard_get` is the same fetch
+ * paste uses, so there is no second path into the blob store and nothing to
+ * cancel. What the two share is the chrome, which is small, and the file
+ * renderer's list, which is imported rather than copied.
+ */
+function ClipPane({
+  target,
+  summaryId,
+  scrollRef,
+  load,
+}: {
+  target: PreviewTarget;
+  summaryId: string;
+  scrollRef?: RefObject<((cmd: PreviewScroll) => void) | null>;
+  load: (id: string) => Promise<ClipContent>;
+}) {
+  const [content, setContent] = useState<ClipContent | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const clipId = target.clipId ?? "";
+
+  useEffect(() => {
+    let live = true;
+    setContent(null);
+    setFailed(null);
+    load(clipId).then(
+      (next) => live && setContent(next),
+      (e: unknown) => {
+        if (!live) return;
+        console.error("flux: clipboard preview failed", clipId, e);
+        setFailed("Flux could not read this clipboard item.");
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [clipId, load]);
+
+  const scroll = useCallback((cmd: PreviewScroll) => {
+    const node = body.current;
+    if (!node) return;
+    const page = node.clientHeight * 0.9;
+    if (cmd === "up") node.scrollBy({ top: -page });
+    else if (cmd === "down") node.scrollBy({ top: page });
+    else if (cmd === "start") node.scrollTo({ top: 0 });
+    else node.scrollTo({ top: node.scrollHeight });
+  }, []);
+  useEffect(() => {
+    if (!scrollRef) return;
+    scrollRef.current = scroll;
+    return () => {
+      scrollRef.current = null;
+    };
+  }, [scroll, scrollRef]);
+
+  const rendered = content ? clipPreviewBody(content, target.clipThumb) : null;
+
+  return (
+    <div className="flex min-h-0 w-full flex-col gap-2" data-flux-quicklook-clip="">
+      <header className="min-w-0">
+        <p
+          style={{ fontSize: "var(--text-body)" }}
+          className="flux-title truncate text-[var(--text-primary)]"
+        >
+          {target.name}
+        </p>
+        <p
+          style={{ fontSize: "var(--text-label)" }}
+          className="truncate font-mono text-[var(--text-tertiary)]"
+        >
+          {rendered ? CLIP_BODY_LABEL[rendered.type] : "Clipboard item"}
+        </p>
+      </header>
+
+      <p id={summaryId} aria-live="polite" className="sr-only" data-flux-quicklook-summary="">
+        {rendered
+          ? `${CLIP_BODY_LABEL[rendered.type]}, copied. ${target.name}`
+          : `Loading preview of ${target.name}`}
+      </p>
+
+      <div
+        ref={body}
+        className="min-h-0 flex-1 overflow-auto rounded-xl"
+        style={{ background: "var(--popover)" }}
+      >
+        {failed ? (
+          <Refusal reason={failed} />
+        ) : rendered ? (
+          <ClipBody body={rendered} name={target.name} />
+        ) : null}
+      </div>
+
+      <p
+        aria-hidden="true"
+        style={{ fontSize: "var(--text-label)" }}
+        className="flex shrink-0 gap-4 text-[var(--text-tertiary)]"
+      >
+        <span>
+          <kbd className="font-mono text-[var(--text-secondary)]">␣</kbd> close
+        </span>
+        <span>
+          <kbd className="font-mono text-[var(--text-secondary)]">↵</kbd> paste
+        </span>
+      </p>
+    </div>
+  );
+}
+
+/** What the header's second line, and QL-14's spoken summary, call each class. */
+const CLIP_BODY_LABEL = {
+  text: "Text",
+  link: "Link",
+  image: "Image",
+  files: "Files",
+  unavailable: "Unavailable",
+} as const;
+
+function ClipBody({
+  body,
+  name,
+}: {
+  body: NonNullable<ReturnType<typeof clipPreviewBody>>;
+  name: string;
+}) {
+  switch (body.type) {
+    case "text":
+      // Monospace and wrapped: a clip is as often a command or a key as it is
+      // prose, and the one thing a preview of copied text must not do is
+      // re-flow it into something that pastes differently from how it reads.
+      return (
+        <pre
+          data-flux-quicklook-cliptext=""
+          style={{ fontSize: "var(--text-label)" }}
+          className="whitespace-pre-wrap break-words p-3 font-mono text-[var(--text-primary)]"
+        >
+          {body.text}
+        </pre>
+      );
+    case "link":
+      // The URL itself and a way to open it. Nothing is fetched — no title, no
+      // favicon, no preview card: a clipboard history that reached out to every
+      // link in it would be a tracking beacon the user never asked for.
+      return (
+        <div className="flex flex-col items-start gap-3 p-3">
+          <p
+            style={{ fontSize: "var(--text-label)" }}
+            className="break-all font-mono text-[var(--text-primary)]"
+          >
+            {body.url}
+          </p>
+          <button
+            type="button"
+            tabIndex={-1}
+            data-flux-quicklook-open=""
+            onMouseDown={(e: MouseEvent) => e.preventDefault()}
+            onClick={() => void openPath(body.url)}
+            style={{ fontSize: "var(--text-label)" }}
+            className="rounded-md border border-white/10 bg-white/5 px-2 py-1 text-[var(--text-secondary)] hover:bg-white/10 hover:text-[var(--text-primary)]"
+          >
+            Open in your browser
+          </button>
+        </div>
+      );
+    case "image":
+      return (
+        <img
+          src={body.url}
+          alt={name}
+          className="mx-auto max-h-full max-w-full object-contain"
+        />
+      );
+    case "files":
+      return (
+        <Folder
+          entries={body.files.map((path) => ({
+            name: path.split(/[\\/]/u).filter(Boolean).pop() ?? path,
+            is_dir: false,
+            size_bytes: null,
+            modified_ms: null,
+          }))}
+          total={body.files.length}
+        />
+      );
+    case "unavailable":
+      return <Refusal reason={body.reason} />;
+  }
+}
+
 /** QL-10's terminal case, and PS-16's named refusal. Never a blank panel. */
 function Refusal({ reason }: { reason: string }) {
   return (
@@ -450,9 +664,12 @@ function Folder({
   return (
     <div className="flex flex-col">
       <ul className="divide-y divide-white/5">
-        {entries.map((entry) => (
+        {/* Keyed by position as well as name: a folder's children are unique,
+            but a copied file list is not — two `report.pdf`s from different
+            folders are one clipboard item with two rows. */}
+        {entries.map((entry, i) => (
           <li
-            key={entry.name}
+            key={`${i}:${entry.name}`}
             style={{ fontSize: "var(--text-label)" }}
             className="flex items-center gap-2 px-3 py-1"
           >

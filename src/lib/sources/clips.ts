@@ -1,5 +1,5 @@
 import { LIMITS, bestFieldScore, rowFromSpec, type Result } from "../buildResults";
-import { keyFor } from "../kinds";
+import { keyFor, type ClipGlyph } from "../kinds";
 import type { ClipRow } from "../commands";
 import type { ResultRowSpec, ResultSource, ScoredRow } from "./types";
 
@@ -57,6 +57,10 @@ export function oneLine(text: string, cap = TITLE_CAP): string {
  * apart.
  */
 export function clipTitle(row: ClipRow): string {
+  // CL-14 / §2.5: the row *reads* "content unavailable". Nothing that survived
+  // describes what was copied, and a title drawn from a payload that will not
+  // decrypt would be a promise the row cannot keep.
+  if (row.unavailable) return "content unavailable";
   const text = oneLine(row.preview);
   if (text) return text;
   if (row.files && row.files.length > 0) {
@@ -96,6 +100,9 @@ export interface ClipEffects {
   paste: (row: ClipRow, plain: boolean) => Promise<void>;
   /** CL-17's `Shift+Enter`: put it on the clipboard and close, no paste. */
   copy: (row: ClipRow) => Promise<void>;
+  /** SI-14: the cached icon of the app a clip was copied from, by exe base
+   *  name. `null` for an exe Flux has no icon for, which is the glyph case. */
+  appIcon?: (exe: string | null) => string | null;
   /** The clock the "4m ago" subtitle is measured against. */
   now: number;
 }
@@ -112,12 +119,35 @@ const basename = (path: string) => path.split(/[\\/]/u).filter(Boolean).pop() ??
  * red strip.
  */
 export function refusal(row: ClipRow): string | null {
+  // Two states, two sentences (CL-11 and CL-14 are different failures): the
+  // payload is gone, or a cap kept only part of it. The truncation wording is
+  // the store's own, `clipboard.rs`'s, so the refusal the row raises and the
+  // one `clipboard_write` would raise are the same sentence.
   if (row.unavailable) return "That clipboard item's content is no longer available.";
   if (row.truncated_by_cap) {
-    return "Flux only kept part of that item, so it will not paste it.";
+    return "this clipboard entry was too large to keep in full";
   }
   return null;
 }
+
+/**
+ * SI-14's icon fallback: the type glyph, when the source app's icon is unknown.
+ *
+ * A clip has no icon of its own — SI-14 gives it the *source app's* cached
+ * icon, and the type glyph is what a copy from an app Flux never indexed (or a
+ * copy whose source was never captured) draws instead.
+ */
+export function clipGlyph(row: ClipRow): ClipGlyph {
+  if (row.files && row.files.length > 0) return "clip-files";
+  if (row.kinds.includes("text") || row.kinds.includes("rich")) {
+    return isUrl(row.preview) ? "clip-link" : "clip-text";
+  }
+  if (row.kinds.includes("image")) return "clip-image";
+  return "clip-text";
+}
+
+/** A copied link: the whole payload is one `http(s)` URL. */
+const isUrl = (preview: string) => /^https?:\/\/\S+$/iu.test(preview.trim());
 
 export function clipSource(query: string, effects: ClipEffects): ResultSource<ClipRow> & {
   /** The rows this source last loaded, by key — what `refine` orders on. */
@@ -153,10 +183,13 @@ export function clipSource(query: string, effects: ClipEffects): ResultSource<Cl
         kind: "clip",
         title,
         subtitle: clipSubtitle(row, effects.now),
-        // The stored thumbnail, when there is one — an image row that drew a
-        // letter avatar of its own dimensions would be telling the user
-        // nothing they could not read on the line below.
-        icon: row.thumb ?? undefined,
+        // SI-14: the source app's cached icon — the same PNG the app row for
+        // Code or Word draws, so a history reads as "where this came from" at a
+        // glance. The thumbnail is not the icon: it is the same picture at
+        // 32 px for every screenshot, which tells two of them apart less well
+        // than the dimensions already on the line below. Quick Look shows it
+        // full size instead (CL-17), which is where it is worth the space.
+        icon: effects.appIcon?.(row.source_exe) ?? undefined,
         // The preview and the file paths both, at equal weight: a file item is
         // most often found by typing part of its name.
         searchText: [title, ...(row.files ?? [])],
@@ -182,6 +215,8 @@ export function clipSource(query: string, effects: ClipEffects): ResultSource<Cl
             : {}),
         },
         meta: {
+          // SI-14's fallback, drawn only when the icon above is absent.
+          glyph: clipGlyph(row),
           // Both verbs put the overlay away themselves — the paste has to hide
           // *before* it takes the foreground back (FR-2), and the copy hides
           // after its write lands. So the pool must not hide a second time on
@@ -194,9 +229,14 @@ export function clipSource(query: string, effects: ClipEffects): ResultSource<Cl
           frecency: { key: null },
           clip: {
             pinned: row.pinned,
-            unavailable: row.unavailable || row.truncated_by_cap,
+            // Two badges, not one (CL-11's "two badges, not one"): a truncated
+            // item is here and damaged, an unavailable one is gone. Both refuse
+            // to paste, and they refuse with different sentences.
+            unavailable: row.unavailable,
+            truncated: row.truncated_by_cap,
             partial: row.truncated_by_deadline,
             hasText,
+            thumb: row.thumb,
           },
         },
       };

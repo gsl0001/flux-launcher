@@ -364,6 +364,11 @@ fn window_title(hwnd: HWND) -> String {
     String::from_utf16_lossy(&buf[..copied.max(0) as usize])
 }
 
+/// [`window_title`] for a raw handle — FR-1's read of the prior window's name.
+pub fn title_for(hwnd: isize) -> String {
+    window_title(HWND(hwnd as *mut c_void))
+}
+
 /// Full image path for `pid`, or `None` when the process refuses to be opened.
 /// Elevated and protected processes do; SI-34 keeps those windows anyway, with
 /// `restricted: true` and an empty `exe`.

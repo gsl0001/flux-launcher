@@ -1,7 +1,13 @@
 import { useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 
-import { isSettingGlyph, type RowGlyph, type SettingGlyph } from "../lib/kinds";
+import {
+  isClipGlyph,
+  isSettingGlyph,
+  type ClipGlyph,
+  type RowGlyph,
+  type SettingGlyph,
+} from "../lib/kinds";
 
 interface AppIconProps {
   /**
@@ -83,6 +89,21 @@ const SETTING_GLYPH_PATHS: Record<SettingGlyph, string[]> = {
 };
 
 /**
+ * SI-14's four clipboard type glyphs — the fallback when the source app's icon
+ * is unknown. Monoline, like the `command` and `snippet` glyphs above.
+ */
+const CLIP_GLYPH_PATHS: Record<ClipGlyph, string[]> = {
+  // Lines of text on a page.
+  "clip-text": ["M6 4h12v16H6z", "M9 9h6", "M9 13h6", "M9 17h3"],
+  // A chain link.
+  "clip-link": ["M10 13.5a3.5 3.5 0 0 0 5 0l3-3a3.5 3.5 0 0 0-5-5l-1.5 1.5", "M14 10.5a3.5 3.5 0 0 0-5 0l-3 3a3.5 3.5 0 0 0 5 5L12.5 17"],
+  // A framed picture with a hill and a sun.
+  "clip-image": ["M4 5.5h16v13H4z", "M8 11a1.2 1.2 0 1 0 0-2.4A1.2 1.2 0 0 0 8 11Z", "M4.5 16.5 9 12l3.5 3 2.5-2 4.5 4"],
+  // Two stacked sheets.
+  "clip-files": ["M9 3.5h6.5L19 7v10.5H9z", "M15 3.5V7h4", "M15 20.5H5V7"],
+};
+
+/**
  * An app or file icon, with a letter avatar for everything that has no PNG.
  *
  * Cached icons are files on disk, so they are only reachable through Tauri's
@@ -153,6 +174,30 @@ export function AppIcon({ name, icon, size = 32, glyph }: AppIconProps) {
         <path d="M6 4h8l4 4v12H6z" />
         <path d="M9 12h6" />
         <path d="M9 16h4" />
+      </svg>
+    );
+  }
+
+  // SI-14's type glyphs, drawn in the same stroke family as the two above so a
+  // clipboard row whose source app has no cached icon still reads as a row and
+  // not as a broken image.
+  if (glyph && isClipGlyph(glyph)) {
+    return (
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 24 24"
+        width={size}
+        height={size}
+        className="shrink-0 rounded-md border border-white/10 bg-white/5 p-1 text-[var(--text-secondary)]"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={1.8}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        {CLIP_GLYPH_PATHS[glyph].map((d) => (
+          <path key={d} d={d} />
+        ))}
       </svg>
     );
   }

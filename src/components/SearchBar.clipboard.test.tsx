@@ -268,9 +268,10 @@ describe("the mode's states that are not a list (OB-7, SI-15)", () => {
     expect(screen.getByText(/Nothing in your clipboard history matches/)).toBeTruthy();
   });
 
-  /** CL-20: one informational line, and no path anywhere to Windows' own
-   *  setting — the registry assertion lives in the Rust suite. */
-  it("mentions Win+V only when Windows' own history is on", async () => {
+  /** CL-20 scopes the coexistence line to Settings on first enable. The mode
+   *  itself never says it, on or off — a sentence about another app's clipboard
+   *  on every showing is noise where the user came to pick something. */
+  it("never mentions Win+V inside the mode", async () => {
     const off = show("//");
     await settle();
     expect(screen.queryByText(/Win\+V/)).toBeNull();
@@ -279,16 +280,17 @@ describe("the mode's states that are not a list (OB-7, SI-15)", () => {
     backend.status = { enabled: true, items: 1, windows_history: true };
     show("//");
     await settle();
-    expect(screen.getByText(/Windows also keeps a 25-item history on Win\+V/)).toBeTruthy();
+    expect(screen.queryByText(/Win\+V/)).toBeNull();
   });
 });
 
 describe("the row and its verbs (CL-17, CL-18, CL-19)", () => {
-  it("draws the pinned, partial and unavailable badges", async () => {
+  it("draws the pinned, partial, truncated and unavailable badges", async () => {
     backend.clips = [
       clip({ id: "a", preview: "pinned one", pinned: true }),
       clip({ id: "b", preview: "partial one", truncated_by_deadline: true }),
-      clip({ id: "c", preview: "gone one", unavailable: true }),
+      clip({ id: "c", preview: "big one", truncated_by_cap: true }),
+      clip({ id: "d", preview: "gone one", unavailable: true }),
     ];
     show("//");
     await settle();
@@ -296,7 +298,76 @@ describe("the row and its verbs (CL-17, CL-18, CL-19)", () => {
     const rows = rowNames().join(" | ");
     expect(rows).toContain("Pinned");
     expect(rows).toContain("Partial");
+    // CL-11's cap and CL-14's missing payload are two states, two badges.
+    expect(rows).toContain("Truncated");
     expect(rows).toContain("Unavailable");
+    // CL-14: and the unavailable row says so as its *text*, not only its badge.
+    expect(rows).toContain("content unavailable");
+    expect(rows).not.toContain("gone one");
+  });
+
+  /** CL-11: a truncated item still shows what was kept, and refuses to paste
+   *  with the store's own sentence. */
+  it("refuses to paste a truncated item in the store's words (CL-11)", async () => {
+    backend.clips = [clip({ truncated_by_cap: true, preview: "half a log file" })];
+    show("//");
+    await settle();
+
+    fireEvent.keyDown(field(), { key: "ArrowDown" });
+    fireEvent.keyDown(field(), { key: "Enter" });
+    await settle();
+
+    expect(invoked("clipboard_write")).toHaveLength(0);
+    expect(notified.messages).toEqual(["this clipboard entry was too large to keep in full"]);
+    expect(hidden.count).toBe(0);
+  });
+
+  /** CL-19: the cell stays, disabled and explained, rather than disappearing. */
+  it("disables and explains the plain-text cell on a row with no text", async () => {
+    const withText = show("//");
+    await settle();
+    fireEvent.keyDown(field(), { key: "ArrowDown" });
+    expect(screen.getByText(/⌃↵ paste as text/)).toBeTruthy();
+    withText.unmount();
+
+    backend.clips = [clip({ preview: "", kinds: ["image"], width: 8, height: 8 })];
+    show("//");
+    await settle();
+    fireEvent.keyDown(field(), { key: "ArrowDown" });
+    expect(screen.getByText(/⌃↵ no text to paste plain/)).toBeTruthy();
+    expect(screen.queryByText(/⌃↵ paste as text/)).toBeNull();
+  });
+
+  /** CL-17: Space Quick Looks the clip's payload, under KB-9's rule — which on
+   *  an empty clipboard query is live, because a space cannot join it. */
+  it("opens Quick Look on Space over a clip row (CL-17)", async () => {
+    const previews: Array<{ path: string; clipId?: string } | null> = [];
+    render(
+      <MotionProvider name="instant">
+        <SearchBar
+          apps={apps}
+          commands={[]}
+          recents={[]}
+          usage={{}}
+          indexing={false}
+          query="//"
+          onQueryChange={() => {}}
+          addMode={false}
+          onPin={() => {}}
+          onOpenSettings={() => {}}
+          inputRef={createRef<HTMLInputElement>()}
+          onPreviewChange={(target) => previews.push(target)}
+        />
+      </MotionProvider>,
+    );
+    await settle();
+
+    fireEvent.keyDown(field(), { key: "ArrowDown" });
+    fireEvent.keyDown(field(), { key: " ", target: { selectionStart: 2 } });
+    await settle();
+
+    expect(previews).toHaveLength(1);
+    expect(previews[0]).toMatchObject({ clipId: "01", path: "clip:01", name: "invoice #4471" });
   });
 
   /**
