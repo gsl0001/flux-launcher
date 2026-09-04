@@ -26,81 +26,8 @@ keyboard window placement and the signed `uiAccess` build are Horizon 2;
 selection actions and OCR are Horizon 3. Deviations and residuals are recorded
 in `docs/KNOWN-ISSUES.md`.
 
-### Removed
-
-- **Mission Control.** The separate Exposé-style view was built, shipped and
-  removed at the product owner's request. Window switching lives in the
-  overlay's result list and the active-apps strip instead, which is where a
-  launcher's answer to "go to the thing I already have open" belongs. The
-  removal is recorded as a non-goal so it is not re-proposed.
-- **The second global hotkey slot.** `Hotkeys { launcher, mission }` and its
-  `Slot` enum went with Mission Control: the launcher's registration is a
-  single `Option<Shortcut>` again, so there is no unused slot for a rebind to
-  fail into. KB-1's other shortcuts are a separate map keyed by slot, because
-  losing one of those costs a feature while losing the launcher costs the way
-  into the app.
-- **The NSIS installer.** `bundle.targets` is `["msi"]` (PA-12). NSIS is an
-  antivirus false-positive magnet, and its per-user `%LocalAppData%\<product>`
-  default is the same folder as Flux's local data root and is not a location
-  `uiAccess` can be installed to. Uninstall an NSIS-installed Flux before
-  installing the MSI.
-- **Closing a window from the overlay.** Both bindings that offered it were
-  removed: a destructive action on a foreign window, reached from a fuzzy row,
-  is not a launcher's to offer. `Ctrl+Enter` on a window row is placement
-  instead.
-
-### Changed
-
-- **Config schema 1 → 2.** `flux.config.json` gains a `schema` field, and load
-  applies an ordered migration chain (PA-40). Migration 1→2 normalises the
-  accent aliases on disk: `orange` becomes `amber` and `purple` becomes
-  `violet`. The read-time aliases stay forever regardless, so a hand-edited file
-  saying `orange` still works. Before the first migration writes, the previous
-  file is copied to `flux.config.json.v1.bak` — one per schema, no timestamps,
-  so it cannot accumulate. A file whose schema is *higher* than the running
-  build's loads normally and is never written back, so running a newer build and
-  then downgrading does not cost you your settings.
-- **The default accent is now `amber`**, which is what `orange` already resolved
-  to. Nothing about an existing install's appearance changes.
-- **Window switching replaces window launching.** A window that is already open
-  is offered as a window rather than as another copy of the app, and selecting
-  it focuses that window (WS-1…WS-23, SI-20…SI-35).
-- **Window previews are captured with Windows.Graphics.Capture** instead of
-  `PrintWindow`, which returned black on every GPU-composited window — which in
-  2026 is every browser and every Electron app (PA-23). Live previews stay off
-  by default: Windows paints a yellow border around anything a capture session
-  is open on, and an unpackaged app cannot suppress it (PA-24).
-- **One ranked pool, with sources behind one interface.** Apps, windows,
-  settings, recent files, snippets, actions, tools and custom commands are
-  merged and ranked together rather than assembled per panel. At most eight
-  rows show; `file` is capped at three, windows are bounded per app, and the
-  rest are uncapped (SI-68). Adding a source never lengthens the list, it only
-  changes what the first row is.
-- **Results stop reordering under the cursor.** Once the selection has
-  committed (an arrow key, `Home`, `End`, `PageUp`, `PageDown`, `Tab`, `→`, or
-  a pointer hover), an in-flight query's answer cannot rearrange the rows under
-  it (PA-34, SI-72…SI-76). Each keystroke opens a generation and abandons the
-  previous one.
-- **Setting rows match word-anchored** (SI-38). Every query token must be a
-  prefix of a whole word of the row's title, alias or keyword, consumed left to
-  right. Measured against the shipped catalogue, ordinary subsequence matching
-  let ~325 rows of short generic English out-score real apps: `chr` returned
-  *Advanced display* above *Google Chrome*, and `code` returned *Connected
-  devices* above *Visual Studio Code*. Every other kind is unchanged.
-- **One foreground path for the whole product.** The paste path no longer has
-  its own `AttachThreadInput` loop and 400 ms ceiling; it calls the same
-  verified switch chain window switching uses, with WS-6's verification and a
-  450 ms ceiling (FR-2, WS-5). What stays paste-specific is hiding the overlay
-  first, the settle before `Ctrl+V`, and the clipboard save and restore.
-- **The launcher's shortcut is registered after the app index is warm**, or
-  after 1.5 seconds, whichever is first, with the tray reading
-  `Flux — starting…` until then (PA-32).
-- **Ten Settings pages** replace the single page: General, Search, Windows,
-  Clipboard, Snippets, Commands, Appearance, Privacy, Diagnostics and About.
-  Onboarding grew to six steps, gained the clipboard question, and can be
-  re-run from Diagnostics.
-
 ### Added
+
 
 - **A log file.** Diagnostics go to
   `%LocalAppData%\Flux\logs\flux-YYYY-MM-DD.jsonl`, rotating by day and by size,
@@ -165,7 +92,84 @@ in `docs/KNOWN-ISSUES.md`.
 - **Custom `/` commands**, written on their own Settings page and ranked in the
   pool like everything else.
 
+### Changed
+
+
+- **Config schema 1 → 2.** `flux.config.json` gains a `schema` field, and load
+  applies an ordered migration chain (PA-40). Migration 1→2 normalises the
+  accent aliases on disk: `orange` becomes `amber` and `purple` becomes
+  `violet`. The read-time aliases stay forever regardless, so a hand-edited file
+  saying `orange` still works. Before the first migration writes, the previous
+  file is copied to `flux.config.json.v1.bak` — one per schema, no timestamps,
+  so it cannot accumulate. A file whose schema is *higher* than the running
+  build's loads normally and is never written back, so running a newer build and
+  then downgrading does not cost you your settings.
+- **The default accent is now `amber`**, which is what `orange` already resolved
+  to. Nothing about an existing install's appearance changes.
+- **Window switching replaces window launching.** A window that is already open
+  is offered as a window rather than as another copy of the app, and selecting
+  it focuses that window (WS-1…WS-23, SI-20…SI-35).
+- **Window previews are captured with Windows.Graphics.Capture** instead of
+  `PrintWindow`, which returned black on every GPU-composited window — which in
+  2026 is every browser and every Electron app (PA-23). Live previews stay off
+  by default: Windows paints a yellow border around anything a capture session
+  is open on, and an unpackaged app cannot suppress it (PA-24).
+- **One ranked pool, with sources behind one interface.** Apps, windows,
+  settings, recent files, snippets, actions, tools and custom commands are
+  merged and ranked together rather than assembled per panel. At most eight
+  rows show; `file` is capped at three, windows are bounded per app, and the
+  rest are uncapped (SI-68). Adding a source never lengthens the list, it only
+  changes what the first row is.
+- **Results stop reordering under the cursor.** Once the selection has
+  committed (an arrow key, `Home`, `End`, `PageUp`, `PageDown`, `Tab`, `→`, or
+  a pointer hover), an in-flight query's answer cannot rearrange the rows under
+  it (PA-34, SI-72…SI-76). Each keystroke opens a generation and abandons the
+  previous one.
+- **Setting rows match word-anchored** (SI-38). Every query token must be a
+  prefix of a whole word of the row's title, alias or keyword, consumed left to
+  right. Measured against the shipped catalogue, ordinary subsequence matching
+  let ~325 rows of short generic English out-score real apps: `chr` returned
+  *Advanced display* above *Google Chrome*, and `code` returned *Connected
+  devices* above *Visual Studio Code*. Every other kind is unchanged.
+- **One foreground path for the whole product.** The paste path no longer has
+  its own `AttachThreadInput` loop and 400 ms ceiling; it calls the same
+  verified switch chain window switching uses, with WS-6's verification and a
+  450 ms ceiling (FR-2, WS-5). What stays paste-specific is hiding the overlay
+  first, the settle before `Ctrl+V`, and the clipboard save and restore.
+- **The launcher's shortcut is registered after the app index is warm**, or
+  after 1.5 seconds, whichever is first, with the tray reading
+  `Flux — starting…` until then (PA-32).
+- **Ten Settings pages** replace the single page: General, Search, Windows,
+  Clipboard, Snippets, Commands, Appearance, Privacy, Diagnostics and About.
+  Onboarding grew to seven steps, gained the clipboard question, and can be
+  re-run from Diagnostics.
+
+### Removed
+
+
+- **Mission Control.** The separate Exposé-style view was built, shipped and
+  removed at the product owner's request. Window switching lives in the
+  overlay's result list and the active-apps strip instead, which is where a
+  launcher's answer to "go to the thing I already have open" belongs. The
+  removal is recorded as a non-goal so it is not re-proposed.
+- **The second global hotkey slot.** `Hotkeys { launcher, mission }` and its
+  `Slot` enum went with Mission Control: the launcher's registration is a
+  single `Option<Shortcut>` again, so there is no unused slot for a rebind to
+  fail into. KB-1's other shortcuts are a separate map keyed by slot, because
+  losing one of those costs a feature while losing the launcher costs the way
+  into the app.
+- **The NSIS installer.** `bundle.targets` is `["msi"]` (PA-12). NSIS is an
+  antivirus false-positive magnet, and its per-user `%LocalAppData%\<product>`
+  default is the same folder as Flux's local data root and is not a location
+  `uiAccess` can be installed to. Uninstall an NSIS-installed Flux before
+  installing the MSI.
+- **Closing a window from the overlay.** Both bindings that offered it were
+  removed: a destructive action on a foreign window, reached from a fuzzy row,
+  is not a launcher's to offer. `Ctrl+Enter` on a window row is placement
+  instead.
+
 ### Fixed
+
 
 - **The first keystroke after the hotkey is never dropped** (PA-32). The overlay
   appears the instant the hotkey fires, which can be before the app has finished
@@ -179,6 +183,7 @@ in `docs/KNOWN-ISSUES.md`.
   from an older one abandons at its next checkpoint.
 
 ### Security
+
 
 - **There is still no telemetry, and now it is checked rather than promised.**
   CI fails the build if an HTTP client enters the dependency tree, if an
@@ -204,3 +209,71 @@ in `docs/KNOWN-ISSUES.md`.
   12 MB ceiling or an installed footprint over 40 MB (PA-30), a settings
   catalogue that does not match what its source compiles to, and the three
   version manifests disagreeing (PA-22).
+
+## [0.1.0] - 2026-08-22
+
+The pre-production build, recorded here so every shipped feature has a
+changelog home. The desktop widget layer, the widget themes and the overlay's
+two layouts all arrived in this line of work and are still in 0.2.0.
+
+### Added
+
+- **A desktop widget layer.** Cards that live *on* the desktop rather than over
+  it: always at the bottom of the z-order, never in the taskbar, never taking
+  focus. Off by default, switched on in Settings. The first cut stacked every
+  card in one panel; it became a window per card, labelled `widget-<card>`, so
+  the clock can sit in one corner and the meters in another. Each window runs
+  the same bundle behind `?view=widget`, so there is one Vite input and one copy
+  of the theme.
+- **Cards you can handle.** A card is dragged by the grip at its head, sized by
+  the corner at its foot, and opens on a click to a second reading: the clock to
+  a month calendar, the meters to the quantities behind the percentages, the
+  weather to a six-hour strip. Position and scale are saved per card in physical
+  pixels, because this webview lays out about 1.22x finer than Windows reports
+  and a logical round trip clipped the card.
+- **Nine cards.** Clock, system meters, weather, recents and a launch strip of
+  pinned apps, then sound and now-playing, reminders and to-dos, workspaces, and
+  a tools card. The launch strip is icons and a plus, with a green dot on a
+  running app; the tools card carries seventeen Windows actions the user picks
+  from, and restart, shutdown and sleep are absent from the catalogue and
+  unaddable because furniture must not be able to take the machine down on one
+  stray click. The pure half of all of it (week grids, package matching, tile
+  sizing, duration and storage formatting) lives in `widgetFacts.ts` behind its
+  own tests.
+- **Nine widget themes.** Slate, Glass, Carbon, Paper, Everforest, Kanagawa,
+  Dawn, Matrix and Halftone. A theme is a block of CSS and one entry in
+  `widgetTheme.ts`: every card is written against `--w-bg`, `--w-font`,
+  `--w-ring`, `--w-radius` and their neighbours and names no colour, face or
+  corner of its own. Each sets its text face, its numerals, its edge and its
+  corner, so the themes differ in more than shade. Matrix and Halftone are one
+  dotted variable face in two materials, lit and printed, and only readouts and
+  labels are dotted. Slate is the fallback, so an install that never chose looks
+  unchanged.
+- **The now-playing card takes its colours from the cover**, as a gradient of
+  the two colours the artwork is actually made of rather than one average, and
+  resolves a packaged media session's AppUserModelID through the shell to the
+  logo Explorer draws.
+- **Two overlay layouts.** `workbench` is the shipped composition and the
+  fallback for any config that does not name one; `sheet` is a single column
+  with the search field and its results and nothing else. One setting rather
+  than a switch per panel.
+- **Real icons everywhere.** Packaged apps render through
+  `IShellItemImageFactory` instead of carrying no icon at all, and recent files
+  carry their file-type icon from the same cache.
+
+### Fixed
+
+- **Switching a widget on froze the whole app.** Building a webview needs the
+  main thread's message loop to pump, and a synchronous command is called inline
+  from the IPC handler on that same thread; reconciliation now runs on the event
+  loop's own turn from a worker.
+- **The widget switch could never turn the layer on.** Reconciliation read the
+  flag back off disk while the file still said off, computed "no cards wanted"
+  and closed everything instead of opening it.
+- **A widget could not be dragged at all.** Tauri 2.11 treats a bare
+  `data-tauri-drag-region` as self-only and the attribute sat on a root the card
+  covered completely, so no pixel of any widget was draggable.
+- **A card whose saved position fell off every screen** is placed back in the
+  default column instead of being dragged somewhere its owner never put it.
+- **A failed read of the to-do list wrote an empty one over it.**
+- **Pressing a button on the active-apps strip pinned it out of the stack.**

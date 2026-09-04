@@ -5,7 +5,8 @@ have open instead of starting a second copy, reaches Windows Settings pages and
 Control Panel applets by name, previews a file on the space bar, and keeps a
 clipboard history and a set of snippets on the machine. It runs from the system
 tray as one full-screen overlay that is shown and hidden rather than opened and
-closed. There is no account, no subscription and no telemetry; the only network
+closed, and it can put a layer of widgets on the desktop underneath everything
+else. There is no account, no subscription and no telemetry; the only network
 call the build can make is a web search the user picked. This is 0.2.0,
 Horizon 1 of `docs/superpowers/specs/production/`. The elevated file indexer,
 keyboard window placement and layout restore, and the signed `uiAccess` build
@@ -162,12 +163,47 @@ blob whose layout is undocumented; Flux parses it, refuses to write unless the
 shape matches exactly, reads back after writing, and reverts and disables the
 toggle on a mismatch.
 
+## Desktop widgets
+
+An optional layer of cards that sit *on* the desktop rather than over it, off
+by default and switched on in Settings (`widgets` in the config). Each card the
+user turns on gets its own window, labelled `widget-<card>`, over the same
+bundle as the overlay: `src/main.tsx` reads `?view=widget` off the query string
+and renders `src/views/WidgetWindow.tsx` instead of the app. One window per card
+rather than one panel of stacked cards, so the clock can sit in one corner and
+the meters in another.
+
+Nine cards: clock, system meters, weather, recents, a launch strip of pinned
+apps, sound and what is playing, reminders and to-dos, workspaces, and a tools
+card of Windows actions the user picks. Clock and system are on by default.
+Every card has a glance and an opened reading, and the opened one never restates
+the collapsed one.
+
+The windows are transparent, undecorated, shadowless, always at the bottom of
+the z-order, kept out of the taskbar and never focused, which is what makes them
+furniture rather than apps (`src-tauri/src/widgets.rs`). A card is dragged by
+the grip at its head and sized by the corner at its foot, and both are saved per
+card in physical pixels. A saved position that no longer lands on any screen is
+treated as no position and the card goes back in the default column, so
+unplugging a monitor cannot hide a widget. The set of open windows is
+reconciled from the config rather than opened and closed call by call, and the
+reconciliation runs on the main thread because building a webview from inside a
+command handler deadlocks the message loop.
+
+Nine themes (Slate, Glass, Carbon, Paper, Everforest, Kanagawa, Dawn, Matrix
+and Halftone) each set one attribute on the widget root. No card names a colour, a
+typeface or a corner: each is written against `--w-bg`, `--w-font`, `--w-ring`,
+`--w-radius` and their neighbours, and a theme is a block of CSS plus one entry
+in `src/lib/widgetTheme.ts`. Slate is the fallback, so a config that has never
+chosen looks exactly as it did.
+
 ## Settings and onboarding
 
 Ten pages: General, Search, Windows, Clipboard, Snippets, Commands,
-Appearance, Privacy, Diagnostics, About. Onboarding runs six steps: appearance,
-the hotkey, pins, an optional first workspace, the clipboard question, and a
-page on search and speed. It can be re-run from Diagnostics.
+Appearance, Privacy, Diagnostics, About. Onboarding runs seven steps: a
+welcome, appearance, the hotkey, pins, an optional first workspace, the
+clipboard question, and a page on search and speed. It can be re-run from
+Diagnostics.
 
 ## Diagnostics and privacy
 
@@ -231,9 +267,12 @@ residual this build ships with.
 
 ## Architecture
 
-A Tauri 2 shell around a React 19 frontend. One always-created, always-on-top,
-transparent, undecorated full-screen window is shown and hidden rather than
-opened and closed, so the overlay is instant every time. Rust owns the tray,
+A Tauri 2 shell around a React 19 frontend. The overlay is one always-created,
+always-on-top, transparent, undecorated full-screen window, shown and hidden
+rather than opened and closed, so it is instant every time. The desktop widgets
+are the other windows this build creates: one per switched-on card, transparent
+and undecorated like the overlay but always at the *bottom* of the z-order and
+never focused, opened and closed as cards are turned on and off. Rust owns the tray,
 the global shortcuts, the show/hide lifecycle and which view a showing draws;
 the frontend reaches Rust only through the registered commands. The ranked pool
 is built in the frontend (`src/lib/buildResults.ts`) over the source interface

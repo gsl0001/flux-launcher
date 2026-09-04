@@ -41,9 +41,12 @@ Settings switch that turns them on.
 and nothing else: the NSIS target was removed in 0.2.0 because it is an
 antivirus false-positive magnet and its per-user `%LocalAppData%\<product>`
 default is the same folder as Flux's local data root, which would also break
-the `uiAccess` install location Horizon 2 needs. A machine still carrying
-`flux.exe` from an earlier NSIS install fails PR-2's data-root walk by name
-until that stale install is removed; uninstall it before installing the MSI.
+the `uiAccess` install location Horizon 2 needs. A machine that had 0.1
+still carries `flux.exe` and `uninstall.exe` at `%LocalAppData%\Flux\`, and
+PR-2's data-root walk names both in `not_a_store` as pre-0.2 NSIS leftovers, so
+such a machine passes the walk rather than failing it. Tolerating them is not
+endorsing them: uninstall 0.1 before running the MSI, or the old per-user
+install stays on disk beside the new per-machine one.
 
 **PA-19 — two low-level hooks, not one.** The requirement sanctions one
 `WH_KEYBOARD_LL` hook for snippet expansion; the build installs a second,
@@ -71,6 +74,15 @@ installed only when `snippets_expand_enabled` is on **and** at least one
 enabled snippet carries a trigger. The second half is not in the requirement's
 letter; it is there because a global keyboard hook that cannot possibly fire is
 exactly what PA-19 asks Flux not to install.
+
+**SN-9 — the named-fill prompt ships deliberately plain.** A snippet holding
+`{name}` opens one labelled single-line field above the results, with `Enter`
+for the next fill and `Esc` to cancel, and nothing else: no card, no styling of
+its own beyond the overlay's text tokens. T11 owns the overlay's visual
+language and will restyle it; that restyle has not landed. What the field must
+not do before then is not exist, because without it the shipped overlay would
+refuse every snippet with a named fill and refer the user to a Settings editor
+that does not exist.
 
 **SN-11 — an empty allow-list means nowhere.** With
 `snippets_exclude_is_allowlist` on and no entries, nothing expands anywhere.

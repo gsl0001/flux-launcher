@@ -427,13 +427,16 @@ to avoid reporting the application as an unclaimed data store.
 
 The ruling was that **neither location moves**: the install target stays
 `%ProgramFiles%\Flux\` per this requirement, and the local data root stays
-`%LocalAppData%\Flux\` per §6.2. `bundle.targets` is now `["msi"]`, the two
-never share a folder, and PR-2's `*.exe` skip has been deleted with the
-condition that created it. The acceptance above now names `%LocalAppData%\Flux\`
-as well, so a build that regresses to a per-user install fails it. A developer
-machine still carrying binaries at `%LocalAppData%\Flux\` from an earlier NSIS
-install fails the PR-2 walk until that stale install is removed, which is the
-walk reporting a real state of the disk rather than a defect.
+`%LocalAppData%\Flux\` per §6.2. `bundle.targets` is now `["msi"]`, so the two
+never share a folder for any install this build produces. PR-2's blanket
+`*.exe` skip went with the condition that created it, replaced by a tolerance
+for exactly `flux.exe` and `uninstall.exe` at the local root, named in code with
+the reason: a machine that had 0.1 still carries those two. The acceptance above
+now names `%LocalAppData%\Flux\` as well, so a build that regresses to a
+per-user install fails it. A developer machine still carrying those binaries
+from an earlier NSIS install therefore passes the walk, because both are named
+in `not_a_store` as pre-0.2 leftovers; any other unclaimed file at the local
+root still fails it.
 
 ### 2.2 Code signing
 

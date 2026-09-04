@@ -1452,12 +1452,12 @@ ways, all of which are corrected in place rather than left as "indicative":
 and `every_path_on_disk_has_a_row` walks the real roots. Three things the walk
 had to settle, recorded because each is a decision rather than a detail:
 
-- **What a walk of a real root is allowed to skip.** Exactly one thing, named
+- **What a walk of a real root is allowed to skip.** Three things, each named
   in code with its reason rather than passed over silently: WebView2's
   `EBWebView` folder, which the runtime writes beside Flux's stores because
   Tauri points the webview at the app data directory and which PR-3 leaves
-  alone. A second skip — top-level `*.exe` at the local root — was deleted when
-  PA-12 landed, for the reason below.
+  alone; and `flux.exe` and `uninstall.exe` at the local root, which are what a
+  pre-0.2 NSIS install left behind, for the reason below.
 - **The config-backups row claims `flux.config.*`, not `flux.config.json.*`.**
   A real profile turned out to hold `flux.config.backup-<date>.json`, which the
   narrower prefix did not claim. Anything named from the config, beside the
@@ -1478,11 +1478,13 @@ developer's machine had `flux.exe` and `uninstall.exe` sitting beside the
 stores. That was not a reason to move the data root or to give the binaries a
 row: an installed program is not data. It was a reason to land 01's PA-12,
 which removes the NSIS target and installs per-machine to `%ProgramFiles%\Flux\`
-— and PA-12 has now landed (`bundle.targets` is `["msi"]`), so the skip has
-nothing to skip and has been deleted with the condition that created it. A
-machine carrying binaries in `%LocalAppData%\Flux\` from an earlier NSIS
-install is a stale install, and the walk now reports those files by name rather
-than hiding them.
+— and PA-12 has now landed (`bundle.targets` is `["msi"]`), so a 0.2 install
+never puts binaries there. What went with the condition is the open-ended
+pattern, not the tolerance: the `*.exe` skip is narrowed to the two named
+executables a pre-0.2 install leaves, `flux.exe` and `uninstall.exe`, tolerated
+by name rather than by shape. A machine carrying them in `%LocalAppData%\Flux\`
+is a stale install and the walk says so in `not_a_store`; anything else
+unclaimed at that root is still an offence.
 
 **PR-3.** "Delete everything Flux has stored" removes every row above except
 the user's own exported diagnostics, and Flux keeps running on defaults.

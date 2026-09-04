@@ -530,7 +530,7 @@ mod tests {
             .any(|r| r.root == root && r.rel.starts_with(&prefix))
     }
 
-    /// The one thing under a real root that is on disk, is not a Flux store,
+    /// The things under a real root that are on disk, are not Flux stores,
     /// and never will be. Named here with the reason rather than passed over in
     /// the walk, because a skip nobody can read is an allow-list.
     ///
