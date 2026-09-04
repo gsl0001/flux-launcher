@@ -7,6 +7,7 @@ import { snippetSource } from "./snippets";
 import { toolSource, type ToolEntry } from "./tools";
 import { windowSource } from "./windows";
 import type { AnySource } from "./types";
+import type { SourceKind } from "../commands";
 
 export { appSource } from "./apps";
 export { recentSource } from "./recents";
@@ -91,6 +92,14 @@ export interface SourceDeps {
    * reports what it needs instead of expanding blind.
    */
   promptFill?: (name: string, snippet: Snippet) => Promise<string | null>;
+  /**
+   * ST-4 §4.2's per-source switches, straight from `config.sources`.
+   *
+   * A dep rather than a config read inside each source, for `keepCommsDevice`'s
+   * reason. Absent — as in every existing test pool — means every source is on,
+   * which is the shipped default and keeps the call sites compiling.
+   */
+  sources?: Record<string, boolean>;
 }
 
 /**
@@ -106,29 +115,38 @@ export interface SourceDeps {
  * it with no further wiring.
  */
 export function defaultSources(deps: SourceDeps): AnySource[] {
+  // SI-13, and ST-4 §4.2's acceptance: "a source off contributes no rows and no
+  // latency". A disabled source is left out of the array entirely rather than
+  // registered and made to return nothing — the difference is a `load` that
+  // does not run, which is the whole point of the switch.
+  const on = (kind: SourceKind) => deps.sources?.[kind] !== false;
+
   return [
-    appSource(deps.apps, deps.launchApp),
+    ...(on("apps") ? [appSource(deps.apps, deps.launchApp)] : []),
     // Registered ahead of the rest for no ordering reason — ranking is by score
     // — but because switch-don't-launch is what this pool is for.
-    windowSource(deps.windows ?? [], {
-      apps: deps.apps,
-      monitors: deps.monitors,
-      expandedGroups: deps.expandedGroups,
-      launchApp: deps.launchApp,
-      runProgram: deps.runProgram,
-    }),
+    ...(on("windows")
+      ? [
+          windowSource(deps.windows ?? [], {
+            apps: deps.apps,
+            monitors: deps.monitors,
+            expandedGroups: deps.expandedGroups,
+            launchApp: deps.launchApp,
+            runProgram: deps.runProgram,
+          }),
+        ]
+      : []),
     toolSource(deps.tools),
     recentSource(deps.recents, deps.openPath),
-    settingsSource,
+    ...(on("settings") ? [settingsSource] : []),
     // Built per call rather than shared, because AU-3's comms family depends on
     // a setting: a module-level singleton would be built before the config was
     // read and would never see it change.
     createActionSource(undefined, deps.keepCommsDevice ?? false),
-    // SI-16, SI-17. Registered unconditionally: SN-8 gates the *hook*, not the
-    // overlay path, and the overlay path is a complete feature on its own — so
-    // unlike the clipboard there is no setting under which this source should
-    // be absent from the pool.
-    snippetSource(deps.snippets, { promptFill: deps.promptFill }),
+    // SI-16, SI-17. SN-8 gates the *hook*, not this — the overlay path is a
+    // complete feature without it — so the only thing that removes this source
+    // is ST-4 §4.2's own switch, and never the expansion setting.
+    ...(on("snippets") ? [snippetSource(deps.snippets, { promptFill: deps.promptFill })] : []),
 
     // The rest of Horizon 1 plugs in here. Each is one `push`, and nothing
     // below this comment changes when they land:

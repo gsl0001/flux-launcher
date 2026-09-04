@@ -117,7 +117,32 @@ export interface FluxConfig {
   /** Flips the list above into an allow-list: expand only in the exes it names.
    *  An empty allow-list therefore means nowhere. */
   snippets_exclude_is_allowlist: boolean;
+
+  /** ST-14 / AX-6. "auto" follows Windows; "always" applies the treatment
+   *  whatever the OS says. Anything else resolves to "auto" on read. */
+  high_contrast: string;
+
+  /** 05, §4.4. Off means the capture never fetches a bitmap at all. */
+  clipboard_store_images: boolean;
+  /** The same, for `CF_HDROP` file lists. */
+  clipboard_store_files: boolean;
+  /** CL-11's entry ceiling, 100..10,000. */
+  clipboard_max_items: number;
+
+  /** ST-4 §4.2's per-source switches, keyed by `SOURCE_KINDS`. A missing key
+   *  means on: SI-13 turns a source off only when the user said so. */
+  sources: Record<string, boolean>;
 }
+
+/** The sources ST-4 §4.2 gives a switch, in the order Settings draws them.
+ *  Mirrors `config.rs`'s `SOURCE_KINDS`; `sources.test.ts` pins the pair. */
+export const SOURCE_KINDS = ["apps", "windows", "settings", "snippets", "web"] as const;
+
+export type SourceKind = (typeof SOURCE_KINDS)[number];
+
+/** Whether a source contributes rows. Absent means on. */
+export const sourceEnabled = (config: Pick<FluxConfig, "sources">, kind: SourceKind): boolean =>
+  config.sources?.[kind] !== false;
 
 export type AppKind = "win32" | "packaged";
 
@@ -798,12 +823,19 @@ export const clipboardSetRetention = (
   budgetBytes?: number,
   maxAgeDays?: number,
   clearMaxAge?: boolean,
+  maxItems?: number,
 ) =>
   invoke<void>("clipboard_set_retention", {
     budgetBytes,
     maxAgeDays,
     clearMaxAge,
+    maxItems,
   });
+
+/** 05, §4.4's "Store images" and "Store file lists". Either may be omitted,
+ *  which leaves that one as it was. */
+export const clipboardSetClasses = (storeImages?: boolean, storeFiles?: boolean) =>
+  invoke<void>("clipboard_set_classes", { storeImages, storeFiles });
 
 export const clipboardStatus = () => invoke<ClipStatus>("clipboard_status");
 
@@ -965,6 +997,14 @@ export const copyDiagnostics = (perf: PerfReport) =>
 export const openLogFolder = () => invoke<void>("open_log_folder");
 
 /**
+ * PA-49: which view is on screen, so a rebuilt window comes back to it.
+ *
+ * The string is `FluxView`, but typed as a plain string here to keep this
+ * module free of a dependency on `openView.ts` — which imports this one.
+ */
+export const setCurrentView = (view: string) => invoke<void>("set_current_view", { view });
+
+/**
  * PA-51's bundle: the diagnostics written to a file rather than the clipboard.
  * Resolves with the full path it wrote. **It is written, never sent** (PR-7).
  *
@@ -973,8 +1013,70 @@ export const openLogFolder = () => invoke<void>("open_log_folder");
  * string — which the Diagnostics page shows verbatim beside the button rather
  * than pretending the bundle was saved.
  */
-export const saveDiagnosticsBundle = (perf: PerfReport) =>
-  invoke<string>("save_diagnostics_bundle", { perf });
+export const saveDiagnosticsBundle = (path: string, perf: PerfReport) =>
+  invoke<string>("save_diagnostics_bundle", { path, perf });
+
+/**
+ * ST-16's "a path the user picks", as its own call.
+ *
+ * Separate from the write so the preview can sit between them: pick a path,
+ * read the report, show it, write it. Resolves `null` when the dialog was
+ * cancelled, which is an answer rather than a failure.
+ */
+export const pickBundlePath = () => invoke<string | null>("pick_bundle_path");
+
+/** ST-17's Logs row: the last `lines` log lines, already PA-47-redacted. */
+export const logTail = (lines = 200) => invoke<string[]>("log_tail", { lines });
+
+/** ST-17's Capture row. */
+export interface CaptureDiagnostics {
+  wgc_available: boolean;
+  /** Always false before the packaged build (PA-24). */
+  border_suppression: boolean;
+  failures: number;
+}
+
+export const captureDiagnostics = () => invoke<CaptureDiagnostics>("capture_diagnostics");
+
+/** ST-17's Reset row. Resolves with the config Rust wrote. */
+export const resetConfig = () => invoke<FluxConfig>("reset_config");
+
+/** ST-15's "Open the data folder" — the data root, not the log folder. */
+export const openDataFolder = () => invoke<void>("open_data_folder");
+
+/**
+ * PR-2 / ST-15: §7.2's inventory with the sizes Rust read from disk just now.
+ *
+ * The paths come from Rust rather than being restated here, because PR-2's
+ * whole point is that there is one table — a second copy in TypeScript is the
+ * drift the requirement exists to catch.
+ */
+export interface DataEntry {
+  /** Stable key the page joins its prose columns onto. */
+  id: string;
+  what: string;
+  path: string;
+  bytes: number;
+  exists: boolean;
+}
+
+export const dataInventory = () => invoke<DataEntry[]>("data_inventory");
+
+/** PR-3. Names what went and what would not go. */
+export interface WipeReport {
+  removed: string[];
+  failed: string[];
+}
+
+export const wipeAllData = () => invoke<WipeReport>("wipe_all_data");
+
+/** ST-15's network line. */
+export interface NetworkPolicy {
+  updater_origin: string;
+  hosts: string[];
+}
+
+export const networkPolicy = () => invoke<NetworkPolicy>("network_policy");
 
 /**
  * The one channel Rust announces a completed background action on (AU-5, FR-4).

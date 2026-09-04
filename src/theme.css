@@ -310,6 +310,127 @@
   color: var(--text-secondary);
 }
 
+/* AX-6 / ST-14 — high contrast.
+ *
+ * "Flux drops glass and blur entirely, paints on system colours, and draws a
+ * 2px border on every interactive element. The accent is replaced by the system
+ * highlight colour."
+ *
+ * Written once and selected two ways: `@media (forced-colors: active)`, which
+ * is Windows high-contrast mode and needs no JavaScript at all — so AX-6's
+ * "repaints within one showing" is true because nothing has to notice — and
+ * `:root[data-high-contrast="always"]`, which App writes from the config for a
+ * user who wants the treatment without turning the OS over to it. The two
+ * selectors carry the same declarations rather than one `@import`-ing the
+ * other, because a media query cannot be nested inside an attribute selector
+ * and a shared class would have to be threaded through every component.
+ *
+ * The values are Windows' own system colour keywords. Under forced colours the
+ * browser substitutes the user's theme for them; under `always` on an ordinary
+ * desktop they resolve to the CSS system palette, which is the same set of
+ * roles at default values. Either way nothing here names a hue.
+ */
+@media (forced-colors: active) {
+  :root {
+    --panel-bg: Canvas;
+    --panel-border: CanvasText;
+    /* The whole point: no translucent surface survives, because a system
+       colour composited over a wallpaper is no longer a system colour. */
+    --panel-blur: 0px;
+    --popover: Canvas;
+    --void: Canvas;
+    --dim-rgb: 0 0 0;
+    --dim: 1;
+    --rule: CanvasText;
+    --text-primary: CanvasText;
+    --text-secondary: CanvasText;
+    --text-tertiary: CanvasText;
+    --accent: Highlight;
+    --accent-soft: Highlight;
+    --accent-glow: Highlight;
+    --accent-text: LinkText;
+    --focus: Highlight;
+    --danger: CanvasText;
+    --danger-soft: Canvas;
+    --danger-text: CanvasText;
+    --nominal: CanvasText;
+    --caution: CanvasText;
+    --warning: CanvasText;
+  }
+
+  /* A colour-only distinction is not a distinction here (AX-6's acceptance:
+     "no invisible control, no colour-only distinction"), so every interactive
+     element carries a border of its own. */
+  button,
+  a,
+  input,
+  select,
+  textarea,
+  [role="button"],
+  [role="option"],
+  [role="tab"],
+  [role="switch"] {
+    border: 2px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+
+  /* Forced colours already remove `backdrop-filter`'s effect in most engines;
+     naming it keeps the panel honest where they do not. */
+  [data-flux-surface],
+  .flux-sheet {
+    backdrop-filter: none;
+    background: Canvas;
+    border-color: CanvasText;
+  }
+}
+
+:root[data-high-contrast="always"] {
+  --panel-bg: Canvas;
+  --panel-border: CanvasText;
+  --panel-blur: 0px;
+  --popover: Canvas;
+  --void: Canvas;
+  --dim-rgb: 0 0 0;
+  --dim: 1;
+  --rule: CanvasText;
+  --text-primary: CanvasText;
+  --text-secondary: CanvasText;
+  --text-tertiary: CanvasText;
+  --accent: Highlight;
+  --accent-soft: Highlight;
+  --accent-glow: Highlight;
+  --accent-text: LinkText;
+  --focus: Highlight;
+  --danger: CanvasText;
+  --danger-soft: Canvas;
+  --danger-text: CanvasText;
+  --nominal: CanvasText;
+  --caution: CanvasText;
+  --warning: CanvasText;
+}
+
+:root[data-high-contrast="always"] button,
+:root[data-high-contrast="always"] a,
+:root[data-high-contrast="always"] input,
+:root[data-high-contrast="always"] select,
+:root[data-high-contrast="always"] textarea,
+:root[data-high-contrast="always"] [role="button"],
+:root[data-high-contrast="always"] [role="option"],
+:root[data-high-contrast="always"] [role="tab"],
+:root[data-high-contrast="always"] [role="switch"] {
+  border: 2px solid CanvasText;
+  background: Canvas;
+  color: CanvasText;
+}
+
+:root[data-high-contrast="always"] [data-flux-surface],
+:root[data-high-contrast="always"] .flux-sheet {
+  backdrop-filter: none;
+  background: Canvas;
+  border-color: CanvasText;
+}
+
 /* Destructive affordances, as a recipe rather than utilities, because one of
    the three states is selected on an ancestor attribute.
  *

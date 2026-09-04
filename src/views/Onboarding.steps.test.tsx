@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import Onboarding, { STEPS } from "./Onboarding";
+import Onboarding, { STEPS, WHATS_NEW_STEPS } from "./Onboarding";
 import WhatsNew, { WHATS_NEW_KEY, markWhatsNewSeen, shouldShowWhatsNew } from "../components/onboarding/WhatsNew";
 import type { FluxConfig } from "../lib/commands";
 
@@ -219,6 +219,54 @@ describe("OB-10 and OB-11, the upgrade path", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Not now" }));
     expect(onDismiss).toHaveBeenCalled();
     expect(calls.some((c) => c.cmd === "set_config")).toBe(false);
+  });
+
+  /**
+   * OB-11: "Set these up" opens **the two new onboarding steps as a standalone
+   * flow**, not Settings. The wizard is reused with a `steps` subset so the
+   * clipboard question is asked in exactly OB-7's words — a settings switch is
+   * not that question.
+   */
+  it("runs only OB-1's two new steps as a standalone flow", async () => {
+    render(
+      <Onboarding
+        config={config({ onboarded: true })}
+        onUpdate={vi.fn(async () => true)}
+        onFinished={vi.fn()}
+        steps={WHATS_NEW_STEPS}
+      />,
+    );
+
+    // Two steps, counted as two — not "step 6 of 7".
+    expect(await screen.findByText(`Step 1 of 2 — ${STEPS[5].title}`)).toBeTruthy();
+    // And it opens on the clipboard question rather than on Welcome.
+    expect(screen.getByRole("button", { name: /Turn on clipboard history/ })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: `Continue to ${STEPS[6].title}` }));
+    expect(await screen.findByText(`Step 2 of 2 — ${STEPS[6].title}`)).toBeTruthy();
+    // The last step of the subset is the last step: it finishes rather than
+    // walking on into the rest of the wizard.
+    expect(screen.getByRole("button", { name: "Finish setup" })).toBeTruthy();
+  });
+
+  /**
+   * The subset never shows the startup checkbox, so it must ask Windows for
+   * what the config already says rather than for the checkbox's default — the
+   * same rule a skipped first run follows.
+   */
+  it("does not change autostart from a flow that never asked about it", async () => {
+    const onUpdate = vi.fn(async (_patch: Partial<FluxConfig>) => true);
+    render(
+      <Onboarding
+        config={config({ onboarded: true, autostart: false })}
+        onUpdate={onUpdate}
+        onFinished={vi.fn()}
+        steps={WHATS_NEW_STEPS}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /Skip the rest of setup/ }));
+    await waitFor(() => expect(onUpdate).toHaveBeenCalled());
+    expect(onUpdate.mock.calls[0][0]).toMatchObject({ autostart: false });
   });
 
   /** Focus lands on the button that changes nothing, as ConfirmDialog does. */

@@ -222,6 +222,10 @@ interface SearchBarProps {
    *  source: with it on, an audio output row offers "Set X as the
    *  communications device" on `Ctrl+Enter`. */
   keepCommsDevice?: boolean;
+  /** `FluxConfig.sources` (ST-4 §4.2). A source switched off is not registered
+   *  at all (SI-13), and the `web` key governs the fallback row rather than a
+   *  source — see `buildResults`. Absent means every source is on. */
+  sourceSwitches?: Record<string, boolean>;
   /** Extra sources appended to `defaultSources` — the seam a test uses to hand
    *  the pool a deliberately slow source, and nothing in the app passes it. */
   extraSources?: AnySource[];
@@ -257,6 +261,7 @@ export function SearchBar({
   onOpenSettings,
   inputRef,
   keepCommsDevice = false,
+  sourceSwitches,
   extraSources,
   previewOpen = false,
   onPreviewChange,
@@ -419,6 +424,7 @@ export function SearchBar({
         // source array is not rebuilt for it.
         snippets,
         promptFill: fill.promptFill,
+        sources: sourceSwitches,
       }),
       ...(extraSources ?? []),
     ],
@@ -430,6 +436,7 @@ export function SearchBar({
       monitors,
       expandedGroups,
       keepCommsDevice,
+      sourceSwitches,
       extraSources,
       snippets,
       fill.promptFill,
@@ -503,6 +510,7 @@ export function SearchBar({
       addMode,
       indexing,
       expanded,
+      webFallback: sourceSwitches?.web !== false,
       openPath,
       signal: controller.signal,
       onPartial: apply,
@@ -527,7 +535,7 @@ export function SearchBar({
       controller.abort();
       clearTimeout(settle);
     };
-  }, [query, sources, usage, addMode, indexing, expanded, commandRows]);
+  }, [query, sources, usage, addMode, indexing, expanded, commandRows, sourceSwitches]);
 
   // SI-75: a window that closed under a frozen list is dimmed where it is, not
   // removed. Removing it would shift every row below it under a cursor that is

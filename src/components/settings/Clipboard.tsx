@@ -3,11 +3,22 @@ import { AnimatePresence } from "framer-motion";
 
 import Card from "../Card";
 import ConfirmDialog from "../ConfirmDialog";
-import { EditableList, NumberField, RadioGroup, Readout, SliderRow, SwitchRow, formatBytes } from "./controls";
+import {
+  BUTTON_CLASS,
+  EditableList,
+  NumberField,
+  RadioGroup,
+  Readout,
+  SliderRow,
+  SwitchRow,
+  formatBytes,
+} from "./controls";
 import { useNotify } from "../../lib/notify";
+import { armClipboardNote } from "../../lib/clipboardNote";
 import {
   clipboardClear,
   clipboardSetCapture,
+  clipboardSetClasses,
   clipboardSetExclusions,
   clipboardSetRetention,
   clipboardStatus,
@@ -34,6 +45,12 @@ const BUDGET_MIN_MIB = 128;
 const BUDGET_MAX_MIB = 8192;
 const MIB = 1024 * 1024;
 
+/** ST-4 §4.4's entry cap. `MAX_ITEMS` is CL-11's hard ceiling, which the store
+ *  enforces regardless of what is written here — mirrored so the field's bounds
+ *  and the store's agree. */
+const MIN_ITEMS = 100;
+const MAX_ITEMS = 10_000;
+
 /** ST-8's retention choices. `null` is CL-12's "until I delete it" default. */
 const RETENTION: Array<{ value: string; label: string; days: number | null }> = [
   { value: "1", label: "24 hours", days: 1 },
@@ -49,18 +66,28 @@ const retentionValue = (days: number | null): string =>
 interface ClipboardProps {
   config: FluxConfig;
   /**
-   * Accepted for the same shape every page has, and deliberately unused: every
-   * setting on this page has a side effect the config alone cannot carry, so
-   * each one goes through its own Rust command and that command writes the
-   * config. A second write from here would race the first.
+   * Most settings on this page have a side effect the config alone cannot
+   * carry, so each goes through its own Rust command and that command writes
+   * the config — a second write from here would race the first.
+   *
+   * The exception is the pair of controls whose command writes the config *and*
+   * whose value the page draws from `config` on the very next render: the class
+   * switches and the entry cap. Those pull the new value back through the same
+   * queue the rest of the app reads from, so the control does not sit showing
+   * the old answer until Settings is reopened. Optional so the existing call
+   * sites keep compiling.
    */
   update?: UseConfig["update"];
 }
 
-export function Clipboard({ config }: ClipboardProps) {
+export function Clipboard({ config, update }: ClipboardProps) {
   const notify = useNotify();
   const [status, setStatus] = useState<ClipStatus | null>(null);
   const [clearing, setClearing] = useState(false);
+  /** CL-9's "in the same action": the turn-off, with its checkbox, held open
+   *  until the user answers the question about what is already stored. */
+  const [stopping, setStopping] = useState(false);
+  const [alsoDelete, setAlsoDelete] = useState(false);
   const reads = useRef(0);
 
   /** Sequenced the way General's hotkey read is: a status read started before a
@@ -90,10 +117,10 @@ export function Clipboard({ config }: ClipboardProps) {
    * it is deliberately not taken by default — a switch that also wiped a
    * history would be a destructive action with no confirm (KB-11).
    */
-  const toggleCapture = async () => {
+  const toggleCapture = async (deleteExisting = false) => {
     const next = !config.clipboard_enabled;
     try {
-      await clipboardSetCapture(next, false);
+      await clipboardSetCapture(next, deleteExisting);
     } catch (e) {
       console.error("flux: could not change clipboard capture", e);
       notify(
@@ -102,6 +129,45 @@ export function Clipboard({ config }: ClipboardProps) {
           : "Clipboard history could not be turned off.",
       );
       return;
+    }
+    // OB-8: the note is owed the first time capture is switched on, and shown
+    // on the next overlay showing that has a clipboard row — not here, where
+    // the user is already looking at the setting it would explain.
+    if (next) armClipboardNote();
+    setStopping(false);
+    refresh();
+  };
+
+  /**
+   * The class switches (05, §4.4).
+   *
+   * Their own command rather than `update()`, like everything else on this
+   * page: the capture service holds its own copy so it does not read the config
+   * inside the clipboard lock, and a config write alone would leave that copy
+   * disagreeing until the next start-up.
+   */
+  const setClasses = async (patch: { storeImages?: boolean; storeFiles?: boolean }) => {
+    try {
+      await clipboardSetClasses(patch.storeImages, patch.storeFiles);
+      await update?.({
+        ...(patch.storeImages === undefined ? {} : { clipboard_store_images: patch.storeImages }),
+        ...(patch.storeFiles === undefined ? {} : { clipboard_store_files: patch.storeFiles }),
+      });
+    } catch (e) {
+      console.error("flux: could not change what the clipboard stores", e);
+      notify("That could not be changed.");
+    }
+  };
+
+  /** ST-4 §4.4's entry cap, written through the retention command. */
+  const setMaxItems = async (value: number) => {
+    const clamped = Math.min(Math.max(Math.round(value), MIN_ITEMS), MAX_ITEMS);
+    try {
+      await clipboardSetRetention(undefined, undefined, undefined, clamped);
+      await update?.({ clipboard_max_items: clamped });
+    } catch (e) {
+      console.error("flux: could not change the entry cap", e);
+      notify("The maximum number of entries could not be changed.");
     }
     refresh();
   };
@@ -185,8 +251,62 @@ export function Clipboard({ config }: ClipboardProps) {
             // be changed after onboarding.
             description="Off until you say otherwise. When it is on, Flux records what you copy so you can find it again. Everything stays on this machine, encrypted for your account."
             checked={config.clipboard_enabled}
-            onToggle={() => void toggleCapture()}
+            // CL-9: turning it *off* is the case that carries an offer, so it
+            // opens the panel below instead of applying straight away. Turning
+            // it on has nothing to ask about.
+            onToggle={() => {
+              if (config.clipboard_enabled) {
+                setAlsoDelete(false);
+                setStopping(true);
+              } else {
+                void toggleCapture();
+              }
+            }}
           />
+
+          {/* CL-9's "offers 'delete everything Flux has stored' as a checkbox
+              in the same action". A checkbox rather than a second confirm
+              dialog because that is what the requirement asks for, and it is
+              deliberately unticked: a switch that also wiped a history would be
+              a destructive action with no confirm (KB-11). */}
+          {stopping && (
+            <div className="rounded-lg border border-white/10 bg-black/25 p-3">
+              <p className="text-xs text-[var(--text-secondary)]">
+                Flux will stop recording what you copy straight away.
+                {status && status.items > 0
+                  ? ` ${status.items.toLocaleString()} ${status.items === 1 ? "entry is" : "entries are"} already stored.`
+                  : " Nothing is stored right now."}
+              </p>
+              <label className="mt-2 flex items-start gap-2 text-xs text-[var(--text-primary)]">
+                <input
+                  type="checkbox"
+                  checked={alsoDelete}
+                  onChange={(e) => setAlsoDelete(e.target.checked)}
+                  className="mt-0.5 accent-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                />
+                <span>
+                  Also delete everything Flux has stored, pinned entries included. This cannot be
+                  undone.
+                </span>
+              </label>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void toggleCapture(alsoDelete)}
+                  className={
+                    alsoDelete
+                      ? "danger-action h-8 rounded-lg border px-3 text-xs transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                      : BUTTON_CLASS
+                  }
+                >
+                  {alsoDelete ? "Turn off and delete" : "Turn off"}
+                </button>
+                <button type="button" onClick={() => setStopping(false)} className={BUTTON_CLASS}>
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* CL-20: Windows keeps its own 25-item history on Win+V, and Flux
               never touches the registry key that controls it. Shown only when
@@ -248,6 +368,24 @@ export function Clipboard({ config }: ClipboardProps) {
           Encrypted at rest with a key held by Windows DPAPI for your account. The Privacy page says
           where it lives and how to delete it.
         </p>
+
+        {/* 05, §4.4's two class switches. Both on by default. Off means the
+            format is never even fetched, so a screenshot you did not want kept
+            is not read into memory and then discarded. */}
+        <div className="mt-5 flex flex-col gap-5">
+          <SwitchRow
+            title="Store images"
+            description="Screenshots and copied pictures are kept, thumbnailed for the list. Off, a copied image is not read at all."
+            checked={config.clipboard_store_images}
+            onToggle={() => void setClasses({ storeImages: !config.clipboard_store_images })}
+          />
+          <SwitchRow
+            title="Store file lists"
+            description="Copying files in Explorer records the paths, so you can paste the same selection again. Off, a copied selection is not read at all."
+            checked={config.clipboard_store_files}
+            onToggle={() => void setClasses({ storeFiles: !config.clipboard_store_files })}
+          />
+        </div>
       </Card>
 
       <Card title="Excluded apps">
@@ -297,17 +435,17 @@ export function Clipboard({ config }: ClipboardProps) {
         </div>
 
         <div className="mt-4">
+          {/* ST-4 §4.4: editable 100–10,000, default 10,000, written through
+              `clipboard_set_retention`. It reads the *cap*, not the current
+              count — a field seeded from how many entries happen to exist is
+              not a setting, and that is what it used to show. */}
           <NumberField
             label="Maximum entries"
-            value={Math.min(Math.max(status?.items ?? 10000, 100), 10000)}
-            min={100}
-            max={10000}
+            value={Math.min(Math.max(config.clipboard_max_items, MIN_ITEMS), MAX_ITEMS)}
+            min={MIN_ITEMS}
+            max={MAX_ITEMS}
             suffix="entries"
-            // Read-only in effect: CL-11's ceiling is the store's, and this
-            // build has no command to lower it. Kept visible with its range so
-            // the number and its bounds are on screen, and the clamp note is
-            // the same one every bounded field shows.
-            onCommit={() => {}}
+            onCommit={(value) => void setMaxItems(value)}
           />
         </div>
       </Card>

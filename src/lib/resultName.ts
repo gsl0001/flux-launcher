@@ -35,6 +35,11 @@ export function accessibleName(row: Result, previewable = false): string {
   // Then the state suffixes, in the order AX-7 lists them, so two rows in the
   // same state are always described the same way round.
   if (row.window?.minimized) parts.push("minimized");
+  // AX-7 lists these two between "minimized" and the group count. Both are
+  // facts the row conveys with a chip in its subtitle, which a screen reader
+  // reads as part of `detail` if at all — and never as the state it is.
+  if (row.window?.restricted) parts.push("elevated");
+  if (row.window?.offScreen) parts.push("off-screen");
   if (row.window?.groupSize !== undefined) parts.push(`${row.window.groupSize} windows`);
   if (row.collapsedOf !== undefined) parts.push(`1 of ${row.collapsedOf}`);
   if (row.stale) parts.push("stale");

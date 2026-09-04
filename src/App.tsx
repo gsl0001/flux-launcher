@@ -11,9 +11,14 @@ import { motion, useAnimationControls } from "framer-motion";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import Card from "./components/Card";
-import { resolveAccent, resolveOpacity, resolveSurface } from "./lib/appearance";
+import {
+  applyHighContrast,
+  resolveAccent,
+  resolveOpacity,
+  resolveSurface,
+} from "./lib/appearance";
 import { MotionProvider, useMotion } from "./lib/MotionProvider";
-import Onboarding from "./views/Onboarding";
+import Onboarding, { WHATS_NEW_STEPS } from "./views/Onboarding";
 import WhatsNew, {
   markWhatsNewSeen,
   shouldShowWhatsNew,
@@ -22,6 +27,7 @@ import Overlay from "./views/Overlay";
 import Settings from "./views/Settings";
 import hide from "./lib/hide";
 import {
+  rememberView,
   resolveViewRequest,
   stageSnippet,
   useOpenView,
@@ -185,7 +191,20 @@ function Entrance({ controls, children }: { controls: EntranceControls; children
 
 function App() {
   const { config, error, update } = useConfig();
-  const [view, setView] = useState<FluxView>("overlay");
+  const [view, setViewState] = useState<FluxView>("overlay");
+
+  /**
+   * PA-49: every in-app navigation tells Rust where the user is.
+   *
+   * The only way `view` is written, deliberately — Rust's record of the current
+   * view exists so a webview crash comes back to the page that was open, and a
+   * setter that could be called directly would be a navigation Rust never
+   * heard about and a recovery onto the wrong page.
+   */
+  const setView = useCallback((next: FluxView) => {
+    setViewState(next);
+    rememberView(next);
+  }, []);
   const refreshKey = useRefresh();
   const isShowing = useIsShowing();
   const recheckVisibility = useRecheckVisibility();
@@ -262,8 +281,8 @@ function App() {
   // windows always have a last picture to show.
   useShotSweep();
 
-  const openSettings = useCallback(() => setView("settings"), []);
-  const back = useCallback(() => setView("overlay"), []);
+  const openSettings = useCallback(() => setView("settings"), [setView]);
+  const back = useCallback(() => setView("overlay"), [setView]);
 
   // The one place the latch is deliberately re-taken mid-showing. Onboarding
   // calls this after its setup is on disk: the flag it just wrote would
@@ -293,6 +312,30 @@ function App() {
    */
   const [whatsNew, setWhatsNew] = useState(false);
   const whatsNewChecked = useRef(false);
+  /**
+   * OB-11's "Set these up": the two new onboarding steps as a standalone flow.
+   *
+   * A third branch rather than `setView("settings")`, which is what it used to
+   * do and what the requirement explicitly does not say. Settings is a page of
+   * controls; OB-7 requires the clipboard question be asked once, plainly, on
+   * its own screen with two equally-weighted buttons, and sending an upgrader
+   * to a switch on a settings page is not that question.
+   */
+  const [catchUp, setCatchUp] = useState(false);
+
+  /**
+   * ST-17's "Re-run onboarding" row.
+   *
+   * Writes `onboarded: false` and returns to the overlay. It does *not* flip
+   * the branch here: `onboarded` is latched at show time precisely so that this
+   * button cannot swap the view out from under the pointer that pressed it, and
+   * the row's own copy says setup opens next time Flux does.
+   */
+  const rerunOnboarding = useCallback(() => {
+    void update({ onboarded: false }).then((saved) => {
+      if (saved) setView("overlay");
+    });
+  }, [update, setView]);
   useEffect(() => {
     if (whatsNewChecked.current || !config) return;
     whatsNewChecked.current = true;
@@ -382,7 +425,11 @@ function App() {
     const root = document.documentElement;
     root.dataset.accent = resolveAccent(config?.accent);
     root.dataset.surface = resolveSurface(config?.surface);
-  }, [config?.accent, config?.surface]);
+    // ST-14 / AX-6. Only `always` writes an attribute: `auto` is the
+    // stylesheet's `@media (forced-colors: active)` doing the work, which needs
+    // nothing from here and cannot lag a change by a frame.
+    applyHighContrast(root, config?.high_contrast);
+  }, [config?.accent, config?.surface, config?.high_contrast]);
 
   // Dim strength is the user's overlay opacity; until the config loads, the
   // stylesheet default holds. Resolved rather than read raw, because ST-13's
@@ -433,15 +480,30 @@ function App() {
                     onSetUp={() => {
                       markWhatsNewSeen();
                       setWhatsNew(false);
-                      setView("settings");
+                      setCatchUp(true);
                     }}
                     onDismiss={() => {
                       markWhatsNewSeen();
                       setWhatsNew(false);
                     }}
                   />
+                ) : catchUp ? (
+                  // The same wizard, running only OB-1's two new steps. It
+                  // writes `onboarded: true` again on the way out, which it
+                  // already was, and hands over to the overlay.
+                  <Onboarding
+                    config={config}
+                    onUpdate={update}
+                    onFinished={() => setCatchUp(false)}
+                    steps={WHATS_NEW_STEPS}
+                  />
                 ) : view === "settings" ? (
-                  <Settings config={config} onUpdate={update} onBack={back} />
+                  <Settings
+                    config={config}
+                    onUpdate={update}
+                    onBack={back}
+                    onRerunOnboarding={rerunOnboarding}
+                  />
                 ) : (
                   <Overlay config={config} onUpdate={update} onOpenSettings={openSettings} />
                 )}

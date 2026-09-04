@@ -323,7 +323,14 @@ pub fn wipe_all_data(app: AppHandle) -> Result<WipeReport, String> {
 #[tauri::command(async)]
 pub fn reset_config(app: AppHandle) -> Result<crate::config::FluxConfig, String> {
     let path = crate::config::config_path(&app)?;
-    let fresh = crate::config::FluxConfig::default();
+    let mut fresh = crate::config::FluxConfig::default();
+    // `onboarded` is not a setting, and ST-17 gives re-running setup its own
+    // row on the same page. A Reset that also dropped the user back into the
+    // wizard would make that row meaningless and would surprise anyone who
+    // pressed this one to fix their shortcuts.
+    if let Ok(existing) = crate::config::load(&path) {
+        fresh.onboarded = existing.onboarded;
+    }
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }

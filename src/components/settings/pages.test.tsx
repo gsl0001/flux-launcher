@@ -7,7 +7,8 @@ import Diagnostics from "./Diagnostics";
 import General from "./General";
 import Privacy, { DATA_INVENTORY, PRIVACY_STATEMENT } from "./Privacy";
 import Search from "./Search";
-import Snippets, { previewBody, triggerCollision } from "./Snippets";
+import Appearance from "./Appearance";
+import Snippets, { previewBody, triggerCollision, triggerProblem } from "./Snippets";
 import Windows from "./Windows";
 import { SECTIONS } from "../../views/Settings";
 import type { FluxConfig, Snippet } from "../../lib/commands";
@@ -76,6 +77,11 @@ const config = (over: Partial<FluxConfig> = {}): FluxConfig =>
     snippets_expand_enabled: false,
     snippets_exclude: [],
     snippets_exclude_is_allowlist: false,
+    high_contrast: "auto",
+    clipboard_store_images: true,
+    clipboard_store_files: true,
+    clipboard_max_items: 10_000,
+    sources: { apps: true, windows: true, settings: true, snippets: true, web: true },
     ...over,
   }) as FluxConfig;
 
@@ -114,11 +120,49 @@ beforeEach(() => {
   answers.toggles_diagnostics = [];
   answers.crash_notice = { at_ms: 0, unacknowledged: false, count: 0 };
   answers.snippets_list = [];
+  answers.log_tail = ["one line", "another line"];
+  answers.capture_diagnostics = {
+    wgc_available: true,
+    border_suppression: false,
+    // Deliberately not 2: the schema on this page is also 2, and a count that
+    // collides with another reading makes the assertion about neither.
+    failures: 7,
+  };
+  answers.network_policy = {
+    updater_origin: "https://github.com",
+    hosts: ["github.com", "www.google.com"],
+  };
+  answers.data_inventory = INVENTORY_ANSWER;
+  answers.wipe_all_data = { removed: ["Clipboard history"], failed: [] };
+  // Forward slashes in the fixtures: what these assert is that the path the
+  // picker returned is the path the writer was handed, and a backslash would
+  // only add escaping noise to every line that mentions it.
+  answers.pick_bundle_path = BUNDLE_PATH;
+  answers.copy_diagnostics = "# Flux diagnostics\n\nversion 0.1.0";
+  answers.save_diagnostics_bundle = BUNDLE_PATH;
+  answers.reset_config = config();
 });
 
 afterEach(cleanup);
 
 const wrote = (cmd: string) => calls.filter((c) => c.cmd === cmd);
+
+/**
+ * What `data_inventory` returns, in the shape Rust's `DataEntry` has.
+ *
+ * Every id `DATA_INVENTORY` carries prose for, so the join the page performs is
+ * exercised on a complete pair rather than on a convenient subset.
+ */
+const INVENTORY_ANSWER = Object.keys(DATA_INVENTORY).map((id, i) => ({
+  id,
+  what: `Store ${id}`,
+  path: `C:/data/${id}`,
+  bytes: (i + 1) * 1_000_000,
+  exists: true,
+}));
+
+/** Where the picker says the bundle is going. */
+const BUNDLE_PATH = "C:/Users/me/flux.zip";
 
 describe("the rail", () => {
   /** ST-1: the rail is exactly these nine pages plus About, in this order. */
@@ -395,27 +439,62 @@ describe("Privacy", () => {
     }
   });
 
-  /** PR-2: every store in the inventory has a row. */
-  it("renders a row for every store in the inventory", async () => {
+  /** PR-2: every row the backend walked is rendered, with its prose. */
+  it("renders a row for every store the backend reports", async () => {
     render(<Privacy />);
-    for (const row of DATA_INVENTORY) {
+    for (const row of INVENTORY_ANSWER) {
       expect(await screen.findByRole("rowheader", { name: row.what })).toBeTruthy();
     }
+    // And the one row that is not on this machine, which is never walked.
+    expect(screen.getByRole("rowheader", { name: "Diagnostics you export" })).toBeTruthy();
   });
 
-  /** ST-15: sizes are read from the running app, not hardcoded. */
-  it("fills in the sizes it can actually measure", async () => {
+  /**
+   * PR-2 / ST-15: every path and size is read at render, not hardcoded.
+   *
+   * The page holds prose only. Asserting that the paths on screen are the ones
+   * the command returned is what keeps a second copy of the table from growing
+   * back in this file — a hardcoded path would not match the fixture.
+   */
+  it("shows the paths and sizes the backend measured", async () => {
     render(<Privacy />);
-    expect(await screen.findByText("4.8 MB")).toBeTruthy(); // clipboard, 5_000_000 bytes
-    expect(await screen.findByText("2.4 MB")).toBeTruthy(); // logs, 2_500_000 bytes
+    expect(await screen.findByText("C:/data/config")).toBeTruthy();
+    expect(screen.getByText("C:/data/clipboard")).toBeTruthy();
+    // 1_000_000 bytes for the first row, formatted by the shared helper.
+    expect(screen.getByText("977 KB")).toBeTruthy();
   });
 
-  /** PR-3, KB-11: deleting everything confirms first. */
+  /** ST-15: the network line names the updater's origin. */
+  it("states the network policy with the updater's origin", async () => {
+    render(<Privacy />);
+    expect(await screen.findByText("https://github.com")).toBeTruthy();
+  });
+
+  /** PR-3, KB-11: deleting everything confirms first, and names the counts. */
   it("confirms before deleting everything", async () => {
     render(<Privacy />);
-    fireEvent.click(await screen.findByRole("button", { name: "Delete everything Flux has stored" }));
-    expect(screen.getByText(/Delete everything Flux has stored\? That is 412 clipboard entries/)).toBeTruthy();
-    expect(wrote("clipboard_clear").length).toBe(0);
+    await screen.findByText("C:/data/config");
+    fireEvent.click(screen.getByRole("button", { name: "Delete everything Flux has stored" }));
+    expect(screen.getByText(/Delete everything Flux has stored\?/)).toBeTruthy();
+    expect(screen.getByText(/including 412 clipboard entries/)).toBeTruthy();
+    expect(wrote("wipe_all_data").length).toBe(0);
+  });
+
+  /** PR-3: confirming calls the one command that removes every row. */
+  it("deletes everything through wipe_all_data", async () => {
+    render(<Privacy />);
+    await screen.findByText("C:/data/config");
+    fireEvent.click(screen.getByRole("button", { name: "Delete everything Flux has stored" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete everything" }));
+    await waitFor(() => expect(wrote("wipe_all_data").length).toBe(1));
+  });
+
+  /** ST-15: "Open the data folder" is the data root, not the log folder. */
+  it("opens the data folder rather than the log folder", async () => {
+    render(<Privacy />);
+    fireEvent.click(await screen.findByRole("button", { name: "Open the data folder" }));
+    await waitFor(() => expect(wrote("open_data_folder").length).toBe(1));
+    expect(wrote("open_log_folder")).toEqual([]);
   });
 });
 
@@ -491,6 +570,288 @@ describe("Diagnostics", () => {
     expect(await screen.findByRole("button", { name: "Copy diagnostics" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Save bundle…" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Open log folder" })).toBeTruthy();
+  });
+
+  /** ST-17's Capture row. */
+  it("reports WGC, border suppression and the failure count", async () => {
+    render(<Diagnostics config={config()} update={vi.fn(async () => true)} />);
+    expect(await screen.findByText("supported")).toBeTruthy();
+    // PA-24: border suppression is a flat no on an unpackaged build, and the
+    // row says so rather than leaving it out.
+    expect(screen.getByText("no")).toBeTruthy();
+    expect(screen.getByText("7")).toBeTruthy();
+  });
+
+  /** ST-17's Logs row: the last 200 lines, in-app. */
+  it("shows the recent log lines it was handed", async () => {
+    render(<Diagnostics config={config()} update={vi.fn(async () => true)} />);
+    const pre = await screen.findByLabelText("The last 200 log lines");
+    expect(pre.textContent).toContain("one line");
+    expect(pre.textContent).toContain("another line");
+    expect(wrote("log_tail")[0].args).toEqual({ lines: 200 });
+  });
+
+  /** ST-17's Config row: the real path, the schema and the backup. */
+  it("names the config file, its schema and its backup", async () => {
+    render(<Diagnostics config={config({ schema: 2 })} update={vi.fn(async () => true)} />);
+    expect(await screen.findByText("C:/data/config")).toBeTruthy();
+    expect(screen.getByText("C:/data/config.bak")).toBeTruthy();
+  });
+
+  /** ST-17's two rows this build cannot substantiate, worded as such. */
+  it("says the helper is not installed and the index is the fallback", async () => {
+    render(<Diagnostics config={config()} update={vi.fn(async () => true)} />);
+    expect(await screen.findByText("not installed (Horizon 2)")).toBeTruthy();
+    expect(screen.getByText("Windows Search fallback only (0.3)")).toBeTruthy();
+  });
+
+  /** ST-17's Reset row: confirm first, then one command. */
+  it("resets every setting behind a confirm", async () => {
+    const update = vi.fn(async () => true);
+    render(<Diagnostics config={config()} update={update} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Reset all settings" }));
+    expect(wrote("reset_config").length).toBe(0);
+    fireEvent.click(screen.getByRole("button", { name: "Reset everything" }));
+    await waitFor(() => expect(wrote("reset_config").length).toBe(1));
+    // The value Rust wrote is pushed back through the one write queue, or the
+    // app would keep the settings that are no longer on disk.
+    await waitFor(() => expect(update).toHaveBeenCalled());
+  });
+
+  /** ST-17's "Re-run onboarding" is App's to perform, so the page only asks. */
+  it("offers re-run onboarding only when App can perform it", async () => {
+    const { unmount } = render(
+      <Diagnostics config={config()} update={vi.fn(async () => true)} />,
+    );
+    await screen.findByText("0.1.0");
+    expect(screen.queryByRole("button", { name: "Re-run onboarding" })).toBeNull();
+    unmount();
+
+    const rerun = vi.fn();
+    render(
+      <Diagnostics
+        config={config()}
+        update={vi.fn(async () => true)}
+        onRerunOnboarding={rerun}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Re-run onboarding" }));
+    expect(rerun).toHaveBeenCalledOnce();
+  });
+});
+
+/**
+ * ST-16 / PR-7 — the bundle export, which is the requirement that was broken.
+ *
+ * `save_diagnostics_bundle(app, path, perf)` takes a path, and the button
+ * called it without one, so it failed at runtime every time. These assert the
+ * **argument shape** against a fixture of the Rust signature's keys rather than
+ * a blanket mock: a mock that accepts anything would have passed before the fix
+ * as happily as after it.
+ */
+describe("the diagnostics bundle", () => {
+  /**
+   * The keys `save_diagnostics_bundle` takes, minus `app`, which Tauri injects.
+   *
+   * Spelled here as a fixture so the assertion is against the signature rather
+   * than against whatever the call site happens to send.
+   */
+  const BUNDLE_ARGS = ["path", "perf"] as const;
+
+  it("picks a path, previews the contents, and only then writes", async () => {
+    render(<Diagnostics config={config()} update={vi.fn(async () => true)} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Save bundle…" }));
+
+    // The preview is up and nothing has been written.
+    const preview = await screen.findByLabelText("Diagnostics bundle contents");
+    expect(preview.textContent).toContain("# Flux diagnostics");
+    expect(wrote("pick_bundle_path").length).toBe(1);
+    expect(wrote("save_diagnostics_bundle")).toEqual([]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Write the file" }));
+    await waitFor(() => expect(wrote("save_diagnostics_bundle").length).toBe(1));
+  });
+
+  it("sends exactly the arguments the Rust command declares", async () => {
+    render(<Diagnostics config={config()} update={vi.fn(async () => true)} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Save bundle…" }));
+    await screen.findByLabelText("Diagnostics bundle contents");
+    fireEvent.click(screen.getByRole("button", { name: "Write the file" }));
+    await waitFor(() => expect(wrote("save_diagnostics_bundle").length).toBe(1));
+
+    const args = wrote("save_diagnostics_bundle")[0].args as Record<string, unknown>;
+    expect(Object.keys(args).sort()).toEqual([...BUNDLE_ARGS].sort());
+    expect(typeof args.path).toBe("string");
+    expect(args.path).toBe(BUNDLE_PATH);
+    expect(args.perf).toBeTruthy();
+  });
+
+  it("writes nothing when the picker is cancelled", async () => {
+    answers.pick_bundle_path = null;
+    render(<Diagnostics config={config()} update={vi.fn(async () => true)} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Save bundle…" }));
+    await act(async () => {});
+    expect(screen.queryByLabelText("Diagnostics bundle contents")).toBeNull();
+    expect(wrote("save_diagnostics_bundle")).toEqual([]);
+  });
+
+  it("offers the same export on the Privacy page", async () => {
+    render(<Privacy />);
+    fireEvent.click(await screen.findByRole("button", { name: "Export diagnostics…" }));
+    await screen.findByLabelText("Diagnostics bundle contents");
+    fireEvent.click(screen.getByRole("button", { name: "Write the file" }));
+    await waitFor(() => expect(wrote("save_diagnostics_bundle").length).toBe(1));
+    expect(Object.keys(wrote("save_diagnostics_bundle")[0].args as object).sort()).toEqual(
+      [...BUNDLE_ARGS].sort(),
+    );
+  });
+});
+
+describe("Appearance", () => {
+  /** ST-14: the control writes the field. */
+  it("writes high_contrast", () => {
+    const update = vi.fn(async () => true);
+    render(<Appearance config={config()} update={update} />);
+    fireEvent.click(screen.getByRole("button", { name: /Always on/ }));
+    expect(update).toHaveBeenCalledWith({ high_contrast: "always" });
+  });
+
+  /** ST-14: an unknown value on disk lights the fallback, not nothing. */
+  it("lights auto for a value it does not know", () => {
+    render(
+      <Appearance config={config({ high_contrast: "sometimes" })} update={vi.fn(async () => true)} />,
+    );
+    expect(
+      screen.getByRole("button", { name: /Follow Windows/ }).getAttribute("aria-pressed"),
+    ).toBe("true");
+  });
+});
+
+describe("the source switches", () => {
+  /** ST-4 §4.2: each switch writes its own key under `sources`. */
+  it("writes the source it names", () => {
+    const update = vi.fn(async () => true);
+    render(<Search config={config()} update={update} />);
+    fireEvent.click(screen.getByRole("switch", { name: "Windows settings" }));
+    expect(update).toHaveBeenCalledWith({
+      sources: { apps: true, windows: true, settings: false, snippets: true, web: true },
+    });
+  });
+
+  /** ST-4 §4.2: the five sources that ship each have a row. */
+  it("offers a switch for every source that ships", () => {
+    render(<Search config={config()} update={vi.fn(async () => true)} />);
+    for (const name of ["Apps", "Open windows", "Windows settings", "Snippets", "Web fallback"]) {
+      expect(screen.getByRole("switch", { name })).toBeTruthy();
+    }
+  });
+});
+
+describe("the clipboard page", () => {
+  /** CL-9: turning capture off offers the deletion in the same action. */
+  it("offers to delete everything in the same action as turning capture off", async () => {
+    render(
+      <Clipboard config={config({ clipboard_enabled: true })} update={vi.fn(async () => true)} />,
+    );
+    fireEvent.click(screen.getByRole("switch", { name: "Capture clipboard history" }));
+
+    // Nothing has happened yet: the question is on screen.
+    expect(wrote("clipboard_set_capture")).toEqual([]);
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: /Also delete everything Flux has stored/ }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Turn off and delete" }));
+
+    await waitFor(() => expect(wrote("clipboard_set_capture").length).toBe(1));
+    expect(wrote("clipboard_set_capture")[0].args).toEqual({
+      enabled: false,
+      deleteExisting: true,
+    });
+  });
+
+  it("leaves the history alone when the box is not ticked", async () => {
+    render(
+      <Clipboard config={config({ clipboard_enabled: true })} update={vi.fn(async () => true)} />,
+    );
+    fireEvent.click(screen.getByRole("switch", { name: "Capture clipboard history" }));
+    fireEvent.click(screen.getByRole("button", { name: "Turn off" }));
+    await waitFor(() => expect(wrote("clipboard_set_capture").length).toBe(1));
+    expect(wrote("clipboard_set_capture")[0].args).toEqual({
+      enabled: false,
+      deleteExisting: false,
+    });
+  });
+
+  /** 05, §4.4: the two class switches. */
+  it("writes the store-images and store-file-lists switches", async () => {
+    render(<Clipboard config={config()} update={vi.fn(async () => true)} />);
+    fireEvent.click(screen.getByRole("switch", { name: "Store images" }));
+    await waitFor(() => expect(wrote("clipboard_set_classes").length).toBe(1));
+    expect(wrote("clipboard_set_classes")[0].args).toEqual({
+      storeImages: false,
+      storeFiles: undefined,
+    });
+
+    fireEvent.click(screen.getByRole("switch", { name: "Store file lists" }));
+    await waitFor(() => expect(wrote("clipboard_set_classes").length).toBe(2));
+    expect(wrote("clipboard_set_classes")[1].args).toEqual({
+      storeImages: undefined,
+      storeFiles: false,
+    });
+  });
+
+  /**
+   * ST-4 §4.4: the entry cap is the *setting*, editable, written through
+   * `clipboard_set_retention`. It used to be seeded from the current entry
+   * count and write nothing at all, which is a read-out wearing a field's
+   * clothes.
+   */
+  it("edits the entry cap and writes it through the retention command", async () => {
+    render(
+      <Clipboard config={config({ clipboard_max_items: 10_000 })} update={vi.fn(async () => true)} />,
+    );
+    const field = screen.getByLabelText("Maximum entries") as HTMLInputElement;
+    expect(field.value).toBe("10000");
+
+    fireEvent.change(field, { target: { value: "500" } });
+    fireEvent.blur(field);
+    await waitFor(() => expect(wrote("clipboard_set_retention").length).toBe(1));
+    expect(wrote("clipboard_set_retention")[0].args).toEqual({
+      budgetBytes: undefined,
+      maxAgeDays: undefined,
+      clearMaxAge: undefined,
+      maxItems: 500,
+    });
+  });
+
+  /** ST-4 §4.4: out of range clamps rather than refusing. */
+  it("clamps an out-of-range cap", async () => {
+    render(<Clipboard config={config()} update={vi.fn(async () => true)} />);
+    const field = screen.getByLabelText("Maximum entries") as HTMLInputElement;
+    fireEvent.change(field, { target: { value: "5" } });
+    fireEvent.blur(field);
+    await waitFor(() => expect(wrote("clipboard_set_retention").length).toBe(1));
+    expect((wrote("clipboard_set_retention")[0].args as { maxItems: number }).maxItems).toBe(100);
+  });
+});
+
+describe("SN-2's trigger rules", () => {
+  /** SN-2's acceptance: three failures, three distinct messages. */
+  it("refuses each way with its own message", () => {
+    const short = triggerProblem("a");
+    const spaced = triggerProblem("a b");
+    const long = triggerProblem("x".repeat(33));
+
+    expect(short).toBeTruthy();
+    expect(spaced).toBeTruthy();
+    expect(long).toBeTruthy();
+    expect(new Set([short, spaced, long]).size).toBe(3);
+  });
+
+  it("accepts what the rule allows, including an empty trigger", () => {
+    expect(triggerProblem("")).toBeNull();
+    expect(triggerProblem("sig")).toBeNull();
+    expect(triggerProblem("x".repeat(32))).toBeNull();
   });
 });
 

@@ -2,8 +2,49 @@ import { useEffect, useState } from "react";
 
 import Card from "../Card";
 import { Readout, SwitchRow } from "./controls";
-import { getSettingsIndex, type FluxConfig } from "../../lib/commands";
+import {
+  getSettingsIndex,
+  sourceEnabled,
+  type FluxConfig,
+  type SourceKind,
+} from "../../lib/commands";
 import type { UseConfig } from "../../lib/useConfig";
+
+/**
+ * ST-4 §4.2's switches, in the order the page draws them.
+ *
+ * Five rather than the table's seven: Files has no switch while the file index
+ * is out of the build, and Clipboard has its own switch above — CL-16 keeps
+ * clips out of the general pool entirely, so a "source" switch for it would be
+ * a second control for the same flag.
+ */
+const SOURCE_SWITCHES: Array<{ kind: SourceKind; title: string; description: string }> = [
+  {
+    kind: "apps",
+    title: "Apps",
+    description: "Everything in your Start Menu, plus packaged apps. Off, typing a program's name finds nothing.",
+  },
+  {
+    kind: "windows",
+    title: "Open windows",
+    description: "Switch to a window rather than launching a second copy of the app. Off, the overlay stops offering to switch.",
+  },
+  {
+    kind: "settings",
+    title: "Windows settings",
+    description: "Settings pages and Control Panel items, opened straight from the query.",
+  },
+  {
+    kind: "snippets",
+    title: "Snippets",
+    description: "Your own saved text, expanded from the overlay. The typed-trigger hook is a separate switch on the Snippets page.",
+  },
+  {
+    kind: "web",
+    title: "Web fallback",
+    description: "The one row Flux offers when nothing on this machine matched: search the web for what you typed.",
+  },
+];
 
 /**
  * Settings → Search (05, §4.2).
@@ -65,15 +106,32 @@ export function Search({ config, update }: SearchProps) {
             onToggle={() => void update({ clipboard_enabled: !config.clipboard_enabled })}
           />
 
-          <div className="flex flex-col gap-1 border-t border-white/10 pt-4">
-            <p className="text-sm text-[var(--text-primary)]">Always on</p>
-            <p className="text-xs text-[var(--text-secondary)]">
-              Apps, open windows, Windows settings, recent files, snippets, tools and the web
-              fallback all contribute to the one ranked list. A per-source switch arrives with the
-              file index, where turning a source off is the difference between a latency budget met
-              and missed.
-            </p>
+          {/* ST-4 §4.2's per-source switches, for the sources that ship. A
+              source turned off is not registered at all (SI-13), so it
+              contributes no rows and no latency rather than being asked and
+              returning nothing. Files has no switch because the file index is
+              not in this build, and a switch over Windows Search would promise
+              a granularity Flux does not have. */}
+          <div className="flex flex-col gap-5 border-t border-white/10 pt-4">
+            {SOURCE_SWITCHES.map(({ kind, title, description }) => (
+              <SwitchRow
+                key={kind}
+                title={title}
+                description={description}
+                checked={sourceEnabled(config, kind)}
+                onToggle={() =>
+                  void update({
+                    sources: { ...config.sources, [kind]: !sourceEnabled(config, kind) },
+                  })
+                }
+              />
+            ))}
           </div>
+
+          <p className="border-t border-white/10 pt-4 text-xs text-[var(--text-secondary)]">
+            Recent files come from the Windows Search index and have no switch here yet — Flux's own
+            file index, the one that reads the NTFS master file table, is not in this build.
+          </p>
         </div>
       </Card>
 

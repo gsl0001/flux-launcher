@@ -381,6 +381,15 @@ export interface BuildResultsInput {
   expanded?: boolean;
   /** SI-68: the query carries a file filter token, so the file quota lifts. */
   fileFilter?: boolean;
+  /**
+   * ST-4 §4.2's web-fallback switch.
+   *
+   * It cannot live in `defaultSources` with the other four, because the web row
+   * is not a source: it is the one row offered when the pool came back empty.
+   * Off, an empty pool stays empty — which is the honest answer to "nothing on
+   * this machine matched" for a user who said they did not want the web offered.
+   */
+  webFallback?: boolean;
   /** Injected so this stays pure and testable without a Tauri bridge. */
   openPath: (path: string) => void | Promise<void>;
   /** PA-33/SI-76: aborted the moment a newer keystroke starts an epoch. */
@@ -417,6 +426,7 @@ export async function buildResults({
   indexing = false,
   expanded = false,
   fileFilter = false,
+  webFallback = true,
   openPath,
   signal,
   onPartial,
@@ -504,7 +514,8 @@ export async function buildResults({
   // only once the index has genuinely answered — offering the web while the
   // scan is still running sends people off to Google for an app they have.
   if (ranked.length === 0) {
-    return [indexing ? indexingRow() : webSearch(query, openPath)];
+    if (indexing) return [indexingRow()];
+    return webFallback ? [webSearch(query, openPath)] : [];
   }
   return finish(ranked, query, { expanded, fileFilter });
 }

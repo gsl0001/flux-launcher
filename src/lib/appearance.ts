@@ -7,6 +7,53 @@ export const SURFACES = ["glass", "solid", "minimal"] as const;
 export type Surface = (typeof SURFACES)[number];
 
 /**
+ * ST-14 / AX-6's two modes.
+ *
+ * `auto` follows Windows, which the stylesheet does on its own through
+ * `@media (forced-colors: active)` — no JavaScript is involved and no repaint
+ * has to be scheduled, which is what makes AX-6's "repaints within one showing"
+ * true by construction. `always` applies the same token set through a root
+ * attribute, for a user who wants the treatment without turning the whole OS
+ * over to it.
+ *
+ * Anything else on disk resolves to `auto`, the rule accent, surface and motion
+ * already follow: an unknown value loses the setting, not the file.
+ */
+export const HIGH_CONTRAST_MODES = ["auto", "always"] as const;
+export type HighContrast = (typeof HIGH_CONTRAST_MODES)[number];
+
+export const HIGH_CONTRAST_LABELS: Record<HighContrast, string> = {
+  auto: "Follow Windows",
+  always: "Always on",
+};
+
+export const HIGH_CONTRAST_HINTS: Record<HighContrast, string> = {
+  auto: "On whenever Windows high contrast is",
+  always: "System colours, no glass, 2px borders",
+};
+
+export function resolveHighContrast(name: string | undefined): HighContrast {
+  return HIGH_CONTRAST_MODES.find((id) => id === name) ?? "auto";
+}
+
+/**
+ * Writes — or removes — the root attribute `theme.css` selects `always` on.
+ *
+ * A function rather than four lines inside App's effect so that "the attribute
+ * is set" is a thing a test can assert without standing up the whole app. Only
+ * `always` writes anything: `auto` is the stylesheet's own
+ * `@media (forced-colors: active)`, and an attribute for it would be a second
+ * mechanism that could disagree with the first.
+ */
+export function applyHighContrast(root: HTMLElement, name: string | undefined): void {
+  if (resolveHighContrast(name) === "always") {
+    root.dataset.highContrast = "always";
+  } else {
+    delete root.dataset.highContrast;
+  }
+}
+
+/**
  * How much of itself the overlay shows while you use it.
  *
  * `workbench` is the shipped composition — search with the pinned grid, the
