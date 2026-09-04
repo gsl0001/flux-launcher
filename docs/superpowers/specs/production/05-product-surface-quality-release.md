@@ -1685,6 +1685,8 @@ its "residual risk" column is published as written. Flux does not claim a
 protection it does not have.
 *Acceptance:* the published page and this table are generated from one source.
 
+*Implementation note (2026-09-05).* Not generated, but checked, which is the enforceable form of the same guarantee. `docs/threat-model.md` carries the table and §7.3 above is the source; `netpolicy::tests::no_threat_row_is_lost_on_the_way_to_the_docs` parses both and fails the build if a row is added, dropped, reordered or reworded on one side only. A generator was considered and not built: the rows are prose a human writes and reviews, and a build step that rewrites the published page turns a review of the words into a review of a template. What PR-4 is actually protecting against is a residual-risk column softened in the docs and left honest in the spec, and a diff test catches that in the direction it happens.
+
 ### 7.4 The clipboard opt-out commitment
 
 **PR-5.** Before storing any clipboard item, Flux enumerates formats and honours
@@ -1760,10 +1762,7 @@ nothing to turn off and the acceptance is met by the absence: nothing is
 asked for, so nothing can fail, retry, or delay startup. Settings therefore
 carries no update section and no update toggle — a control over a check that
 does not exist is worse than no control. Checking for a new version is
-manual: the releases page, against Settings → About → Version. Recorded in
-`docs/KNOWN-ISSUES.md` and as a release step in
-`docs/release/manual-matrix.md`. The updater's origin is already on PA-52's
-allow-list, so the network gate is ready for the real thing.
+manual: the releases page, against Settings → About → Version. The product says so as well as this file does: the About card carries, beneath the Version row it refers to, "Flux 0.2 does not check for updates. To see whether a newer version exists, open the project's releases page and compare it with the version above." That sentence is the requirement's "says how to check for updates manually", and it is tested where the user reads it (`About.updates.test.tsx`) rather than promised in a release note. Also recorded in `docs/KNOWN-ISSUES.md` and as a release step in `docs/release/manual-matrix.md`. The updater's origin is already on PA-52's allow-list, so the network gate is ready for the real thing.
 
 
 ---
