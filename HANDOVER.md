@@ -94,7 +94,8 @@ switch row gated at 450 ms best-of-three; the three unwritable config fields
 residue (stale cross-refs, reproducible cargo clean, Cargo.toml metadata,
 QT-2). T18 MERGED (94c99d5, five commits; real switch 30/30/30 ms vs 450;
 SI-95 baseline gate; three controls; 1106 vitest / 574 cargo / 13 rows);
-combined spec+quality review running (acb6d17).
+review → rulings all hold; 2 Important (reorder drops hidden toggle ids;
+wrong --baseline silently disables the gate) + 5 minors → fixer a7f39ad.
 T16 spec review → 4 code items + 8 amendments (A–H) MERGED (ebad40e via
 c5925df + 07a8ff0) → SPEC-COMPLIANT; quality review → 12 items (Critical:
 `openTerminalAt` builds a cmd line so a folder named `x&calc` runs calc;
