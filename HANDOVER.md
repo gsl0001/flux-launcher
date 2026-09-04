@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-04T11:00:00Z · branch: feat/production-h1 · last commit: fe603a5_
+_Updated: 2026-09-04T11:00:00Z · branch: feat/production-h1 · last commit: b31870b_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -15,15 +15,10 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
   T5 clipboard (b00b9df), T9 audio/toggles (96ed58f). Tree: 472 vitest / 214 cargo.
 
 ## In progress
-- T10 platform: spec fixes MERGED (47cff70; PA-32 warm start + preboot buffer,
-  PA-33 generation, PA-51 zip bundle, PA-49 per-window budgets, toolchain pins,
-  CHANGELOG.md); re-review → 4 small items, fixed by the controller (c973403,
-  8dff08d); SPEC-COMPLIANT. Quality → 1 critical (scrub_profile slices with
-  lowercase offsets: verified panic + username leak) + 7 (rotation sort order,
-  perf.ts timer snapshot + staleness, buffered sink, tokenised CSP tests, size
-  gates moved into the build job, clippy/fmt gates); fresh implementer a1bef73
-  fixing in a new worktree.
-  NOTE: PA-46 guard test now forbids `eprintln!` in shipping Rust — use tracing.
+- T10 platform: quality fixes MERGED (b31870b; 810 vitest / 452 cargo; clippy -D
+  warnings + fmt gate now in CI, crate-wide `cargo fmt` landed — in-flight
+  worktrees must merge and re-fmt). Quality re-review running (a8f869a).
+  Worktree removed.
 - T3 windows MERGED (b2c27d6 + 4d0d376): WindowInfo, WinEvent store, verified
   focus chain `switch_to_window`, window source, SI-75 wired. Spec review → 10
   items (WS-17 UWP fallback, SI-32 badges dead in prod, SI-28 runProgram, WS-6
