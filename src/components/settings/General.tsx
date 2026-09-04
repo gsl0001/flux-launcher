@@ -364,6 +364,9 @@ export function reservedGuard(chord: string): string | null {
   return isReservedChord(chord) ? HOTKEY_REASON.reserved : null;
 }
 
+/** Enough of an `IMMDevice` id to tell two of them apart, and no more. */
+const shortId = (id: string) => (id.length > 14 ? `${id.slice(0, 14)}…` : id);
+
 /**
  * AU-5's `audio_favourites`: which output devices the cycle shortcut steps
  * through, in the order it steps through them.
@@ -377,9 +380,6 @@ export function reservedGuard(chord: string): string | null {
  * An empty list is not an empty feature: AU-5 cycles every output device when
  * nothing is chosen, which is what the note says.
  */
-/** Enough of an `IMMDevice` id to tell two of them apart, and no more. */
-const shortId = (id: string) => (id.length > 14 ? `${id.slice(0, 14)}…` : id);
-
 function AudioFavourites({ config, update }: SectionProps) {
   const [endpoints, setEndpoints] = useState<AudioEndpoint[] | null>(null);
 

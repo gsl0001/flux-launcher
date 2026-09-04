@@ -96,7 +96,8 @@ QT-2). T18 MERGED (94c99d5, five commits; real switch 30/30/30 ms vs 450;
 SI-95 baseline gate; three controls; 1106 vitest / 574 cargo / 13 rows);
 review → rulings all hold; 2 Important (reorder drops hidden toggle ids;
 wrong --baseline silently disables the gate) + 5 minors → fixes MERGED
-(1fa7a7d; 1110 vitest / 574 cargo); re-verification running (acb6d17).
+(1fa7a7d; 1110 vitest / 574 cargo) → APPROVED. T18: DONE. Third whole-
+implementation review next (resume ad7e1e3).
 T16 spec review → 4 code items + 8 amendments (A–H) MERGED (ebad40e via
 c5925df + 07a8ff0) → SPEC-COMPLIANT; quality review → 12 items (Critical:
 `openTerminalAt` builds a cmd line so a folder named `x&calc` runs calc;
