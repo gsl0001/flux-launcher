@@ -343,7 +343,17 @@ export function WidgetWindow() {
    * to the corner on the first key. The save is the same debounce the drag uses,
    * so holding an arrow down writes the file once.
    */
-  const nudgeTimer = useRef<number | undefined>(undefined);
+  /**
+   * One debounce per thing being written, not one between them.
+   *
+   * They shared a timer, and the two gestures are on the same keys: Ctrl+→ then
+   * → within the debounce cleared the size's pending write and saved only the
+   * position, so a card the user had just grown came back its old size. The
+   * config has separate entries for the two (`set_widget_scale`,
+   * `set_widget_position`); so does this.
+   */
+  const moveTimer = useRef<number | undefined>(undefined);
+  const scaleTimer = useRef<number | undefined>(undefined);
   /**
    * Where the last key put it, which is not the same question as where the
    * window manager says it is.
@@ -355,8 +365,61 @@ export function WidgetWindow() {
    * of a run.
    */
   const nudgedTo = useRef<{ x: number; y: number } | null>(null);
-  /** The moves in flight, as a chain — see the comment where it is extended. */
-  const nudges = useRef<Promise<void>>(Promise.resolve());
+  /**
+   * The presses that have not been applied yet, as one delta.
+   *
+   * A chain of one promise per press was the first fix for the round trip being
+   * slower than the key repeat, and it made the *positions* right at the cost
+   * of making the queue unbounded: a second of a held arrow is thirty links
+   * that all still have to be walked after the key comes up, so the card kept
+   * crawling long after the user stopped. Coalescing keeps both — the run in
+   * flight drains whatever has arrived since it started, so thirty presses are
+   * one or two round trips and still land thirty pixels along.
+   */
+  const pendingNudge = useRef({ dx: 0, dy: 0 });
+  const draining = useRef(false);
+  /** Dropped rather than finished when the card goes away: every step of a
+   *  drain touches a window that is closing. */
+  const mounted = useRef(true);
+  useEffect(
+    () => () => {
+      mounted.current = false;
+      pendingNudge.current = { dx: 0, dy: 0 };
+      window.clearTimeout(moveTimer.current);
+      window.clearTimeout(scaleTimer.current);
+    },
+    [],
+  );
+
+  const drainNudges = async (host: NonNullable<ReturnType<typeof hostWindow>>) => {
+    if (draining.current) return;
+    draining.current = true;
+    try {
+      while (mounted.current && (pendingNudge.current.dx || pendingNudge.current.dy)) {
+        const { dx, dy } = pendingNudge.current;
+        pendingNudge.current = { dx: 0, dy: 0 };
+        const at = nudgedTo.current ?? (await host.outerPosition());
+        const x = at.x + dx;
+        const y = at.y + dy;
+        nudgedTo.current = { x, y };
+        await host.setPosition(new PhysicalPosition(x, y));
+        window.clearTimeout(moveTimer.current);
+        moveTimer.current = window.setTimeout(() => {
+          // The run is over: the next key asks the window where it is, so a
+          // drag or a placement in between is not overwritten by a stale total.
+          nudgedTo.current = null;
+          setWidgetPosition(CARD, x, y).catch((err) =>
+            console.error("flux: widget position save failed", err),
+          );
+        }, SAVE_MS);
+      }
+    } catch (err) {
+      console.error("flux: widget move failed", err);
+    } finally {
+      draining.current = false;
+    }
+  };
+
   const onGripKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
     if (e.key === "Enter" || e.key === " ") {
       // The card's own click, from the one element that can hold focus. Without
@@ -377,8 +440,8 @@ export function WidgetWindow() {
       const next = clampScale(scale + (horizontal ? axis : -axis) * SCALE_STEP);
       if (next === scale) return;
       setScale(next);
-      window.clearTimeout(nudgeTimer.current);
-      nudgeTimer.current = window.setTimeout(() => {
+      window.clearTimeout(scaleTimer.current);
+      scaleTimer.current = window.setTimeout(() => {
         setWidgetScale(CARD, next).catch((err) =>
           console.error("flux: widget size save failed", err),
         );
@@ -394,26 +457,13 @@ export function WidgetWindow() {
 
     // Serialised, not fired in parallel. Five presses inside one round trip all
     // read the same starting point and all set the window one pixel along — the
-    // card moves once for five keys. Chaining makes each press start from where
-    // the one before it landed.
-    nudges.current = nudges.current
-      .then(async () => {
-        const at = nudgedTo.current ?? (await host.outerPosition());
-        const x = at.x + dx;
-        const y = at.y + dy;
-        nudgedTo.current = { x, y };
-        await host.setPosition(new PhysicalPosition(x, y));
-        window.clearTimeout(nudgeTimer.current);
-        nudgeTimer.current = window.setTimeout(() => {
-          // The run is over: the next key asks the window where it is, so a
-          // drag or a placement in between is not overwritten by a stale total.
-          nudgedTo.current = null;
-          setWidgetPosition(CARD, x, y).catch((err) =>
-            console.error("flux: widget position save failed", err),
-          );
-        }, SAVE_MS);
-      })
-      .catch((err) => console.error("flux: widget move failed", err));
+    // card moves once for five keys. The delta accumulates and the drain below
+    // applies whatever it finds, so each press still counts.
+    pendingNudge.current = {
+      dx: pendingNudge.current.dx + dx,
+      dy: pendingNudge.current.dy + dy,
+    };
+    void drainNudges(host);
   };
 
   return (
