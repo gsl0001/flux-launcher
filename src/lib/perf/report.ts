@@ -379,6 +379,11 @@ export const REGRESSION_FACTOR = 2;
 export const REGRESSION_FLOOR_MS = 0.5;
 
 const rose = (baseline: number, candidate: number, unit: PerfField["unit"]): boolean => {
+  // Every number is at least twice zero. A byte field skips the floor below, so
+  // a previous run that recorded a size of zero (a harness that measured
+  // nothing, not a footprint that was empty) would otherwise fail the first
+  // real reading taken after it.
+  if (baseline <= 0) return false;
   if (unit === "ms" && baseline < REGRESSION_FLOOR_MS) return false;
   return candidate >= baseline * REGRESSION_FACTOR;
 };

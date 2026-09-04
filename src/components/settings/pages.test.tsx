@@ -400,6 +400,72 @@ describe("General", () => {
   });
 
   /**
+   * The select says which of three things it is: still reading, nothing left to
+   * add, or pick one. The list's own empty note is about the favourites below
+   * it and says nothing useful in the field that adds one.
+   */
+  it("says the devices are still being read, then what is left to add", async () => {
+    let answer: (devices: unknown) => void = () => {};
+    answers.list_audio_devices = new Promise((resolve) => {
+      answer = resolve;
+    });
+    const update = vi.fn(async () => true);
+    render(<General config={config()} update={update} apps={[]} />);
+
+    const picker = (await screen.findByRole("combobox", {
+      name: "Add to Audio favourites",
+    })) as HTMLSelectElement;
+    expect(picker.options[0].textContent).toBe("Reading the devices…");
+
+    await act(async () => {
+      answer({
+        switching_available: true,
+        endpoints: [
+          {
+            id: "{headset}",
+            name: "Headset",
+            adapter: "",
+            direction: "render",
+            default_console: false,
+            default_multimedia: false,
+            default_communications: false,
+          },
+        ],
+      });
+    });
+    await waitFor(() => expect(picker.options.length).toBe(2));
+    expect(picker.options[0].textContent).toBe("Choose a device");
+  });
+
+  /**
+   * AU-5: a favourite whose device is not plugged in reads as a device, not as
+   * an id. `list_audio_devices` only answers with what is connected, so a
+   * favourite chosen from a headset that is now unplugged has no name to draw,
+   * and the raw `IMMDevice` id is not something a user can recognise.
+   */
+  it("shows an unplugged favourite as not connected", async () => {
+    answers.list_audio_devices = { switching_available: true, endpoints: [] };
+    const unplugged = "{0.0.0.00000000}.{9f3a1c72-4d51-4a0e-b0d1-6f2e8a7c4b19}";
+    const update = vi.fn(async () => true);
+    render(
+      <General config={config({ audio_favourites: [unplugged] })} update={update} apps={[]} />,
+    );
+
+    const row = await screen.findByText(/^Not connected \(/u);
+    expect(row.textContent).not.toBe(`Not connected (${unplugged})`);
+    expect(screen.queryByText(unplugged)).toBeNull();
+
+    // Still removable: a favourite that cannot resolve is kept, not dropped, so
+    // the only way out of the list is the button.
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: `Remove ${row.textContent} from Audio favourites`,
+      }),
+    );
+    expect(update).toHaveBeenCalledWith({ audio_favourites: [] });
+  });
+
+  /**
    * QT-1: the order picker writes `quick_toggles`.
    *
    * Order and nothing else. `in_draw_order` drops nothing, so a toggle this
@@ -441,6 +507,47 @@ describe("General", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Move Dark mode up" }));
     expect(update).toHaveBeenCalledWith({ quick_toggles: ["wifi", "dark_mode", "bluetooth"] });
+  });
+
+  /**
+   * QT-1: a reorder keeps the ids this build does not offer.
+   *
+   * The picker can only draw toggles `list_toggles` named, so a config written
+   * by a build that had one this one does not carries an id with no row. It is
+   * not the user's to lose: the saved order is what a later build reads back.
+   */
+  it("keeps a toggle the build does not offer when the order is changed", async () => {
+    answers.list_toggles = [
+      {
+        id: "wifi",
+        label: "Wi-Fi",
+        group: "radio",
+        on: true,
+        available: true,
+        unavailable_reason: null,
+      },
+      {
+        id: "dark_mode",
+        label: "Dark mode",
+        group: "appearance",
+        on: false,
+        available: true,
+        unavailable_reason: null,
+      },
+    ];
+    const update = vi.fn(async () => true);
+    render(
+      <General
+        config={config({ quick_toggles: ["wifi", "bluetooth", "dark_mode"] })}
+        update={update}
+        apps={[]}
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Move Wi-Fi down" }));
+    expect(update).toHaveBeenCalledWith({
+      quick_toggles: ["dark_mode", "bluetooth", "wifi"],
+    });
   });
 
   /** PA-38: the guard's opt-out, drawn off and writing the field it names. */

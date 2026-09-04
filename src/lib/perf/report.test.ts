@@ -225,6 +225,28 @@ describe("the perf-report fixture (ST-18, PA-31)", () => {
     expect(regressions(doubled, baseline)).toHaveLength(0);
   });
 
+  /**
+   * A byte field whose baseline reads zero has not doubled either.
+   *
+   * The noise floor is in milliseconds, so a byte field skips it, and
+   * `candidate >= baseline * 2` is true of every number when the baseline is 0.
+   * A size the previous run recorded as zero is a harness that measured
+   * nothing, not a footprint that grew, and the first real reading after it
+   * would have failed the gate.
+   */
+  it("a byte field with a zero baseline is not a regression (SI-95)", () => {
+    const baseline: PerfReportFile = {
+      ...REPORT,
+      fields: { index_size_bytes: { value: 0, samples: 1, ...STAMP } },
+      sources: [],
+    };
+    const grown: PerfReportFile = {
+      ...baseline,
+      fields: { index_size_bytes: { value: 4_000_000, samples: 1, ...STAMP } },
+    };
+    expect(regressions(grown, baseline)).toHaveLength(0);
+  });
+
   /** A field the baseline never measured has nothing to have risen from. A new
    *  field, or a run the baseline's harness did not make, is not a regression. */
   it("a field the baseline does not carry is not a regression (SI-95)", () => {

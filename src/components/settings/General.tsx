@@ -377,6 +377,9 @@ export function reservedGuard(chord: string): string | null {
  * An empty list is not an empty feature: AU-5 cycles every output device when
  * nothing is chosen, which is what the note says.
  */
+/** Enough of an `IMMDevice` id to tell two of them apart, and no more. */
+const shortId = (id: string) => (id.length > 14 ? `${id.slice(0, 14)}…` : id);
+
 function AudioFavourites({ config, update }: SectionProps) {
   const [endpoints, setEndpoints] = useState<AudioEndpoint[] | null>(null);
 
@@ -399,16 +402,33 @@ function AudioFavourites({ config, update }: SectionProps) {
   const chosen = config.audio_favourites;
   const name = (id: string) => endpoints?.find((e) => e.id === id)?.name ?? id;
 
+  // A favourite is kept when its device is unplugged, so the read can come back
+  // without it. There is no name to draw then, and the id is a GUID pair that
+  // says nothing to the eye, so the row says what happened and keeps enough of
+  // the id to tell two absent devices apart.
+  const describe = (id: string) => {
+    if (!endpoints) return id;
+    const found = endpoints.find((e) => e.id === id);
+    return found ? found.name : `Not connected (${shortId(id)})`;
+  };
+
   return (
     <EditableList
       label="Audio favourites"
       placeholder={endpoints === null ? "Reading the devices…" : "Choose a device"}
       emptyNote="No favourites, so the shortcut cycles every output device."
+      optionsEmptyNote={
+        endpoints === null
+          ? undefined
+          : endpoints.length === 0
+            ? "No output device answered."
+            : "Every output device is already a favourite."
+      }
       items={chosen}
       options={(endpoints ?? [])
         .filter((e) => !chosen.includes(e.id))
         .map((e) => ({ value: e.id, label: e.adapter ? `${e.name} (${e.adapter})` : e.name }))}
-      describe={name}
+      describe={describe}
       normalise={(raw, existing) => {
         if (!endpoints?.some((e) => e.id === raw)) {
           return { error: "That is not an output device on this machine." };
@@ -464,12 +484,26 @@ function QuickToggleOrder({ config, update }: SectionProps) {
     : config.quick_toggles;
   const label = (id: string) => rows?.find((row) => row.id === id)?.label ?? id;
 
+  const offered = (id: string) => !rows || rows.some((row) => row.id === id);
+
+  // What is saved can name a toggle this build does not offer, written by a
+  // build that had one or by a later one. That id has no row to draw, so it is
+  // not in `order`, and a write of `order` alone would drop it silently. Each
+  // saved slot keeps whatever it held: the offered ones are refilled from the
+  // moved order, an unoffered one stays at its own index, and anything `order`
+  // adds that was never saved lands after them all.
+  const merge = (moved: string[]) => {
+    const rest = [...moved];
+    const kept = config.quick_toggles.map((id) => (offered(id) ? rest.shift()! : id));
+    return [...kept, ...rest];
+  };
+
   const move = (from: number, to: number) => {
     if (to < 0 || to >= order.length) return;
     const next = [...order];
     const [row] = next.splice(from, 1);
     next.splice(to, 0, row);
-    void update({ quick_toggles: next });
+    void update({ quick_toggles: merge(next) });
   };
 
   if (order.length === 0) {

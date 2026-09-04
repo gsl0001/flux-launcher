@@ -385,6 +385,7 @@ export function EditableList({
   placeholder,
   items,
   emptyNote,
+  optionsEmptyNote,
   options,
   describe,
   normalise,
@@ -394,6 +395,7 @@ export function EditableList({
   placeholder: string;
   items: string[];
   emptyNote?: string;
+  optionsEmptyNote?: string;
   options?: ReadonlyArray<Choice<string>>;
   describe?: (item: string) => string;
   normalise: (raw: string, existing: string[]) => { value: string } | { error: string };
@@ -429,7 +431,15 @@ export function EditableList({
             }}
             className={`${FIELD_CLASS} min-w-0 flex-1`}
           >
-            <option value="">{options.length === 0 ? emptyNote ?? placeholder : placeholder}</option>
+            {/* `emptyNote` is about the list below, and a caller that has one
+                is not thereby saying anything about a select with nothing left
+                to offer, so the fall-back is the placeholder: a caller that
+                says nothing about the empty select keeps whatever the
+                placeholder is at the time, which is how a "still reading" one
+                gets to render at all. */}
+            <option value="">
+              {options.length === 0 ? (optionsEmptyNote ?? placeholder) : placeholder}
+            </option>
             {options.map((choice) => (
               <option key={choice.value} value={choice.value}>
                 {choice.label}
