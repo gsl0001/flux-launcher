@@ -13,7 +13,7 @@ import { listen } from "@tauri-apps/api/event";
 
 import { useMotion } from "./MotionProvider";
 import { useRefresh } from "./RefreshProvider";
-import { NOTICE_EVENTS } from "./commands";
+import { NOTICE_EVENTS, snippetsTakeNotice } from "./commands";
 
 /**
  * The app's one channel for "that did not work".
@@ -140,6 +140,40 @@ export function NotifyProvider({ children }: { children: ReactNode }) {
   const notify = useCallback((message: string) => setNote({ id: nextId++, message }), []);
   const dismiss = useCallback(() => setNote(null), []);
   useNotices(notify);
+
+  /**
+   * The snippet store's own queue, drained on every showing (§3.4, SN-3, SN-7,
+   * SN-12).
+   *
+   * A queue rather than an event because these are raised while nobody is
+   * looking — a corrupt store read at startup, a placeholder that would not
+   * resolve during an expansion the overlay had already hidden for, a trigger
+   * collapsed by a rename. `snippets_take_notice` is destructive, so this is
+   * the one consumer: two would race, and one of them would swallow the message
+   * the other was about to show.
+   *
+   * The strip is the same strip. FR-4 established that a failure the user
+   * cannot see is a failure that did not happen, and there is no argument for a
+   * second place to look for one.
+   */
+  useEffect(() => {
+    let live = true;
+    snippetsTakeNotice().then(
+      (message) => {
+        if (live && message) setNote({ id: nextId++, message });
+      },
+      // A queue that will not drain is not worth a strip of its own — that
+      // would be a message about the message channel.
+      (e) => console.error("flux: could not read the snippet notice queue", e),
+    );
+    return () => {
+      live = false;
+    };
+    // Deliberately not `notify`: the effect above clears the strip on every
+    // showing, and both run on the same key, so a message set here has to
+    // survive that clear by being written after it. React runs effects in
+    // declaration order, and this one is declared later.
+  }, [refreshKey]);
   const value = useMemo<NotifyValue>(() => ({ note, notify, dismiss }), [note, notify, dismiss]);
 
   return <NotifyContext.Provider value={value}>{children}</NotifyContext.Provider>;

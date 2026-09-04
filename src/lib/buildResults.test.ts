@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   buildResults,
+  collapseExact,
   dirname,
   LIMITS,
   POOL_CANDIDATES,
@@ -507,6 +508,39 @@ describe("the single-result collapse (SI-70, SI-71)", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0].name).toBe("Notepad");
     expect(rows[0].collapsedOf).toBeGreaterThan(1);
+  });
+
+  it("collapses on a row's declared exact alias, not just its name (SI-16)", () => {
+    const row = (name: string, exact?: string[]) => ({
+      key: `k:${name}`,
+      kind: "snippet" as const,
+      name,
+      detail: "",
+      icon: null,
+      run: () => {},
+      exact,
+    });
+    // ";sig" is nobody's *name*, and it is what the user typed in full.
+    const ranked = [row("Signature", [";sig"]), row("Signature block"), row("Sign out")];
+
+    const collapsed = collapseExact(ranked, ";sig");
+    expect(collapsed).toHaveLength(1);
+    expect(collapsed![0].name).toBe("Signature");
+    expect(collapsed![0].collapsedOf).toBe(3);
+  });
+
+  it("does not collapse when two rows claim the same exact string", () => {
+    const row = (name: string, exact?: string[]) => ({
+      key: `k:${name}`,
+      kind: "snippet" as const,
+      name,
+      detail: "",
+      icon: null,
+      run: () => {},
+      exact,
+    });
+    // One by name, one by alias: ambiguous, so the list stays a list.
+    expect(collapseExact([row("sig"), row("Signature", ["sig"])], "sig")).toBeNull();
   });
 
   it("expands to the ordinary list once → has been pressed", async () => {

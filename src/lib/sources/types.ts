@@ -70,6 +70,20 @@ export interface ResultRowSpec {
    * scored by `score` at its ordinary weight.
    */
   match?: MatchMode;
+  /**
+   * Extra strings that count as *typing this row's name in full* (SI-70).
+   *
+   * SI-70 collapses the list when exactly one row's name equals the query, and
+   * a snippet has a second thing the user can type in full that means it
+   * unambiguously: its trigger (SI-16). `;sig` is not the snippet's name, so
+   * without this the query that most precisely names one row would be the one
+   * query that failed to collapse to it.
+   *
+   * Only the collapse reads these. They are not search fields — `searchText`
+   * already carries the trigger, at its own weight — and adding a string here
+   * cannot make a row score better, only make an exact hit on it stand alone.
+   */
+  exact?: string[];
   primary: () => Promise<void>;
   alternates?: Alternates;
   /** Flux's own presentation extras. Optional, so a source that only fills the

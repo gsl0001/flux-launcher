@@ -1,5 +1,7 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
+import { clearPriorWindow } from "./commands";
+
 /**
  * The name Rust emits on every show it performs (see `lib.rs`), reused here as a
  * DOM event so both directions arrive through one subscription. Rust only ever
@@ -54,6 +56,21 @@ const announce = (visible: boolean) => {
  */
 export const hide = () => {
   announce(false);
+  // FR-1: the recorded paste target belongs to one showing, and this is where
+  // every showing ends. Leaving it behind would let a later path that reads it
+  // without a showing of its own type into whatever window the user was in the
+  // *last* time the overlay came up.
+  //
+  // This is why every injection path **reads the target before it hides**, in
+  // the same tick that initiates the hide, and passes the handle down rather
+  // than having Rust look it up afterwards: FR-2 step 1 is hide-first, so by
+  // the time focus is returned the record is already gone. See
+  // `clips.ts`'s paste effect and `snippets.ts`'s expand effect, which are the
+  // same four steps in the same order.
+  //
+  // Not awaited and never thrown from: a hide is a UI event handler, and a
+  // stale word in an atomic is not a reason to leave the overlay up.
+  void clearPriorWindow().catch((e) => console.error("flux: could not clear the paste target", e));
   const settled = () => window.dispatchEvent(new Event(HIDE_SETTLED_EVENT));
   getCurrentWindow()
     .hide()

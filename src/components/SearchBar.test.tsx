@@ -38,7 +38,11 @@ vi.mock("@tauri-apps/api/event", () => ({
 }));
 
 // The overlay's own plumbing, none of which this is about.
-vi.mock("../lib/hide", () => ({ default: () => {} }));
+vi.mock("../lib/hide", () => ({
+  default: () => {},
+  hideAndSettle: async () => {},
+  HIDE_SETTLED_EVENT: "flux:hide-settled",
+}));
 vi.mock("../lib/notify", () => ({ useNotify: () => () => {} }));
 vi.mock("../lib/RefreshProvider", () => ({ useRefresh: () => 0 }));
 

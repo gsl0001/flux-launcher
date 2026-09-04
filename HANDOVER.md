@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-05T01:20Z · branch: feat/production-h1 · last commit: 00e3962_
+_Updated: 2026-09-05T03:30Z · branch: feat/production-h1 · last commit: ca0702d_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -15,11 +15,10 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
   T5 clipboard (b00b9df), T9 audio/toggles (96ed58f). Tree: 472 vitest / 214 cargo.
 
 ## In progress
-- T10 platform MERGED (ac8eaca): tracing JSONL logs, CSP, no-telemetry gates,
-  config schema v2, perf timers, CI supply-chain jobs. Spec review → 9 items
-  (PA-32 startup ordering + PA-33 generation unbuilt, zip bundle, PA-49 balloon/
-  view/widgets, PA-28 stamp leak, PA-27 keydown, toolchain pins, CHANGELOG,
-  footprint gate); implementer a114ec7 fixing (worktree).
+- T10 platform: spec fixes MERGED (47cff70; PA-32 warm start + preboot buffer,
+  PA-33 generation, PA-51 zip bundle, PA-49 per-window budgets, toolchain pins,
+  CHANGELOG.md); re-review → 4 small items, fixed by the controller (c973403,
+  8dff08d); final check running (a0e61a8). Worktree removed.
   NOTE: PA-46 guard test now forbids `eprintln!` in shipping Rust — use tracing.
 - T3 windows MERGED (b2c27d6 + 4d0d376): WindowInfo, WinEvent store, verified
   focus chain `switch_to_window`, window source, SI-75 wired. Spec review → 10
@@ -29,11 +28,9 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
   implementer a2679f3 fixing (worktree).
 - T6 clipboard mode + paste + hotkey: implementer started in a worktree pinned
   to 4d0d376.
-- T7 snippets MERGED (f46b89d); spec review → 10 items (SN-8 set_config doesn't
-  uninstall the hook, SN-7 liveness via GetLastInputInfo, PA-43 exemption to
-  record, PA-40 store path + 5 MB cap, SI-16 trigger collapse, SN-9 promptFill
-  wiring, SN-3 warnings, SN-5 bench + SN-11 injectable gate, SN-10/FR-1 staging,
-  deviations); implementer a62e52a fixing (worktree).
+- T7 snippets: spec fixes MERGED (ca0702d; 406 cargo). Re-review running
+  (aa72484). Worktree removed. Note: `WidgetWindow.test.tsx` flaked twice in the
+  full run under load (5 s timeouts) — the pre-existing flake parked on T12.
 - T6 clipboard mode (a977678) additionally owns FR-2's CLIPBOARD_FOCUS_HANDOVER_MS
   call-site migration and FR-4's post-hide notice channel (tooltip + aged queued
   strip + single notice listener); T7 adopts it after merge.

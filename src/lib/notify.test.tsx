@@ -33,6 +33,25 @@ vi.mock("@tauri-apps/api/event", () => ({
 
 vi.mock("./RefreshProvider", () => ({ useRefresh: () => 0 }));
 
+/** The snippet store's one-message queue, as the bridge would answer it. */
+const queued = vi.hoisted(() => ({
+  message: null as string | null,
+  taken: 0,
+  fail: false,
+}));
+
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: async (cmd: string) => {
+    if (cmd !== "snippets_take_notice") return null;
+    queued.taken += 1;
+    if (queued.fail) throw new Error("the bridge is gone");
+    // Destructive, exactly as Rust's is: a second showing gets nothing.
+    const message = queued.message;
+    queued.message = null;
+    return message;
+  },
+}));
+
 const show = () =>
   render(
     <MotionProvider name="instant">
@@ -51,6 +70,9 @@ const emit = async (channel: string, payload: unknown) => {
 beforeEach(() => {
   events.handlers.clear();
   events.unlistened = 0;
+  queued.message = null;
+  queued.taken = 0;
+  queued.fail = false;
 });
 
 afterEach(cleanup);
@@ -101,5 +123,44 @@ describe("the notice channel (FR-4)", () => {
    *  literal; a rename on one side alone loses every notice silently. */
   it("names the channels Rust emits on", () => {
     expect([...NOTICE_EVENTS]).toEqual(["flux://notice", "clipboard://notice"]);
+  });
+});
+
+/**
+ * The snippet store's queue (§3.4, SN-3, SN-7, SN-12).
+ *
+ * `snippets_take_notice` is destructive, so there is exactly one consumer. It
+ * existed on both sides of the bridge and was called by nothing, which meant a
+ * corrupt store, a placeholder that would not resolve and a collapsed trigger
+ * were all recorded and never shown.
+ */
+describe("the snippet notice queue", () => {
+  it("drains on every showing, into the same strip", async () => {
+    queued.message = "Flux could not read your snippets file; it has been reset.";
+    show();
+
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain("could not read your snippets file"),
+    );
+    expect(queued.taken).toBe(1);
+  });
+
+  it("says nothing when the queue is empty", async () => {
+    queued.message = null;
+    show();
+    await act(async () => {});
+    expect(screen.queryByRole("alert")).toBeNull();
+    // Still asked: an empty queue is a cheap call, and skipping it would need
+    // state saying whether there might be one, which is the queue again.
+    expect(queued.taken).toBe(1);
+  });
+
+  /** A queue that will not drain is not worth a strip of its own — that would
+   *  be a message about the message channel. */
+  it("survives a bridge that rejects", async () => {
+    queued.fail = true;
+    show();
+    await act(async () => {});
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

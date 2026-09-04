@@ -9,7 +9,7 @@
 use std::path::PathBuf;
 
 use serde::Serialize;
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 
 use crate::diag;
 
@@ -52,6 +52,26 @@ impl CrashBudget {
         } else {
             Recreate::Allowed
         }
+    }
+}
+
+/// One budget per window label.
+///
+/// PA-49: "Widget windows are recreated independently and do not count against
+/// the main window's budget." A single shared budget would let a clock widget
+/// crashing three times take the launcher tray-only, which is the opposite of
+/// what the requirement is protecting.
+#[derive(Default)]
+pub struct CrashBudgets {
+    per_window: std::collections::HashMap<String, CrashBudget>,
+}
+
+impl CrashBudgets {
+    pub fn record(&mut self, label: &str, now_ms: u64) -> Recreate {
+        self.per_window
+            .entry(label.to_string())
+            .or_default()
+            .record(now_ms)
     }
 }
 
@@ -155,10 +175,17 @@ pub fn copy_diagnostics(app: AppHandle, perf: Option<PerfSummary>) -> Result<Str
         "- config schema: {}\n",
         crate::config::CURRENT_SCHEMA
     ));
-    out.push_str(&format!("- windows: {}\n", windows_build()));
+    out.push_str(&format!("- windows: {}\n", windows_version()));
+    out.push_str(&format!("- webview2 runtime: {}\n", webview2_version()));
     out.push_str(&format!("- uptime: {} s\n", stats.uptime_ms / 1000));
-    out.push_str("- index: Windows Search (helper not running)\n");
+    out.push_str(&format!("- hotkey: {}\n", hotkey_line(&app, cfg.as_ref().ok())));
+    out.push_str(&format!("- {}\n", degradation_tier()));
     out.push_str("- network: no telemetry; updates and the weather widget are the only outbound calls, both user-controlled\n\n");
+
+    out.push_str("### Machine\n\n");
+    out.push_str(&format!("- cpu: {}\n", cpu_model()));
+    out.push_str(&format!("- ram: {}\n", total_ram()));
+    out.push_str(&format!("- gpu: {}\n\n", gpu_model()));
 
     out.push_str("### Memory (PA-29, private working set)\n\n");
     out.push_str(&format!("- host: {} MB\n", mb(stats.memory.host_bytes)));
@@ -202,7 +229,7 @@ pub fn copy_diagnostics(app: AppHandle, perf: Option<PerfSummary>) -> Result<Str
     out.push_str("### Settings index\n\n");
     out.push_str(&format!(
         "- {} entries\n\n",
-        crate::settings_index::get_settings_index(app.clone()).len()
+        crate::settings_index::get_settings_index(app.clone(), None).len()
     ));
 
     out.push_str("### Config (redacted)\n\n");
@@ -291,12 +318,118 @@ fn build_sha() -> &'static str {
     option_env!("FLUX_BUILD_SHA").unwrap_or("unknown")
 }
 
-/// The Windows build number, from `RtlGetVersion` by way of the registry-free
-/// path `sysinfo` already uses.
-fn windows_build() -> String {
-    sysinfo::System::kernel_version()
-        .map(|v| format!("build {v}"))
-        .unwrap_or_else(|| "unknown".into())
+/// The Windows edition and build number (PA-51 asks for both).
+///
+/// The edition matters because half the capability questions Flux has to answer
+/// — group policy, Windows Search's availability, whether the machine is
+/// domain-joined — differ between Home and Enterprise, and "build 26200" alone
+/// does not say which.
+fn windows_version() -> String {
+    let edition = sysinfo::System::long_os_version().unwrap_or_else(|| "Windows".into());
+    match sysinfo::System::kernel_version() {
+        Some(build) => format!("{edition} (build {build})"),
+        None => edition,
+    }
+}
+
+/// The WebView2 runtime version — the single most useful number when a rendering
+/// bug is only reproducible on one machine.
+///
+/// Taken from Tauri rather than the `EdgeUpdate` registry keys, because Tauri
+/// asks the loader that actually resolved the runtime this process is using:
+/// with three possible installs (evergreen per-machine, evergreen per-user, and
+/// a fixed-version folder) the registry can name one Flux is not running.
+fn webview2_version() -> String {
+    tauri::webview_version().unwrap_or_else(|e| format!("unknown ({e})"))
+}
+
+/// The hotkey and whether it actually holds an OS registration (PA-51).
+///
+/// Both halves, because they disagree in the case worth diagnosing: the combo
+/// reads back fine from the config while another app holds it, and "my hotkey
+/// does nothing" is what the user reports.
+fn hotkey_line(app: &AppHandle, cfg: Option<&crate::config::FluxConfig>) -> String {
+    let combo = cfg
+        .map(|c| c.hotkey.clone())
+        .unwrap_or_else(|| "unknown".into());
+    // The launcher's slot specifically. KB-1's other shortcuts have their own
+    // rows in Settings; this line answers "my hotkey does nothing", and that
+    // sentence is always about `Ctrl+Space`.
+    let registered = app
+        .try_state::<crate::HotkeyState>()
+        .map(|state| crate::lock_hotkeys(&state.0).contains_key(&crate::HotkeySlot::Launcher));
+    match registered {
+        Some(true) => format!("{combo} (registered)"),
+        Some(false) => format!("{combo} (NOT registered — another app holds it)"),
+        None => format!("{combo} (registration state unavailable)"),
+    }
+}
+
+/// PA-10's line: which tier of §1.7's ladder is answering file queries, and why
+/// it is not tier 1.
+///
+/// Hardcoded to tier 4 because that is the truth today — the helper is Horizon 2
+/// and the Windows Search and live-walk tiers are the search section's work, so
+/// `recent.rs` is the only tier that exists. Written as a function rather than a
+/// string so that when those land this is the one place that changes, and
+/// written honestly rather than optimistically so nobody reads a capability into
+/// the block that Flux does not have.
+fn degradation_tier() -> String {
+    "index: tier 4, recent files only (the indexing helper is not part of this build)".into()
+}
+
+fn cpu_model() -> String {
+    let mut sys = sysinfo::System::new();
+    sys.refresh_cpu_list(sysinfo::CpuRefreshKind::nothing());
+    let cores = sys.cpus().len();
+    match sys.cpus().first() {
+        Some(cpu) if !cpu.brand().trim().is_empty() => {
+            format!("{} ({cores} logical)", cpu.brand().trim())
+        }
+        _ => format!("unknown ({cores} logical)"),
+    }
+}
+
+fn total_ram() -> String {
+    let mut sys = sysinfo::System::new();
+    sys.refresh_memory();
+    format!("{:.1} GB", sys.total_memory() as f64 / 1024.0_f64.powi(3))
+}
+
+/// The display adapter's name, from DXGI.
+///
+/// `gpu.rs` reads a PDH utilisation counter and never learns the model, so this
+/// asks DXGI directly. The first adapter rather than all of them: on a laptop
+/// with switchable graphics the enumeration order puts the one the compositor is
+/// using first, and a list of three would need explaining more than it explains.
+#[cfg(windows)]
+fn gpu_model() -> String {
+    use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1};
+
+    unsafe {
+        let Ok(factory) = CreateDXGIFactory1::<IDXGIFactory1>() else {
+            return "unknown".into();
+        };
+        let Ok(adapter) = factory.EnumAdapters1(0) else {
+            return "unknown".into();
+        };
+        let Ok(desc) = adapter.GetDesc1() else {
+            return "unknown".into();
+        };
+        let name: String = String::from_utf16_lossy(&desc.Description)
+            .trim_end_matches('\0')
+            .to_string();
+        if name.is_empty() {
+            "unknown".into()
+        } else {
+            name
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn gpu_model() -> String {
+    "unknown".into()
 }
 
 /// Renders a diagnostics sub-report, or the reason it could not be read.
@@ -305,6 +438,95 @@ fn json_of<T: Serialize>(value: Result<T, String>) -> String {
         Ok(value) => serde_json::to_string_pretty(&value).unwrap_or_default(),
         Err(e) => format!("{{ \"unavailable\": {:?} }}", e),
     }
+}
+
+/// The members PA-51 declares a bundle contains, named here so the writer and
+/// the test that checks it read one list.
+///
+/// "The same content plus the full current log file and any crash files from the
+/// last 7 days." `diagnostics.md` is that same content — byte-identical to what
+/// Copy diagnostics puts on the clipboard, which is also what ST-16's preview
+/// shows before the write.
+pub const BUNDLE_REPORT: &str = "diagnostics.md";
+pub const BUNDLE_LOG_DIR: &str = "logs";
+pub const BUNDLE_CRASH_DIR: &str = "crashes";
+
+/// PA-51's "Save diagnostics bundle (.zip)".
+///
+/// **It is written, never sent.** There is no upload path in this function, no
+/// URL, and no code that could grow one without failing `netpolicy.rs`. The user
+/// picks the path; Flux writes a file there and stops.
+///
+/// Everything inside is redacted before it arrives: the report by
+/// `copy_diagnostics`, the log lines by PA-47's layer on the way *in*, the crash
+/// files by the panic hook. Nothing is re-redacted here, because a second
+/// implementation of the redaction rules is a second one to keep correct.
+#[tauri::command]
+pub fn save_diagnostics_bundle(
+    app: AppHandle,
+    path: String,
+    perf: Option<PerfSummary>,
+) -> Result<String, String> {
+    let report = copy_diagnostics(app, perf)?;
+    write_bundle(std::path::Path::new(&path), &report)?;
+    Ok(path)
+}
+
+/// The bundle writer, split out so a test can drive it without a Tauri app.
+fn write_bundle(path: &std::path::Path, report: &str) -> Result<(), String> {
+    use std::io::Write as _;
+    use zip::write::SimpleFileOptions;
+
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let file = std::fs::File::create(path).map_err(|e| format!("could not create {path:?}: {e}"))?;
+    let mut zip = zip::ZipWriter::new(file);
+    let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+
+    zip.start_file(BUNDLE_REPORT, options)
+        .map_err(|e| e.to_string())?;
+    zip.write_all(report.as_bytes())
+        .map_err(|e| e.to_string())?;
+
+    // "the full current log file" — every retained one, because a rotation an
+    // hour before the bug is exactly where the cause usually is, and five files
+    // of five megabytes compress to very little.
+    if let Some(dir) = diag::log_dir() {
+        for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let entry_path = entry.path();
+            let Some(name) = entry_path.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            if !name.ends_with(".jsonl") {
+                continue;
+            }
+            let Ok(body) = std::fs::read(&entry_path) else {
+                continue;
+            };
+            zip.start_file(format!("{BUNDLE_LOG_DIR}/{name}"), options)
+                .map_err(|e| e.to_string())?;
+            zip.write_all(&body).map_err(|e| e.to_string())?;
+        }
+    }
+
+    // "any crash files from the last 7 days" — the window `recent_crashes`
+    // already applies, so the bundle and PA-50's notice agree on what counts as
+    // recent.
+    for crash in diag::recent_crashes(7) {
+        let Some(name) = crash.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let Ok(body) = std::fs::read(&crash) else {
+            continue;
+        };
+        zip.start_file(format!("{BUNDLE_CRASH_DIR}/{name}"), options)
+            .map_err(|e| e.to_string())?;
+        zip.write_all(&body).map_err(|e| e.to_string())?;
+    }
+
+    zip.finish().map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 /// PA-51's "Open log folder".
@@ -362,6 +584,34 @@ mod tests {
         assert_eq!(budget.record(1), Recreate::GiveUp);
     }
 
+    /// PA-49's independence rule. A widget crashing repeatedly must not spend
+    /// the launcher's budget — the launcher is the product, and losing it
+    /// because a clock card is unhappy is exactly backwards.
+    #[test]
+    fn a_widget_burning_its_budget_leaves_the_main_window_untouched() {
+        let mut budgets = CrashBudgets::default();
+        for _ in 0..4 {
+            budgets.record("widget-clock", 0);
+        }
+        assert_eq!(budgets.record("widget-clock", 0), Recreate::GiveUp);
+        assert_eq!(budgets.record("main", 0), Recreate::Allowed);
+        assert_eq!(budgets.record("widget-system", 0), Recreate::Allowed);
+    }
+
+    /// And each widget is independent of every other widget, for the same
+    /// reason: two cards failing for unrelated causes is two problems, not one.
+    #[test]
+    fn each_window_keeps_its_own_window() {
+        let mut budgets = CrashBudgets::default();
+        for _ in 0..3 {
+            assert_eq!(budgets.record("widget-clock", 0), Recreate::Allowed);
+            assert_eq!(budgets.record("widget-system", 0), Recreate::Allowed);
+        }
+        assert_eq!(budgets.record("widget-clock", 0), Recreate::GiveUp);
+        assert_eq!(budgets.record("widget-system", 0), Recreate::GiveUp);
+        assert_eq!(budgets.record("main", 0), Recreate::Allowed);
+    }
+
     // -- PA-51 -------------------------------------------------------------
 
     /// PA-51's own acceptance: a config with pins under a user profile yields
@@ -402,6 +652,92 @@ mod tests {
         assert!(out.contains("notes.txt"), "{out}");
         // The workspace itself survives; only its paths are cut.
         assert!(out.contains("Work"), "{out}");
+    }
+
+    /// PA-51's bundle acceptance: it opens as a valid zip and contains exactly
+    /// the declared members.
+    ///
+    /// The log and crash members come from the real `%LocalAppData%` locations,
+    /// which a test cannot populate without stamping on the developer's own
+    /// data — so what is asserted is the shape: a readable archive, the report
+    /// present and byte-identical to what was handed in, and every other member
+    /// under one of the two declared directories and nowhere else.
+    #[test]
+    fn the_bundle_is_a_valid_zip_holding_only_declared_members() {
+        let dir = std::env::temp_dir().join(format!("flux-bundle-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("flux-diagnostics.zip");
+
+        let report = "## Flux diagnostics\n\n- version: test\n";
+        write_bundle(&path, report).expect("the bundle should be written");
+
+        let file = std::fs::File::open(&path).expect("the bundle should open");
+        let mut zip = zip::ZipArchive::new(file).expect("the bundle should be a valid zip");
+
+        let names: Vec<String> = (0..zip.len())
+            .map(|i| zip.by_index(i).unwrap().name().to_string())
+            .collect();
+        assert!(names.contains(&BUNDLE_REPORT.to_string()), "{names:?}");
+        for name in &names {
+            let declared = name == BUNDLE_REPORT
+                || name.starts_with(&format!("{BUNDLE_LOG_DIR}/"))
+                || name.starts_with(&format!("{BUNDLE_CRASH_DIR}/"));
+            assert!(declared, "undeclared member in the bundle: {name}");
+        }
+
+        // ST-16: the preview and the written file are byte-identical, which is
+        // only true if the bundle carries the report unchanged.
+        let mut entry = zip.by_name(BUNDLE_REPORT).expect("the report member");
+        let mut body = String::new();
+        std::io::Read::read_to_string(&mut entry, &mut body).expect("the report should read back");
+        assert_eq!(body, report);
+
+        drop(entry);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The bundle is written where it is asked for, creating the directory if
+    /// the user picked one that does not exist yet.
+    #[test]
+    fn the_bundle_creates_its_parent_directory() {
+        let dir = std::env::temp_dir().join(format!("flux-bundle-nested-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("deeper").join("bundle.zip");
+
+        write_bundle(&path, "report").expect("the bundle should be written");
+        assert!(path.exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // -- the copy block's own members (PA-51) ------------------------------
+
+    /// Every line PA-51 names is present, and none of them is silently empty.
+    ///
+    /// The values are machine-dependent, so what is asserted is that each fact
+    /// was *asked for and answered* — the failure this catches is a member that
+    /// was never added, or one whose probe returns an empty string and renders
+    /// as a dangling label.
+    #[test]
+    fn every_declared_machine_fact_answers() {
+        for (label, value) in [
+            ("windows", windows_version()),
+            ("webview2", webview2_version()),
+            ("cpu", cpu_model()),
+            ("ram", total_ram()),
+            ("gpu", gpu_model()),
+            ("tier", degradation_tier()),
+        ] {
+            assert!(!value.trim().is_empty(), "{label} reported nothing");
+        }
+        // The edition is what distinguishes this from a bare build number, and
+        // it is the half PA-51 gained in review.
+        assert!(
+            windows_version().contains("build") || windows_version() != "Windows",
+            "{}",
+            windows_version()
+        );
+        assert!(degradation_tier().starts_with("index: tier"));
     }
 
     /// A pin that is already a bare name is left as it is rather than mangled.

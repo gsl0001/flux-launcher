@@ -38,6 +38,45 @@ const isView = (value: unknown): value is FluxView =>
   VIEWS.includes(value as FluxView);
 
 /**
+ * What a showing is *for*, when Rust knows.
+ *
+ * SN-10 step 2: a trigger whose body needs a `{name}` opens the overlay instead
+ * of expanding, and the overlay has to be told which snippet asked. Without it
+ * the user types `;sig`, an empty launcher appears, and finding the snippet
+ * again means typing its name — which is exactly what the trigger was for.
+ */
+export interface ViewStage {
+  snippet?: string;
+}
+
+/**
+ * The `flux:open-view` payload, parsed.
+ *
+ * Two shapes are accepted, deliberately. Rust sends `{ view, stage? }`, and the
+ * bare view string is what it sent before staging existed; taking either means
+ * the two sides of the bridge can be updated in whichever order, and a
+ * mismatched pair still opens the right view rather than falling through to
+ * "unknown view" and opening nothing.
+ */
+export const parseViewRequest = (
+  payload: unknown,
+): { view: FluxView; stage?: ViewStage } | null => {
+  if (isView(payload)) return { view: payload };
+  if (typeof payload !== "object" || payload === null) return null;
+  const { view, stage } = payload as { view?: unknown; stage?: unknown };
+  if (!isView(view)) return null;
+  // A stage that is not an object, or whose `snippet` is not a non-empty
+  // string, is dropped rather than passed on: the showing itself is still
+  // valid, and an overlay handed a malformed stage would go looking for a
+  // snippet that cannot exist.
+  const snippet =
+    typeof stage === "object" && stage !== null
+      ? (stage as { snippet?: unknown }).snippet
+      : undefined;
+  return typeof snippet === "string" && snippet ? { view, stage: { snippet } } : { view };
+};
+
+/**
  * What a view request means, given what is on screen.
  *
  * - `pending` — the overlay is down; remember this for the showing Rust is about
@@ -106,7 +145,35 @@ export function resolveViewRequest(
  * stays outside it. Reordering the two would quietly lose the requested view on
  * the first showing after launch.
  */
-export function useOpenView(onRequest: (view: FluxView) => void) {
+/**
+ * The snippet the *next* showing is for, held between the request and the
+ * overlay that consumes it.
+ *
+ * A module cell rather than a prop threaded App → Overlay → CommandSheet →
+ * SearchBar, and the reason is timing rather than tidiness: Rust emits the
+ * request immediately *before* it shows the window, so at the moment the stage
+ * arrives the search bar is not mounted and has no state to receive it. App is
+ * mounted and already holds the matching `pendingView` ref for exactly this
+ * reason; this is that ref's other half, kept next to the parser that produces
+ * it so the two cannot drift.
+ *
+ * Taken rather than read, like `snippets_take_notice`: a stage is consumed by
+ * one showing, and a stale one would re-open a question the user has already
+ * answered.
+ */
+let staged: string | null = null;
+
+export const stageSnippet = (id: string | null) => {
+  staged = id;
+};
+
+export const takeStagedSnippet = (): string | null => {
+  const id = staged;
+  staged = null;
+  return id;
+};
+
+export function useOpenView(onRequest: (view: FluxView, stage?: ViewStage) => void) {
   const handler = useRef(onRequest);
   useEffect(() => {
     handler.current = onRequest;
@@ -117,14 +184,15 @@ export function useOpenView(onRequest: (view: FluxView) => void) {
     let stop: (() => void) | undefined;
 
     listen<unknown>(OPEN_VIEW_EVENT, ({ payload }) => {
-      if (!isView(payload)) {
+      const request = parseViewRequest(payload);
+      if (!request) {
         // Not a view this build knows. Ignored rather than guessed at: falling
         // back to the launcher would hide a Rust/TypeScript mismatch behind
         // behaviour that looks almost right.
         console.error("flux: ignoring an unknown requested view", payload);
         return;
       }
-      handler.current(payload);
+      handler.current(request.view, request.stage);
     })
       .then((unlisten) => {
         // Registration can finish after the effect was already torn down; drop

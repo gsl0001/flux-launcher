@@ -22,6 +22,14 @@
 //! - **Everything from there** is this command, and it has no surface left, so
 //!   its failures go through `notices` (FR-4): the tray now, and the same
 //!   sentence aged into the red strip on the next showing.
+//!
+//! # Why the handle is a parameter
+//!
+//! Because hiding is step 1 and `hide()` clears FR-1's record. By the time this
+//! command runs there is nothing left to look up, so the caller reads the
+//! target with `prior_window` in the same tick that it starts the hide and
+//! passes the handle down. Every injection path in the product does it in that
+//! order, `expand.rs`'s included.
 
 use tauri::AppHandle;
 
@@ -38,22 +46,22 @@ pub fn prior_window() -> Option<isize> {
 
 /// CL-18 steps 3–5 (FR-2, FR-3, FR-5), for an overlay that is already down.
 #[tauri::command(async)]
-pub fn paste_into_prior(app: AppHandle) -> Result<(), String> {
-    let result = paste();
+pub fn paste_into_prior(app: AppHandle, hwnd: isize) -> Result<(), String> {
+    let result = paste(hwnd);
     if let Err(ref message) = result {
         // FR-4. The overlay is down, so this is the only way it reaches anyone.
         crate::notices::raise(&app, message.clone());
     }
-    // FR-1: the record belongs to one showing, and this showing is over.
-    inject::clear_prior();
     result
 }
 
 #[cfg(windows)]
-fn paste() -> Result<(), String> {
+fn paste(hwnd: isize) -> Result<(), String> {
     use std::time::Duration;
 
-    let hwnd = inject::prior().ok_or("Flux does not know which window to paste into")?;
+    if hwnd == 0 {
+        return Err("Flux does not know which window to paste into".into());
+    }
     // FR-2 steps 2–4, which is section 03's chain in full and WS-13's
     // re-resolution deliberately not applied: a paste must land in the window
     // the user was actually in, never in a look-alike.
@@ -73,7 +81,7 @@ fn paste() -> Result<(), String> {
 }
 
 #[cfg(not(windows))]
-fn paste() -> Result<(), String> {
+fn paste(_hwnd: isize) -> Result<(), String> {
     Err("pasting is only implemented on Windows".into())
 }
 
@@ -113,7 +121,7 @@ mod tests {
         inject::clear_prior();
         assert_eq!(prior_window(), None);
         assert_eq!(
-            paste(),
+            paste(0),
             Err("Flux does not know which window to paste into".into())
         );
     }

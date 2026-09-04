@@ -234,9 +234,10 @@ const GOLDEN: Golden[] = [
   },
   {
     query: "sig",
-    why: "SI-16 — a trigger typed in full reaches its snippet, at full weight",
+    why: "SI-16 into SI-70 — a trigger typed in full reaches its snippet and collapses to it",
     topName: "Signature",
     topKind: "snippet",
+    rowCount: 1,
   },
   {
     query: "signature",

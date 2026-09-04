@@ -330,7 +330,22 @@ export const getHotkeyStatus = (slot: HotkeySlot = "launcher") =>
 
 // Apps and files -----------------------------------------------------------
 
-export const indexApps = () => invoke<AppEntry[]>("index_apps");
+/**
+ * PA-33: stamps a search command with the epoch it belongs to.
+ *
+ * Omits the argument object entirely when there is no generation, rather than
+ * sending `{ generation: undefined }`. Both deserialise to `None` in Rust, but
+ * only the first leaves the call identical to what it was before PA-33 — which
+ * is what makes adding the stamp additive for every existing caller and every
+ * existing test.
+ */
+const searchInvoke = <T>(cmd: string, generation?: number, args?: Record<string, unknown>) =>
+  generation === undefined && args === undefined
+    ? invoke<T>(cmd)
+    : invoke<T>(cmd, { ...args, generation });
+
+export const indexApps = (generation?: number) =>
+  searchInvoke<AppEntry[]>("index_apps", generation);
 
 export const launchApp = (path: string) => invoke<void>("launch_app", { path });
 
@@ -344,7 +359,8 @@ export const runProgram = (path: string, args: string[]) =>
 
 export const openPath = (path: string) => invoke<void>("open_path", { path });
 
-export const getRecentFiles = () => invoke<RecentFile[]>("get_recent_files");
+export const getRecentFiles = (generation?: number) =>
+  searchInvoke<RecentFile[]>("get_recent_files", generation);
 
 // Settings & Control Panel -------------------------------------------------
 
@@ -412,7 +428,8 @@ export const isSettingLaunchError = (e: unknown): e is SettingLaunchError =>
 /** The catalogue, gated to this machine and minus anything this session has
  *  retired (SI-43). The first call probes the OS build, the hardware and
  *  System32, so it is not free. */
-export const getSettingsIndex = () => invoke<SettingEntry[]>("get_settings_index");
+export const getSettingsIndex = (generation?: number) =>
+  searchInvoke<SettingEntry[]>("get_settings_index", generation);
 
 /** Opens one catalogue entry by id (SI-44). Rejects with a
  *  `SettingLaunchError`; the command waits up to ~1.5 s for an exit code, so it
@@ -504,8 +521,13 @@ export const toggleMicMute = () => invoke<boolean>("toggle_mic_mute");
  * Answered from the map the store maintains rather than by enumerating, so a
  * keystroke never pays for an `EnumWindows` pass — see `window_store.rs`, whose
  * measurement is why the store holds a map at all.
+ *
+ * `generation` is PA-33's epoch stamp, carried for the fallback path: an empty
+ * store enumerates, and that is the one call worth abandoning when the
+ * keystroke behind it has already been superseded.
  */
-export const listWindows = () => invoke<WindowInfo[]>("list_windows");
+export const listWindows = (generation?: number) =>
+  searchInvoke<WindowInfo[]>("list_windows", generation);
 
 /**
  * The event the window store emits when its list changed (WS-21, SI-6).
@@ -710,8 +732,8 @@ export interface ClipStatus {
 }
 
 /** Pinned first, then most recently used. An empty query lists everything. */
-export const clipboardList = (query?: string, limit?: number) =>
-  invoke<ClipRow[]>("clipboard_list", { query, limit });
+export const clipboardList = (query?: string, limit?: number, generation?: number) =>
+  searchInvoke<ClipRow[]>("clipboard_list", generation, { query, limit });
 
 export const clipboardGet = (id: string) =>
   invoke<ClipContent>("clipboard_get", { id });
@@ -770,16 +792,18 @@ export const clipboardStatus = () => invoke<ClipStatus>("clipboard_status");
  * it reaches the red strip and the user has lost nothing, while everything from
  * the hide onwards has no surface left and reports through FR-4 instead.
  *
- * The caller's contract is therefore: `clipboardWrite`, then `hideAndSettle`,
- * then this. Hiding before taking the foreground is WS-7's one documented
- * exception (FR-2) — Flux is relinquishing the foreground, not claiming it, and
- * the overlay must be gone before the paste target comes forward.
+ * The caller's contract is therefore: `priorWindow`, `clipboardWrite`,
+ * `hideAndSettle`, then this. Hiding before taking the foreground is WS-7's one
+ * documented exception (FR-2) — Flux is relinquishing the foreground, not
+ * claiming it, and the overlay must be gone before the paste target comes
+ * forward. The handle is read *first* and passed in because `hide()` clears
+ * FR-1's record, so by this point there is nothing left to look up.
  *
  * Rejects with the sentence the user should read; Rust has already raised the
  * tray tooltip and queued the same sentence for the next showing (FR-4), so a
  * caller with nowhere left to report may log and move on.
  */
-export const pasteIntoPrior = () => invoke<void>("paste_into_prior");
+export const pasteIntoPrior = (hwnd: number) => invoke<void>("paste_into_prior", { hwnd });
 
 /**
  * The window that had the foreground when the overlay was summoned (FR-1), or
@@ -1054,8 +1078,18 @@ export const snippetsImport = (text: string) =>
  * The overlay must already have hidden and awaited `HIDE_SETTLED_EVENT` before
  * calling this — FR-2 step 1 is the frontend's, because the awaited event is.
  */
-export const snippetsExpand = (id: string, fills?: Record<string, string>) =>
-  invoke<ExpandOutcome>("snippets_expand", { id, fills });
+export const snippetsExpand = (id: string, fills: Record<string, string>, hwnd: number) =>
+  invoke<ExpandOutcome>("snippets_expand", { id, fills, hwnd });
+
+/**
+ * Which named fills a snippet still wants, without injecting anything (SN-3).
+ *
+ * The fill loop runs *before* the overlay hides, because a prompt shown after
+ * it would be a prompt on a window that is no longer on screen — so the loop
+ * asks this, and `snippetsExpand` is called once, at the end, with the answers.
+ */
+export const snippetsNeedsFill = (id: string, fills: Record<string, string>) =>
+  invoke<string[]>("snippets_needs_fill", { id, fills });
 
 /** SN-9's `Ctrl+Enter`: the resolved body on the clipboard, nothing typed. */
 export const snippetsCopy = (id: string, fills?: Record<string, string>) =>
@@ -1068,3 +1102,11 @@ export const snippetsTerminalPreset = () =>
 /** The one-line message §3.4 queues for the next showing, taken once. */
 export const snippetsTakeNotice = () =>
   invoke<string | null>("snippets_take_notice");
+
+/**
+ * FR-1: forget the window the overlay was summoned in front of.
+ *
+ * Called from `hide.ts` on every dismissal, because the record belongs to one
+ * showing and this is where a showing ends.
+ */
+export const clearPriorWindow = () => invoke<void>("clear_prior_window");

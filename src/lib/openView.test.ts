@@ -1,6 +1,55 @@
 import { describe, expect, it } from "vitest";
 
-import { resolveViewRequest, VIEWS, type FluxView } from "./openView";
+import {
+  parseViewRequest,
+  resolveViewRequest,
+  stageSnippet,
+  takeStagedSnippet,
+  VIEWS,
+  type FluxView,
+} from "./openView";
+
+describe("the open-view payload (SN-10)", () => {
+  it("still reads the bare view string builds sent before staging existed", () => {
+    expect(parseViewRequest("overlay")).toEqual({ view: "overlay" });
+    expect(parseViewRequest("settings")).toEqual({ view: "settings" });
+  });
+
+  it("reads the staged form Rust sends now", () => {
+    expect(parseViewRequest({ view: "overlay", stage: { snippet: "sn-1" } })).toEqual({
+      view: "overlay",
+      stage: { snippet: "sn-1" },
+    });
+  });
+
+  it("keeps the showing and drops a stage it cannot use", () => {
+    // The view is still valid; only the extra is wrong. Opening nothing would
+    // be the worse failure.
+    for (const stage of [null, 7, "sn-1", {}, { snippet: 3 }, { snippet: "" }]) {
+      expect(parseViewRequest({ view: "overlay", stage })).toEqual({ view: "overlay" });
+    }
+  });
+
+  it("refuses a payload that names no view this build knows", () => {
+    for (const payload of [null, undefined, 7, "workbench", {}, { view: "nope" }]) {
+      expect(parseViewRequest(payload)).toBeNull();
+    }
+  });
+});
+
+describe("the staged snippet", () => {
+  it("is taken once and then gone", () => {
+    stageSnippet("sn-1");
+    expect(takeStagedSnippet()).toBe("sn-1");
+    // A showing consumes it; the next one must not re-ask the same question.
+    expect(takeStagedSnippet()).toBeNull();
+  });
+
+  it("is empty when nothing staged one", () => {
+    stageSnippet(null);
+    expect(takeStagedSnippet()).toBeNull();
+  });
+});
 
 describe("resolveViewRequest", () => {
   describe("while the overlay is down", () => {

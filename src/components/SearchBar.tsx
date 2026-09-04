@@ -10,7 +10,9 @@ import {
 } from "react";
 import { AnimatePresence, motion, useReducedMotion, type Transition } from "framer-motion";
 
+import * as generation from "../lib/generation";
 import * as perf from "../lib/perf";
+import * as preboot from "../lib/preboot";
 import AppIcon from "./AppIcon";
 import Card from "./Card";
 import {
@@ -40,9 +42,13 @@ import { useWindowsChanged } from "../lib/useWindowList";
 import { useRowCapture, type CaptureTarget } from "../lib/useRowCapture";
 import hide, { hideAndSettle } from "../lib/hide";
 import { previewTargetFor, spacePreviews, type PreviewTarget } from "../lib/preview";
+import { FillPrompt, useFillPrompt } from "./FillPrompt";
 import { useMotion } from "../lib/MotionProvider";
 import { useNotify } from "../lib/notify";
 import { useRefresh } from "../lib/RefreshProvider";
+import { snippetsList, type Snippet } from "../lib/commands";
+import { takeStagedSnippet } from "../lib/openView";
+import { snippetSource } from "../lib/sources/snippets";
 import { runCommand, type CommandEffects } from "../lib/runCommand";
 import ConfirmDialog from "./ConfirmDialog";
 import { CLIPBOARD_PREFIX, parseClipboard } from "../lib/customCommands";
@@ -63,6 +69,7 @@ import {
   mediaControl,
   openPath,
   pasteIntoPrior,
+  priorWindow,
   recordLaunch,
   runAction,
   runProgram,
@@ -338,8 +345,75 @@ export function SearchBar({
 
   // The bar is the overlay's entry point, so every showing lands in it.
   useEffect(() => {
+    // PA-32: replay anything typed before React mounted. `drain` returns "" on
+    // every showing but the first, and retires the buffer either way so it
+    // cannot keep the keyboard.
+    const buffered = preboot.drain();
+    if (buffered) onQueryChange(buffered);
     inputRef.current?.focus();
+    // `onQueryChange` is deliberately not a dependency: this must run once per
+    // showing, and a parent that re-creates the callback would otherwise steal
+    // focus back mid-type.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refreshKey, inputRef]);
+
+  /**
+   * SI-16's pool material, fetched once per showing rather than per epoch.
+   *
+   * `snippetSource` will fetch for itself when handed nothing, and that is a
+   * bridge round trip on every keystroke (SI-85). A showing is the right grain:
+   * the editor is in Settings, so the set cannot change while the overlay is
+   * up, and `refreshKey` bumps on every show.
+   */
+  const [snippets, setSnippets] = useState<Snippet[]>([]);
+  useEffect(() => {
+    let live = true;
+    snippetsList()
+      .then((list) => {
+        if (live) setSnippets(list);
+      })
+      // An empty list, not a broken overlay: every other source still answers.
+      .catch((e) => console.error("flux: could not load snippets", e));
+    return () => {
+      live = false;
+    };
+  }, [refreshKey]);
+
+  /** SN-9's `{name}` question, asked inline above the results. */
+  const fill = useFillPrompt();
+
+  /**
+   * SN-10 step 2: the snippet this showing was opened *for*, if any.
+   *
+   * Taken on the showing and held until the snippet set it names has arrived,
+   * because the two land in either order: the stage is set before the window is
+   * shown and the list is fetched after.
+   */
+  const [staged, setStaged] = useState<string | null>(null);
+  useEffect(() => setStaged(takeStagedSnippet()), [refreshKey]);
+
+  useEffect(() => {
+    if (!staged) return;
+    const snippet = snippets.find((s) => s.id === staged);
+    // Not found *yet* is the ordinary case on the first pass — the list is
+    // still in flight — so the id is held rather than dropped. A list that has
+    // arrived without it means the snippet was deleted between the keystroke
+    // and the showing, and there is nothing to ask about.
+    if (!snippet) {
+      if (snippets.length) setStaged(null);
+      return;
+    }
+    setStaged(null);
+    // The same verb the row runs, through the same source, so the prompt loop,
+    // the exclusions and the `Ctrl+Enter` sibling are one implementation.
+    void snippetSource([snippet], { promptFill: fill.promptFill })
+      .toResult(snippet)
+      .primary()
+      .catch((e) => {
+        console.error("flux: could not expand the staged snippet", staged, e);
+        notify(e instanceof Error && e.message ? e.message : "That snippet could not be expanded.");
+      });
+  }, [staged, snippets, fill.promptFill, notify]);
 
   const tools: ToolEntry[] = useMemo(
     () => [
@@ -383,10 +457,27 @@ export function SearchBar({
         openPath,
         runProgram: runNewInstance,
         keepCommsDevice,
+        // SN-9: without these two the shipped overlay has a snippet source that
+        // cannot answer a `{name}` placeholder and tells the user to open
+        // Settings instead. `promptFill` is stable across renders, so the
+        // source array is not rebuilt for it.
+        snippets,
+        promptFill: fill.promptFill,
       }),
       ...(extraSources ?? []),
     ],
-    [apps, recents, tools, windows, monitors, expandedGroups, keepCommsDevice, extraSources],
+    [
+      apps,
+      recents,
+      tools,
+      windows,
+      monitors,
+      expandedGroups,
+      keepCommsDevice,
+      extraSources,
+      snippets,
+      fill.promptFill,
+    ],
   );
 
   // ---------------------------------------------------------------------
@@ -480,6 +571,11 @@ export function SearchBar({
       load: (q, limit) => clipboardList(q || undefined, limit),
       now: Date.now(),
       paste: async (row, plain) => {
+        // Read the target *before* anything hides. `hide()` clears FR-1's
+        // record — that is the guarantee that stops a later path pasting into
+        // the window of a showing that has long since ended — so the handle has
+        // to be in hand by the time step 3 runs.
+        const target = await priorWindow();
         // Step 1–2. Throwing here reaches `pick`, which keeps the overlay up
         // and names the failure.
         await clipboardWrite(row.id, plain);
@@ -488,7 +584,7 @@ export function SearchBar({
         // synthetic Ctrl+V lands in the overlay.
         await hideAndSettle();
         try {
-          await pasteIntoPrior();
+          await pasteIntoPrior(target ?? 0);
         } catch (e) {
           // FR-4: there is no strip left to write to. Rust raised the tray
           // tooltip at the moment of the failure and queued the same sentence
@@ -571,6 +667,10 @@ export function SearchBar({
     // already committed to.
     const keepList = lastQueryRef.current === query;
     lastQueryRef.current = query;
+    // PA-33: tell Rust which epoch is live before any source is asked, so a
+    // command still running for the previous one can abandon it rather than
+    // finish and have its answer thrown away.
+    generation.announce(epoch);
     setList((model) => startEpoch(model, epoch, { keepList }));
 
     if (commandRows) {
@@ -893,6 +993,10 @@ export function SearchBar({
         return;
       }
     }
+    // PA-27's timer start, first statement. It arms only for keys that can
+    // change the value, so ↑/↓/Tab/Esc leave no pending sample for the next
+    // real keystroke's paint to close.
+    perf.keystroke(e);
 
     // KB-7: with the preview open, Ctrl+arrows and Ctrl+Home/End scroll it.
     // Checked before the plain arrows below, and only while it is open, so the
@@ -1152,10 +1256,7 @@ export function SearchBar({
               : "Search apps, files and tools…"
         }
         value={query}
-        onChange={(e) => {
-          perf.keystroke(); // PA-27's timer start, first statement.
-          changeQuery(e.target.value);
-        }}
+        onChange={(e) => changeQuery(e.target.value)}
         onKeyDown={onKeyDown}
         // The type-in target is the reason the hotkey was pressed, so it is the
         // largest thing in the resting overlay — at 14px it tied with a filename
@@ -1217,6 +1318,10 @@ export function SearchBar({
           )}
         </div>
       )}
+      {/* SN-9's inline question, between the field and the results: the snippet
+          the user picked is waiting on it, so it sits where their eyes already
+          are rather than in a dialog over the top of everything. */}
+      <FillPrompt pending={fill.pending} onSubmit={fill.submit} onCancel={fill.cancel} />
 
       {/* Fast and small: the dropdown appears and disappears as fast as the user
           types, so anything longer than a blink would lag behind the query it is
