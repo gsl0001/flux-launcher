@@ -466,12 +466,12 @@ function QuickToggleOrder({ config, update }: SectionProps) {
 
   const offered = (id: string) => !rows || rows.some((row) => row.id === id);
 
-  // What is saved can name a toggle this build does not offer — a config
-  // written by a build that had one, or by a later one — and that id has no row
-  // to draw, so it is not in `order` and a write of `order` alone would drop it
-  // silently. Each saved slot keeps whatever it held: the offered ones are
-  // refilled from the moved order, an unoffered one stays at its own index, and
-  // anything `order` adds that was never saved lands after them all.
+  // What is saved can name a toggle this build does not offer, written by a
+  // build that had one or by a later one. That id has no row to draw, so it is
+  // not in `order`, and a write of `order` alone would drop it silently. Each
+  // saved slot keeps whatever it held: the offered ones are refilled from the
+  // moved order, an unoffered one stays at its own index, and anything `order`
+  // adds that was never saved lands after them all.
   const merge = (moved: string[]) => {
     const rest = [...moved];
     const kept = config.quick_toggles.map((id) => (offered(id) ? rest.shift()! : id));
