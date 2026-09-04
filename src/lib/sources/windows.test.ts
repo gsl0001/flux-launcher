@@ -14,6 +14,7 @@ import {
   switchMessage,
   windowKey,
   windowMruBonus,
+  windowRankSignature,
   windowSource,
 } from "./windows";
 import { buildResults, usageKeyOf, type Result } from "../buildResults";
@@ -146,6 +147,53 @@ describe("frecency (SI-7, SI-10)", () => {
   });
 });
 
+/**
+ * SI-74: what the ranker actually reads off a window.
+ *
+ * The window store emits ten times a second while a window is dragged, and the
+ * ranker must not be able to tell — see `useRankerWindows`, whose whole job is
+ * to compare these strings.
+ */
+describe("the ranker's signature", () => {
+  const desk = [windowFixture({ hwnd: 0x1 }), windowFixture({ hwnd: 0x2, title: "Other" })];
+
+  it("is unchanged by a drag", () => {
+    const dragged = desk.map((w) => ({
+      ...w,
+      rect: [w.rect[0] + 37, w.rect[1] + 4, w.rect[2], w.rect[3]] as [number, number, number, number],
+      window_rect: [1, 2, 3, 4] as [number, number, number, number],
+      monitor: [0, 0, 3840, 2160] as [number, number, number, number],
+      maximized: !w.maximized,
+      last_focused_at: w.last_focused_at + 1000,
+    }));
+    expect(windowRankSignature(dragged)).toBe(windowRankSignature(desk));
+  });
+
+  it("changes for everything a row draws or ranks on", () => {
+    const differing = [
+      { title: "renamed" },
+      { z_order: 3 },
+      { minimized: true },
+      { restricted: true },
+      { on_current_desktop: false },
+      { monitor_id: "\\\\.\\DISPLAY2" },
+      { icon: "data:image/png;base64,x" },
+      { hwnd: 0x9 },
+    ];
+    for (const over of differing) {
+      const changed = [{ ...desk[0], ...over }, desk[1]];
+      expect(windowRankSignature(changed), JSON.stringify(over)).not.toBe(
+        windowRankSignature(desk),
+      );
+    }
+  });
+
+  it("distinguishes a window closing from a window renaming", () => {
+    expect(windowRankSignature(desk.slice(0, 1))).not.toBe(windowRankSignature(desk));
+    expect(windowRankSignature([])).toBe("");
+  });
+});
+
 describe("the multi-window collapse (SI-25, SI-26, SI-27)", () => {
   const scored = (
     n: number,
@@ -213,6 +261,27 @@ describe("the multi-window collapse (SI-25, SI-26, SI-27)", () => {
       scored(6, (i) => (i === 4 ? { leadFieldScore: 10 + TITLE_PROMOTE_MARGIN - 1 } : {})),
     );
     expect(out).toHaveLength(1);
+  });
+
+  /**
+   * SI-26 measures a title against a title.
+   *
+   * The margin used to be compared against `head.score` — the whole row, with
+   * its frecency and its kind prior in it — so whether a sibling could be
+   * promoted depended on how well the *group* ranked for reasons that had
+   * nothing to do with anyone's title. A group that ranks *poorly* as a row
+   * used to promote a sibling whose title had not earned it at all.
+   */
+  it("measures the margin against the head's title, not against its row score", () => {
+    // Every title scores 10; the sibling beats the head by one short of the
+    // margin. The group as a whole ranks poorly, which is what the old
+    // comparison was reading and what has nothing to do with any title.
+    const rows = scored(6, (i) =>
+      i === 4 ? { leadFieldScore: 10 + TITLE_PROMOTE_MARGIN - 1 } : {},
+    ).map((entry) => ({ ...entry, score: 0 }));
+    const out = collapseWindowGroups(rows);
+    expect(out).toHaveLength(1);
+    expect(out[0].row.window?.groupSize).toBe(6);
   });
 
   /** SI-27: *"If I write teams, I want to get a single result."* */
@@ -294,7 +363,7 @@ describe("what Enter does (WS-5, WS-8, SI-28)", () => {
   it("re-runs the executable when the owning app is not in the index", async () => {
     const runProgram = vi.fn();
     const portable = windowFixture({
-      exe: "D:\tools\ripgrep-gui.exe",
+      exe: "D:\\tools\\ripgrep-gui.exe",
       exe_name: "ripgrep-gui",
     });
     const source = windowSource([portable], { apps: [CHROME], runProgram });
@@ -302,7 +371,7 @@ describe("what Enter does (WS-5, WS-8, SI-28)", () => {
 
     expect(row.alternates?.shift?.label).toBe("Run ripgrep-gui");
     await row.alternates?.shift?.run();
-    expect(runProgram).toHaveBeenCalledWith("D:\tools\ripgrep-gui.exe");
+    expect(runProgram).toHaveBeenCalledWith("D:\\tools\\ripgrep-gui.exe");
   });
 
   it("omits the modifier entirely when there is nothing to launch", () => {

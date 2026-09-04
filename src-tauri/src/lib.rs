@@ -670,6 +670,9 @@ pub fn run() {
             toggles::list_toggles,
             toggles::set_toggle,
             toggles::toggles_diagnostics,
+            // WS-1's deprecated alias, registered on purpose until 0.3 so a
+            // stale frontend build does not hard-fail on an unknown command.
+            #[allow(deprecated)]
             windows_list::get_active_apps,
             windows_list::list_windows,
             window_focus::switch_to_window,
@@ -931,7 +934,13 @@ pub fn run() {
             // the user had just made, which came back on the next start. `Exit`
             // is after the last window has gone and before the process ends,
             // which is the one place that write is guaranteed to happen.
-            tauri::RunEvent::Exit => clipboard::shutdown(),
+            // The window store's `SetWinEventHook` set lives in a system-wide
+            // table that outlives the thread that installed it, so it is
+            // removed here too rather than left to process teardown (WS-21).
+            tauri::RunEvent::Exit => {
+                clipboard::shutdown();
+                window_store::shutdown();
+            }
 
             _ => {}
         });
