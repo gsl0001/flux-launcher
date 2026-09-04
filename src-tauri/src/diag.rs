@@ -31,7 +31,7 @@ use std::borrow::Cow;
 use std::fs;
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use crate::snippets::civil_from_days;
@@ -612,6 +612,14 @@ fn install_panic_hook() {
 /// Everything the hook does before handing on: the ERROR line and the crash
 /// file. Takes the directory so PA-48's own test can drive it against a
 /// temporary one rather than against the developer's crash history.
+///
+/// The crash-file half runs once at a time and not at all on a re-entry. It
+/// allocates, serialises, and walks a directory, which is a great deal of work
+/// to be doing on the way out of a panic, and a panic raised inside it would
+/// arrive back here through the same hook: at best that is one crash file per
+/// stack frame, at worst it is the stack. The ERROR line above is outside the
+/// guard because it is the record of the original panic and is what a re-entry
+/// most needs to have left behind.
 fn record_panic(info: &std::panic::PanicHookInfo<'_>, dir: Option<&Path>) {
     let message = panic_message(info);
     let location = info
@@ -630,6 +638,20 @@ fn record_panic(info: &std::panic::PanicHookInfo<'_>, dir: Option<&Path>) {
         thread = %thread,
         "flux panicked"
     );
+    static IN_HOOK: AtomicBool = AtomicBool::new(false);
+    if IN_HOOK.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    // Cleared on the way out however that happens, so one panic inside the
+    // writer does not turn crash files off for the rest of the process.
+    struct Leaving;
+    impl Drop for Leaving {
+        fn drop(&mut self) {
+            IN_HOOK.store(false, Ordering::SeqCst);
+        }
+    }
+    let _leaving = Leaving;
+
     if let Some(dir) = dir {
         write_crash_file_in(dir, &message, &location, &thread, &backtrace);
     }
@@ -713,15 +735,15 @@ fn prune_crashes(dir: &Path) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
-    let mut files: Vec<(u64, PathBuf)> = entries
+    let mut files: Vec<((u64, u64), PathBuf)> = entries
         .flatten()
         .map(|e| e.path())
-        .filter_map(|p| Some((crash_millis(&p)?, p)))
+        .filter_map(|p| Some((crash_key(&p)?, p)))
         .collect();
     if files.len() <= MAX_CRASH_FILES {
         return;
     }
-    files.sort_by_key(|(millis, _)| *millis);
+    files.sort_by_key(|(key, _)| *key);
     let doomed = files.len() - MAX_CRASH_FILES;
     for (_, path) in files.into_iter().take(doomed) {
         let _ = fs::remove_file(path);
@@ -826,29 +848,38 @@ pub fn recent_crashes(days: u64) -> Vec<PathBuf> {
     let cutoff = unix_millis().saturating_sub(days * 86_400_000);
     // Parsed once and carried, rather than re-parsed inside the comparator on
     // every comparison the sort makes.
-    let mut files: Vec<(u64, PathBuf)> = entries
+    let mut files: Vec<((u64, u64), PathBuf)> = entries
         .flatten()
         .map(|e| e.path())
         .filter_map(|p| {
-            crash_millis(&p)
-                .filter(|ms| *ms >= cutoff)
-                .map(|ms| (ms, p))
+            crash_key(&p)
+                .filter(|(millis, _)| *millis >= cutoff)
+                .map(|key| (key, p))
         })
         .collect();
-    files.sort_by_key(|(millis, _)| std::cmp::Reverse(*millis));
+    files.sort_by_key(|(key, _)| std::cmp::Reverse(*key));
     files.into_iter().map(|(_, path)| path).collect()
 }
 
-/// The millisecond in a `crash-<unix-ms>.json` name, or a
-/// `crash-<unix-ms>-<n>.json` one when two panics landed in the same
-/// millisecond.
-fn crash_millis(path: &Path) -> Option<u64> {
+/// The `(millisecond, sequence)` a crash file's name carries: `crash-<ms>.json`
+/// is sequence zero, and `crash-<ms>-<n>.json` is the nth panic to land inside
+/// that same millisecond.
+///
+/// The sequence is part of the key rather than discarded, because it is the
+/// only thing that orders those files. Sorting on the millisecond alone left
+/// them in whatever order the directory listing happened to give, so the prune
+/// could keep an older one and delete a newer — which is the opposite of what
+/// it is for, and invisible unless two panics land together.
+fn crash_key(path: &Path) -> Option<(u64, u64)> {
     let stem = path
         .file_name()
         .and_then(|n| n.to_str())?
         .strip_prefix("crash-")?
         .strip_suffix(".json")?;
-    stem.split_once('-').map_or(stem, |(ms, _)| ms).parse().ok()
+    match stem.split_once('-') {
+        None => Some((stem.parse().ok()?, 0)),
+        Some((millis, seq)) => Some((millis.parse().ok()?, seq.parse().ok()?)),
+    }
 }
 
 #[cfg(test)]
@@ -1158,6 +1189,45 @@ mod tests {
     }
 
     // -- crash files (PA-48) -----------------------------------------------
+
+    /// The prune keeps the newest, and "newest" has to mean something when a
+    /// burst of panics lands inside one millisecond — which is the ordinary
+    /// case, not a contrived one: a worker taking the main thread down with it
+    /// writes two files a microsecond apart. The sequence in the name is the
+    /// only thing that orders them, and the sort used to throw it away.
+    #[test]
+    fn a_burst_inside_one_millisecond_is_pruned_newest_first() {
+        let dir = temp_dir("crash-order");
+        let over = MAX_CRASH_FILES + 3;
+        // Written out of order on purpose, so passing cannot be an accident of
+        // the order `read_dir` happens to answer in.
+        let mut order: Vec<usize> = (0..over).collect();
+        order.rotate_left(over / 2);
+        for seq in order {
+            let name = if seq == 0 {
+                "crash-1700000000000.json".to_string()
+            } else {
+                format!("crash-1700000000000-{seq}.json")
+            };
+            fs::write(dir.join(name), b"{}").expect("written");
+        }
+
+        prune_crashes(&dir);
+
+        let mut kept: Vec<u64> = fs::read_dir(&dir)
+            .expect("the directory is readable")
+            .flatten()
+            .filter_map(|e| crash_key(&e.path()).map(|(_, seq)| seq))
+            .collect();
+        kept.sort_unstable();
+        let newest: Vec<u64> = ((over - MAX_CRASH_FILES) as u64..over as u64).collect();
+        assert_eq!(
+            kept, newest,
+            "the {MAX_CRASH_FILES} highest sequences survive"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     /// PA-48's acceptance, both halves: what a crash file contains, and how
     /// many of them survive.
