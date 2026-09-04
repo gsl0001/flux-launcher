@@ -293,7 +293,19 @@ export const setConfig = (cfg: FluxConfig) => invoke<void>("set_config", { cfg }
  * already owned by another app — the old one is still in force in both cases,
  * so callers must leave the config field alone.
  */
-export const setHotkey = (hotkey: string) => invoke<void>("set_hotkey", { hotkey });
+export const setHotkey = (hotkey: string, slot: HotkeySlot = "launcher") =>
+  invoke<void>("set_hotkey", { hotkey, slot });
+
+/**
+ * The global shortcuts Flux registers, one per KB-1 row that has one.
+ *
+ * A slot rather than a command per shortcut because KB-1 says all of them are
+ * rebindable through the one pipeline (`HotkeyCapture`), and a second copy of
+ * `set_hotkey`'s parse-release-register-or-put-back dance is exactly the thing
+ * that ends up subtly different from the first. Adding T11's `audio_cycle` is
+ * one variant here and one arm in `lib.rs`.
+ */
+export type HotkeySlot = "launcher" | "clipboard";
 
 /**
  * Whether the shortcut is actually live, as opposed to what the config asks
@@ -301,7 +313,8 @@ export const setHotkey = (hotkey: string) => invoke<void>("set_hotkey", { hotkey
  * combo at startup — and only this says so; `get_config` reports the request,
  * not the outcome.
  */
-export const getHotkeyStatus = () => invoke<boolean>("get_hotkey_status");
+export const getHotkeyStatus = (slot: HotkeySlot = "launcher") =>
+  invoke<boolean>("get_hotkey_status", { slot });
 
 // Apps and files -----------------------------------------------------------
 
@@ -734,6 +747,50 @@ export const clipboardSetRetention = (
   });
 
 export const clipboardStatus = () => invoke<ClipStatus>("clipboard_status");
+
+/**
+ * The back half of CL-18: return focus to the prior window and send Ctrl+V.
+ *
+ * Deliberately *not* one call with the clipboard write. CL-18 orders the steps
+ * write → hide → focus → paste, and the split is what makes its failure rule
+ * implementable: a write that fails happens while the overlay is still up, so
+ * it reaches the red strip and the user has lost nothing, while everything from
+ * the hide onwards has no surface left and reports through FR-4 instead.
+ *
+ * The caller's contract is therefore: `clipboardWrite`, then `hideAndSettle`,
+ * then this. Hiding before taking the foreground is WS-7's one documented
+ * exception (FR-2) — Flux is relinquishing the foreground, not claiming it, and
+ * the overlay must be gone before the paste target comes forward.
+ *
+ * Rejects with the sentence the user should read; Rust has already raised the
+ * tray tooltip and queued the same sentence for the next showing (FR-4), so a
+ * caller with nowhere left to report may log and move on.
+ */
+export const pasteIntoPrior = () => invoke<void>("paste_into_prior");
+
+/** The foreground window at the moment the overlay was summoned (FR-1), or
+ *  null when nothing was recorded — Flux was already the foreground. */
+export interface PriorWindow {
+  hwnd: number;
+  exe: string | null;
+  title: string | null;
+}
+
+export const priorWindow = () => invoke<PriorWindow | null>("prior_window");
+
+/**
+ * The transient half of a background failure (FR-4, AU-6).
+ *
+ * Two channels feed one strip: `audio_devices.rs` and `clipboard.rs` emit
+ * `flux://notice` and `clipboard://notice` respectively, and `inject.rs` queues
+ * a post-hide failure onto the first of them for the *next* showing. The
+ * frontend subscribes to both in one place — see `notify.tsx`.
+ */
+export const NOTICE_EVENTS = ["flux://notice", "clipboard://notice"] as const;
+
+/** The clipboard store's own change signal, so an open clipboard view refreshes
+ *  when a copy lands or an item is deleted from elsewhere. */
+export const CLIPBOARD_CHANGED_EVENT = "clipboard://changed";
 
 // Audio devices and quick toggles ------------------------------------------
 //

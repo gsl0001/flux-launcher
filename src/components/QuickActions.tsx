@@ -34,9 +34,6 @@ import {
  * into a context first rather than adding a poll.
  */
 
-/** Matches ToolsGrid: Win+V follows the focused window, so Flux leaves first. */
-const CLIPBOARD_FOCUS_HANDOVER_MS = 150;
-
 const AUDIO_POLL_MS = 2000;
 
 /**
@@ -115,7 +112,7 @@ const POWER_DESTRUCTIVE: QuickAction[] = [
 const MIC_D = "M12 4a2.5 2.5 0 0 1 2.5 2.5v5a2.5 2.5 0 0 1-5 0v-5A2.5 2.5 0 0 1 12 4ZM6 11a6 6 0 0 0 12 0M12 17v3";
 const VOLUME_D = "M4 9.5h3L11 6v12l-4-3.5H4zM15 9.6a3.5 3.5 0 0 1 0 4.8M17.6 7a7 7 0 0 1 0 10";
 
-export function QuickActions() {
+export function QuickActions({ onOpenClipboard }: { onOpenClipboard: () => void }) {
   const [audio, setAudio] = useState<AudioState | null>(null);
   /** Percent, and the value the slider actually shows; null until first read. */
   const [level, setLevel] = useState<number | null>(null);
@@ -178,13 +175,10 @@ export function QuickActions() {
     (action: QuickAction) => {
       const id = action.key;
       if (id === "clipboard") {
-        hide();
-        setTimeout(() => {
-          // Nothing left on screen to report a failure on, so it is only logged
-          // — and popping the overlay back up to complain would be worse than
-          // the silence.
-          runAction(id).catch((e) => console.error("flux: clipboard history failed", e));
-        }, CLIPBOARD_FOCUS_HANDOVER_MS);
+        // CL-21: a view swap, not Win+V. See the note on `ToolsGrid` — the
+        // 150 ms focus-handover guess this replaced is FR-2's headline
+        // example of the wrong shape.
+        onOpenClipboard();
         return;
       }
       runAction(id).then(hide, (e) => {

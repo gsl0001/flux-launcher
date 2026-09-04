@@ -4,13 +4,16 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
 import { AnimatePresence, motion } from "framer-motion";
+import { listen } from "@tauri-apps/api/event";
 
 import { useMotion } from "./MotionProvider";
 import { useRefresh } from "./RefreshProvider";
+import { NOTICE_EVENTS } from "./commands";
 
 /**
  * The app's one channel for "that did not work".
@@ -40,9 +43,16 @@ import { useRefresh } from "./RefreshProvider";
  * comment saying why: background polls (stats, audio, app index, active apps),
  * which already have a UI counterpart and would otherwise complain once every
  * two seconds; the frecency write in `SearchBar`, whose failure costs the user
- * nothing; the two post-`hide()` clipboard calls, which have no surface left to
- * report on by the time they fail; and the wizard's autostart request, which
- * lands as a refusal the wizard already holds itself open to explain.
+ * nothing; and the wizard's autostart request, which lands as a refusal the
+ * wizard already holds itself open to explain.
+ *
+ * **Post-`hide()` failures are no longer among them (FR-4).** They used to be
+ * logged and nothing else, on the grounds that there was no surface left to
+ * report on — which is not acceptable for a paste the user explicitly asked
+ * for. Rust now raises a tray tooltip at the moment of the failure and *queues*
+ * the same sentence, aged, for the next showing; it arrives here through
+ * `flux://notice` and lands in this strip like any other failure. See
+ * `useNotices` below, and `inject.rs` on the other side.
  */
 
 interface Note {
@@ -70,6 +80,50 @@ const NotifyContext = createContext<NotifyValue>({
 
 let nextId = 0;
 
+/**
+ * The one subscription behind every notice Rust raises (FR-4, AU-6).
+ *
+ * Two channels, one strip. `flux://notice` carries the audio layer's transient
+ * failures and the paste queue's aged ones; `clipboard://notice` carries the
+ * clipboard store's. They are separate on the Rust side because they are raised
+ * by separate subsystems that must not have to know about each other, and one
+ * here because a user reads one strip.
+ *
+ * Registered inside the provider rather than in `App` so that a payload landing
+ * before `App`'s tree is assembled still finds somewhere to go, and so there is
+ * exactly one listener per channel — two would show every notice twice.
+ *
+ * A non-string payload is dropped rather than rendered: `String(payload)` on an
+ * object puts `[object Object]` in front of the user, which is worse than the
+ * silence it replaces.
+ */
+function useNotices(notify: (message: string) => void) {
+  const latest = useRef(notify);
+  latest.current = notify;
+
+  useEffect(() => {
+    let live = true;
+    const stops: (() => void)[] = [];
+
+    for (const channel of NOTICE_EVENTS) {
+      listen<unknown>(channel, ({ payload }) => {
+        if (typeof payload !== "string" || !payload) return;
+        latest.current(payload);
+      })
+        .then((unlisten) => {
+          if (live) stops.push(unlisten);
+          else unlisten();
+        })
+        .catch((e) => console.error("flux: notice listener failed", channel, e));
+    }
+
+    return () => {
+      live = false;
+      for (const stop of stops) stop();
+    };
+  }, []);
+}
+
 export function NotifyProvider({ children }: { children: ReactNode }) {
   const [note, setNote] = useState<Note | null>(null);
   const refreshKey = useRefresh();
@@ -85,6 +139,7 @@ export function NotifyProvider({ children }: { children: ReactNode }) {
   // on it.
   const notify = useCallback((message: string) => setNote({ id: nextId++, message }), []);
   const dismiss = useCallback(() => setNote(null), []);
+  useNotices(notify);
   const value = useMemo<NotifyValue>(() => ({ note, notify, dismiss }), [note, notify, dismiss]);
 
   return <NotifyContext.Provider value={value}>{children}</NotifyContext.Provider>;

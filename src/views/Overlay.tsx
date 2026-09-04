@@ -17,6 +17,7 @@ import { resolveLayout } from "../lib/appearance";
 import { useRefresh } from "../lib/RefreshProvider";
 import { useMotion } from "../lib/MotionProvider";
 import { MAX_PINS } from "../lib/limits";
+import { CLIPBOARD_PREFIX } from "../lib/customCommands";
 import type { UseConfig } from "../lib/useConfig";
 import {
   getRecentFiles,
@@ -336,9 +337,18 @@ interface OverlayProps {
   /** `useConfig().update`; owned by App so there is one write queue. */
   onUpdate: UseConfig["update"];
   onOpenSettings: () => void;
+  /**
+   * What the field starts each showing with. `"//"` is CL-15's clipboard
+   * hotkey landing straight in the mode; everything else opens empty.
+   *
+   * A prop rather than state Overlay derives, because the view is App's: a
+   * showing is a fresh invocation and the query it starts from belongs to
+   * whatever asked for that showing.
+   */
+  initialQuery?: string;
 }
 
-export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
+export function Overlay({ config, onUpdate, onOpenSettings, initialQuery = "" }: OverlayProps) {
   const { section } = useMotion();
   const [version, setVersion] = useState("");
   const [apps, setApps] = useState<AppEntry[]>([]);
@@ -351,7 +361,7 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
   const [recents, setRecents] = useState<RecentFile[]>([]);
   const [recentsLoaded, setRecentsLoaded] = useState(false);
   const [usage, setUsage] = useState<Usage>({});
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   const [addMode, setAddMode] = useState(false);
   const [tab, setTab] = useState<WorkbenchTab>("workbench");
   const searchInput = useRef<HTMLInputElement>(null);
@@ -409,10 +419,27 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
   // reason), so neither a stale query, a half-finished add-mode nor a tab left
   // open last time survives it.
   useEffect(() => {
-    setQuery("");
+    // Not blindly "": CL-15's clipboard hotkey asks for a showing that starts
+    // in the mode, and that request arrives as `initialQuery` before this
+    // effect runs. A showing nobody named still lands on an empty field.
+    setQuery(initialQuery);
     setAddMode(false);
     setTab("workbench");
-  }, [refreshKey]);
+  }, [refreshKey, initialQuery]);
+
+  /**
+   * CL-21: what the Clipboard tiles now do — put the mode's prefix in the
+   * field and let the search bar be the clipboard view.
+   *
+   * The field is focused as well as filled, because a tile the user clicked
+   * with a pointer leaves the caret nowhere, and a clipboard view you cannot
+   * type a query into is half a feature.
+   */
+  const openClipboard = useCallback(() => {
+    setQuery(CLIPBOARD_PREFIX);
+    setTab("workbench");
+    searchInput.current?.focus();
+  }, []);
 
   // Armed here, above the tab switch, so Alt+1-9 works whichever tab is open —
   // the strip that pictures the shortcut only renders on the search tab.
@@ -685,9 +712,9 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
           custom={1}
           className="short:grid short:w-full short:grid-cols-2 flex w-[clamp(250px,22vw,300px)] shrink-0 flex-col gap-3"
         >
-          <ToolsGrid onOpenSettings={onOpenSettings} />
+          <ToolsGrid onOpenSettings={onOpenSettings} onOpenClipboard={openClipboard} />
           <SystemRings />
-          <QuickActions />
+          <QuickActions onOpenClipboard={openClipboard} />
         </motion.div>
       </div>
 

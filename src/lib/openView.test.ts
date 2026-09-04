@@ -79,6 +79,6 @@ describe("resolveViewRequest", () => {
 
   it("covers every view Rust can ask for", () => {
     // Guards against a view added to the union but never routed here.
-    expect([...VIEWS]).toEqual(["overlay", "settings"] satisfies FluxView[]);
+    expect([...VIEWS]).toEqual(["overlay", "settings", "clipboard"] satisfies FluxView[]);
   });
 });

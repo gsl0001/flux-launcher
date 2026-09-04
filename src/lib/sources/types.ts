@@ -119,6 +119,24 @@ export interface WindowRowFacts {
   indented?: boolean;
 }
 
+/**
+ * What a clipboard row shows beside its title (CL-17).
+ *
+ * Declared here rather than in `clips.ts` for the same reason `WindowRowFacts`
+ * is: the pool carries it without interpreting it, and the row renderer needs
+ * the type without importing a source.
+ */
+export interface ClipRowFacts {
+  pinned: boolean;
+  /** Paste is refused — a size cap truncated it, or the payload will not
+   *  decrypt. The row says so rather than failing silently on Enter. */
+  unavailable: boolean;
+  /** The capture deadline skipped a later class. Paste is still allowed. */
+  partial: boolean;
+  /** Whether `Ctrl+Enter` (paste as plain text, CL-19) has anything to do. */
+  hasText: boolean;
+}
+
 /** One scored candidate, which is what a source's `refine` rearranges. */
 export interface ScoredRow {
   row: Result;
@@ -142,6 +160,8 @@ export interface RowMeta {
   frecency?: Frecency;
   /** Window rows only — what the SI-25 collapse needs after scoring. */
   window?: WindowRowFacts;
+  /** Clipboard rows only — the badges CL-17 puts on the row. */
+  clip?: ClipRowFacts;
 }
 
 export interface ResultSource<T> {

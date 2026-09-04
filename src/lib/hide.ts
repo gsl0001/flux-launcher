@@ -64,4 +64,28 @@ export const hide = () => {
     });
 };
 
+/**
+ * `hide()`, awaited until the window has actually gone (FR-2 step 1).
+ *
+ * The paste path is the one caller that needs this. `hide()` announces the
+ * intent and returns immediately, which is right for every launch — nothing
+ * afterwards depends on the window being down — but a synthetic `Ctrl+V` sent
+ * while the overlay still holds the foreground lands in the overlay. So this
+ * waits for `HIDE_SETTLED_EVENT`, which fires whether the hide worked or not:
+ * a hide that failed is reported by the focus chain refusing to verify, which
+ * is a better error than a paste that silently went nowhere.
+ *
+ * Resolves at most once, and removes its listener on the way out — the mode is
+ * entered and left many times per showing.
+ */
+export const hideAndSettle = (): Promise<void> =>
+  new Promise((resolve) => {
+    const settled = () => {
+      window.removeEventListener(HIDE_SETTLED_EVENT, settled);
+      resolve();
+    };
+    window.addEventListener(HIDE_SETTLED_EVENT, settled);
+    hide();
+  });
+
 export default hide;
