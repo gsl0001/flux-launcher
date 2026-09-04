@@ -692,7 +692,8 @@ pub fn rebind_from_config(app: &AppHandle, cfg: &crate::config::FluxConfig) {
     .collect();
 
     let app = app.clone();
-    let _ = app.clone().run_on_main_thread(move || {
+    let handle = app.clone();
+    let _ = handle.run_on_main_thread(move || {
         let (Some(launcher_state), Some(named_state)) = (
             app.try_state::<HotkeyState>(),
             app.try_state::<NamedHotkeys>(),

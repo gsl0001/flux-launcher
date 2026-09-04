@@ -136,6 +136,14 @@ describe("the pre-paint high-contrast attribute", () => {
     expect(document.documentElement.hasAttribute("data-high-contrast")).toBe(false);
   });
 
+  it("keeps the stored answer while the config is still loading", () => {
+    applyHighContrast(document.documentElement, "always");
+    applyHighContrast(document.documentElement, undefined);
+    expect(document.documentElement.getAttribute("data-high-contrast")).toBe("always");
+    run();
+    expect(document.documentElement.getAttribute("data-high-contrast")).toBe("always");
+  });
+
   it("agrees with the key the app writes", () => {
     expect(script).toContain(HIGH_CONTRAST_KEY);
   });

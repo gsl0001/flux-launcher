@@ -46,6 +46,9 @@ export function resolveHighContrast(name: string | undefined): HighContrast {
  * mechanism that could disagree with the first.
  */
 export function applyHighContrast(root: HTMLElement, name: string | undefined): void {
+  // `undefined` is "no config yet", not "auto": the attribute `preboot.js`
+  // painted from the stored value, and that value, both outlive the load.
+  if (name === undefined) return;
   const always = resolveHighContrast(name) === "always";
   if (always) {
     root.dataset.highContrast = "always";
