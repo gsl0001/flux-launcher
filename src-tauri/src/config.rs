@@ -48,6 +48,16 @@ pub struct FluxConfig {
     /// existed — an existing install moves identically until it is changed.
     pub motion: String,
     pub autostart: bool,
+    /// Whether window previews keep refreshing while the overlay is up.
+    ///
+    /// Off by default (PA-24). Windows draws a yellow capture border around
+    /// anything Windows.Graphics.Capture has a session open on, and suppressing
+    /// it needs a restricted capability an unpackaged app cannot have — so the
+    /// default is one still per showing, where the border is a flash rather
+    /// than a frame left painted on every previewed window. Turning this on
+    /// restores continuous capture at 1 Hz, and the Settings copy says plainly
+    /// what that costs.
+    pub live_window_previews: bool,
     /// Whether the desktop widget layer is up. Off by default: it is furniture
     /// on the user's desktop, and furniture nobody asked for is clutter.
     pub widgets: bool,
@@ -172,6 +182,8 @@ impl Default for FluxConfig {
             layout: "workbench".into(),
             motion: "subtle".into(),
             autostart: false,
+            // Off: see the field. The border is the reason, not performance.
+            live_window_previews: false,
             widgets: false,
             widget_pos: BTreeMap::new(),
             widget_scale: BTreeMap::new(),
@@ -379,6 +391,7 @@ mod tests {
             layout: "sheet".into(),
             motion: "cinematic".into(),
             autostart: true,
+            live_window_previews: true,
             widgets: true,
             widget_pos: BTreeMap::from([("clock".to_string(), [120.0, 80.0])]),
             widget_scale: BTreeMap::from([("clock".to_string(), 1.25)]),
@@ -442,6 +455,7 @@ mod tests {
         assert_eq!(loaded.surface, original.surface);
         assert_eq!(loaded.motion, original.motion);
         assert_eq!(loaded.autostart, original.autostart);
+        assert_eq!(loaded.live_window_previews, original.live_window_previews);
         assert_eq!(loaded.opacity, original.opacity);
         // The whole command, not just its count: `kind` and `target` are what a
         // stricter reader would have choked on, and `args: None` must survive a
@@ -493,6 +507,9 @@ mod tests {
         assert_eq!(cfg.motion, "subtle");
         assert_eq!(cfg.opacity, 0.85);
         assert!(!cfg.autostart);
+        // A config predating the setting reads as off, which is the default the
+        // yellow capture border forces (PA-24).
+        assert!(!cfg.live_window_previews);
         assert!(cfg.pins.is_empty());
         assert!(cfg.workspaces.is_empty());
         assert!(

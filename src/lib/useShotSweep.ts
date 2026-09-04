@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 
 import { captureWindow, getActiveApps } from "./commands";
-import { remember } from "./shotCache";
+import { recall, remember, shotKey } from "./shotCache";
 import { useVisibility } from "./RefreshProvider";
 
 /**
@@ -19,6 +19,16 @@ import { useVisibility } from "./RefreshProvider";
  * strip is already capturing at a fresher width — and the
  * first sweep lands a few seconds after each hide, which is exactly when the
  * desktop the user was just working with is worth photographing.
+ *
+ * It photographs only windows it has no picture of at all. That was a nicety
+ * when captures were silent; with Windows.Graphics.Capture it is the whole
+ * design, because every capture flashes a yellow border on the window it
+ * photographs (PA-24). A sweep that re-photographed the desktop every minute
+ * would put that border across every window the user is actually working in,
+ * while Flux is not even on screen. Once a window has a picture, the strip
+ * keeps it current on the showings the user opens (WS-27), and the picture this
+ * sweep exists to provide — the one a minimized tile falls back to — is a
+ * memory by definition.
  */
 
 /** Small on purpose: these shots back strip-sized tiles and stand in on the
@@ -44,9 +54,13 @@ export default function useShotSweep(): void {
         for (const w of list) {
           if (!live) return;
           if (w.minimized) continue;
+          const key = shotKey(w);
+          // Already remembered: leave it alone rather than flash a capture
+          // border on a window the user is looking at.
+          if (recall(key) !== null) continue;
           try {
             const shot = await captureWindow(w.hwnd, SWEEP_WIDTH);
-            if (shot) remember(w.hwnd, shot);
+            if (shot) remember(key, shot);
           } catch {
             // A window that closed mid-sweep is ordinary; the next sweep
             // will not see it at all.

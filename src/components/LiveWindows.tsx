@@ -1,63 +1,164 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import AppIcon from "./AppIcon";
 import Card from "./Card";
 import hide from "../lib/hide";
 import { useNotify } from "../lib/notify";
 import useVisiblePoll from "../lib/useVisiblePoll";
+import { useRefresh, useVisibility } from "../lib/RefreshProvider";
 import { captureWindow, focusWindow, type ActiveApp } from "../lib/commands";
-import { recall as recallShot, remember as rememberShot } from "../lib/shotCache";
+import { recall as recallShot, remember as rememberShot, shotKey } from "../lib/shotCache";
 
 /** Wide enough to recognise a window by its content, small enough that a
  *  full strip of captures stays cheap. */
 const THUMB_WIDTH = 280;
 
 /** This strip shares an opening with the rest of the overlay, so it keeps a
- *  worker in reserve. */
+ *  worker in reserve. Four is the ceiling a showing may issue (PA-24). */
 const CONCURRENCY = 3;
 
-/** How often every tile is re-captured while the overlay is on screen.
- *
- *  The genuinely live answer — DWM thumbnails — cannot draw here: the overlay
- *  is a transparent (layered) window, and the compositor refuses to render
- *  thumbnails into those. So the strip refreshes its snapshots instead: a
- *  second-old picture of a moving window still reads as live at 150px, and
- *  the poll stops with the overlay hidden, so the idle cost is zero. */
+/** How often the tiles on screen are re-captured while "Live window previews"
+ *  is on (PA-24, WS-27). */
 const REFRESH_MS = 1000;
+
+/** The interval used while the setting is off: long enough that it never fires
+ *  inside a showing. Stills are triggered by what changed, not by a clock, and
+ *  this is only what `useVisiblePoll` needs to give us its one pass per
+ *  showing. */
+const STILL_MS = 60 * 60 * 1000;
+
+/** No window is re-captured more often than this, in either mode (PA-24).
+ *  Each capture flashes a yellow border on the window it photographs. */
+export const RECAPTURE_FLOOR_MS = 2000;
+
+/**
+ * Which windows this pass should photograph.
+ *
+ * Pure, and separated from the component, because the rules are the product
+ * decision and everything around them is plumbing:
+ *
+ * - a minimized window is never captured. There is nothing on screen to
+ *   photograph, and its tile shows the remembered still instead (WS-28);
+ * - a tile scrolled out of view is never captured, so a strip of thirty
+ *   windows showing six tiles issues six captures, not thirty (WS-27);
+ * - no window is re-captured within `RECAPTURE_FLOOR_MS` (PA-24);
+ * - with live previews off, which is the default, a tile is captured once per
+ *   showing and again only when its window comes to the front (PA-24, WS-27);
+ * - with them on, everything on screen refreshes every pass.
+ */
+export function dueForCapture(args: {
+  windows: readonly Pick<ActiveApp, "hwnd" | "minimized">[];
+  /** Handles whose tile is currently scrolled into view. */
+  onScreen: ReadonlySet<number>;
+  /** When each window was last photographed this showing, in ms. */
+  shotAt: ReadonlyMap<number, number>;
+  /** Handles that have come to the front since their last shot. */
+  needsRefresh: ReadonlySet<number>;
+  live: boolean;
+  now: number;
+}): number[] {
+  const { windows, onScreen, shotAt, needsRefresh, live, now } = args;
+  return windows
+    .filter((w) => {
+      if (w.minimized) return false;
+      if (!onScreen.has(w.hwnd)) return false;
+      const last = shotAt.get(w.hwnd);
+      if (last === undefined) return true;
+      if (now - last < RECAPTURE_FLOOR_MS) return false;
+      return live || needsRefresh.has(w.hwnd);
+    })
+    .map((w) => w.hwnd);
+}
 
 interface LiveWindowsProps {
   windows: ActiveApp[];
   /** Re-reads the list; used when a handle turns out to be stale. */
   onRefresh: () => void;
+  /** The "Live window previews" setting. Off by default (PA-24). */
+  live?: boolean;
 }
 
 /**
- * The open windows as a strip of refreshing previews, re-taken once a second
- * while the overlay is up.
+ * The open windows as a strip of stills.
  *
- * A minimized or protected window has no picture to take, so its tile keeps
- * the icon — that is a settled state, not a failure. A stale shot is kept on
- * screen until its replacement lands, so the strip never flickers back to
- * icons between passes.
+ * Every tile paints from the remembered shot immediately, before anything is
+ * captured (WS-27), so the strip is never a row of icons waiting for pictures.
+ * What is captured after that is `dueForCapture`'s decision.
+ *
+ * The stills are stills on purpose. A DWM live thumbnail renders *above* the
+ * destination window, so no label, badge or selection ring could be drawn over
+ * it; and Windows.Graphics.Capture paints a yellow border on whatever it has a
+ * session open on, which cannot be suppressed without package identity. One
+ * short session per capture makes that border a flash rather than a frame
+ * (WS-24, WS-25).
  */
-export function LiveWindows({ windows, onRefresh }: LiveWindowsProps) {
+export function LiveWindows({ windows, onRefresh, live = false }: LiveWindowsProps) {
   const notify = useNotify();
-  const [shots, setShots] = useState<Map<number, string>>(new Map());
+  const visible = useVisibility();
+  const refreshKey = useRefresh();
+  // Keyed by identity rather than by handle, for the reason `shotKey` gives:
+  // Windows recycles handles, and a picture must not attach to a stranger.
+  const [shots, setShots] = useState<Map<string, string>>(new Map());
+  // Which tiles are scrolled into view. State rather than a ref: a tile
+  // arriving on screen must trigger a pass, not merely be eligible for the next.
+  const [onScreen, setOnScreen] = useState<ReadonlySet<number>>(new Set());
   // One pass at a time: a slow capture must queue behind itself, not overlap.
   const capturing = useRef(false);
+  // When each window was last photographed, and which ones want photographing
+  // again. Refs, because a pass reads and writes them without needing a render.
+  const shotAt = useRef(new Map<number, number>());
+  const needsRefresh = useRef(new Set<number>());
+
+  // EnumWindows yields the z-order, so the first window Flux keeps is the one
+  // in front. That is the only foreground signal available today.
+  //
+  // ponytail: WS-21's window store maintains `last_focused_at` from
+  // EVENT_SYSTEM_FOREGROUND and announces `flux:windows-changed` (WS-22). Read
+  // the front window from that event when it lands, instead of inferring it
+  // from the order of a list that is refetched on a timer.
+  const foreground = windows[0]?.hwnd ?? null;
+
+  // Every showing is a fresh set of stills: a window photographed during the
+  // last showing may have been doing something else since. Declared ahead of
+  // the foreground effect so a showing clears the slate before that showing's
+  // front window is marked on it, because effects run in declaration order.
+  useEffect(() => {
+    shotAt.current.clear();
+    needsRefresh.current.clear();
+  }, [refreshKey]);
+
+  useEffect(() => {
+    if (foreground !== null) needsRefresh.current.add(foreground);
+  }, [foreground]);
+
+  const keys = useMemo(() => new Map(windows.map((w) => [w.hwnd, shotKey(w)])), [windows]);
 
   const capturePass = useCallback(async () => {
     if (capturing.current) return;
+    const queue = dueForCapture({
+      windows,
+      onScreen,
+      shotAt: shotAt.current,
+      needsRefresh: needsRefresh.current,
+      live,
+      now: Date.now(),
+    });
+    if (queue.length === 0) return;
+
     capturing.current = true;
     try {
-      const queue = windows.filter((w) => !w.minimized).map((w) => w.hwnd);
       const worker = async () => {
         for (let hwnd = queue.shift(); hwnd !== undefined; hwnd = queue.shift()) {
+          // Stamped before the call, not after: the floor is about how often a
+          // window is asked, and a capture that times out took its 250 ms too.
+          shotAt.current.set(hwnd, Date.now());
+          needsRefresh.current.delete(hwnd);
           try {
             const shot = await captureWindow(hwnd, THUMB_WIDTH);
-            if (shot) {
-              rememberShot(hwnd, shot);
-              setShots((prev) => new Map(prev).set(hwnd, shot));
+            const key = keys.get(hwnd);
+            if (shot && key) {
+              rememberShot(key, shot);
+              setShots((prev) => new Map(prev).set(key, shot));
             }
           } catch (e) {
             // A closed window mid-capture is ordinary; the icon tile stands.
@@ -69,9 +170,52 @@ export function LiveWindows({ windows, onRefresh }: LiveWindowsProps) {
     } finally {
       capturing.current = false;
     }
-  }, [windows]);
+  }, [windows, onScreen, live, keys]);
 
-  useVisiblePoll(capturePass, REFRESH_MS);
+  // One pass when the overlay appears, and, only with the setting on, once a
+  // second after that (PA-24, WS-27).
+  useVisiblePoll(capturePass, live ? REFRESH_MS : STILL_MS);
+
+  // And a pass whenever an input to the decision changes: a tile scrolled into
+  // view, a new window, the front window moving. This is what "on demand"
+  // means with the setting off, and no clock is involved in it.
+  useEffect(() => {
+    if (visible) void capturePass();
+  }, [visible, capturePass]);
+
+  // Which tiles are on screen. The strip scrolls sideways and usually holds
+  // more windows than fit, and capturing the ones nobody can see would flash a
+  // yellow border across the whole desktop for nothing.
+  const strip = useRef<HTMLUListElement | null>(null);
+  // The list is refetched on a timer and arrives as a fresh array each time, so
+  // the observer is rebuilt on which windows there are rather than on the
+  // identity of the array holding them.
+  const tiles = windows.map((w) => w.hwnd).join(",");
+  useEffect(() => {
+    const root = strip.current;
+    // jsdom and very old webviews have no observer; treating every tile as on
+    // screen there is the behaviour this strip had before it had one.
+    if (!root || typeof IntersectionObserver === "undefined") {
+      setOnScreen(new Set(tiles === "" ? [] : tiles.split(",").map(Number)));
+      return;
+    }
+    const seen = new Set<number>();
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const hwnd = Number((entry.target as HTMLElement).dataset.hwnd);
+          if (entry.isIntersecting) seen.add(hwnd);
+          else seen.delete(hwnd);
+        }
+        setOnScreen(new Set(seen));
+      },
+      { root, threshold: 0.1 },
+    );
+    for (const tile of root.querySelectorAll<HTMLElement>("[data-hwnd]")) {
+      observer.observe(tile);
+    }
+    return () => observer.disconnect();
+  }, [tiles]);
 
   const focus = async (target: ActiveApp) => {
     try {
@@ -105,13 +249,15 @@ export function LiveWindows({ windows, onRefresh }: LiveWindowsProps) {
           Nothing is open.
         </p>
       ) : (
-        <ul className="flux-scroll flex gap-2 overflow-x-auto pb-1">
+        <ul ref={strip} className="flux-scroll flex gap-2 overflow-x-auto pb-1">
           {windows.map((w) => {
-            // A minimized window cannot be photographed now; its last capture
-            // from the session cache still says which window it is.
-            const shot = shots.get(w.hwnd) ?? (w.minimized ? recallShot(w.hwnd) : null);
+            // The remembered still first, so the tile has a picture before this
+            // showing has captured anything (WS-27). A fresh shot replaces it
+            // the moment one lands.
+            const key = keys.get(w.hwnd);
+            const shot = key ? (shots.get(key) ?? recallShot(key)) : null;
             return (
-              <li key={w.hwnd} className="shrink-0">
+              <li key={w.hwnd} data-hwnd={w.hwnd} className="shrink-0">
                 <button
                   type="button"
                   onClick={() => void focus(w)}
