@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 
 import {
+  forgetCatalogue,
   KEYWORD_WEIGHT,
   settingKey,
   settingLaunchMessage,
@@ -13,11 +14,20 @@ const invoked: Array<{ cmd: string; args: unknown }> = [];
 
 /** Set by a test to make the next `open_setting` reject with it. */
 let launchRejection: unknown = null;
+/** Set by a test to make the next `get_settings_index` reject with it. */
+let indexRejection: unknown = null;
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: (cmd: string, args?: unknown) => {
     invoked.push({ cmd, args });
-    if (cmd === "get_settings_index") return Promise.resolve([powerAdvanced]);
+    if (cmd === "get_settings_index") {
+      if (indexRejection) {
+        const rejection = indexRejection;
+        indexRejection = null;
+        return Promise.reject(rejection);
+      }
+      return Promise.resolve([powerAdvanced]);
+    }
     if (cmd === "open_setting" && launchRejection) {
       return Promise.reject(launchRejection);
     }
@@ -52,6 +62,10 @@ const powerSleep: SettingEntry = {
 beforeEach(() => {
   invoked.length = 0;
   launchRejection = null;
+  indexRejection = null;
+  // The catalogue is cached for the life of the session; each test is its own
+  // session, or the second one measures the first one's `invoke`.
+  forgetCatalogue();
 });
 
 describe("the settings source", () => {
@@ -182,5 +196,68 @@ describe("the settings source", () => {
 
     expect(invoked).toEqual([{ cmd: "get_settings_index", args: undefined }]);
     expect(loaded).toEqual([powerAdvanced]);
+  });
+});
+
+describe("the catalogue is fetched once (quality review)", () => {
+  it("crosses the bridge once for many loads", async () => {
+    await settingsSource.load();
+    await settingsSource.load();
+    await settingsSource.load();
+
+    expect(invoked.filter((c) => c.cmd === "get_settings_index")).toHaveLength(1);
+  });
+
+  it("shares one fetch between loads that overlap", async () => {
+    // Eight keystrokes in flight must not be eight `invoke`s.
+    const all = await Promise.all([
+      settingsSource.load(),
+      settingsSource.load(),
+      settingsSource.load(),
+    ]);
+
+    expect(invoked.filter((c) => c.cmd === "get_settings_index")).toHaveLength(1);
+    for (const loaded of all) expect(loaded).toEqual([powerAdvanced]);
+  });
+
+  it("re-reads after the backend retires an entry", async () => {
+    await settingsSource.load();
+    expect(invoked.filter((c) => c.cmd === "get_settings_index")).toHaveLength(1);
+
+    launchRejection = {
+      reason: "failed",
+      id: powerAdvanced.id,
+      detail: "control.exe exited 1",
+      retired: true,
+    };
+    const console_ = vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(settingsSource.toResult(powerAdvanced).primary()).rejects.toThrow();
+    console_.mockRestore();
+
+    // The copy this source holds is stale by exactly that row, so it is dropped.
+    await settingsSource.load();
+    expect(invoked.filter((c) => c.cmd === "get_settings_index")).toHaveLength(2);
+  });
+
+  it("does not cache a failure, so a backend that was not ready is asked again", async () => {
+    indexRejection = new Error("backend not ready");
+    await expect(settingsSource.load()).rejects.toThrow("backend not ready");
+
+    // The next keystroke asks again rather than writing the session off.
+    await expect(settingsSource.load()).resolves.toEqual([powerAdvanced]);
+    expect(invoked.filter((c) => c.cmd === "get_settings_index")).toHaveLength(2);
+  });
+
+  it("rejects for a superseded epoch rather than resolving late (PA-33)", async () => {
+    const controller = new AbortController();
+    controller.abort();
+
+    await expect(settingsSource.load(controller.signal)).rejects.toBeDefined();
+  });
+
+  it("still answers the epoch that is not cancelled", async () => {
+    const controller = new AbortController();
+
+    await expect(settingsSource.load(controller.signal)).resolves.toEqual([powerAdvanced]);
   });
 });

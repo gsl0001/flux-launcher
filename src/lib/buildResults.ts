@@ -1,4 +1,4 @@
-import { score as matchScore, wordAnchored } from "./fuzzy";
+import { score as matchScore, wordAnchoredMatcher } from "./fuzzy";
 import { boost, type Usage } from "./frecency";
 import {
   KIND_TIEBREAK,
@@ -91,21 +91,34 @@ export function rowFromSpec(spec: ResultRowSpec): Result {
  */
 export function bestFieldScore(needle: string, spec: ResultRowSpec): number | null {
   if (!needle) return 0;
+  // Tokenised once per row rather than once per field: a settings row carries a
+  // title, its aliases and its keywords, so that is up to a dozen fields.
   const eligible =
-    spec.match === "word-anchored"
-      ? (field: string) => wordAnchored(needle, field)
-      : () => true;
+    spec.match === "word-anchored" ? wordAnchoredMatcher(needle) : ALL_FIELDS_ELIGIBLE;
 
   let best: number | null = null;
   spec.searchText.forEach((field, i) => {
     if (!eligible(field)) return;
     const raw = matchScore(needle, field);
     if (raw === null) return;
-    const weighted = raw * (spec.weights?.[i] ?? 1);
+    const weighted = weigh(raw, spec.weights?.[i] ?? 1);
     if (best === null || weighted > best) best = weighted;
   });
   return best;
 }
+
+const ALL_FIELDS_ELIGIBLE = () => true;
+
+/**
+ * A field's score after its weight, monotonically.
+ *
+ * `score()` can return a negative number — a long name whose length penalty
+ * outweighs a thin match — and multiplying a negative by a sub-1 weight makes
+ * it *larger*. That let a 0.7 keyword outrank a 1.0 title on identical text,
+ * which is the exact inversion the weights exist to prevent. Below zero the
+ * weight is skipped: a weight may lower a field's standing, never raise it.
+ */
+export const weigh = (raw: number, weight: number) => (raw <= 0 ? raw : raw * weight);
 
 /**
  * The web-search fallback row.
@@ -251,12 +264,19 @@ export function applyQuota(ranked: Result[], fileFilter = false): Result[] {
  * is handled by not collapsing (SI-71) — two rows both named `Settings` produce
  * the ordinary list, because a collapse that guesses is worse than no collapse.
  */
-export function collapseExact(ranked: Result[], query: string): Result[] | null {
+export function collapseExact(
+  ranked: Result[],
+  query: string,
+  fileFilter = false,
+): Result[] | null {
   const needle = query.trim().toLowerCase();
   if (!needle) return null;
   const exact = ranked.filter((row) => row.name.trim().toLowerCase() === needle);
   if (exact.length !== 1) return null;
-  return [{ ...exact[0], collapsedOf: ranked.length }];
+  // What `→` will actually show, not how deep the pool was: the footer promises
+  // a list, and a promise of 41 rows that opens onto 8 is a lie the user can
+  // see. The expansion runs the same quota and cap, so this counts it.
+  return [{ ...exact[0], collapsedOf: applyQuota(ranked, fileFilter).length }];
 }
 
 export interface BuildResultsInput {
@@ -334,7 +354,11 @@ export async function buildResults({
     return rank(pool, usage, now);
   };
 
-  await Promise.all(
+  // `allSettled`, not `all`: a source that throws is one source's problem. Every
+  // source but the tools reaches out of process — `settingsSource.load` is a
+  // Tauri `invoke` — and one rejecting `invoke` used to take the whole epoch
+  // down, so a settings backend that failed to start meant no apps either.
+  const settled = await Promise.allSettled(
     asked.map(async (source) => {
       const items = await source.load(signal, POOL_CANDIDATES);
       if (signal?.aborted) return;
@@ -358,6 +382,15 @@ export async function buildResults({
       if (partial.length > 0) onPartial(finish(partial, query, { expanded, fileFilter }));
     }),
   );
+
+  // Named, and named once per failure: a source that is quietly contributing
+  // nothing looks exactly like a source that matched nothing, and the two need
+  // to be told apart from a log.
+  settled.forEach((outcome, i) => {
+    if (outcome.status === "rejected") {
+      console.error("flux: search source failed", asked[i].kind, outcome.reason);
+    }
+  });
 
   if (signal?.aborted) throw new QueryAborted();
 
@@ -388,7 +421,7 @@ function finish(
   { expanded, fileFilter }: { expanded: boolean; fileFilter: boolean },
 ): Result[] {
   if (!expanded) {
-    const collapsed = collapseExact(ranked, query);
+    const collapsed = collapseExact(ranked, query, fileFilter);
     if (collapsed) return collapsed;
   }
   return applyQuota(ranked, fileFilter);

@@ -38,12 +38,6 @@ export const KEY_PREFIX = {
   semantic: "sem:",
 } as const satisfies Record<ResultKind, string>;
 
-/**
- * Namespaces that belong to no single kind: a `/command` row and the web
- * fallback are both `kind: "tool"` but key themselves apart from `tool:`.
- */
-export const EXTRA_PREFIXES = ["cmd:", "web"] as const;
-
 /** `keyFor("setting", "ms-settings.powersleep")` → `set:ms-settings.powersleep`. */
 export const keyFor = (kind: ResultKind, id: string) => `${KEY_PREFIX[kind]}${id}`;
 
@@ -51,6 +45,9 @@ export const keyFor = (kind: ResultKind, id: string) => `${KEY_PREFIX[kind]}${id
  * A `/command` row's key. Its own builder rather than `keyFor("tool", id)`
  * because a user's command and a built-in tool of the same name are different
  * things with different histories (SI-2).
+ *
+ * `cmd:` and `web` belong to no single kind — both rows are `kind: "tool"` —
+ * which is why they are builders here rather than entries in `KEY_PREFIX`.
  */
 export const commandKey = (id: string) => `cmd:${id}`;
 
@@ -65,10 +62,6 @@ export const WEB_KEY = "web";
  * adding a kind without adding its namespace fails the build (SI-3).
  */
 export const KNOWN_PREFIXES: readonly string[] = KEY_PREFIXES;
-
-/** True when `key` sits in a namespace both sides of the bridge know about. */
-export const hasKnownPrefix = (key: string) =>
-  KNOWN_PREFIXES.some((prefix) => (prefix === "web" ? key === "web" : key.startsWith(prefix)));
 
 /**
  * The tiebreak, and the only ordering kind is allowed outside SI-66's prior

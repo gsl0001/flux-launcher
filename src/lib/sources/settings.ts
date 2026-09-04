@@ -77,12 +77,56 @@ const open = async (entry: SettingEntry) => {
   try {
     await openSetting(entry.id);
   } catch (e) {
+    // A retired entry is one the backend has just dropped from the catalogue
+    // (SI-41), so the copy this source is holding is stale by exactly that row.
+    // Dropping the cache is cheaper and more honest than splicing the entry out
+    // of it: the next keystroke re-reads a catalogue that no longer offers it.
+    if (isSettingLaunchError(e) && e.retired) cached = null;
     // The typed reason is folded into the message rather than carried as
     // `cause`: the tsconfig targets ES2020, where `Error` takes no options bag,
     // and the message is the part that gets read anyway.
     console.error("flux: open_setting failed", entry.id, e);
     throw new Error(settingLaunchMessage(entry, e));
   }
+};
+
+/**
+ * The catalogue, fetched once per session rather than once per keystroke.
+ *
+ * ~325 entries crossing the Tauri bridge on every character typed is a cost the
+ * user pays for nothing: the catalogue changes only when the backend retires an
+ * entry, which is what clears this. The promise is cached rather than its
+ * result, so eight keystrokes in flight share one `invoke` instead of racing
+ * eight.
+ *
+ * A rejected fetch is not cached — the field is cleared on failure — so a
+ * backend that was not ready on the first keystroke is asked again on the next
+ * rather than being written off for the session.
+ */
+let cached: Promise<SettingEntry[]> | null = null;
+
+/** Exported for tests, which need a session boundary they can draw themselves. */
+export const forgetCatalogue = () => {
+  cached = null;
+};
+
+const loadCatalogue = (signal?: AbortSignal): Promise<SettingEntry[]> => {
+  cached ??= getSettingsIndex().catch((e) => {
+    cached = null;
+    throw e;
+  });
+  const inFlight = cached;
+  // Honour the abort (PA-33, SI-76): a superseded epoch stops waiting. The
+  // underlying `invoke` is left to finish and populate the cache — it is one
+  // in-flight call for the session, not one per keystroke, so cancelling it
+  // would throw away the very work the next epoch is about to ask for.
+  if (!signal) return inFlight;
+  return new Promise<SettingEntry[]>((resolve, reject) => {
+    if (signal.aborted) return reject(signal.reason ?? new Error("aborted"));
+    const onAbort = () => reject(signal.reason ?? new Error("aborted"));
+    signal.addEventListener("abort", onAbort, { once: true });
+    inFlight.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+  });
 };
 
 /**
@@ -96,7 +140,7 @@ const open = async (entry: SettingEntry) => {
 export const settingsSource: ResultSource<SettingEntry> = {
   kind: "setting",
 
-  load: () => getSettingsIndex(),
+  load: (signal) => loadCatalogue(signal),
 
   toResult: (entry) => ({
     key: settingKey(entry.id),
