@@ -534,12 +534,12 @@ mod tests {
     /// and never will be. Named here with the reason rather than passed over in
     /// the walk, because a skip nobody can read is an allow-list.
     ///
-    /// A second skip — top-level `*.exe` at the local root — existed while
-    /// Tauri's NSIS target installed per-user into `%LocalAppData%\<product>`,
-    /// the same folder §6.2 defines as the local data root. PA-12 landed
-    /// (`bundle.targets` is `["msi"]`, installing per-machine to
-    /// `%ProgramFiles%\Flux\`), so the two never share a folder and the skip
-    /// went with the condition that created it.
+    /// The two executables are what a pre-0.2 NSIS install left behind: it
+    /// installed per-user into `%LocalAppData%\<product>`, the folder §6.2
+    /// defines as the local data root. PA-12 landed (`bundle.targets` is
+    /// `["msi"]`, per-machine to `%ProgramFiles%\Flux\`), so a 0.2 install
+    /// never puts them here — but a machine that had 0.1 still has them until
+    /// it is uninstalled, and an executable is never a store.
     fn not_a_store(root: Root, rel: &str) -> bool {
         match root {
             // WebView2's own user-data folder. Tauri points the webview at the
@@ -547,7 +547,7 @@ mod tests {
             // land beside Flux's stores; they are the runtime's to write and to
             // clear, Flux never reads them, and PR-3's wipe leaves them alone.
             Root::Roaming => rel == "EBWebView",
-            Root::Local => false,
+            Root::Local => rel == "flux.exe" || rel == "uninstall.exe",
         }
     }
 
