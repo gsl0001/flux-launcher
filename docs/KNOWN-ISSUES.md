@@ -178,11 +178,13 @@ not exist is not a failure, so on fresh CI the walk finds nothing. The opposite
 direction is a second test over a fixture, which asserts the walk can still
 find an unclaimed store.
 
-**One contrast corner is short of AA.** Glass at dim 0.5 over a pure white
-wallpaper composites the panel to rgb(64 64 67), where the tertiary text tier
-lands at 4.11:1, which is large-text AA. Dim 0.5 is the slider's minimum, so it
-is the worst case rather than a typical one. Lifting tertiary, or giving glass
-the dim floor `minimal` already has, is the fix; WCAG 2.2 AA is a 1.0 gate.
+**~~One contrast corner is short of AA.~~ Closed by ST-13's dim floors.** Glass
+now stops at dim 0.60 and `minimal` at 0.80, and at those floors over a pure
+white wallpaper the tertiary text tier measures 5.08:1 and 4.72:1 — AA with
+room. The whole matrix is enumerated from `src/theme.css` by
+`src/lib/a11y/contrastMatrix.ts` and recorded in `docs/a11y/contrast-matrix.md`;
+`src/lib/a11y/contrast.test.ts` fails the build on a cell below its bar, so this
+entry cannot come back without a test going red first.
 
 **A hung window can park a preview tile.** Captures run a few at a time and the
 capture call has no deadline, so a process that has stopped answering leaves

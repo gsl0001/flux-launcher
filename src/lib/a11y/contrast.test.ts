@@ -1,0 +1,84 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+
+import { BARS, composite, contrastRatio, parseColor, round2 } from "./contrast";
+import { buildMatrix, matrixMarkdown, readTokens } from "./contrastMatrix";
+import { SURFACE_DIM_FLOOR, resolveOpacity } from "../appearance";
+
+const DOC = fileURLToPath(new URL("../../../docs/a11y/contrast-matrix.md", import.meta.url));
+
+describe("contrast arithmetic", () => {
+  it("measures the two colours WCAG's own examples pin", () => {
+    // Black on white is 21:1 by definition, and the ratio is symmetric.
+    expect(round2(contrastRatio(parseColor("#000"), parseColor("#ffffff")))).toBe(21);
+    expect(round2(contrastRatio(parseColor("#ffffff"), parseColor("#000000")))).toBe(21);
+    expect(round2(contrastRatio(parseColor("#808080"), parseColor("#808080")))).toBe(1);
+  });
+
+  it("composites bottom to top, and an opaque layer hides what is under it", () => {
+    const half = composite([parseColor("#ffffff"), parseColor("rgb(0 0 0 / 0.5)")]);
+    expect(round2(half.r)).toBe(127.5);
+    const opaque = composite([parseColor("#ffffff"), parseColor("#101319")]);
+    expect(opaque).toMatchObject({ r: 16, g: 19, b: 25 });
+  });
+
+  it("reads both alpha shapes theme.css writes", () => {
+    expect(parseColor("rgb(20 21 25 / 0.92)").a).toBeCloseTo(0.92);
+    expect(parseColor("rgba(20, 21, 25, 0.92)").a).toBeCloseTo(0.92);
+    expect(() => parseColor("var(--nope)")).toThrow();
+  });
+});
+
+describe("AX-4: the full matrix clears AA", () => {
+  const cells = buildMatrix();
+
+  it("enumerates every surface, dim, accent and wallpaper", () => {
+    // 3 surfaces × 4 wallpapers × their dim steps × 6 accents × 10 roles, plus
+    // the popover's own rows. The assertion is that the matrix is a matrix and
+    // not one lucky combination.
+    expect(cells.length).toBeGreaterThan(1_000);
+    expect(new Set(cells.map((c) => c.surface)).size).toBe(4);
+    expect(new Set(cells.map((c) => c.wallpaper)).size).toBe(5);
+  });
+
+  it("has no cell below its bar", () => {
+    const failures = cells.filter((cell) => !cell.passes);
+    expect(
+      failures.map(
+        (c) =>
+          `${c.role} on ${c.surface} at dim ${c.dim} over ${c.wallpaper} (${c.accent}): ` +
+          `${c.ratio}:1 < ${BARS[c.bar]}`,
+      ),
+    ).toEqual([]);
+  });
+
+  it("records the corner ST-13's dim floor exists for", () => {
+    // The corner AX-4 names by hand: tertiary text on glass over a pure white
+    // wallpaper, at the lowest dim the slider will go to for that surface.
+    const corner = cells.find(
+      (c) =>
+        c.surface === "glass" &&
+        c.wallpaper === "white" &&
+        c.role === "--text-tertiary" &&
+        c.dim === SURFACE_DIM_FLOOR.glass,
+    );
+    expect(corner?.ratio).toBeGreaterThanOrEqual(4.5);
+    // ST-13's other half: a stored 0.4 renders at the floor without the file
+    // being rewritten.
+    expect(resolveOpacity(0.4, "glass")).toBe(SURFACE_DIM_FLOOR.glass);
+  });
+
+  it("writes docs/a11y/contrast-matrix.md from the fixture", () => {
+    mkdirSync(fileURLToPath(new URL("../../../docs/a11y/", import.meta.url)), { recursive: true });
+    writeFileSync(DOC, matrixMarkdown(cells), "utf8");
+    expect(matrixMarkdown(cells)).toContain("--text-tertiary");
+  });
+
+  it("reads its tokens from the shipped stylesheet", () => {
+    const tokens = readTokens();
+    expect(tokens.root["--text-tertiary"]).toMatch(/^#/);
+    expect(tokens.surfaces.glass["--panel-bg"]).toContain("rgb");
+    expect(tokens.accents.violet["--accent-text"]).toBe("#a78bfa");
+  });
+});
