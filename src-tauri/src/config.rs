@@ -22,9 +22,9 @@ const OPACITY_MAX: f32 = 1.0;
 const COLUMNS_MIN: usize = 3;
 const COLUMNS_MAX: usize = 15;
 
-/// The clipboard history's byte budget and the range Settings offers, CL-11.
-/// Taken from the store rather than restated, so the clamp the config applies
-/// on load and the clamp the store applies on write cannot drift apart.
+// The clipboard history's byte budget and the range Settings offers, CL-11.
+// Imported from the store rather than restated here, so the clamp the config
+// applies on load and the clamp the store applies on write cannot drift apart.
 use crate::clipboard_store::{
     DEFAULT_BUDGET_BYTES as CLIPBOARD_BUDGET_DEFAULT, MAX_BUDGET_BYTES as CLIPBOARD_BUDGET_MAX,
     MIN_BUDGET_BYTES as CLIPBOARD_BUDGET_MIN,

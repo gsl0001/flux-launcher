@@ -25,7 +25,7 @@
 //! diagnostics page.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
@@ -317,6 +317,26 @@ pub fn decide(
 // The capture
 // ---------------------------------------------------------------------------
 
+/// The sequence numbers one of Flux's own writes produced (CL-6).
+///
+/// A range rather than a number: `EmptyClipboard` and each `SetClipboardData`
+/// may each bump the counter, so a multi-class paste lands somewhere above
+/// `after` rather than exactly one past it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SelfWrite {
+    /// Exclusive: the number read immediately before the batch.
+    pub after: u32,
+    /// Inclusive: the number read immediately after it closed. Zero disarms
+    /// the whole range, which is the state when Flux has written nothing.
+    pub through: u32,
+}
+
+impl SelfWrite {
+    pub fn covers(&self, seq: u32) -> bool {
+        self.through != 0 && seq > self.after && seq <= self.through
+    }
+}
+
 #[derive(Debug)]
 pub enum CaptureResult {
     Stored(Captured),
@@ -341,14 +361,14 @@ pub fn capture_with(
     clock: &dyn Clock,
     ids: &FormatIds,
     cfg: &CaptureConfig,
-    expected_self_seq: Option<u32>,
+    expected_self_seq: Option<SelfWrite>,
 ) -> (CaptureResult, LockStats) {
     let mut stats = LockStats::default();
 
     // 1. Flux's own write (CL-6). Before the lock: the sequence number needs no
     //    clipboard open, and neither does the owner.
     if let Some(expected) = expected_self_seq {
-        if f.sequence_number() == expected {
+        if expected.covers(f.sequence_number()) {
             return (CaptureResult::Dropped(DropReason::SelfWrite), stats);
         }
     }
@@ -415,41 +435,36 @@ pub fn capture_with(
 
     // CL-4: any fetch that would *begin* past the ceiling is skipped, and what
     // arrived first is still stored.
-    let past_deadline = |clock: &dyn Clock| clock.now_ms().saturating_sub(opened_at) >= HOLD_CEILING_MS;
+    /// One class, unless the watchdog says there is no time left.
+    ///
+    /// CL-4 skips a fetch that *would begin* past the ceiling rather than
+    /// interrupting one in flight, because `GetClipboardData` on a
+    /// delayed-render owner cannot be interrupted — the deadline is a decision
+    /// about whether to start, and this is the one place it is made.
+    fn fetch_unless_past(
+        f: &mut dyn ClipboardFacade,
+        clock: &dyn Clock,
+        opened_at: u64,
+        stats: &mut LockStats,
+        format: Option<u32>,
+    ) -> Option<Vec<u8>> {
+        let format = format?;
+        if clock.now_ms().saturating_sub(opened_at) >= HOLD_CEILING_MS {
+            stats.deadline_hit = true;
+            return None;
+        }
+        f.payload(format).ok()
+    }
 
-    let mut raw_text = None;
-    let mut raw_rich = None;
-    let mut raw_files = None;
-    let mut raw_image = None;
-
-    if let Some(fmt) = plan.text {
-        if past_deadline(clock) {
-            stats.deadline_hit = true;
-        } else {
-            raw_text = f.payload(fmt).ok();
-        }
-    }
-    if let Some((kind, fmt)) = plan.rich.clone() {
-        if past_deadline(clock) {
-            stats.deadline_hit = true;
-        } else {
-            raw_rich = f.payload(fmt).ok().map(|b| (kind, b));
-        }
-    }
-    if let Some(fmt) = plan.files {
-        if past_deadline(clock) {
-            stats.deadline_hit = true;
-        } else {
-            raw_files = f.payload(fmt).ok();
-        }
-    }
-    if let Some(fmt) = plan.image {
-        if past_deadline(clock) {
-            stats.deadline_hit = true;
-        } else {
-            raw_image = f.payload(fmt).ok().map(|b| (fmt == CF_DIBV5, b));
-        }
-    }
+    let raw_text = fetch_unless_past(f, clock, opened_at, &mut stats, plan.text);
+    let raw_rich = plan.rich.clone().and_then(|(kind, fmt)| {
+        fetch_unless_past(f, clock, opened_at, &mut stats, Some(fmt)).map(|b| (kind, b))
+    });
+    let raw_files = fetch_unless_past(f, clock, opened_at, &mut stats, plan.files);
+    let raw_image = plan.image.and_then(|fmt| {
+        fetch_unless_past(f, clock, opened_at, &mut stats, Some(fmt))
+            .map(|b| (fmt == CF_DIBV5, b))
+    });
 
     f.close();
     stats.hold_ms = clock.now_ms().saturating_sub(opened_at);
@@ -495,8 +510,10 @@ pub fn capture_with(
 /// of the string.
 pub fn decode_utf16z(bytes: &[u8]) -> String {
     let units: Vec<u16> = bytes
-        .chunks_exact(2)
-        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|c| u16::from_le_bytes(*c))
         .take_while(|&u| u != 0)
         .collect();
     String::from_utf16_lossy(&units)
@@ -519,8 +536,10 @@ pub fn parse_hdrop(bytes: &[u8]) -> Vec<PathBuf> {
 
     let strings: Vec<String> = if wide {
         let units: Vec<u16> = list
-            .chunks_exact(2)
-            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| u16::from_le_bytes(*c))
             .collect();
         units
             .split(|&u| u == 0)
@@ -587,6 +606,310 @@ pub fn dib_to_png(dib: &[u8]) -> Result<Vec<u8>, String> {
 }
 
 // ---------------------------------------------------------------------------
+// Writing to the clipboard, without leaking the blocks (CL-18 step 1)
+// ---------------------------------------------------------------------------
+
+/// One allocated block on its way to the clipboard.
+///
+/// `free` takes the block by value and needs nothing else, which is what lets
+/// `OwnedBlocks` clean up on drop without borrowing the writer.
+pub trait ClipboardBlock: Clone {
+    fn free(self);
+}
+
+/// The clipboard as a destination. Split out so the ownership dance below —
+/// which is the whole point of this section — is testable without allocating
+/// real global memory.
+pub trait ClipboardWriter {
+    type Block: ClipboardBlock;
+    fn alloc(&mut self, bytes: &[u8]) -> Result<Self::Block, String>;
+    fn open(&mut self) -> Result<(), String>;
+    fn empty(&mut self) -> Result<(), String>;
+    /// On `Ok` the clipboard owns the block and it must not be freed. On `Err`
+    /// it is still ours.
+    fn set(&mut self, format: u32, block: Self::Block) -> Result<(), String>;
+    fn close(&mut self);
+    /// The clipboard sequence number, read after the batch has closed.
+    fn sequence_number(&self) -> u32;
+}
+
+/// The blocks this write still owns.
+///
+/// Windows takes ownership of a block only when `SetClipboardData` succeeds;
+/// everything else — a failed allocation half way down the list, the
+/// `OpenClipboard` race that is the common failure, a refused `SetClipboardData`
+/// after two others were accepted — leaves the rest ours to free. Doing that on
+/// drop rather than on each error path means a future early return cannot
+/// reintroduce the leak, and a panic does not either.
+struct OwnedBlocks<B: ClipboardBlock> {
+    blocks: std::collections::VecDeque<(u32, B)>,
+}
+
+impl<B: ClipboardBlock> OwnedBlocks<B> {
+    fn new() -> Self {
+        OwnedBlocks {
+            blocks: std::collections::VecDeque::new(),
+        }
+    }
+
+    fn push(&mut self, format: u32, block: B) {
+        self.blocks.push_back((format, block));
+    }
+
+    fn first(&self) -> Option<(u32, B)> {
+        self.blocks.front().cloned()
+    }
+
+    /// The clipboard took it: stop tracking it, and do not free it.
+    fn transferred(&mut self) {
+        self.blocks.pop_front();
+    }
+}
+
+impl<B: ClipboardBlock> Drop for OwnedBlocks<B> {
+    fn drop(&mut self) {
+        for (_, block) in self.blocks.drain(..) {
+            block.free();
+        }
+    }
+}
+
+/// Puts every class of an item back on the clipboard in one batch, and returns
+/// the sequence number the batch produced.
+pub fn write_with<W: ClipboardWriter>(
+    w: &mut W,
+    items: &[(u32, Vec<u8>)],
+) -> Result<u32, String> {
+    let mut owned = OwnedBlocks::new();
+    for (format, bytes) in items {
+        owned.push(*format, w.alloc(bytes)?);
+    }
+
+    w.open()?;
+    // From here the clipboard is open, so every exit closes it. `OwnedBlocks`
+    // frees whatever the clipboard did not take, whichever way we leave.
+    let result: Result<(), String> = (|| {
+        w.empty()?;
+        while let Some((format, block)) = owned.first() {
+            w.set(format, block)?;
+            owned.transferred();
+        }
+        Ok(())
+    })();
+    w.close();
+    result?;
+    Ok(w.sequence_number())
+}
+
+// ---------------------------------------------------------------------------
+// The listener's lifecycle (CL-1, CL-9)
+// ---------------------------------------------------------------------------
+
+/// The parts of running a clipboard listener that touch the operating system.
+/// Behind a trait so the start/stop state machine — which the Settings switch
+/// can drive as fast as a person can double-click — is testable.
+pub trait ListenerHost: Send + Sync + 'static {
+    /// Create the message-only window and register it. Returns its handle.
+    fn create(&self) -> Result<isize, String>;
+    /// Pump messages until `post_stop` arrives.
+    fn pump(&self, hwnd: isize);
+    /// Ask a running pump to return.
+    fn post_stop(&self, hwnd: isize);
+    /// Unregister and destroy.
+    fn destroy(&self, hwnd: isize);
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Phase {
+    Idle,
+    /// A thread is up but has not created its window yet.
+    Starting,
+    /// A stop arrived while it was starting: tear down as soon as it exists.
+    StopBeforeStart,
+    Running(isize),
+    /// A stop has been posted and we are waiting for the thread to end.
+    Stopping,
+}
+
+/// Owns the one listener thread, and the only path to starting or stopping it.
+///
+/// Two races made this necessary, both reachable by toggling the Settings
+/// switch quickly. **Stop before start:** the stop path used to read the
+/// window handle from an atomic the thread had not written yet, post nothing,
+/// and leave the window, the format-listener registration and the thread alive
+/// — so the next "on" made a second listener, and every copy was captured
+/// twice while the two fought over `OpenClipboard`. **Clobber on exit:** the
+/// dying thread cleared that atomic unconditionally, so if a new thread had
+/// already stored its own handle, the old one erased it and the new listener
+/// became unstoppable. A phase machine plus joining the thread on stop removes
+/// both: a stop either reaches a window that exists or latches for the one
+/// about to, and a thread only ever clears its own handle.
+pub struct ListenerControl<H: ListenerHost> {
+    host: H,
+    phase: Mutex<Phase>,
+    changed: std::sync::Condvar,
+    join: Mutex<Option<std::thread::JoinHandle<()>>>,
+}
+
+impl<H: ListenerHost> ListenerControl<H> {
+    pub fn new(host: H) -> Self {
+        ListenerControl {
+            host,
+            phase: Mutex::new(Phase::Idle),
+            changed: std::sync::Condvar::new(),
+            join: Mutex::new(None),
+        }
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Phase> {
+        self.phase.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The listener's window, or 0 when there is not one. Used as
+    /// `OpenClipboard`'s owner argument, which accepts null.
+    pub fn hwnd(&self) -> isize {
+        match *self.lock() {
+            Phase::Running(hwnd) => hwnd,
+            _ => 0,
+        }
+    }
+
+    /// Whether a listener is up right now — as opposed to `ENABLED`, which is
+    /// what the user asked for. Used by the lifecycle tests, and the honest
+    /// answer for any future diagnostics row.
+    #[allow(dead_code)]
+    pub fn is_running(&self) -> bool {
+        matches!(*self.lock(), Phase::Running(_))
+    }
+
+    /// Blocks until the listener has finished coming up or going down.
+    ///
+    /// `start` deliberately does not wait — the Settings switch should not
+    /// block a UI thread on `CreateWindowExW`, and a listener that is live a
+    /// millisecond later is invisible. Anything that wants to *assert* the
+    /// state, though, has to wait for it, and that includes the tests that
+    /// exist because this used to race.
+    #[allow(dead_code)]
+    pub fn wait_settled(&self) {
+        let mut phase = self.lock();
+        while matches!(
+            *phase,
+            Phase::Starting | Phase::StopBeforeStart | Phase::Stopping
+        ) {
+            phase = self.changed.wait(phase).unwrap_or_else(|e| e.into_inner());
+        }
+    }
+
+    /// Starts a listener unless one is already up or on its way up. Returns
+    /// whether a thread was spawned.
+    pub fn start(&'static self) -> bool {
+        {
+            let mut phase = self.lock();
+            if *phase != Phase::Idle {
+                return false;
+            }
+            *phase = Phase::Starting;
+        }
+        // The previous thread has already finished (stop joins it), so this
+        // only reaps the handle of a listener that ended on its own.
+        let mut join = self.join.lock().unwrap_or_else(|e| e.into_inner());
+        *join = Some(std::thread::spawn(move || self.run()));
+        true
+    }
+
+    fn run(&'static self) {
+        let hwnd = match self.host.create() {
+            Ok(hwnd) => hwnd,
+            Err(e) => {
+                eprintln!("flux: could not start the clipboard listener: {e}");
+                self.finish(None);
+                return;
+            }
+        };
+
+        {
+            let mut phase = self.lock();
+            if *phase == Phase::StopBeforeStart {
+                // Somebody switched capture off while this thread was still
+                // creating its window. Tear down here — this is the only place
+                // that can, and leaving it up is the orphan the old code left.
+                drop(phase);
+                self.host.destroy(hwnd);
+                self.finish(Some(hwnd));
+                return;
+            }
+            *phase = Phase::Running(hwnd);
+            self.changed.notify_all();
+        }
+
+        self.host.pump(hwnd);
+        self.host.destroy(hwnd);
+        self.finish(Some(hwnd));
+    }
+
+    /// Back to idle — but only if the phase still describes *this* thread.
+    fn finish(&self, mine: Option<isize>) {
+        let mut phase = self.lock();
+        if let (Phase::Running(current), Some(mine)) = (*phase, mine) {
+            if current != mine {
+                return;
+            }
+        }
+        *phase = Phase::Idle;
+        self.changed.notify_all();
+    }
+
+    /// Stops the listener and waits for its thread to be gone. Safe to call
+    /// when nothing is running, and safe to call while one is still starting.
+    pub fn stop(&self) {
+        let running = {
+            let mut phase = self.lock();
+            match *phase {
+                Phase::Idle => return,
+                Phase::Starting => {
+                    *phase = Phase::StopBeforeStart;
+                    None
+                }
+                Phase::StopBeforeStart | Phase::Stopping => None,
+                Phase::Running(hwnd) => {
+                    *phase = Phase::Stopping;
+                    Some(hwnd)
+                }
+            }
+        };
+
+        if let Some(hwnd) = running {
+            self.host.post_stop(hwnd);
+        } else {
+            // Starting: wait for the window to exist so the tear-down above
+            // can run, or for the thread to give up.
+            let mut phase = self.lock();
+            while matches!(*phase, Phase::Starting | Phase::StopBeforeStart) {
+                phase = self
+                    .changed
+                    .wait(phase)
+                    .unwrap_or_else(|e| e.into_inner());
+            }
+            if let Phase::Running(hwnd) = *phase {
+                *phase = Phase::Stopping;
+                drop(phase);
+                self.host.post_stop(hwnd);
+            }
+        }
+
+        let handle = self
+            .join
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        if let Some(handle) = handle {
+            let _ = handle.join();
+        }
+        *self.lock() = Phase::Idle;
+    }
+}
+
+// ---------------------------------------------------------------------------
 // The Windows side
 // ---------------------------------------------------------------------------
 
@@ -594,14 +917,18 @@ pub fn dib_to_png(dib: &[u8]) -> Result<Vec<u8>, String> {
 mod win {
     use super::*;
     use windows::core::PCWSTR;
-    use windows::Win32::Foundation::{CloseHandle, HANDLE, HGLOBAL, HWND, LPARAM, LRESULT, WPARAM};
+    use windows::Win32::Foundation::{
+        CloseHandle, GlobalFree, HANDLE, HGLOBAL, HWND, LPARAM, LRESULT, WPARAM,
+    };
     use windows::Win32::System::DataExchange::{
         AddClipboardFormatListener, CloseClipboard, EmptyClipboard, EnumClipboardFormats,
         GetClipboardData, GetClipboardOwner, GetClipboardSequenceNumber, OpenClipboard,
         RegisterClipboardFormatW, RemoveClipboardFormatListener, SetClipboardData,
     };
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-    use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE};
+    use windows::Win32::System::Memory::{
+        GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE,
+    };
     use windows::Win32::System::Threading::{
         OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
         PROCESS_QUERY_LIMITED_INFORMATION,
@@ -632,31 +959,53 @@ mod win {
             WinClipboard { hwnd, open: false }
         }
 
-        /// The bytes behind a clipboard handle. Only ever called with the
-        /// clipboard already open.
-        unsafe fn bytes(&self, format: u32) -> Result<Vec<u8>, String> {
-            let handle = GetClipboardData(format).map_err(|e| format!("{e}"))?;
-            let global = HGLOBAL(handle.0);
-            let size = GlobalSize(global);
-            if size == 0 {
-                return Err("the clipboard handed back nothing".into());
+        /// The bytes behind a clipboard handle.
+        ///
+        /// SAFETY: the caller must hold the clipboard open — every call site
+        /// is between this facade's `open` and `close`, so the handle cannot
+        /// be freed under us. The handle is treated as an `HGLOBAL`, which is
+        /// only true for the formats this file fetches: `CF_UNICODETEXT`,
+        /// `CF_HDROP`, `CF_DIB`, `CF_DIBV5`, the two rich formats and the
+        /// marker DWORDs are all memory blocks. `CF_BITMAP` is an `HBITMAP`
+        /// and reading it this way would be a type confusion, which is why
+        /// `choose_formats` can never select it (CL-2) and why that rule has
+        /// a test of its own. `GlobalLock` pins the block for the copy and
+        /// `GlobalUnlock` releases it before returning; the slice never
+        /// outlives the lock.
+        fn bytes(&self, format: u32) -> Result<Vec<u8>, String> {
+            unsafe {
+                let handle = GetClipboardData(format).map_err(|e| format!("{e}"))?;
+                let global = HGLOBAL(handle.0);
+                let size = GlobalSize(global);
+                if size == 0 {
+                    return Err("the clipboard handed back nothing".into());
+                }
+                let ptr = GlobalLock(global);
+                if ptr.is_null() {
+                    return Err("could not lock the clipboard memory".into());
+                }
+                let out = std::slice::from_raw_parts(ptr as *const u8, size).to_vec();
+                let _ = GlobalUnlock(global);
+                Ok(out)
             }
-            let ptr = GlobalLock(global);
-            if ptr.is_null() {
-                return Err("could not lock the clipboard memory".into());
-            }
-            let out = std::slice::from_raw_parts(ptr as *const u8, size).to_vec();
-            let _ = GlobalUnlock(global);
-            Ok(out)
         }
     }
 
     impl ClipboardFacade for WinClipboard {
         fn sequence_number(&self) -> u32 {
+            // SAFETY: no arguments, no handles, and it needs no clipboard
+            // lock — the one clipboard call that is simply a read of a
+            // session-global counter.
             unsafe { GetClipboardSequenceNumber() }
         }
 
         fn owner_exe(&self) -> Option<String> {
+            // SAFETY: `GetClipboardOwner` needs no lock and may return null,
+            // which `.ok()?` turns into None. The process handle from
+            // `OpenProcess` is closed on every path out, including the one
+            // where the name query fails. `buf` is 32,768 wide characters —
+            // the long-path ceiling — and `len` is both its capacity going in
+            // and the written length coming back, so the slice is in bounds.
             unsafe {
                 let owner = GetClipboardOwner().ok()?;
                 let mut pid = 0u32;
@@ -681,6 +1030,11 @@ mod win {
         }
 
         fn owner_title(&self) -> Option<String> {
+            // SAFETY: the buffer is one wide character longer than the length
+            // Windows just reported, which is what `GetWindowTextW` needs for
+            // its terminator; it returns how much it wrote, and that is what
+            // is read back. A window that dies between the two calls returns
+            // 0 rather than writing anywhere.
             unsafe {
                 let owner = GetClipboardOwner().ok()?;
                 let len = GetWindowTextLengthW(owner);
@@ -694,10 +1048,19 @@ mod win {
         }
 
         fn register_format(&self, name: &str) -> u32 {
-            unsafe { RegisterClipboardFormatW(PCWSTR(wide(name).as_ptr())) }
+            // SAFETY: `wide` returns a NUL-terminated buffer that outlives the
+            // call — a temporary lives to the end of the statement it is
+            // created in, and the call is that statement. Windows copies the
+            // name; the id it returns is stable for the session.
+            let name = wide(name);
+            unsafe { RegisterClipboardFormatW(PCWSTR(name.as_ptr())) }
         }
 
         fn open(&mut self) -> Result<(), String> {
+            // SAFETY: `hwnd` is this process's message-only window, or null
+            // when no listener is up, and `OpenClipboard` documents null as
+            // "the current task". Failure leaves `open` false, so `close`
+            // will not close a clipboard this facade never took.
             unsafe {
                 OpenClipboard(Some(self.hwnd)).map_err(|e| format!("{e}"))?;
             }
@@ -707,6 +1070,9 @@ mod win {
 
         fn close(&mut self) {
             if self.open {
+                // SAFETY: guarded by `self.open`, so this closes exactly the
+                // clipboard this facade opened, exactly once. `Drop` calls it
+                // too, which is what closes the lock on an early return.
                 unsafe {
                     let _ = CloseClipboard();
                 }
@@ -717,6 +1083,10 @@ mod win {
         fn formats(&mut self) -> Vec<u32> {
             let mut out = Vec::new();
             let mut current = 0u32;
+            // SAFETY: enumeration requires the clipboard open, which the
+            // caller holds. `EnumClipboardFormats` renders nothing — it walks
+            // the advertised list — and returns 0 to end it. The 256 ceiling
+            // stops a misbehaving owner spinning this loop forever.
             unsafe {
                 loop {
                     current = EnumClipboardFormats(current);
@@ -733,11 +1103,11 @@ mod win {
         }
 
         fn marker_dword(&mut self, format: u32) -> Result<u32, String> {
-            super::marker_from_bytes(&unsafe { self.bytes(format)? })
+            super::marker_from_bytes(&self.bytes(format)?)
         }
 
         fn payload(&mut self, format: u32) -> Result<Vec<u8>, String> {
-            unsafe { self.bytes(format) }
+            self.bytes(format)
         }
     }
 
@@ -749,8 +1119,13 @@ mod win {
 
     /// The listener window's handle, for `OpenClipboard`'s owner argument and
     /// for the stop message. Zero when no listener is installed.
-    pub static LISTENER_HWND: AtomicIsize = AtomicIsize::new(0);
-
+    /// SAFETY: this is a window procedure, so Windows calls it directly with
+    /// whatever message arrives on the listener thread. It must be `unsafe
+    /// extern "system"` to have the signature Windows expects; the body itself
+    /// touches no raw pointers, and the `catch_unwind` below is what keeps a
+    /// panic from unwinding across the foreign frame, which would be undefined
+    /// behaviour. `hwnd` is this window's own handle, passed back to
+    /// `DefWindowProcW` unchanged.
     unsafe extern "system" fn wndproc(
         hwnd: HWND,
         msg: u32,
@@ -760,78 +1135,113 @@ mod win {
         match msg {
             WM_CLIPBOARDUPDATE => {
                 super::UPDATES.fetch_add(1, Ordering::Relaxed);
-                super::on_clipboard_update(hwnd.0 as isize);
+                // A panic must not cross back into Windows: unwinding through
+                // a foreign frame is undefined behaviour and aborts the whole
+                // app, which would turn one bad clipboard payload into a lost
+                // launcher. A capture that panics costs that one capture.
+                let caught = std::panic::catch_unwind(|| {
+                    super::on_clipboard_update(hwnd.0 as isize)
+                });
+                if caught.is_err() {
+                    eprintln!("flux: a clipboard capture panicked; the item was dropped");
+                }
                 LRESULT(0)
             }
             WM_FLUX_STOP => {
-                PostQuitMessage(0);
+                // SAFETY: called on the listener thread, which is the thread
+                // whose message loop this ends.
+                unsafe { PostQuitMessage(0) };
                 LRESULT(0)
             }
-            _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+            // SAFETY: the default handler, given back exactly the arguments
+            // Windows passed in.
+            _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
         }
     }
 
-    /// CL-1: a message-only window on its own thread. It never paints, never
-    /// appears in the taskbar and never pumps anything but its own queue.
-    pub fn run_listener() {
-        unsafe {
+    /// CL-1's message-only window, as the lifecycle machine's host.
+    pub struct WinHost;
+
+    impl ListenerHost for WinHost {
+        fn create(&self) -> Result<isize, String> {
             let class = wide("FluxClipboardListener");
-            let instance = GetModuleHandleW(None).unwrap_or_default();
-            let wc = WNDCLASSW {
-                lpfnWndProc: Some(wndproc),
-                hInstance: instance.into(),
-                lpszClassName: PCWSTR(class.as_ptr()),
-                ..Default::default()
-            };
-            // A second registration of the same class fails harmlessly; the
-            // class survives for the life of the process.
-            RegisterClassW(&wc);
-
-            let hwnd = match CreateWindowExW(
-                WINDOW_EX_STYLE(0),
-                PCWSTR(class.as_ptr()),
-                PCWSTR(wide("Flux clipboard").as_ptr()),
-                WINDOW_STYLE(0),
-                0,
-                0,
-                0,
-                0,
-                Some(HWND_MESSAGE),
-                None,
-                Some(instance.into()),
-                None,
-            ) {
-                Ok(hwnd) => hwnd,
-                Err(e) => {
-                    eprintln!("flux: could not create the clipboard listener window: {e}");
-                    return;
-                }
-            };
-
-            if let Err(e) = AddClipboardFormatListener(hwnd) {
-                eprintln!("flux: could not listen to the clipboard: {e}");
-                let _ = DestroyWindow(hwnd);
-                return;
-            }
-            LISTENER_HWND.store(hwnd.0 as isize, Ordering::SeqCst);
-
-            let mut msg = MSG::default();
-            while GetMessageW(&mut msg, None, 0, 0).as_bool() {
-                let _ = TranslateMessage(&msg);
-                DispatchMessageW(&msg);
-            }
-
-            let _ = RemoveClipboardFormatListener(hwnd);
-            let _ = DestroyWindow(hwnd);
-            LISTENER_HWND.store(0, Ordering::SeqCst);
-        }
-    }
-
-    pub fn stop_listener() {
-        let hwnd = LISTENER_HWND.swap(0, Ordering::SeqCst);
-        if hwnd != 0 {
+            let title = wide("Flux clipboard");
+            // SAFETY: `class` and `title` outlive both calls that borrow them.
+            // The class registration is idempotent — a second one fails and is
+            // ignored, and the class lives as long as the process. The window
+            // is created under `HWND_MESSAGE`, so it never paints and never
+            // appears anywhere; on failure nothing has been allocated to undo.
             unsafe {
-                let _ = PostMessageW(Some(HWND(hwnd as *mut _)), WM_FLUX_STOP, WPARAM(0), LPARAM(0));
+                let instance = GetModuleHandleW(None).unwrap_or_default();
+                let wc = WNDCLASSW {
+                    lpfnWndProc: Some(wndproc),
+                    hInstance: instance.into(),
+                    lpszClassName: PCWSTR(class.as_ptr()),
+                    ..Default::default()
+                };
+                RegisterClassW(&wc);
+
+                let hwnd = CreateWindowExW(
+                    WINDOW_EX_STYLE(0),
+                    PCWSTR(class.as_ptr()),
+                    PCWSTR(title.as_ptr()),
+                    WINDOW_STYLE(0),
+                    0,
+                    0,
+                    0,
+                    0,
+                    Some(HWND_MESSAGE),
+                    None,
+                    Some(instance.into()),
+                    None,
+                )
+                .map_err(|e| format!("could not create the listener window: {e}"))?;
+
+                AddClipboardFormatListener(hwnd).map_err(|e| {
+                    // The window exists but is listening to nothing, so it is
+                    // this function's to destroy rather than the caller's.
+                    let _ = DestroyWindow(hwnd);
+                    format!("could not listen to the clipboard: {e}")
+                })?;
+                Ok(hwnd.0 as isize)
+            }
+        }
+
+        fn pump(&self, _hwnd: isize) {
+            let mut msg = MSG::default();
+            // SAFETY: runs on the thread that created the window, which is
+            // what `GetMessageW` requires. It returns false only on WM_QUIT,
+            // which `wndproc` posts when the stop message arrives.
+            unsafe {
+                while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                    let _ = TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+            }
+        }
+
+        fn post_stop(&self, hwnd: isize) {
+            // SAFETY: `PostMessageW` is safe to call from any thread; the
+            // handle comes from the phase machine, which only reports a window
+            // that has been created and not yet destroyed.
+            unsafe {
+                let _ = PostMessageW(
+                    Some(HWND(hwnd as *mut _)),
+                    WM_FLUX_STOP,
+                    WPARAM(0),
+                    LPARAM(0),
+                );
+            }
+        }
+
+        fn destroy(&self, hwnd: isize) {
+            // SAFETY: runs on the creating thread after its loop has ended, so
+            // no message can arrive between these two calls. Unregistering
+            // first means the window is not listening while it is torn down.
+            unsafe {
+                let hwnd = HWND(hwnd as *mut _);
+                let _ = RemoveClipboardFormatListener(hwnd);
+                let _ = DestroyWindow(hwnd);
             }
         }
     }
@@ -841,61 +1251,143 @@ mod win {
     }
 
     pub fn sequence_number() -> u32 {
+        // SAFETY: a parameterless read of a session counter; needs no lock.
         unsafe { GetClipboardSequenceNumber() }
     }
 
-    /// Writes classes back to the clipboard in one open/empty/set/close batch
-    /// (CL-18 step 1). Everything is allocated before the clipboard is opened,
-    /// so the lock is held only for the `SetClipboardData` calls.
-    pub fn write_clipboard(hwnd: isize, items: &[(u32, Vec<u8>)]) -> Result<(), String> {
-        unsafe {
-            let mut handles = Vec::with_capacity(items.len());
-            for (format, bytes) in items {
-                let global =
-                    GlobalAlloc(GMEM_MOVEABLE, bytes.len()).map_err(|e| format!("{e}"))?;
-                let ptr = GlobalLock(global);
-                if ptr.is_null() {
-                    return Err("could not allocate for the clipboard".into());
-                }
-                std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr as *mut u8, bytes.len());
-                let _ = GlobalUnlock(global);
-                handles.push((*format, global));
-            }
+    /// One global memory block, ours until the clipboard takes it.
+    #[derive(Clone)]
+    pub struct GlobalBlock(HGLOBAL);
 
-            OpenClipboard(Some(HWND(hwnd as *mut _)))
-                .map_err(|e| format!("could not take the clipboard: {e}"))?;
-            let result = (|| {
-                EmptyClipboard().map_err(|e| format!("{e}"))?;
-                for (format, global) in &handles {
-                    SetClipboardData(*format, Some(HANDLE(global.0)))
-                        .map_err(|e| format!("could not set the clipboard: {e}"))?;
-                }
-                Ok(())
-            })();
-            let _ = CloseClipboard();
-            result
+    // SAFETY: an HGLOBAL is a process-wide handle rather than a thread-affine
+    // one, so moving it from the command thread that allocates to the guard
+    // that frees is sound.
+    unsafe impl Send for GlobalBlock {}
+
+    impl ClipboardBlock for GlobalBlock {
+        fn free(self) {
+            // SAFETY: only ever called on a block the clipboard did *not*
+            // take. `OwnedBlocks` frees each handle once and drops a
+            // transferred one from its list before this could reach it —
+            // freeing a block Windows owns would corrupt the clipboard.
+            unsafe {
+                let _ = GlobalFree(Some(self.0));
+            }
         }
     }
 
-    /// CL-20: read-only. Flux never writes this key, and the grep-level CI
-    /// assertion over `src-tauri/src` is what keeps that true.
+    /// The real clipboard as a write destination (CL-18 step 1). Every block is
+    /// allocated before the clipboard is opened, so the lock is held only for
+    /// the `SetClipboardData` calls.
+    pub struct WinWriter {
+        hwnd: HWND,
+        open: bool,
+    }
+
+    impl WinWriter {
+        pub fn new(hwnd: isize) -> Self {
+            WinWriter {
+                hwnd: HWND(hwnd as *mut _),
+                open: false,
+            }
+        }
+    }
+
+    impl ClipboardWriter for WinWriter {
+        type Block = GlobalBlock;
+
+        fn alloc(&mut self, bytes: &[u8]) -> Result<GlobalBlock, String> {
+            // SAFETY: `GMEM_MOVEABLE` is what `SetClipboardData` requires. The
+            // copy writes exactly as many bytes as were allocated, from a Rust
+            // slice into fresh global memory, so the two cannot overlap. Both
+            // early returns free the block: nothing else knows about it yet.
+            unsafe {
+                let global = GlobalAlloc(GMEM_MOVEABLE, bytes.len())
+                    .map_err(|e| format!("could not allocate for the clipboard: {e}"))?;
+                let ptr = GlobalLock(global);
+                if ptr.is_null() {
+                    let _ = GlobalFree(Some(global));
+                    return Err("could not lock the clipboard memory".into());
+                }
+                std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr as *mut u8, bytes.len());
+                let _ = GlobalUnlock(global);
+                Ok(GlobalBlock(global))
+            }
+        }
+
+        fn open(&mut self) -> Result<(), String> {
+            // SAFETY: as for the reader — a null hwnd means the current task.
+            // This is the call that loses the common race with another app,
+            // and the caller's guard frees every block when it does.
+            unsafe {
+                OpenClipboard(Some(self.hwnd))
+                    .map_err(|e| format!("could not take the clipboard: {e}"))?;
+            }
+            self.open = true;
+            Ok(())
+        }
+
+        fn empty(&mut self) -> Result<(), String> {
+            // SAFETY: requires the clipboard open, which `open` has just done.
+            // It frees what the previous owner left, never anything of ours.
+            unsafe { EmptyClipboard().map_err(|e| format!("{e}")) }
+        }
+
+        fn set(&mut self, format: u32, block: GlobalBlock) -> Result<(), String> {
+            // SAFETY: requires the clipboard open and owned, which `empty` has
+            // just established. On success Windows owns the block and we must
+            // never free it — the caller stops tracking it before the next
+            // iteration. On failure it is still ours, and the guard frees it.
+            unsafe {
+                SetClipboardData(format, Some(HANDLE(block.0 .0)))
+                    .map(|_| ())
+                    .map_err(|e| format!("could not set the clipboard: {e}"))
+            }
+        }
+
+        fn close(&mut self) {
+            if self.open {
+                // SAFETY: guarded, so exactly one close per successful open.
+                unsafe {
+                    let _ = CloseClipboard();
+                }
+                self.open = false;
+            }
+        }
+
+        fn sequence_number(&self) -> u32 {
+            sequence_number()
+        }
+    }
+
+    /// CL-20: **read-only**. Flux never changes Windows' own clipboard history
+    /// setting; altering a system setting on the user's behalf is out of
+    /// bounds. `.github/workflows/ci.yml` fails the build if the key's name
+    /// appears anywhere in `src-tauri/src` outside this one reader.
     pub fn windows_history_enabled() -> Option<bool> {
         use windows::Win32::System::Registry::{
             RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD,
         };
+        let key = wide("Software\\Microsoft\\Clipboard");
+        let name = wide("EnableClipboardHistory");
+        // SAFETY: both wide strings outlive the call. `RRF_RT_REG_DWORD` makes
+        // Windows refuse anything that is not a DWORD, and `size` says the
+        // destination is four bytes, so it cannot write past `value`. A missing
+        // key, a missing value or a wrong type all come back as an error, which
+        // reads as "cannot tell" rather than as a default.
         unsafe {
             let mut value = 0u32;
             let mut size = 4u32;
-            let ok = RegGetValueW(
+            let read = RegGetValueW(
                 HKEY_CURRENT_USER,
-                PCWSTR(wide("Software\\Microsoft\\Clipboard").as_ptr()),
-                PCWSTR(wide("EnableClipboardHistory").as_ptr()),
+                PCWSTR(key.as_ptr()),
+                PCWSTR(name.as_ptr()),
                 RRF_RT_REG_DWORD,
                 None,
                 Some(&mut value as *mut u32 as *mut _),
                 Some(&mut size),
             );
-            ok.is_ok().then_some(value == 1)
+            read.is_ok().then_some(value == 1)
         }
     }
 }
@@ -909,16 +1401,35 @@ static STORE: OnceLock<Mutex<Store>> = OnceLock::new();
 static FLUSHER: OnceLock<Arc<store::Flusher>> = OnceLock::new();
 static EXCLUDE: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static IDS: Mutex<Option<FormatIds>> = Mutex::new(None);
-/// CL-6: the sequence number Flux's own next write will produce. Zero is "no
-/// write pending", which is safe because `GetClipboardSequenceNumber` never
-/// returns 0 for a real change on a session that has had one.
-static EXPECTED_SELF_SEQ: AtomicU32 = AtomicU32::new(0);
+/// CL-6, as a range rather than a single number.
+///
+/// One write is `EmptyClipboard` plus up to four `SetClipboardData` calls, and
+/// Windows may bump the sequence number on more than one of them, so predicting
+/// `seq + 1` was wrong for every multi-class paste — the update came back with a
+/// larger number, did not match, and Flux recorded its own write.
+///
+/// `FROM` is the number read immediately before the batch (exclusive) and `TO`
+/// the one read immediately after `CloseClipboard` (inclusive). Between the two
+/// reads `TO` holds an upper bound, because the update can be delivered before
+/// the writing thread gets to store the real one; over-covering that window
+/// errs towards dropping a capture, which is the safe direction.
+static SELF_SEQ_FROM: AtomicU32 = AtomicU32::new(0);
+static SELF_SEQ_TO: AtomicU32 = AtomicU32::new(0);
 static ENABLED: AtomicBool = AtomicBool::new(false);
 /// How many `WM_CLIPBOARDUPDATE` messages the handler has seen — CL-1's
 /// acceptance counts these.
 static UPDATES: AtomicU64 = AtomicU64::new(0);
 /// CL-12's "full because everything is pinned" strip is once per session.
 static PIN_FULL_TOLD: AtomicBool = AtomicBool::new(false);
+
+/// The one listener, and the only way to start or stop it.
+#[cfg(windows)]
+static LISTENER: OnceLock<ListenerControl<win::WinHost>> = OnceLock::new();
+
+#[cfg(windows)]
+fn listener() -> &'static ListenerControl<win::WinHost> {
+    LISTENER.get_or_init(|| ListenerControl::new(win::WinHost))
+}
 
 const DEBOUNCE_MS: u64 = 5_000;
 const PRUNE_INTERVAL_SECS: u64 = 3_600;
@@ -960,13 +1471,17 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
     let _ = FLUSHER.set(flusher.clone());
 
     // PA-43's debounce: a burst of copies is one rewrite of the sealed index.
+    // The loop ends on the shutdown nudge, having written one last time.
     std::thread::spawn(move || loop {
-        flusher.wait(DEBOUNCE_MS);
+        let why = flusher.wait(DEBOUNCE_MS);
         let _ = with_store(|s| {
             if let Err(e) = s.flush() {
                 eprintln!("flux: could not write the clipboard store: {e}");
             }
         });
+        if why == store::Flush::Stopping {
+            return;
+        }
     });
 
     // CL-12's optional age policy, on startup and hourly.
@@ -991,6 +1506,28 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// Everything the clipboard subsystem has to do before the process ends.
+///
+/// Called from `lib.rs`'s exit handler. Without it the debounced index write
+/// was simply lost on quit: up to five seconds of copies, and — worse — a
+/// delete or a pin made in that window came back on the next start, which
+/// reads as Flux ignoring the user. The listener is stopped first (and joined),
+/// so nothing captures into a store that is about to be written.
+pub fn shutdown() {
+    remove_listener();
+    if let Some(flusher) = FLUSHER.get() {
+        // Wakes the writer thread out of its debounce so it writes now.
+        flusher.stop();
+    }
+    // Belt and braces: the writer may already have exited, or never started, so
+    // the last write happens here too. `flush` is a no-op when nothing changed.
+    let _ = with_store(|s| {
+        if let Err(e) = s.flush() {
+            eprintln!("flux: could not write the clipboard store on the way out: {e}");
+        }
+    });
+}
+
 /// Read-modify-write of one config field, the way `widgets.rs` does it: the
 /// whole file is never written from a value the caller has been holding, so a
 /// clipboard setting cannot silently revert someone's pins.
@@ -1006,19 +1543,18 @@ fn notify(app: &AppHandle, message: &str) {
 }
 
 fn install_listener() {
-    if ENABLED.swap(true, Ordering::SeqCst) {
-        return;
-    }
+    ENABLED.store(true, Ordering::SeqCst);
     #[cfg(windows)]
-    std::thread::spawn(win::run_listener);
+    listener().start();
 }
 
+/// Stops the listener and waits for its thread. Blocking is the point: it is
+/// what makes "off then on again" impossible to turn into two listeners, and
+/// what lets the caller be sure nothing will capture after this returns.
 fn remove_listener() {
-    if !ENABLED.swap(false, Ordering::SeqCst) {
-        return;
-    }
+    ENABLED.store(false, Ordering::SeqCst);
     #[cfg(windows)]
-    win::stop_listener();
+    listener().stop();
 }
 
 /// One `WM_CLIPBOARDUPDATE`, on the listener thread.
@@ -1035,16 +1571,19 @@ fn on_clipboard_update(hwnd: isize) {
     let cfg = CaptureConfig {
         exclude: EXCLUDE.lock().unwrap_or_else(|e| e.into_inner()).clone(),
     };
-    let expected = match EXPECTED_SELF_SEQ.load(Ordering::SeqCst) {
-        0 => None,
-        n => Some(n),
+    let expected = SelfWrite {
+        after: SELF_SEQ_FROM.load(Ordering::SeqCst),
+        through: SELF_SEQ_TO.load(Ordering::SeqCst),
     };
 
     let clock = RealClock::new();
-    let (result, stats) = capture_with(&mut facade, &clock, &ids, &cfg, expected);
+    let (result, stats) = capture_with(&mut facade, &clock, &ids, &cfg, Some(expected));
 
     if matches!(result, CaptureResult::Dropped(DropReason::SelfWrite)) {
-        EXPECTED_SELF_SEQ.store(0, Ordering::SeqCst);
+        // The write has been accounted for; a later copy with the same number
+        // cannot happen, and leaving the range armed would swallow a real one.
+        SELF_SEQ_TO.store(0, Ordering::SeqCst);
+        SELF_SEQ_FROM.store(0, Ordering::SeqCst);
     }
     if stats.over_ceiling {
         eprintln!(
@@ -1129,6 +1668,10 @@ pub struct ClipStatus {
 
 #[tauri::command(async)]
 pub fn clipboard_status() -> Result<ClipStatus, String> {
+    // Read the registry *before* taking the store lock: a hung registry call
+    // would otherwise block every capture and every keystroke in the clipboard
+    // view behind it.
+    let windows_history = windows_history();
     with_store(|s| ClipStatus {
         enabled: ENABLED.load(Ordering::SeqCst),
         items: s.len(),
@@ -1138,7 +1681,7 @@ pub fn clipboard_status() -> Result<ClipStatus, String> {
         budget_bytes: s.budget_bytes(),
         updates: UPDATES.load(Ordering::Relaxed),
         counters: s.counters.clone(),
-        windows_history: windows_history(),
+        windows_history,
     })
 }
 
@@ -1223,24 +1766,45 @@ pub fn clipboard_set_exclusions(app: AppHandle, exclude: Vec<String>) -> Result<
     Ok(())
 }
 
-/// CL-11/CL-12's byte budget and optional age limit, from Settings.
+/// What one retention setting should become: unchanged unless the caller said
+/// otherwise.
+///
+/// Absent used to mean "set it to nothing", so a Settings page saving only the
+/// byte budget silently deleted the user's age policy. Clearing it is now a
+/// thing the caller has to ask for.
+pub fn resolve_max_age(current: Option<u32>, requested: Option<u32>, clear: bool) -> Option<u32> {
+    match (requested, clear) {
+        (Some(days), _) => Some(days),
+        (None, true) => None,
+        (None, false) => current,
+    }
+}
+
+/// CL-11/CL-12's byte budget and optional age limit, from Settings. Each field
+/// is left alone unless it is named; `clear_max_age` is how "until I delete it"
+/// is chosen, since that is `None` and `None` also means "not saying".
 #[tauri::command(async)]
 pub fn clipboard_set_retention(
     app: AppHandle,
     budget_bytes: Option<u64>,
     max_age_days: Option<u32>,
+    clear_max_age: Option<bool>,
 ) -> Result<(), String> {
+    let clear = clear_max_age.unwrap_or(false);
+    let mut resolved = None;
     update_config(&app, |cfg| {
         if let Some(b) = budget_bytes {
             cfg.clipboard_budget_bytes = b;
         }
-        cfg.clipboard_max_age_days = max_age_days;
+        cfg.clipboard_max_age_days =
+            resolve_max_age(cfg.clipboard_max_age_days, max_age_days, clear);
+        resolved = cfg.clipboard_max_age_days;
     })?;
     with_store(|s| {
         if let Some(b) = budget_bytes {
             s.set_budget(b);
         }
-        s.set_max_age_days(max_age_days);
+        s.set_max_age_days(resolved);
         s.flush()
     })?
 }
@@ -1307,11 +1871,31 @@ fn registered_ids() -> Result<FormatIds, String> {
 
 #[cfg(windows)]
 fn write_to_clipboard(items: &[(u32, Vec<u8>)]) -> Result<(), String> {
-    // CL-6: claim the sequence number this write will produce *before* making
-    // it, so the update it causes is recognised and dropped.
-    EXPECTED_SELF_SEQ.store(win::sequence_number().wrapping_add(1), Ordering::SeqCst);
-    let hwnd = win::LISTENER_HWND.load(Ordering::SeqCst);
-    win::write_clipboard(hwnd, items)
+    // CL-6, both halves. Before the batch: arm a range wide enough to cover
+    // every bump it could make, because the update can reach the listener
+    // before this thread gets any further. After it: replace the upper bound
+    // with the number Windows actually reached, so the range stops covering
+    // anything that follows.
+    let before = win::sequence_number();
+    SELF_SEQ_FROM.store(before, Ordering::SeqCst);
+    SELF_SEQ_TO.store(
+        before.wrapping_add(items.len() as u32 + 1),
+        Ordering::SeqCst,
+    );
+
+    let mut writer = win::WinWriter::new(listener().hwnd());
+    match write_with(&mut writer, items) {
+        Ok(observed) => {
+            SELF_SEQ_TO.store(observed, Ordering::SeqCst);
+            Ok(())
+        }
+        Err(e) => {
+            // Nothing was written, so nothing of ours is coming back.
+            SELF_SEQ_FROM.store(0, Ordering::SeqCst);
+            SELF_SEQ_TO.store(0, Ordering::SeqCst);
+            Err(e)
+        }
+    }
 }
 
 #[cfg(not(windows))]
@@ -1506,16 +2090,27 @@ mod tests {
         }
     }
 
+    /// What one capture did: the outcome, what the lock cost, which formats
+    /// were fetched as payloads, and how many times the clipboard was
+    /// enumerated. The last two are what the privacy assertions read.
+    struct Ran {
+        result: CaptureResult,
+        payload_calls: Vec<u32>,
+        format_calls: u32,
+    }
+
     fn run(
         mut f: FakeClipboard,
         clock: Arc<FakeClock>,
         cfg: CaptureConfig,
-        expected: Option<u32>,
-    ) -> (CaptureResult, LockStats, Vec<u32>, u32) {
-        let (result, stats) = capture_with(&mut f, clock.as_ref(), &ids(), &cfg, expected);
-        let calls = f.payload_calls.borrow().clone();
-        let formats = *f.format_calls.borrow();
-        (result, stats, calls, formats)
+        expected: Option<SelfWrite>,
+    ) -> Ran {
+        let (result, _stats) = capture_with(&mut f, clock.as_ref(), &ids(), &cfg, expected);
+        Ran {
+            result,
+            payload_calls: f.payload_calls.borrow().clone(),
+            format_calls: *f.format_calls.borrow(),
+        }
     }
 
     fn dropped(result: &CaptureResult) -> DropReason {
@@ -1613,8 +2208,9 @@ mod tests {
 
         for (name, fake, expected) in cases {
             let clock = Arc::new(FakeClock::new());
-            let (result, _, calls, _) = run(fake, clock, CaptureConfig::default(), None);
-            assert_eq!(dropped(&result), expected, "{name}");
+            let ran = run(fake, clock, CaptureConfig::default(), None);
+            let calls = &ran.payload_calls;
+            assert_eq!(dropped(&ran.result), expected, "{name}");
             assert!(
                 calls.is_empty(),
                 "{name}: a dropped item must never reach GetClipboardData for a payload, \
@@ -1633,9 +2229,9 @@ mod tests {
             let fake = FakeClipboard::new(clock.clone())
                 .with_formats(vec![CF_UNICODETEXT, ID_INCLUDE])
                 .with_marker(ID_INCLUDE, value.clone());
-            let (result, _, calls, _) = run(fake, clock, CaptureConfig::default(), None);
-            assert_eq!(dropped(&result), DropReason::CanIncludeDenied, "{value:?}");
-            assert!(calls.is_empty());
+            let ran = run(fake, clock, CaptureConfig::default(), None);
+            assert_eq!(dropped(&ran.result), DropReason::CanIncludeDenied, "{value:?}");
+            assert!(ran.payload_calls.is_empty());
         }
     }
 
@@ -1670,8 +2266,9 @@ mod tests {
             .with_formats(vec![CF_UNICODETEXT, ID_INCLUDE, ID_UPLOAD])
             .with_marker(ID_INCLUDE, Ok(1))
             .with_marker(ID_UPLOAD, Ok(1));
-        let (result, _, calls, _) = run(fake, clock, CaptureConfig::default(), None);
-        match result {
+        let ran = run(fake, clock, CaptureConfig::default(), None);
+        let calls = ran.payload_calls.clone();
+        match ran.result {
             CaptureResult::Stored(cap) => {
                 assert_eq!(cap.text.as_deref(), Some("hunter2 is not a password"));
                 assert_eq!(cap.source_exe.as_deref(), Some("notepad.exe"));
@@ -1689,10 +2286,14 @@ mod tests {
         let clock = Arc::new(FakeClock::new());
         let fake = FakeClipboard::new(clock.clone());
         let seq = fake.seq;
-        let (result, _, calls, formats) = run(fake, clock, CaptureConfig::default(), Some(seq));
-        assert_eq!(dropped(&result), DropReason::SelfWrite);
-        assert!(calls.is_empty());
-        assert_eq!(formats, 0, "a self-write is not even enumerated");
+        let expected = SelfWrite {
+            after: seq - 1,
+            through: seq,
+        };
+        let ran = run(fake, clock, CaptureConfig::default(), Some(expected));
+        assert_eq!(dropped(&ran.result), DropReason::SelfWrite);
+        assert!(ran.payload_calls.is_empty());
+        assert_eq!(ran.format_calls, 0, "a self-write is not even enumerated");
     }
 
     // CL-8 ------------------------------------------------------------------
@@ -1705,13 +2306,13 @@ mod tests {
         let cfg = CaptureConfig {
             exclude: vec!["bitwarden.exe".into()],
         };
-        let (result, _, calls, formats) = run(fake, clock, cfg, None);
+        let ran = run(fake, clock, cfg, None);
         assert_eq!(
-            dropped(&result),
+            dropped(&ran.result),
             DropReason::ExcludedSource("Bitwarden.exe".into())
         );
-        assert!(calls.is_empty());
-        assert_eq!(formats, 0, "step 2 drops before enumeration");
+        assert!(ran.payload_calls.is_empty());
+        assert_eq!(ran.format_calls, 0, "step 2 drops before enumeration");
     }
 
     #[test]
@@ -1732,9 +2333,9 @@ mod tests {
         let cfg = CaptureConfig {
             exclude: vec!["bitwarden.exe".into()],
         };
-        let (result, _, _, _) = run(fake, clock, cfg, None);
+        let ran = run(fake, clock, cfg, None);
         assert!(
-            matches!(result, CaptureResult::Stored(_)),
+            matches!(ran.result, CaptureResult::Stored(_)),
             "CL-8: an unknown owner is not evidence of sensitivity"
         );
     }
@@ -1838,16 +2439,40 @@ mod tests {
         }
     }
 
+    /// The accounting itself, at both edges of CL-4's 8 ms target: a fetch
+    /// that costs 2 ms per class is inside it, and one that costs 5 ms per
+    /// class is over it and says so. The old version only exercised the fast
+    /// case with one class, where `over_target` could not have been true
+    /// whatever the code did.
     #[test]
-    fn a_quick_capture_stays_inside_the_target() {
-        let clock = Arc::new(FakeClock::new());
-        let mut fake = FakeClipboard::new(clock.clone());
-        fake.payload_cost_ms = 1;
-        let (_, stats) =
-            capture_with(&mut fake, clock.as_ref(), &ids(), &CaptureConfig::default(), None);
-        assert!(stats.hold_ms <= HOLD_TARGET_MS, "held {} ms", stats.hold_ms);
-        assert!(!stats.over_target);
-        assert!(!stats.over_ceiling);
+    fn the_hold_is_measured_against_the_target_in_both_directions() {
+        let quick = {
+            let clock = Arc::new(FakeClock::new());
+            let mut fake = FakeClipboard::new(clock.clone())
+                .with_formats(vec![CF_UNICODETEXT, ID_HTML]);
+            fake.payloads.insert(ID_HTML, b"<i>x</i>".to_vec());
+            fake.payload_cost_ms = 2;
+            capture_with(&mut fake, clock.as_ref(), &ids(), &CaptureConfig::default(), None).1
+        };
+        assert_eq!(quick.hold_ms, 4, "two classes at 2 ms each");
+        assert!(!quick.over_target, "4 ms is inside the 8 ms target");
+        assert!(!quick.over_ceiling);
+
+        let slow = {
+            let clock = Arc::new(FakeClock::new());
+            let mut fake = FakeClipboard::new(clock.clone())
+                .with_formats(vec![CF_UNICODETEXT, ID_HTML]);
+            fake.payloads.insert(ID_HTML, b"<i>x</i>".to_vec());
+            fake.payload_cost_ms = 5;
+            capture_with(&mut fake, clock.as_ref(), &ids(), &CaptureConfig::default(), None).1
+        };
+        assert_eq!(slow.hold_ms, 10);
+        assert!(slow.over_target, "10 ms is past the target and is counted");
+        assert!(
+            !slow.over_ceiling,
+            "but nowhere near the 50 ms ceiling, so nothing was skipped"
+        );
+        assert!(!slow.deadline_hit);
     }
 
     #[test]
@@ -1941,6 +2566,410 @@ mod tests {
         assert!(dib_to_png(&[0u8; 4]).is_err(), "a short DIB is an error, not a panic");
     }
 
+
+    // CL-6: the range, not a guess ------------------------------------------
+
+    /// One write is `EmptyClipboard` plus up to four `SetClipboardData` calls,
+    /// and any of them may bump the sequence number. Predicting exactly one
+    /// bump meant every multi-class paste was recorded as a fresh copy.
+    #[test]
+    fn a_self_write_that_bumps_the_sequence_more_than_once_is_still_recognised() {
+        let armed = SelfWrite {
+            after: 10,
+            through: 14,
+        };
+        for seq in 11..=14 {
+            assert!(armed.covers(seq), "{seq} is inside the write's own range");
+        }
+        assert!(!armed.covers(10), "the number before the write is not ours");
+        assert!(!armed.covers(15), "nor is the next app's copy");
+
+        let disarmed = SelfWrite {
+            after: 10,
+            through: 0,
+        };
+        assert!(
+            !disarmed.covers(11),
+            "with nothing written, nothing is dropped"
+        );
+    }
+
+    #[test]
+    fn a_multi_class_write_is_dropped_at_any_number_inside_its_range() {
+        for observed in [8u32, 9, 10] {
+            let clock = Arc::new(FakeClock::new());
+            let mut fake = FakeClipboard::new(clock.clone());
+            fake.seq = observed;
+            let expected = SelfWrite {
+                after: 7,
+                through: 10,
+            };
+            let ran = run(fake, clock, CaptureConfig::default(), Some(expected));
+            assert_eq!(dropped(&ran.result), DropReason::SelfWrite, "seq {observed}");
+            assert!(ran.payload_calls.is_empty());
+            assert_eq!(ran.format_calls, 0);
+        }
+    }
+
+    // Writing: the blocks are freed on every path (CL-18 step 1) -------------
+
+    #[derive(Clone)]
+    struct FakeBlock {
+        id: usize,
+        freed: Arc<Mutex<Vec<usize>>>,
+    }
+
+    impl ClipboardBlock for FakeBlock {
+        fn free(self) {
+            self.freed.lock().unwrap().push(self.id);
+        }
+    }
+
+    #[derive(Default)]
+    struct FakeWriter {
+        next_id: usize,
+        allocated: Vec<usize>,
+        freed: Arc<Mutex<Vec<usize>>>,
+        /// Blocks the clipboard accepted and now owns.
+        taken: Vec<(u32, usize)>,
+        fail_alloc_at: Option<usize>,
+        fail_open: bool,
+        fail_empty: bool,
+        /// Refuse the set of this many-th block (0-based).
+        fail_set_at: Option<usize>,
+        sets: usize,
+        opened: bool,
+        closed: bool,
+        seq: u32,
+    }
+
+    impl ClipboardWriter for FakeWriter {
+        type Block = FakeBlock;
+
+        fn alloc(&mut self, _bytes: &[u8]) -> Result<FakeBlock, String> {
+            if self.fail_alloc_at == Some(self.next_id) {
+                return Err("out of memory".into());
+            }
+            let id = self.next_id;
+            self.next_id += 1;
+            self.allocated.push(id);
+            Ok(FakeBlock {
+                id,
+                freed: self.freed.clone(),
+            })
+        }
+
+        fn open(&mut self) -> Result<(), String> {
+            if self.fail_open {
+                return Err("another app has the clipboard".into());
+            }
+            self.opened = true;
+            Ok(())
+        }
+
+        fn empty(&mut self) -> Result<(), String> {
+            if self.fail_empty {
+                return Err("could not empty".into());
+            }
+            Ok(())
+        }
+
+        fn set(&mut self, format: u32, block: FakeBlock) -> Result<(), String> {
+            let refuse = self.fail_set_at == Some(self.sets);
+            self.sets += 1;
+            if refuse {
+                return Err("refused".into());
+            }
+            self.taken.push((format, block.id));
+            self.seq += 1;
+            Ok(())
+        }
+
+        fn close(&mut self) {
+            self.closed = true;
+        }
+
+        fn sequence_number(&self) -> u32 {
+            self.seq
+        }
+    }
+
+    impl FakeWriter {
+        fn leaked(&self) -> Vec<usize> {
+            let freed = self.freed.lock().unwrap().clone();
+            let taken: Vec<usize> = self.taken.iter().map(|(_, id)| *id).collect();
+            self.allocated
+                .iter()
+                .copied()
+                .filter(|id| !freed.contains(id) && !taken.contains(id))
+                .collect()
+        }
+    }
+
+    fn three_items() -> Vec<(u32, Vec<u8>)> {
+        vec![
+            (CF_UNICODETEXT, encode_utf16z("one")),
+            (ID_HTML, b"two".to_vec()),
+            (CF_HDROP, build_hdrop(&["C:\\three.txt".into()])),
+        ]
+    }
+
+    #[test]
+    fn a_successful_write_transfers_every_block_and_frees_none() {
+        let mut w = FakeWriter::default();
+        let seq = write_with(&mut w, &three_items()).expect("the write should succeed");
+        assert_eq!(w.taken.len(), 3, "the clipboard took all three");
+        assert!(
+            w.freed.lock().unwrap().is_empty(),
+            "and none of them was freed — Windows owns them now"
+        );
+        assert!(w.closed, "the clipboard was closed");
+        assert_eq!(seq, 3, "the sequence number is read after the batch");
+    }
+
+    /// The common failure: another app holds the clipboard when we ask for it.
+    /// Every block has been allocated by then and none has been handed over.
+    #[test]
+    fn a_failed_open_frees_every_block() {
+        let mut w = FakeWriter {
+            fail_open: true,
+            ..Default::default()
+        };
+        assert!(write_with(&mut w, &three_items()).is_err());
+        assert_eq!(
+            w.freed.lock().unwrap().len(),
+            3,
+            "all three blocks were freed"
+        );
+        assert!(w.leaked().is_empty(), "nothing leaked: {:?}", w.leaked());
+    }
+
+    #[test]
+    fn a_failure_after_the_second_set_frees_only_the_blocks_windows_did_not_take() {
+        let mut w = FakeWriter {
+            fail_set_at: Some(2),
+            ..Default::default()
+        };
+        assert!(write_with(&mut w, &three_items()).is_err());
+
+        assert_eq!(w.taken.len(), 2, "the first two were accepted");
+        let freed = w.freed.lock().unwrap().clone();
+        assert_eq!(freed, vec![2], "only the third is ours to free");
+        assert!(
+            !freed.contains(&0) && !freed.contains(&1),
+            "freeing a block the clipboard owns would corrupt it"
+        );
+        assert!(w.leaked().is_empty());
+        assert!(w.closed);
+    }
+
+    #[test]
+    fn an_allocation_that_fails_half_way_frees_the_earlier_ones() {
+        let mut w = FakeWriter {
+            fail_alloc_at: Some(2),
+            ..Default::default()
+        };
+        assert!(write_with(&mut w, &three_items()).is_err());
+        assert_eq!(w.freed.lock().unwrap().len(), 2);
+        assert!(w.leaked().is_empty());
+        assert!(!w.opened, "the clipboard was never taken");
+    }
+
+    #[test]
+    fn a_failed_empty_frees_everything_and_still_closes() {
+        let mut w = FakeWriter {
+            fail_empty: true,
+            ..Default::default()
+        };
+        assert!(write_with(&mut w, &three_items()).is_err());
+        assert_eq!(w.freed.lock().unwrap().len(), 3);
+        assert!(w.closed, "the clipboard is never left open");
+    }
+
+    // The listener's lifecycle ----------------------------------------------
+
+    #[derive(Default)]
+    struct HostCounts {
+        created: AtomicU64,
+        destroyed: AtomicU64,
+        alive: std::sync::atomic::AtomicI64,
+        peak_alive: std::sync::atomic::AtomicI64,
+    }
+
+    /// A flag and the condvar that watches it — a fake window's message queue.
+    type StopGate = Arc<(Mutex<bool>, std::sync::Condvar)>;
+
+    struct FakeHost {
+        counts: Arc<HostCounts>,
+        /// How long `create` pretends to take, so a stop can land while a
+        /// listener is still starting.
+        create_delay_ms: u64,
+        /// One stop flag per created window.
+        stops: Mutex<std::collections::HashMap<isize, StopGate>>,
+        next_hwnd: AtomicU64,
+    }
+
+    impl FakeHost {
+        fn new(counts: Arc<HostCounts>, create_delay_ms: u64) -> Self {
+            FakeHost {
+                counts,
+                create_delay_ms,
+                stops: Mutex::new(std::collections::HashMap::new()),
+                next_hwnd: AtomicU64::new(1),
+            }
+        }
+    }
+
+    impl ListenerHost for FakeHost {
+        fn create(&self) -> Result<isize, String> {
+            if self.create_delay_ms > 0 {
+                std::thread::sleep(std::time::Duration::from_millis(self.create_delay_ms));
+            }
+            let hwnd = self.next_hwnd.fetch_add(1, Ordering::SeqCst) as isize;
+            self.stops
+                .lock()
+                .unwrap()
+                .insert(hwnd, Arc::new((Mutex::new(false), std::sync::Condvar::new())));
+            self.counts.created.fetch_add(1, Ordering::SeqCst);
+            let alive = self.counts.alive.fetch_add(1, Ordering::SeqCst) + 1;
+            self.counts
+                .peak_alive
+                .fetch_max(alive, Ordering::SeqCst);
+            Ok(hwnd)
+        }
+
+        fn pump(&self, hwnd: isize) {
+            let gate = self.stops.lock().unwrap().get(&hwnd).cloned();
+            let Some(gate) = gate else { return };
+            let (lock, cv) = &*gate;
+            let mut stopped = lock.lock().unwrap();
+            while !*stopped {
+                stopped = cv.wait(stopped).unwrap();
+            }
+        }
+
+        fn post_stop(&self, hwnd: isize) {
+            let gate = self.stops.lock().unwrap().get(&hwnd).cloned();
+            if let Some(gate) = gate {
+                let (lock, cv) = &*gate;
+                *lock.lock().unwrap() = true;
+                cv.notify_all();
+            }
+        }
+
+        fn destroy(&self, hwnd: isize) {
+            self.stops.lock().unwrap().remove(&hwnd);
+            self.counts.destroyed.fetch_add(1, Ordering::SeqCst);
+            self.counts.alive.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+
+    /// Leaks one control per test, which is what `start`'s `&'static self`
+    /// needs and what the real one is anyway.
+    fn control(counts: Arc<HostCounts>, delay_ms: u64) -> &'static ListenerControl<FakeHost> {
+        Box::leak(Box::new(ListenerControl::new(FakeHost::new(
+            counts, delay_ms,
+        ))))
+    }
+
+    /// The Settings switch, flicked as fast as a person can flick it. Before
+    /// the phase machine this left orphaned listeners behind, and two live
+    /// listeners meant every copy captured twice.
+    #[test]
+    fn toggling_capture_on_and_off_leaves_exactly_one_listener() {
+        let counts = Arc::new(HostCounts::default());
+        let c = control(counts.clone(), 0);
+
+        for _ in 0..20 {
+            c.start();
+            c.stop();
+        }
+        assert_eq!(counts.alive.load(Ordering::SeqCst), 0, "nothing left running");
+        assert_eq!(
+            counts.created.load(Ordering::SeqCst),
+            counts.destroyed.load(Ordering::SeqCst),
+            "every listener that was created was destroyed"
+        );
+
+        c.start();
+        c.wait_settled();
+        assert!(c.is_running(), "one listener is up");
+        // A second start while one is up is not a second listener.
+        assert!(!c.start(), "start is idempotent while one is running");
+        assert_eq!(counts.alive.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            counts.peak_alive.load(Ordering::SeqCst),
+            1,
+            "there was never more than one listener alive at once"
+        );
+
+        c.stop();
+        assert_eq!(counts.alive.load(Ordering::SeqCst), 0);
+        assert!(!c.is_running());
+    }
+
+    /// The stop-before-start race: switching capture off while the thread is
+    /// still creating its window. The old code posted to a handle that did not
+    /// exist yet and left the window, the registration and the thread behind.
+    #[test]
+    fn a_stop_during_startup_still_tears_the_listener_down() {
+        let counts = Arc::new(HostCounts::default());
+        let c = control(counts.clone(), 60);
+
+        c.start();
+        // Well inside the 60 ms `create` takes, so the stop lands on a thread
+        // that has not published a window yet.
+        c.stop();
+
+        assert_eq!(counts.alive.load(Ordering::SeqCst), 0, "no orphan is left");
+        assert_eq!(counts.created.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            counts.destroyed.load(Ordering::SeqCst),
+            1,
+            "the window created after the stop was destroyed by the thread itself"
+        );
+        assert!(!c.is_running());
+
+        // And the next "on" is a clean single listener rather than a second one.
+        c.start();
+        c.wait_settled();
+        assert_eq!(counts.alive.load(Ordering::SeqCst), 1);
+        assert_eq!(counts.peak_alive.load(Ordering::SeqCst), 1);
+        c.stop();
+        assert_eq!(counts.alive.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn stopping_something_that_was_never_started_is_nothing() {
+        let counts = Arc::new(HostCounts::default());
+        let c = control(counts.clone(), 0);
+        c.stop();
+        c.stop();
+        assert_eq!(counts.created.load(Ordering::SeqCst), 0);
+        assert_eq!(c.hwnd(), 0, "and there is no window to write through");
+    }
+
+    // Retention -------------------------------------------------------------
+
+    /// Saving the byte budget used to wipe the age policy, because "not saying"
+    /// and "no limit" were the same value.
+    #[test]
+    fn saving_the_budget_alone_leaves_the_age_policy_alone() {
+        assert_eq!(resolve_max_age(Some(30), None, false), Some(30));
+        assert_eq!(resolve_max_age(None, None, false), None);
+        assert_eq!(resolve_max_age(Some(30), Some(7), false), Some(7));
+        assert_eq!(
+            resolve_max_age(Some(30), None, true),
+            None,
+            "clearing is a thing the caller asks for"
+        );
+        assert_eq!(
+            resolve_max_age(Some(30), Some(7), true),
+            Some(7),
+            "a value wins over the clear flag"
+        );
+    }
+
     // Real clipboard — only meaningful against a live desktop ---------------
 
     /// CL-5's release-gate test. Copy a password out of Bitwarden, 1Password,
@@ -1961,9 +2990,28 @@ mod tests {
     #[cfg(windows)]
     fn a_real_copy_round_trips_through_the_facade() {
         let before = win::sequence_number();
-        win::write_clipboard(0, &[(CF_UNICODETEXT, encode_utf16z("flux round trip"))])
-            .expect("could not write to the clipboard");
-        assert_ne!(win::sequence_number(), before, "the sequence number moved");
+        let mut writer = win::WinWriter::new(0);
+        let observed = write_with(
+            &mut writer,
+            &[(CF_UNICODETEXT, encode_utf16z("flux round trip"))],
+        )
+        .expect("could not write to the clipboard");
+
+        // CL-6, against the real counter rather than a guess: the number is
+        // read after the batch closed, and it is at least one past where we
+        // started. The armed range has to cover whatever it actually reached.
+        assert!(
+            observed > before,
+            "the sequence number moved: {before} then {observed}"
+        );
+        let armed = SelfWrite {
+            after: before,
+            through: observed,
+        };
+        assert!(
+            armed.covers(win::sequence_number()),
+            "the write Flux just made is inside the range that drops it"
+        );
 
         let mut f = win::facade_for(0);
         let ids = FormatIds::resolve(&f);

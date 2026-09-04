@@ -47,7 +47,7 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Condvar, Mutex, MutexGuard};
+use std::sync::{Condvar, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use base64::Engine;
@@ -164,6 +164,16 @@ pub struct ClipItem {
     /// is complete and is exactly what was copied (§2.5).
     #[serde(default)]
     pub truncated_by_deadline: bool,
+    /// Whether every blob this item references was there the last time anyone
+    /// looked — at open, or at the read that needed it. Cached rather than
+    /// stat-ed per row: the list path runs on every keystroke and under the
+    /// store's lock. Defaults to true for rows written before it existed.
+    #[serde(default = "yes")]
+    pub available: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 impl ClipItem {
@@ -322,6 +332,13 @@ pub fn seal(plain: &[u8]) -> Result<Vec<u8>, String> {
         cbData: entropy.len() as u32,
         pbData: entropy.as_mut_ptr(),
     };
+    // SAFETY: both blobs point at buffers that outlive the call — `input` and
+    // `entropy` are locals, and Windows only reads them. `out` is written by
+    // the API on success: `pbData` is then a non-null, `cbData`-long buffer
+    // allocated by Windows, which is why the copy below is in bounds and why
+    // the caller must hand it to `LocalFree` — the one allocation in this file
+    // that Rust does not own. On failure `out` is untouched and the early
+    // return leaves nothing to free.
     unsafe {
         CryptProtectData(
             &in_blob,
@@ -357,6 +374,13 @@ pub fn unseal(sealed: &[u8]) -> Result<Vec<u8>, String> {
         cbData: entropy.len() as u32,
         pbData: entropy.as_mut_ptr(),
     };
+    // SAFETY: both blobs point at buffers that outlive the call — `input` and
+    // `entropy` are locals, and Windows only reads them. `out` is written by
+    // the API on success: `pbData` is then a non-null, `cbData`-long buffer
+    // allocated by Windows, which is why the copy below is in bounds and why
+    // the caller must hand it to `LocalFree` — the one allocation in this file
+    // that Rust does not own. On failure `out` is untouched and the early
+    // return leaves nothing to free.
     unsafe {
         CryptUnprotectData(
             &in_blob,
@@ -428,7 +452,14 @@ pub fn content_hash(cap: &Captured) -> String {
         h.update(png);
     }
     let digest = h.finalize();
-    digest.iter().map(|b| format!("{b:02x}")).collect()
+    let mut hex = String::with_capacity(64);
+    for byte in digest {
+        // `format!` per byte allocated 32 Strings for a key computed on every
+        // single copy; this writes into one buffer.
+        hex.push(char::from_digit((byte >> 4) as u32, 16).unwrap_or('0'));
+        hex.push(char::from_digit((byte & 0x0f) as u32, 16).unwrap_or('0'));
+    }
+    hex
 }
 
 // ---------------------------------------------------------------------------
@@ -504,6 +535,53 @@ pub struct Store {
     dirty: bool,
     /// Set when the store had to be recreated, so the UI can say so once.
     pub recovered_from_corruption: bool,
+    /// Test hook: fail `write_blob` once this many files have been spilled for
+    /// the current item, so the half-written-insert path can be exercised.
+    #[cfg(test)]
+    fail_blob_after: Option<u32>,
+}
+
+/// The blob files one insert has written so far.
+///
+/// Deletes them on drop unless `keep` is called, so an insert that fails
+/// half-way — a seal that will not encrypt, a disk that fills between the
+/// second payload and the third — leaves nothing behind. Dropping without
+/// `keep` is the failure path, including a panic.
+struct SpillGuard {
+    dir: PathBuf,
+    names: Vec<String>,
+    keep: bool,
+}
+
+impl SpillGuard {
+    fn new(dir: PathBuf) -> Self {
+        SpillGuard {
+            dir,
+            names: Vec::new(),
+            keep: false,
+        }
+    }
+
+    fn wrote(&mut self, name: String) {
+        self.names.push(name);
+    }
+
+    /// The row that references these files is going into the index, so they
+    /// are now the store's to delete rather than this guard's.
+    fn keep(mut self) {
+        self.keep = true;
+    }
+}
+
+impl Drop for SpillGuard {
+    fn drop(&mut self) {
+        if self.keep {
+            return;
+        }
+        for name in &self.names {
+            let _ = std::fs::remove_file(self.dir.join(name));
+        }
+    }
 }
 
 impl Store {
@@ -553,10 +631,16 @@ impl Store {
             counters: Counters::default(),
             dirty: false,
             recovered_from_corruption: recovered,
+            #[cfg(test)]
+            fail_blob_after: None,
         };
         if recovered {
             store.sweep_orphan_blobs();
         }
+        // Once, at open, rather than once per row per keystroke. A blob that
+        // goes missing while the app is running is caught by the read that
+        // needs it (`mark_unavailable`).
+        store.verify_blobs();
         store.prune_by_age();
         store
     }
@@ -631,6 +715,7 @@ impl Store {
         // the directory says how many payloads an item spilled and nothing
         // whatever about what they were (CL-10).
         let mut ordinal = 0u32;
+        let mut spilled = SpillGuard::new(self.dir.join(BLOB_DIR));
 
         let (text, text_blob, text_bytes) = match &cap.text {
             None => (None, None, 0),
@@ -640,7 +725,8 @@ impl Store {
                 let bytes = capped.len() as u64;
                 if capped.len() > BLOB_SPILL_BYTES {
                     let (preview, _) = truncate_utf8(&capped, BLOB_SPILL_BYTES);
-                    let blob = self.write_blob(&id, &mut ordinal, capped.as_bytes())?;
+                    let blob =
+                        self.write_blob(&id, &mut ordinal, capped.as_bytes(), &mut spilled)?;
                     (Some(preview), Some(blob), bytes)
                 } else {
                     (Some(capped), None, bytes)
@@ -658,7 +744,7 @@ impl Store {
                     bytes
                 };
                 let len = bytes.len() as u64;
-                let blob = self.write_blob(&id, &mut ordinal, &bytes)?;
+                let blob = self.write_blob(&id, &mut ordinal, &bytes, &mut spilled)?;
                 Some(RichPayload {
                     kind,
                     blob,
@@ -692,7 +778,10 @@ impl Store {
                         (None, 0)
                     } else {
                         let len = png.len() as u64;
-                        (Some(self.write_blob(&id, &mut ordinal, &png)?), len)
+                        (
+                            Some(self.write_blob(&id, &mut ordinal, &png, &mut spilled)?),
+                            len,
+                        )
                     };
                     Some(ImagePayload {
                         blob,
@@ -724,8 +813,12 @@ impl Store {
             image,
             truncated_by_cap: capped_off,
             truncated_by_deadline: cap.truncated_by_deadline,
+            available: true,
         };
 
+        // Past here nothing can fail, so the files this insert wrote belong to
+        // the row rather than to the guard.
+        spilled.keep();
         self.index.items.push(item);
         self.counters.captured += 1;
         self.dirty = true;
@@ -798,18 +891,52 @@ impl Store {
         }
     }
 
-    /// Whether every blob this item references is still readable.
-    pub fn is_available(&self, item: &ClipItem) -> bool {
-        item.blob_files()
-            .iter()
-            .all(|name| self.dir.join(BLOB_DIR).join(name).exists())
+    /// Stats every blob an item references and records the answer on the item.
+    ///
+    /// Called once per item at open and once when a read fails — never from
+    /// the list path, which used to stat every blob of every row on every
+    /// keystroke, under the store lock (CL-15's 30 ms budget over 10,000 rows
+    /// does not survive that).
+    fn verify_blobs(&mut self) {
+        let dir = self.dir.join(BLOB_DIR);
+        for item in &mut self.index.items {
+            item.available = item.blob_files().iter().all(|n| dir.join(n).exists());
+        }
+    }
+
+    /// Records that this item's payload could not be read: the row goes to
+    /// "content unavailable" and paste is refused (CL-14).
+    fn mark_unavailable(&mut self, id: &str) {
+        if let Some(item) = self.index.items.iter_mut().find(|i| i.id == id) {
+            if item.available {
+                item.available = false;
+                self.dirty = true;
+            }
+        }
     }
 
     /// Writes one payload, inline when it is small and as its own sealed file
     /// when it is not. `ordinal` counts the files this item has spilled so
     /// far and is bumped only when a file is actually written — which is what
     /// keeps the name free of any hint about the class (CL-10).
-    fn write_blob(&self, id: &str, ordinal: &mut u32, bytes: &[u8]) -> Result<BlobRef, String> {
+    ///
+    /// Every file written is handed to `spilled`, which deletes them all again
+    /// if the insert does not reach the end: an item whose third payload fails
+    /// to seal must not leave its first two on disk forever, unreferenced by
+    /// any row and invisible to the orphan sweep until the next corruption.
+    fn write_blob(
+        &self,
+        id: &str,
+        ordinal: &mut u32,
+        bytes: &[u8],
+        spilled: &mut SpillGuard,
+    ) -> Result<BlobRef, String> {
+        #[cfg(test)]
+        if let Some(after) = self.fail_blob_after {
+            if *ordinal >= after {
+                return Err("injected failure".into());
+            }
+        }
         if bytes.len() <= BLOB_SPILL_BYTES {
             return Ok(BlobRef::Inline(seal(bytes)?));
         }
@@ -819,6 +946,7 @@ impl Store {
         let dir = self.dir.join(BLOB_DIR);
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         crate::config::write_atomic(&dir.join(&name), &sealed)?;
+        spilled.wrote(name.clone());
         Ok(BlobRef::File(name))
     }
 
@@ -910,6 +1038,9 @@ impl Store {
             self.counters.full_of_pins = over_bytes;
             return;
         }
+        // Something could be evicted, so the store is not wedged: unpinning a
+        // few items has to clear the message as well as raise it.
+        self.counters.full_of_pins = false;
         self.counters.evicted += doomed.len() as u64;
         let mut idx = 0;
         let kept = std::mem::take(&mut self.index.items)
@@ -1004,7 +1135,8 @@ pub struct ClipRow {
 
 const PREVIEW_CHARS: usize = 240;
 
-pub fn row(store: &Store, item: &ClipItem) -> ClipRow {
+/// The row shape, from the item alone: no file system, no lock held over I/O.
+pub fn row(item: &ClipItem) -> ClipRow {
     let mut kinds = Vec::new();
     if item.text.is_some() {
         kinds.push("text".to_string());
@@ -1059,7 +1191,7 @@ pub fn row(store: &Store, item: &ClipItem) -> ClipRow {
         truncated: item.truncated(),
         truncated_by_cap: item.truncated_by_cap,
         truncated_by_deadline: item.truncated_by_deadline,
-        unavailable: !store.is_available(item),
+        unavailable: !item.available,
     }
 }
 
@@ -1076,10 +1208,7 @@ pub fn search(store: &Store, query: &str, limit: usize) -> Vec<ClipRow> {
             .cmp(&a.pinned)
             .then(b.last_used_ms.cmp(&a.last_used_ms))
     });
-    hits.into_iter()
-        .take(limit)
-        .map(|i| row(store, i))
-        .collect()
+    hits.into_iter().take(limit).map(row).collect()
 }
 
 fn matches(item: &ClipItem, needle: &str) -> bool {
@@ -1123,8 +1252,12 @@ pub struct ClipContent {
     pub unavailable: bool,
 }
 
-pub fn content(store: &Store, id: &str) -> Result<ClipContent, String> {
-    let item = store.get(id).ok_or("that clipboard entry is gone")?;
+/// The whole of one item. Takes the store mutably because a payload that will
+/// not come back is news: the row is marked unavailable here rather than being
+/// rediscovered by every later listing (CL-14).
+pub fn content(store: &mut Store, id: &str) -> Result<ClipContent, String> {
+    let item = store.get(id).ok_or("that clipboard entry is gone")?.clone();
+    let item = &item;
     let mut out = ClipContent {
         id: item.id.clone(),
         files: item.files.clone(),
@@ -1172,6 +1305,9 @@ pub fn content(store: &Store, id: &str) -> Result<ClipContent, String> {
         }
     }
 
+    if out.unavailable {
+        store.mark_unavailable(id);
+    }
     Ok(out)
 }
 
@@ -1185,43 +1321,84 @@ pub fn content(store: &Store, id: &str) -> Result<ClipContent, String> {
 ///
 /// Deletes, clears and pin changes flush immediately instead — they are single
 /// deliberate acts, and "I deleted that" must survive the next five seconds.
+#[derive(Default)]
+struct FlushSignal {
+    /// Something has changed and wants writing.
+    pending: bool,
+    /// The app is going away: wake up, do not wait out the window.
+    stopping: bool,
+}
+
 pub struct Flusher {
-    signal: Mutex<bool>,
+    signal: Mutex<FlushSignal>,
     wake: Condvar,
+}
+
+/// What woke the writer.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Flush {
+    /// The debounce window has passed: write the index.
+    Due,
+    /// The app is shutting down: write the index and then stop looping.
+    Stopping,
 }
 
 impl Flusher {
     pub fn new() -> Self {
         Flusher {
-            signal: Mutex::new(false),
+            signal: Mutex::new(FlushSignal::default()),
             wake: Condvar::new(),
         }
     }
 
     pub fn nudge(&self) {
-        *self.signal.lock().unwrap_or_else(|e| e.into_inner()) = true;
+        self.signal.lock().unwrap_or_else(|e| e.into_inner()).pending = true;
         self.wake.notify_all();
     }
 
-    /// Blocks until nudged, then waits out the debounce window. Returns the
-    /// flag so the caller can flush.
-    pub fn wait(&self, debounce_ms: u64) -> bool {
-        let mut pending = self.signal.lock().unwrap_or_else(|e| e.into_inner());
-        while !*pending {
+    /// Wakes the writer for the last time. The debounce is skipped: on the way
+    /// out, five seconds of waiting is five seconds of a window the user has
+    /// already closed, and the items captured inside it are what would be lost.
+    pub fn stop(&self) {
+        let mut signal = self.signal.lock().unwrap_or_else(|e| e.into_inner());
+        signal.stopping = true;
+        signal.pending = true;
+        self.wake.notify_all();
+    }
+
+    /// Blocks until nudged, then waits out the debounce window — unless a stop
+    /// arrives, which cuts both waits short.
+    pub fn wait(&self, debounce_ms: u64) -> Flush {
+        let mut signal = self.signal.lock().unwrap_or_else(|e| e.into_inner());
+        while !signal.pending && !signal.stopping {
             let (next, _) = self
                 .wake
-                .wait_timeout(pending, std::time::Duration::from_secs(60))
+                .wait_timeout(signal, std::time::Duration::from_secs(60))
                 .unwrap_or_else(|e| e.into_inner());
-            pending = next;
-            if *pending {
-                break;
-            }
+            signal = next;
         }
-        drop(pending);
-        std::thread::sleep(std::time::Duration::from_millis(debounce_ms));
-        let mut pending: MutexGuard<bool> = self.signal.lock().unwrap_or_else(|e| e.into_inner());
-        *pending = false;
-        true
+
+        // The debounce, as an interruptible wait rather than a sleep: a burst
+        // of copies still becomes one write, and a quit during the window is
+        // not five seconds of nothing happening.
+        if !signal.stopping {
+            let (next, _) = self
+                .wake
+                .wait_timeout_while(
+                    signal,
+                    std::time::Duration::from_millis(debounce_ms),
+                    |s| !s.stopping,
+                )
+                .unwrap_or_else(|e| e.into_inner());
+            signal = next;
+        }
+
+        signal.pending = false;
+        if signal.stopping {
+            Flush::Stopping
+        } else {
+            Flush::Due
+        }
     }
 }
 
@@ -1308,7 +1485,7 @@ mod tests {
         assert_eq!(item.text_bytes, MAX_TEXT_BYTES as u64);
         assert!(item.truncated_by_cap, "a size cap fired");
         assert!(!item.truncated_by_deadline, "the clock had nothing to do with it");
-        let full = content(&s, &id).unwrap().text.unwrap();
+        let full = content(&mut s, &id).unwrap().text.unwrap();
         assert_eq!(full.len(), MAX_TEXT_BYTES);
         std::fs::remove_dir_all(dir).ok();
     }
@@ -1345,11 +1522,11 @@ mod tests {
 
         // The shape the paste path reads, which is what decides the refusal.
         assert!(
-            !content(&s, &partial).unwrap().truncated_by_cap,
+            !content(&mut s, &partial).unwrap().truncated_by_cap,
             "a partial item pastes"
         );
         assert!(
-            content(&s, &capped).unwrap().truncated_by_cap,
+            content(&mut s, &capped).unwrap().truncated_by_cap,
             "a capped one does not"
         );
 
@@ -1542,16 +1719,53 @@ mod tests {
             text: Some(format!("{n}{}", "y".repeat(8 * 1024 * 1024 - 8))),
             ..Default::default()
         };
-        for n in 0..20 {
+        // Fill past the budget, then count how many of the next inserts have to
+        // evict anything at all. CL-12's point is that the 10% headroom buys a
+        // run of quiet inserts — the old assertion allowed three evictions in
+        // four inserts and would have passed a store that evicted almost every
+        // time.
+        for n in 0..24 {
             s.insert(big(n), 1000 + n as u64).unwrap();
         }
-        let after_first = s.counters.evicted;
-        for n in 20..24 {
+        assert!(s.counters.evicted > 0, "the budget is being enforced at all");
+
+        // What headroom actually buys, stated so it does not depend on the item
+        // size: an insert that evicts leaves the store under the 90% target
+        // rather than at the limit, so quiet inserts follow it.
+        let target = (MIN_BUDGET_BYTES as f64 * 0.9) as u64;
+        let mut evicting = 0;
+        let mut quiet_run = 0;
+        let mut longest_quiet_run = 0;
+        for n in 24..40 {
+            let before = s.counters.evicted;
             s.insert(big(n), 1000 + n as u64).unwrap();
+            if s.counters.evicted > before {
+                evicting += 1;
+                quiet_run = 0;
+                assert!(
+                    s.used_bytes() <= target,
+                    "an eviction left the store at {} bytes, over the {target}-byte target: \
+                     it evicted to the limit, which means it will evict again next insert",
+                    s.used_bytes()
+                );
+            } else {
+                quiet_run += 1;
+                longest_quiet_run = longest_quiet_run.max(quiet_run);
+            }
         }
+
+        assert!(evicting > 0, "the budget is still being enforced");
         assert!(
-            s.counters.evicted < after_first + 4,
-            "eviction is not running on every single insert"
+            evicting < 16,
+            "eviction ran on every single one of 16 inserts"
+        );
+        assert!(
+            longest_quiet_run >= 1,
+            "no insert avoided eviction, so the headroom bought nothing"
+        );
+        assert!(
+            s.used_bytes() <= MIN_BUDGET_BYTES,
+            "and the store is still inside its budget"
         );
         std::fs::remove_dir_all(dir).ok();
     }
@@ -1616,10 +1830,10 @@ mod tests {
         s.flush().unwrap();
         drop(s);
 
-        let reopened = Store::open(&dir, DEFAULT_BUDGET_BYTES, None);
+        let mut reopened = Store::open(&dir, DEFAULT_BUDGET_BYTES, None);
         assert_eq!(reopened.len(), 1);
         assert_eq!(
-            content(&reopened, &id).unwrap().text.as_deref(),
+            content(&mut reopened, &id).unwrap().text.as_deref(),
             Some("the sentinel string")
         );
         std::fs::remove_dir_all(dir).ok();
@@ -1709,15 +1923,45 @@ mod tests {
         };
         std::fs::remove_file(dir.join(BLOB_DIR).join(&name)).unwrap();
 
+        // The read is what notices — the list path does not stat 10,000 blobs
+        // on every keystroke — and what it notices, it records.
+        assert!(content(&mut s, &big).unwrap().unavailable);
+
         let rows = search(&s, "", 50);
         assert_eq!(rows.len(), 2, "the query still returns every row");
-        assert!(rows.iter().find(|r| r.id == big).unwrap().unavailable);
+        assert!(
+            rows.iter().find(|r| r.id == big).unwrap().unavailable,
+            "and the row says so from then on, without another stat"
+        );
         assert!(!rows.iter().find(|r| r.id == small).unwrap().unavailable);
-        assert!(content(&s, &big).unwrap().unavailable);
         assert_eq!(
-            content(&s, &small).unwrap().text.as_deref(),
+            content(&mut s, &small).unwrap().text.as_deref(),
             Some("still fine"),
             "the other items still read"
+        );
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// The other half of the caching: a blob that goes missing while the app is
+    /// not running is caught by the one pass `open` makes, so the row is right
+    /// before anybody clicks it.
+    #[test]
+    fn a_blob_that_vanished_while_the_app_was_off_is_noticed_at_open() {
+        let dir = temp("gonebetween");
+        let mut s = Store::open(&dir, DEFAULT_BUDGET_BYTES, None);
+        let id = s.insert(text(&"v".repeat(BLOB_SPILL_BYTES + 10)), 1).unwrap();
+        s.flush().unwrap();
+        let BlobRef::File(name) = s.get(&id).unwrap().text_blob.clone().unwrap() else {
+            panic!("expected a spilled blob");
+        };
+        drop(s);
+
+        std::fs::remove_file(dir.join(BLOB_DIR).join(&name)).unwrap();
+
+        let reopened = Store::open(&dir, DEFAULT_BUDGET_BYTES, None);
+        assert!(
+            search(&reopened, "", 10)[0].unavailable,
+            "the row is marked from the first listing"
         );
         std::fs::remove_dir_all(dir).ok();
     }
