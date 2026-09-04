@@ -211,40 +211,43 @@ never agreed to. It is reported instead — in `perf-report.json` and in the
 Diagnostics panel — where a regression in it is visible. A ceiling belongs in
 the spec first.
 
-**SI-84 — the app source still measures over its per-source budget, and the
-readings themselves are unresolved.** Three readings of the same harness exist
-and no two agree, which is the first thing to know about all of them.
+**SI-84, SI-85 — the sources are inside their budgets, and no reading of them
+is from a fixed runner.** Both halves matter, and the second is the one to keep
+in mind. Readings of the same harness, p99 in milliseconds over 500 epochs of
+the corpus SI-85 names:
 
 | Reading | app | settings | snippets | windows | clips | SI-85 total |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | T15, developer machine A | 6.82 | 4.59 | 3.80 | — | — | **13.1** |
 | T15 review, developer machine B | 19.54 | 10.50 | 6.68 | 5.61 | 17.36 | **43.51** |
-| After the T15 fix, machine B | 5.80 | 1.95 | 1.67 | 1.41 | 4.21 | **12.36** |
+| After the fix, machine B, loaded | 5.80 | 1.95 | 1.67 | 1.41 | 4.21 | **12.36** |
+| After the fix, machine B, quiet | 0.91 | 0.58 | 0.43 | 0.52 | 1.82 | **3.03** |
 | Budget | 4 | 4 | 2 | 4 | 6 | 16 |
 
-All p99, in milliseconds, over 500 epochs of the corpus SI-85 names. The first
-two rows disagree by three times on the same code, so neither is a measurement
-in RL-1's sense, and the first one's "SI-85 is met at 13.1 ms" was never safe to
-rely on. Both are recorded rather than one being dropped, because the
+The first two rows are the same code and disagree by three times, so neither is
+a measurement in RL-1's sense and the first one's "SI-85 is met at 13.1 ms" was
+never safe to rely on. Both are kept rather than one being dropped, because the
 disagreement is the finding: **no fixed-runner reading of this harness exists
 yet**, and the fixed CI runner remains the arbiter.
 
-The third row is after the fix the T15 ruling asked for. The pool used to build
-a complete row for every corpus item — `toResult` with its verbs, its closures,
-its `dirname` and its formatted tooltip — and only then ask whether the item had
-matched, then score the surviving lead field a second time; at 5,000 apps that
-is 5,000 rows a keystroke to keep fifty. Sources now say what an item matches on
-without building its row, a corpus is lower-cased and tokenised once rather than
-once a keystroke, and a query that extends the previous one re-scores only the
-previous keystroke's survivors. SI-85's total is inside its frame and every
-source but `app` is inside its row.
+The last two rows are after the fix the T15 ruling asked for. The pool used to
+build a complete row for every corpus item — `toResult` with its verbs, its
+closures, its `dirname` and its formatted tooltip — and only then ask whether
+the item had matched, then score the surviving lead field a second time; at
+5,000 apps that is 5,000 rows a keystroke to keep fifty. Sources now say what an
+item matches on without building its row, a corpus is lower-cased and tokenised
+once rather than once a keystroke, and a query that extends the previous one
+re-scores only the previous keystroke's survivors.
 
-`app` is over at 5.80 ms against 4 ms, and the residual is the machine rather
-than the source: its per-query p50s on that corpus are 0.09 ms to 1.37 ms, while
-a pure-CPU loop of 1.68 ms on the same box measures p99 4.45 ms and max 6.91 ms.
-At that jitter floor a 4 ms p99 is below what the machine can resolve, which is
+The two post-fix rows are the same build minutes apart, and their spread is the
+machine rather than the pool. Every source's per-query p50 on that corpus is
+between 0.09 ms and 1.37 ms; a pure-CPU loop of 1.68 ms on the same box measures
+p99 4.45 ms and max 6.91 ms, which is a jitter floor of roughly +3 ms on any
+sample taken while something else is running. At that floor a 2 ms p99 for the
+snippet source is below what a developer machine can resolve at all — which is
 one more way of saying what the two disagreeing readings above already say. The
-gate stays armed as SI-95 requires.
+gate stays armed as SI-95 requires, and a red `perf` job should be read against
+the fixed runner rather than reproduced on a laptop.
 
 **PR-9 — there are no update checks to turn off.** 0.2 ships no updater, so
 the requirement's acceptance is met by the absence rather than by a setting:

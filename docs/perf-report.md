@@ -6,7 +6,7 @@ published claim that is not a field below.
 
 - Build: 0.2.0
 - Measured on: local
-- Generated: 2026-09-04T15:46:55.192Z
+- Generated: 2026-09-04T15:50:34.410Z
 
 > Measured on a developer machine, not the fixed CI runner. Useful for a
 > before-and-after on one machine; not a release measurement, and not a
@@ -16,9 +16,9 @@ published claim that is not a field below.
 
 | Requirement | Measurement | Value | Budget | Samples | Measured by |
 | --- | --- | ---: | ---: | ---: | --- |
-| PA-27 | Keystroke to paint, p50 | 0.17 ms | 8.00 ms | 144 | vitest-bench |
-| PA-27 | Keystroke to paint, p99 | 0.79 ms | 32.00 ms | 144 | vitest-bench |
-| SI-85 | Synchronous sources, total p99 | 3.31 ms | 16.00 ms | 500 | vitest-bench |
+| PA-27 | Keystroke to paint, p50 | 0.16 ms | 8.00 ms | 144 | vitest-bench |
+| PA-27 | Keystroke to paint, p99 | 0.82 ms | 32.00 ms | 144 | vitest-bench |
+| SI-85 | Synchronous sources, total p99 | 3.62 ms | 16.00 ms | 500 | vitest-bench |
 | QA-1 | Overlay entrance, slowest preset, end to end | 471.00 ms | 500.00 ms | 4 | vitest-bench |
 | WS-20 | Window enumeration, 400 windows, p99 | 0.15 ms | 25.00 ms | 500 | rust-bench |
 | WS-59 | Switch chain, modelled waiting, p99 | 120.00 ms | 450.00 ms | 500 | rust-bench |
@@ -36,12 +36,12 @@ published claim that is not a field below.
 
 | Source | p50 | p99 | Budget (p99) | Samples |
 | --- | ---: | ---: | ---: | ---: |
-| app | 0.35 ms | 0.90 ms | 4.00 ms | 500 |
-| clip | 0.31 ms | 1.62 ms | 6.00 ms | 350 |
-| setting | 0.19 ms | 0.63 ms | 4.00 ms | 500 |
-| snippet | 0.20 ms | 0.42 ms | 2.00 ms | 500 |
-| tool | 0.00 ms | 0.01 ms | 4.00 ms | 500 |
-| window | 0.17 ms | 0.46 ms | 4.00 ms | 500 |
+| app | 0.37 ms | 1.06 ms | 4.00 ms | 500 |
+| clip | 0.34 ms | 1.82 ms | 6.00 ms | 350 |
+| setting | 0.19 ms | 0.60 ms | 4.00 ms | 500 |
+| snippet | 0.23 ms | 0.49 ms | 2.00 ms | 500 |
+| tool | 0.00 ms | 0.02 ms | 4.00 ms | 500 |
+| window | 0.17 ms | 0.66 ms | 4.00 ms | 500 |
 
 The synchronous sources are held to 16 ms in total (SI-85).
 
