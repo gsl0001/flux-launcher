@@ -1180,6 +1180,9 @@ mod tests {
     /// same window several times a second.
     #[test]
     fn one_uncapturable_window_is_one_failure_however_often_it_is_asked_for() {
+        // `run_ladder` opens and closes capture sessions the session counter
+        // test also watches; the two take turns like every other ladder test.
+        let _serialised = session_lock();
         let mock = Mock {
             wgc: Some(flat()),
             print_window: Some(flat()),
