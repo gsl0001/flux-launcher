@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-04T21:00Z · branch: feat/production-h1 · last commit: aa2123b_
+_Updated: 2026-09-04T22:10Z · branch: feat/production-h1 · last commit: e4709d5_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -37,7 +37,11 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
 - T6 clipboard mode (a977678) additionally owns FR-2's CLIPBOARD_FOCUS_HANDOVER_MS
   call-site migration and FR-4's post-hide notice channel (tooltip + aged queued
   strip + single notice listener); T7 adopts it after merge.
-- T8 Quick Look (aeba323) still implementing.
+- T8 Quick Look MERGED (593 vitest / 357 cargo on its base); spec review running
+  (a6dc910) with rulings pending on PA-55 asset scope `$HOME/**`, PA-53 frame-src
+  for the PDF iframe, QL-6/QL-7 bundle budgets, KB-7 vs QL-14 keys.
+- T11 Settings/onboarding/Diagnostics: implementer started in a worktree pinned to
+  the current tip (all backends merged; T6's hotkey helper adopted at merge).
 
 ## Next steps
 1. As each wave-2 task lands: merge → spec review → fix loop → quality review →
