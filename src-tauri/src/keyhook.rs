@@ -68,6 +68,9 @@ pub const MAX_REINSTALLS: u32 = 3;
 /// stall for 12 seconds to fill it, and if it has, dropping the oldest is the
 /// right answer — a buffer whose front is 12 seconds stale cannot be part of a
 /// trigger anybody is still typing.
+///
+/// One of the slots is always left empty, so the usable depth is
+/// `RING_SLOTS - 1`; see [`Ring::pop`] for why.
 pub const RING_SLOTS: usize = 256;
 
 // ---------------------------------------------------------------------------
@@ -92,7 +95,8 @@ pub struct RawKey {
 /// Writes never allocate and never block: a full ring **drops its oldest entry**
 /// rather than making the producer wait, because the producer is the hook
 /// procedure and a hook procedure that waits is a hook procedure Windows
-/// removes.
+/// removes. It holds `RING_SLOTS - 1` entries, one short of its slots, so the
+/// slot the consumer reads is never the slot the producer is writing.
 pub struct Ring {
     slots: [std::cell::UnsafeCell<RawKey>; RING_SLOTS],
     head: AtomicU64,
@@ -104,7 +108,9 @@ pub struct Ring {
 // the only writer of the slots and of `head`, and never touches `tail`; the
 // consumer (the worker) is the only writer of `tail`, and never writes a slot
 // or `head`. Every index is an atomic, and the Release/Acquire pair on `head`
-// is what orders a slot's write before the read that follows it.
+// is what orders a slot's write before the read that follows it. The slots the
+// two sides address are disjoint too, because `pop` keeps at least one slot
+// between the one it reads and the one `head` names.
 unsafe impl Sync for Ring {}
 
 impl Ring {
@@ -146,12 +152,20 @@ impl Ring {
 
     /// Consumer side, and the only place the drop-oldest rule lives.
     ///
-    /// An overrun — the producer more than `RING_SLOTS` ahead — means the
-    /// entries from `tail` up to `head - RING_SLOTS` have already been written
-    /// over. The consumer counts them as dropped and jumps `tail` past them
-    /// before reading, which is what keeps the newest events rather than the
-    /// stalest: a buffer whose front is twelve seconds old cannot be part of a
-    /// trigger anybody is still typing.
+    /// An overrun — the producer `RING_SLOTS` or more ahead — means the entries
+    /// from `tail` up to `head - RING_SLOTS + 1` have already been written over,
+    /// or are being written right now. The consumer counts them as dropped and
+    /// jumps `tail` past them before reading, which is what keeps the newest
+    /// events rather than the stalest: a buffer whose front is twelve seconds
+    /// old cannot be part of a trigger anybody is still typing.
+    ///
+    /// The `+ 1` is the reserved slot. At exactly `RING_SLOTS` live,
+    /// `tail % RING_SLOTS` and `head % RING_SLOTS` are the same slot, so the
+    /// read the consumer was about to make is of the bytes the producer is
+    /// halfway through writing — a torn `RawKey` rather than a stale one.
+    /// Leaving `head`'s slot to the producer costs one entry of depth and makes
+    /// the two sides' slots disjoint at every moment, which is what the `Sync`
+    /// impl above claims.
     pub fn pop(&self) -> Option<RawKey> {
         let head = self.head.load(Ordering::Acquire);
         let mut tail = self.tail.load(Ordering::Relaxed);
@@ -159,15 +173,17 @@ impl Ring {
         if live == 0 {
             return None;
         }
-        if live > RING_SLOTS as u64 {
-            let lost = live - RING_SLOTS as u64;
-            self.dropped.fetch_add(lost, Ordering::Relaxed);
-            tail = head.wrapping_sub(RING_SLOTS as u64);
+        if live >= RING_SLOTS as u64 {
+            let keep = RING_SLOTS as u64 - 1;
+            self.dropped.fetch_add(live - keep, Ordering::Relaxed);
+            tail = head.wrapping_sub(keep);
         }
         // SAFETY: one consumer, and it is the only writer of `tail`. It never
         // writes a slot and never writes `head`, so the producer's view of both
-        // is undisturbed; the Acquire load above pairs with the producer's
-        // Release store and makes this slot's contents visible.
+        // is undisturbed; the jump above leaves this slot at least one short of
+        // the one `head` names, so the producer is not writing it; and the
+        // Acquire load pairs with the producer's Release store, which makes
+        // this slot's contents visible.
         let key = unsafe { *self.slots[(tail as usize) % RING_SLOTS].get() };
         self.tail.store(tail.wrapping_add(1), Ordering::Release);
         Some(key)
@@ -769,6 +785,13 @@ mod win {
     static KEY_HOOK: AtomicIsize = AtomicIsize::new(0);
     static MOUSE_HOOK: AtomicIsize = AtomicIsize::new(0);
     /// The hook thread's id, for the `WM_QUIT` that stops it.
+    ///
+    /// Published by the thread itself, and only once `SetWindowsHookExW` has
+    /// returned: installing a hook is what gives the thread the message queue
+    /// `PostThreadMessageW` posts into. Between spawn and that call the id
+    /// would name a thread whose queue does not exist yet, `PostThreadMessageW`
+    /// would fail, and `stop_hook_thread`'s join would then wait on a thread
+    /// nothing had asked to quit.
     static HOOK_THREAD: AtomicU32 = AtomicU32::new(0);
     /// The hook thread's `JoinHandle`, so stopping it can actually wait for it.
     ///
@@ -873,6 +896,9 @@ mod win {
                 }
             };
             KEY_HOOK.store(key.0 as isize, Ordering::SeqCst);
+            // The hook is in, so this thread has a message queue and `WM_QUIT`
+            // can reach it. Only now is the id worth posting to.
+            HOOK_THREAD.store(current_thread_id(), Ordering::SeqCst);
             ensure_semaphore();
             // SN-7's baseline. Without it the first watchdog tick would compare
             // a live system clock against a zero and, with the zero guard
@@ -1224,13 +1250,23 @@ mod win {
     /// How long the worker will wait on the semaphore before looking around
     /// anyway.
     ///
-    /// A ceiling, not an interval: a keystroke wakes the worker at once, and
-    /// this only bounds how stale the things nothing signals — the foreground
-    /// check and the watchdog's clock — are allowed to get. 4 ms sits well
-    /// inside §3.4's 60 ms keystroke-to-first-character budget, which is what
-    /// it has to fit under on the one path where the semaphore is missing and
-    /// this becomes a plain sleep.
-    const POLL_MS: u64 = 4;
+    /// A ceiling, not an interval: the semaphore is what bounds keystroke
+    /// latency, so a keystroke wakes the worker at once no matter what this
+    /// says. All it bounds is how stale the things nothing signals are allowed
+    /// to get — `current_foreground`'s answer and the watchdog's clock — and
+    /// neither of those is a per-keystroke concern: a foreground change the
+    /// worker notices 100 ms late resets a buffer nobody has typed into since,
+    /// and SN-7's liveness threshold is measured in seconds. 4 ms was a wake
+    /// every 4 ms for the life of the process to ask two questions whose
+    /// answers almost never change.
+    ///
+    /// The one path where it is still a latency budget is the fallback sleep in
+    /// `wait_for_a_keystroke`, and at 100 ms that path no longer fits inside
+    /// §3.4's 60 ms keystroke-to-first-character budget. It is reached only when
+    /// `CreateSemaphoreW` failed, which is already a degraded mode that says so
+    /// in the log; if it ever stops being unreachable, the answer is a shorter
+    /// sleep of its own there, not a shorter timeout here.
+    const POLL_MS: u64 = 100;
 
     fn current_foreground() -> isize {
         // SAFETY: no arguments; a null return is a valid "no foreground".
@@ -1267,8 +1303,10 @@ mod win {
             .name("flux-keyhook".into())
             .spawn(|| {
                 let id = current_thread_id();
-                HOOK_THREAD.store(id, Ordering::SeqCst);
                 hook_thread();
+                // A no-op when the install failed and the id was never
+                // published; `hook_thread` returns without a queue in that case
+                // and there is nothing for `stop_hook_thread` to post to.
                 release_hook_thread(id);
             }) {
             Ok(handle) => *slot = Some(handle),
@@ -1282,6 +1320,11 @@ mod win {
     /// SN-7 path and refuses while a thread is still up: a bounded wait that
     /// gave up early used to leave the first thread holding a hook handle and
     /// the second one never starting.
+    ///
+    /// The join is unbounded, which is only safe because `HOOK_THREAD` names a
+    /// thread that already has a message queue — see the static. A thread whose
+    /// id was published before the hook went in could miss the `WM_QUIT`
+    /// entirely, and this would then wait on it forever.
     fn stop_hook_thread() {
         let handle = HOOK_THREAD_HANDLE
             .lock()
@@ -1643,17 +1686,38 @@ mod tests {
         }
         // The producer never notices the overrun — it has no business reading
         // `tail` — so the loss is counted by the consumer, on the pop that
-        // steps over it.
+        // steps over it. Eleven, not ten: the ring keeps `RING_SLOTS - 1`
+        // entries, because the slot `head` names belongs to the producer.
         assert_eq!(ring.dropped(), 0);
         let first = ring.pop().unwrap().vk;
-        assert_eq!(ring.dropped(), 10);
-        // The ten oldest went; the newest are all still there.
-        assert_eq!(first, 10);
+        assert_eq!(ring.dropped(), 11);
+        // The eleven oldest went; the newest are all still there.
+        assert_eq!(first, 11);
         let mut last = first;
+        let mut kept = 1;
         while let Some(k) = ring.pop() {
             last = k.vk;
+            kept += 1;
         }
         assert_eq!(last, RING_SLOTS as u32 + 9);
+        assert_eq!(kept, RING_SLOTS - 1);
+    }
+
+    /// The exactly-full ring, which used to hand the consumer the very slot the
+    /// producer was writing.
+    #[test]
+    fn an_exactly_full_ring_leaves_the_writers_slot_alone() {
+        let ring = Ring::new();
+        for vk in 0..RING_SLOTS as u32 {
+            ring.push(RawKey {
+                vk,
+                ..Default::default()
+            });
+        }
+        // `head` and the untouched `tail` name the same slot here. The consumer
+        // steps off it rather than reading it, which costs the oldest entry.
+        assert_eq!(ring.pop().unwrap().vk, 1);
+        assert_eq!(ring.dropped(), 1);
     }
 
     // --- SN-6, the buffer -------------------------------------------------

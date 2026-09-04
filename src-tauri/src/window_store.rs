@@ -476,12 +476,18 @@ fn spawn_pump_thread(app: AppHandle, rx: Receiver<EventPair>) {
                 Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
             };
             let now = now_ms();
+            // Asked once per tick and used twice. The sweep cadence below needs
+            // the answer on every tick whether or not anything is emitted, so
+            // there is no version of this loop that asks less often than that —
+            // and asking a second time for the emission gate would walk every
+            // Flux window twice on the ticks that do emit.
+            let watching = anyone_watching(&app);
 
             if drain_events(&app, &rx, first, &mut locations, now) {
                 coalescer.mark();
             }
 
-            if sweep_due(last_sweep, now, anyone_watching(&app)) {
+            if sweep_due(last_sweep, now, watching) {
                 last_sweep = now;
                 // Hooks are lossy — a callback that is too slow is silently
                 // dropped, and a process started before Flux under another
@@ -492,11 +498,12 @@ fn spawn_pump_thread(app: AppHandle, rx: Receiver<EventPair>) {
                 }
             }
 
-            // WS-22: nothing is emitted while nobody is listening, and whether
-            // anything is is asked once per emission rather than once per tick
-            // — it is a walk of every Flux window, and at ten ticks a second
-            // most of those answers were thrown away.
-            if coalescer.take(now) && anyone_watching(&app) {
+            // WS-22: nothing is emitted while nobody is listening. A window
+            // that became visible part-way through this tick is not read here
+            // — the answer is the one taken at the top — and it does not lose
+            // the emission: `mark` outlives the tick that set it, so the next
+            // one, at most `COALESCE_MS / 2` later, emits with the fresh answer.
+            if coalescer.take(now) && watching {
                 emit(&app);
             }
         }

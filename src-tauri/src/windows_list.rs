@@ -811,6 +811,63 @@ mod tests {
         }
     }
 
+    /// The wire shape the frontend's `WindowInfo` is typed against.
+    ///
+    /// `#[serde(flatten)]` is the only thing keeping `Row`'s fields at the top
+    /// level of the object, and nothing else would notice it being dropped:
+    /// Rust still compiles, the store still works, and the frontend simply
+    /// stops finding `title` — one nesting level down, under `row`. So the
+    /// assertion is on the JSON, field by field, rather than on a round trip.
+    #[test]
+    fn the_row_serializes_flat_rather_than_nested() {
+        let window = WindowInfo {
+            row: Row {
+                hwnd: 66,
+                pid: 1234,
+                exe: "C:/Windows/notepad.exe".into(),
+                exe_name: "notepad".into(),
+                aumid: None,
+                title: "Untitled - Notepad".into(),
+                class_name: "Notepad".into(),
+                monitor_id: "\\\\.\\DISPLAY1".into(),
+                rect: [0, 0, 800, 600],
+                window_rect: [-7, 0, 814, 607],
+                monitor: [0, 0, 1920, 1080],
+                off_screen: false,
+                minimized: false,
+                maximized: false,
+                cloaked: false,
+                on_current_desktop: Some(true),
+                desktop_id: None,
+                restricted: false,
+                identity_key: "notepad|Notepad".into(),
+                icon: None,
+            },
+            last_focused_at: 4_200,
+            z_order: 2,
+        };
+
+        let json = serde_json::to_value(&window).expect("a WindowInfo serializes");
+        let object = json
+            .as_object()
+            .expect("one object, not a tuple or an array");
+        assert!(
+            !object.contains_key("row"),
+            "the reading must not be nested under `row`: {json}"
+        );
+        assert_eq!(object["hwnd"], 66);
+        assert_eq!(object["title"], "Untitled - Notepad");
+        assert_eq!(object["exe_name"], "notepad");
+        assert_eq!(object["rect"], serde_json::json!([0, 0, 800, 600]));
+        assert_eq!(object["on_current_desktop"], true);
+        assert_eq!(object["identity_key"], "notepad|Notepad");
+        // The store's own two fields sit beside them, as they always did.
+        assert_eq!(object["last_focused_at"], 4_200);
+        assert_eq!(object["z_order"], 2);
+        // Every field of both halves, and nothing else.
+        assert_eq!(object.len(), 22, "unexpected wire shape: {json}");
+    }
+
     #[test]
     fn keeps_an_ordinary_visible_titled_window() {
         assert!(keep_window(&facts("Notepad"), 999));
