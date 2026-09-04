@@ -1160,6 +1160,21 @@ export function SearchBar({
     }
   };
 
+  /**
+   * KB-10's layer 4, as a function rather than a line inside one key handler.
+   *
+   * The mode has two states that hold focus somewhere other than the field —
+   * OB-7's consent question, whose "Turn on" button takes focus on open, and
+   * the empty state beside it — and Esc pressed there used to walk past every
+   * layer to App's window listener and hide the overlay. Two callers, one
+   * behaviour, and the field gets the caret back because that is where the mode
+   * left it.
+   */
+  const leaveClipMode = () => {
+    onQueryChange(clipQuery ?? "");
+    inputRef.current?.focus();
+  };
+
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     // CL-17's table. Handled ahead of the shared model because three of these
     // keys mean something else outside the mode — `Delete` is text editing,
@@ -1196,7 +1211,7 @@ export function SearchBar({
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
-        onQueryChange(clipQuery ?? "");
+        leaveClipMode();
         return;
       }
     }
@@ -1799,6 +1814,15 @@ export function SearchBar({
       {clipMode && !open && (
         <div
           data-flux-clipboard-empty=""
+          // KB-10 layer 4 again, for the presses that land in here: the consent
+          // question takes focus when it opens, so Esc on it never reaches the
+          // field's handler and would otherwise hide the whole overlay.
+          onKeyDown={(e) => {
+            if (e.key !== "Escape") return;
+            e.preventDefault();
+            e.stopPropagation();
+            leaveClipMode();
+          }}
           className="absolute left-4 right-4 top-full z-20 mt-1 overflow-hidden rounded-xl border border-white/10 bg-[var(--popover)] px-4 py-3 shadow-2xl"
         >
           {captureOn === null ? (

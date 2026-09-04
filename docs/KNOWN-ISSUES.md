@@ -208,6 +208,25 @@ first wins, so a default another process already holds simply does not fire.
 Settings says so under the row rather than leaving the field looking healthy,
 rebinding takes effect with no restart, and the tray icon is always a way in.
 
+**KB-8's "search in a private window" is not bound.** Every other cell of the
+Enter matrix is implemented; the web row's `Shift+Enter` is not, because opening
+a private window means naming the user's browser and its own flag for one, and
+Flux has no command that can. The cell is absent rather than wired to something
+that would open an ordinary window, and `lib/keys.json` says so too — the help
+page and the bindings agree that this one does nothing (KB-12).
+
+**AX-9's 24 px target-size sweep is measured by eye, not by test.** The
+automated sweep asserts the half that a headless DOM can answer — every element
+with a click handler is focusable or names its keyboard equivalent
+(`lib/a11y/sweep.ts`) — and jsdom has no layout, so every box measures zero.
+Sizes stay a review item against the running app, alongside AX-6's high-contrast
+matrix and AX-11's 200 % text pass.
+
+**AX-10's greyscale pass is a review, and it is written down.** Colour-only
+meaning cannot be measured by a test the way contrast can. The states to check,
+the question each must answer without hue, and what this build changed for it
+are in `docs/a11y/greyscale-review.md`.
+
 ## Open questions for the product owner (Horizon 2 and 3)
 
 These are `RECONCILIATION.md` §2's remaining questions. They are decisions, not

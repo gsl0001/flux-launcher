@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import { motion } from "framer-motion";
 import { getVersion } from "@tauri-apps/api/app";
 
@@ -16,6 +23,7 @@ import WorkspaceBar from "../components/WorkspaceBar";
 import { AllAppsView, FilesView, WorkspacesView } from "../components/WorkbenchTabs";
 import useWindowList, { useMonitorCount } from "../lib/useWindowList";
 import { resolveLayout } from "../lib/appearance";
+import { useFocusTrap } from "../lib/a11y/focus";
 import { useRefresh } from "../lib/RefreshProvider";
 import { useMotion } from "../lib/MotionProvider";
 import { MAX_PINS } from "../lib/limits";
@@ -430,6 +438,26 @@ export function Overlay({ config, onUpdate, onOpenSettings, initialQuery = "" }:
   const preview = useQuickLook();
   const searchInput = useRef<HTMLInputElement>(null);
   const refreshKey = useRefresh();
+  /** AX-2's container: everything the overlay draws is inside it, so "inside
+   *  this element" and "inside the overlay" are the same question. */
+  const shell = useRef<HTMLDivElement>(null);
+  useFocusTrap(shell);
+
+  /**
+   * AX-1: focus is in the search field the moment the overlay appears.
+   *
+   * A layout effect rather than an ordinary one, so it runs in the same commit
+   * that paints the showing rather than a frame later — a field that takes
+   * focus after the first frame drops whatever was typed into that frame, which
+   * on a hotkey-driven launcher is the first character of most queries.
+   *
+   * Keyed on the showing (`refreshKey`), not on mount: the window is hidden and
+   * shown rather than created and destroyed, so mount happens once and showings
+   * happen all day.
+   */
+  useLayoutEffect(() => {
+    searchInput.current?.focus();
+  }, [refreshKey]);
 
   useEffect(() => {
     // Outside a Tauri window (plain `npm run dev`) this rejects; the badge then
@@ -567,7 +595,7 @@ export function Overlay({ config, onUpdate, onOpenSettings, initialQuery = "" }:
       // The same scroll shell as the workbench below, and for the same reason:
       // `body` has `overflow: hidden`, so without it a viewport too short for
       // the content cuts the bottom off instead of scrolling.
-      <div className="h-full overflow-y-auto p-6">
+      <div ref={shell} className="h-full overflow-y-auto p-6">
         <CommandSheet
           apps={apps}
           commands={config.commands ?? []}
@@ -618,7 +646,10 @@ export function Overlay({ config, onUpdate, onOpenSettings, initialQuery = "" }:
     // to survive. `mt-auto` degrades correctly on its own — it resolves to zero
     // the moment there is no free space, so on the laptop the footer simply
     // follows the bottom row into the scroll.
-    <div className="mx-auto flex h-full min-h-0 w-full max-w-[1280px] flex-col gap-3 overflow-y-auto p-4">
+    <div
+      ref={shell}
+      className="mx-auto flex h-full min-h-0 w-full max-w-[1280px] flex-col gap-3 overflow-y-auto p-4"
+    >
       <ClipboardNote />
       {/* `items-start` so neither column is stretched to the other's height: the
           right column has no growing member, so stretching only ever produced
