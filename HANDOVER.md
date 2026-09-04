@@ -54,8 +54,8 @@ T15 spec review → rulings dd5c4c2 (SI-84 budgets STAND; root cause: toResult o
 every corpus item; 10 items incl. gate fails open); fixer a930157 running.
 T16 spec review → 4 code items + 8 amendments (A–H); fixer af288c9 running,
 also applying the amendments.
-T14 quality fixes MERGED (f47ffb2 via 496e1b9; 1017 vitest / 545 cargo);
-re-review running (adcd602).
+T14: DONE — spec-compliant and quality APPROVED (f47ffb2; a named slot on the
+launcher's chord now reports Taken, not bound).
 NOTE: `Onboarding.steps.test.tsx` "asks with two buttons and pre-selects
 neither" failed once under the full suite and passed alone and on a rerun —
 order-dependent; hand to the second whole-implementation review.

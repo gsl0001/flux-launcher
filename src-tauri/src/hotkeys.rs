@@ -82,6 +82,16 @@ impl HotkeyStatus {
     pub fn registered() -> Self {
         HotkeyStatus::of(Registration::Registered)
     }
+
+    /// A named slot whose chord is the launcher's own. The plugin says it is
+    /// registered, and it is, but the handler answers the launcher first, so
+    /// this slot never fires: `Taken`, with the holder named, not `Registered`.
+    pub fn shadowed_by_launcher() -> Self {
+        HotkeyStatus {
+            state: Registration::Taken,
+            reason: Some("This combination is the launcher shortcut; choose another."),
+        }
+    }
 }
 
 /// The last verdict for every KB-1 row, keyed by slot.
@@ -622,6 +632,17 @@ mod tests {
     /// quit an app that does not exist, about a shortcut that works.
     ///
     /// The text is `global_hotkey`'s: `HotKey already registered: {0:?}`.
+    #[test]
+    fn a_named_slot_on_the_launchers_chord_is_taken_with_the_launcher_named() {
+        let status = HotkeyStatus::shadowed_by_launcher();
+        assert_eq!(status.state, Registration::Taken);
+        assert!(status
+            .reason
+            .as_deref()
+            .unwrap()
+            .contains("launcher shortcut"));
+    }
+
     #[test]
     fn a_chord_flux_already_holds_is_not_taken() {
         let message = "HotKey already registered: HotKey { id: 1, key: Space }";

@@ -796,14 +796,21 @@ pub fn rebind_from_config(app: &AppHandle, cfg: &crate::config::FluxConfig) {
                     }
                     Err(e) => {
                         let refused = hotkeys::refusal(&e.to_string());
-                        if refused == hotkeys::Refusal::AlreadyOurs {
+                        // "Already ours" is only a bound slot when the holder
+                        // is not the launcher: the handler answers the launcher
+                        // first, so a named slot on the same chord never fires
+                        // and must not be shown as bound (KB-2).
+                        if refused == hotkeys::Refusal::AlreadyOurs && *held != Some(combo) {
                             held_named.insert(slot.clone(), combo);
+                            record(&slot, HotkeyStatus::of(refused.state()));
+                        } else if refused == hotkeys::Refusal::AlreadyOurs {
+                            record(&slot, hotkeys::HotkeyStatus::shadowed_by_launcher());
                         } else {
                             tracing::warn!(
                                 "flux: failed to register the {slot} shortcut {combo}: {e}"
                             );
+                            record(&slot, HotkeyStatus::of(refused.state()));
                         }
-                        record(&slot, HotkeyStatus::of(refused.state()));
                     }
                 },
                 Classified::Refused(state) => record(&slot, HotkeyStatus::of(state)),
@@ -1262,17 +1269,24 @@ pub fn run() {
                         }
                         Err(e) => {
                             let refused = hotkeys::refusal(&e.to_string());
-                            if refused == hotkeys::Refusal::AlreadyOurs {
+                            let launcher_holds_it =
+                                *lock_hotkeys(&app.state::<HotkeyState>().0) == Some(combo);
+                            if refused == hotkeys::Refusal::AlreadyOurs && !launcher_holds_it {
                                 // Flux already holds this chord, which a config
                                 // naming the same combination twice will do.
                                 lock_named(&app.state::<NamedHotkeys>().0)
                                     .insert(slot.to_string(), combo);
+                                statuses.record(slot, HotkeyStatus::of(refused.state()));
+                            } else if refused == hotkeys::Refusal::AlreadyOurs {
+                                // The launcher answers first, so this slot would
+                                // never fire; say so rather than show it bound.
+                                statuses.record(slot, hotkeys::HotkeyStatus::shadowed_by_launcher());
                             } else {
                                 tracing::warn!(
                                     "flux: failed to register the {slot} shortcut {combo}: {e}"
                                 );
+                                statuses.record(slot, HotkeyStatus::of(refused.state()));
                             }
-                            statuses.record(slot, HotkeyStatus::of(refused.state()));
                         }
                     },
                     Classified::Refused(state) => {
