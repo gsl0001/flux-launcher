@@ -826,6 +826,36 @@ describe("a source that throws (quality review)", () => {
 
     await expect(pending).rejects.toBeInstanceOf(QueryAborted);
   });
+
+  it("does not log a source that rejected only because its epoch was superseded", async () => {
+    // Sources that honour the signal reject with an AbortError on cancel; that
+    // is the pool doing its job, not a failure to name.
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const controller = new AbortController();
+    const obedient: AnySource = {
+      kind: "app",
+      load: (signal?: AbortSignal) =>
+        new Promise((_, reject) => {
+          signal?.addEventListener("abort", () => reject(signal.reason));
+        }),
+      toResult: () => {
+        throw new Error("never reached");
+      },
+    };
+    const pending = buildResults({
+      query: "note",
+      sources: [obedient],
+      usage: {},
+      now: NOW,
+      openPath: () => {},
+      signal: controller.signal,
+    });
+    controller.abort();
+
+    await expect(pending).rejects.toBeInstanceOf(QueryAborted);
+    expect(logged).not.toHaveBeenCalled();
+    logged.mockRestore();
+  });
 });
 
 describe("field weights are monotone (quality review)", () => {

@@ -712,7 +712,7 @@ export function SearchBar({
             ))}
             {/* SI-70: an exact name collapsed the list to one row, and this says
                 so rather than leaving the other candidates unaccounted for. */}
-            {results.length === 1 && results[0].collapsedOf !== undefined && (
+            {results.length === 1 && (results[0].collapsedOf ?? 0) > 1 && (
               <li
                 role="presentation"
                 style={{ fontSize: "var(--text-label)" }}
