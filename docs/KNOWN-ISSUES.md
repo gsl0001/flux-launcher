@@ -243,7 +243,7 @@ the corpus SI-85 names:
 | T15 review, developer machine B | 19.54 | 10.50 | 6.68 | 5.61 | 17.36 | — | **43.51** |
 | After the fix, machine B, loaded | 5.80 | 1.95 | 1.67 | 1.41 | 4.21 | — | **12.36** |
 | After the fix, machine B, quiet | 0.91 | 0.58 | 0.43 | 0.52 | 1.82 | — | **3.03** |
-| T15 review fixes, machine C, all seven sources | 1.00 | 0.51 | 0.43 | 0.38 | 1.58 | 0.09 | **3.68** |
+| T15 review fixes, machine C, all seven sources | 0.87 | 0.47 | 0.40 | 0.36 | 1.49 | 0.07 | **3.37** |
 | Budget | 4 | 4 | 2 | 4 | 6 | 2 | 16 |
 
 The last row is the first to measure the pool the app actually registers. The
