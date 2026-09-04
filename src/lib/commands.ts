@@ -372,3 +372,106 @@ export const getNotes = () => invoke<Notes>("get_notes");
 /** Writes the whole list. Safe as a whole-blob write, unlike the config:
  *  exactly one window ever draws this file. */
 export const setNotes = (notes: Notes) => invoke<void>("set_notes", { notes });
+
+// Audio devices and quick toggles ------------------------------------------
+//
+// Spec 04, AU-1 … AU-6 and QT-1 … QT-4; `audio_devices.rs` and `toggles.rs`.
+
+export type AudioDirection = "render" | "capture";
+
+/** The three default-device slots Windows keeps. A switch sets all three
+ *  unless the user has asked to keep a separate communications device. */
+export type AudioRole = "console" | "multimedia" | "communications";
+
+export interface AudioEndpoint {
+  /** The `IMMDevice` id — stable across reboots and across renames, so it and
+   *  not the name is what the `act:audio.default:<id>` key is built on. */
+  id: string;
+  name: string;
+  /** The adapter, shown as the subtitle. Empty when the device publishes
+   *  none, which is not worth drawing an empty line for. */
+  adapter: string;
+  direction: AudioDirection;
+  default_console: boolean;
+  default_multimedia: boolean;
+  default_communications: boolean;
+}
+
+export interface AudioDevices {
+  endpoints: AudioEndpoint[];
+  /** False when `IPolicyConfig` is not on this build of Windows (AU-2). Rows
+   *  then leave the ranked pool entirely and open `ms-settings:sound`. */
+  switching_available: boolean;
+}
+
+/** What one switch did. `partial` is its own case on purpose: a machine with
+ *  media on the new device and calls still on the old one is a confusing
+ *  state, and AU-3 requires the user be told which half took. */
+export type SwitchOutcome =
+  | { status: "switched"; device: string; roles: AudioRole[] }
+  | {
+      status: "partial";
+      device: string;
+      applied: AudioRole[];
+      failed: AudioRole[];
+      message: string;
+    }
+  | { status: "failed"; device: string; message: string }
+  | { status: "gone"; device: string; message: string }
+  | { status: "unsupported"; message: string; open_uri: string };
+
+/** Every active endpoint, both directions, plus whether switching works here.
+ *  A COM round-trip, so it is called on overlay show and cached rather than
+ *  on a keystroke (SI-19). */
+export const listAudioDevices = () =>
+  invoke<AudioDevices>("list_audio_devices");
+
+/** Sets the default device. `roles` omitted means all three (AU-3). */
+export const setDefaultAudioDevice = (id: string, roles?: AudioRole[]) =>
+  invoke<SwitchOutcome>("set_default_audio_device", {
+    id,
+    roles: roles ?? null,
+  });
+
+/** The cycle hotkey's action (AU-5). `null` means there was nothing to cycle
+ *  to — a single-device machine stays silent rather than firing a balloon
+ *  that claims a change. */
+export const cycleOutputDevice = () =>
+  invoke<SwitchOutcome | null>("cycle_output_device");
+
+export type ToggleGroup =
+  | "radio"
+  | "appearance"
+  | "power_plan"
+  | "experimental";
+
+export interface ToggleInfo {
+  /** `"wifi"`, `"bluetooth"`, `"dark_mode"`, `"night_light"`,
+   *  `"focus_assist"`, or `"power_plan:<scheme guid>"` — the parameterised
+   *  form, keyed on the GUID so renaming a scheme keeps its history. */
+  id: string;
+  label: string;
+  group: ToggleGroup;
+  /** `null` when the state could not be read. Never drawn as "off", which
+   *  would be a lie the user might act on. */
+  on: boolean | null;
+  available: boolean;
+  /** QT-4: goes in the tile's `title` and `aria-describedby`, exactly as the
+   *  mic button already does when there is no capture device. */
+  unavailable_reason: string | null;
+}
+
+export type ToggleOutcome =
+  | { status: "ok"; id: string; on: boolean }
+  | { status: "denied"; id: string; message: string }
+  | { status: "unsupported"; id: string; message: string }
+  | { status: "disabled_for_session"; id: string; message: string }
+  | { status: "failed"; id: string; message: string };
+
+/** Every toggle with its state and, when it cannot be used, why (QT-1, QT-4). */
+export const listToggles = () => invoke<ToggleInfo[]>("list_toggles");
+
+/** Sets one toggle. `on` is ignored for a power plan — choosing the scheme is
+ *  the action. Never confirms, always reports (QT-4). */
+export const setToggle = (id: string, on: boolean) =>
+  invoke<ToggleOutcome>("set_toggle", { id, on });

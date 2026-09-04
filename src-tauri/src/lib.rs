@@ -1,5 +1,6 @@
 mod actions;
 mod apps;
+mod audio_devices;
 mod config;
 mod packaged;
 mod recent;
@@ -8,6 +9,7 @@ mod media;
 mod notes;
 mod stats;
 mod thumbs;
+mod toggles;
 mod usage;
 mod widgets;
 mod windows_list;
@@ -317,6 +319,11 @@ pub fn run() {
             actions::get_audio_state,
             actions::set_volume,
             actions::toggle_mic_mute,
+            audio_devices::list_audio_devices,
+            audio_devices::set_default_audio_device,
+            audio_devices::cycle_output_device,
+            toggles::list_toggles,
+            toggles::set_toggle,
             windows_list::get_active_apps,
             windows_list::focus_window,
             thumbs::capture_window,
