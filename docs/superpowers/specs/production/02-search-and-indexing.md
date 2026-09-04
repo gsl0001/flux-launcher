@@ -922,6 +922,8 @@ This is the report's *"warm the index before the first hotkey, so the first keys
 **SI-94.** *Window tests.* `keep_window` gains cases for the elevated-window change of SI-34. `active_windows` gains a test that two windows of one process produce two entries with distinct HWNDs and the same `app_key`. The `#[ignore]`d live desktop test additionally asserts `z` is strictly increasing and `app_key` resolves for at least one window.
 *Acceptance:* the new window cases run in CI and the live desktop test remains `#[ignore]`d.
 
+*Implementation note, 2026-09-04 (T18) - the live row asserts `identity_key`, not `app_key`.* SI-94's text says two windows of one process produce two entries with distinct HWNDs and the same `app_key`; the integration row `two_windows_of_one_process_are_two_entries_with_one_identity` in `src-tauri/src/windows_list.rs` asserts `identity_key`. It is the same field under the name section 03 gave it (WS-41): `app_key` was this document's word for the durable per-application identity, and 03 renamed it to `identity_key` so nothing would read it as the per-*window* key that `hwnd` already is. There is no `app_key` on `WindowInfo` to assert. The requirement's meaning is unchanged and no second field was added; only the name is 03's.
+
 **SI-95.** *Performance tests in CI.* The benchmarks behind SI-50, SI-84, SI-85 and SI-87 run on every pull request against the synthetic corpus, and a ceiling breach fails the build. A latency regression is a failing test, not a note in a release — the guarantee in recommendation 05 is only worth making if it is enforced mechanically.
 *Acceptance:* a deliberately introduced 2x latency regression in any source fails the pull request.
 

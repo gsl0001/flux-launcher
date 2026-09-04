@@ -135,6 +135,17 @@ guesses but cannot prove the layout constants are right. Genuine captures of
 outstanding, and until they exist night light and Focus Assist stay behind
 `quick_toggles_experimental` (default off).
 
+*Why it stays outstanding, stated rather than left as a to-do (T18).* The
+obligation is two captures from two *different* Windows builds, and neither CI
+nor a developer machine can produce that. The GitHub-hosted runner is one image
+and writes no night-light state; one workstation is one build number, so a
+capture taken there is the first of the two and the second needs a second
+machine on a different release. Nothing in the code can close this: it is an
+acquisition, and it closes when somebody runs the capture on two machines. The
+build is safe without it by construction, which is why this is a residual
+rather than a blocker: an unrecognised layout is never written to at all, and
+every write is read back and reverted on a mismatch.
+
 **§3.4 — 2,000 snippets is pagination, not a limit.** The editor paginates at
 2,000; the store's real ceiling is 01 §6.2's 5 MB, enforced in bytes at save
 time, and a 2,001st snippet is saved normally. An oversized store is refused
@@ -336,6 +347,23 @@ both builds run in the same workspace and embed the same absolute path — and
 cargo's own `trim-paths`, which would put it back without an environment
 variable, is unstable in the pinned 1.98 toolchain. So the binary is
 reproducible and not yet path-independent, and that is the residual.
+
+Both builds are now preceded by `cargo clean --release -p flux`, not just the
+second. `actions/checkout` gives a fresh tree, but a cached or restored
+`target/` would let the first build be a copy of an earlier link that no step
+in the job produced, and the gate would then be comparing one build against a
+stranger with nowhere to attribute a difference. Two links from the same known
+state is the whole test.
+
+**The crate's publisher metadata is incomplete.** `src-tauri/Cargo.toml`
+carries `name`, `version`, `description` and `authors`, and no `repository`,
+`homepage` or `license`. `description` is the one a Windows installer and a
+crate listing both show, and it is there. The other two are URLs, and there is
+no canonical URL for this project anywhere in the repository: no `repository`
+field in `package.json`, no project link in `README.md`, and the only
+`github.com` strings in the tree belong to dependencies and to clipboard test
+fixtures. Writing one here would be inventing it. They land when the project
+has a published home, alongside PA-62's signing and packaging residuals.
 
 **PA-48 — a crash file from a shipped build carries addresses, not names.**
 The panic hook captures a backtrace with `Backtrace::force_capture` and writes

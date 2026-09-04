@@ -839,6 +839,14 @@ jobs:
             exit 1
           fi
 
+          # Before the *first* build too, and for the same reason the second
+          # one is cleaned: `actions/checkout` gives a fresh tree, but a cached
+          # or restored `target/` would let the first build be a copy of an
+          # earlier link that no step here produced. Then the gate compares one
+          # build against a stranger, and a difference has nowhere to be
+          # attributed. Two links from the same known state is the whole test.
+          cargo clean --release -p flux
+
           cargo build --release --locked --bin flux
           mkdir -p ../first
           cp target/release/flux.exe ../first/
