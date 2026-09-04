@@ -381,15 +381,19 @@ export function WidgetWindow() {
   /** Dropped rather than finished when the card goes away: every step of a
    *  drain touches a window that is closing. */
   const mounted = useRef(true);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    // Set on the way in as well as cleared on the way out. StrictMode runs
+    // setup, cleanup, setup, so an effect that only ever cleared this left the
+    // flag false for the life of the card and the arrow keys did nothing at all
+    // under `npm run dev`.
+    mounted.current = true;
+    return () => {
       mounted.current = false;
       pendingNudge.current = { dx: 0, dy: 0 };
       window.clearTimeout(moveTimer.current);
       window.clearTimeout(scaleTimer.current);
-    },
-    [],
-  );
+    };
+  }, []);
 
   const drainNudges = async (host: NonNullable<ReturnType<typeof hostWindow>>) => {
     if (draining.current) return;
@@ -398,23 +402,31 @@ export function WidgetWindow() {
       while (mounted.current && (pendingNudge.current.dx || pendingNudge.current.dy)) {
         const { dx, dy } = pendingNudge.current;
         pendingNudge.current = { dx: 0, dy: 0 };
-        const at = nudgedTo.current ?? (await host.outerPosition());
-        const x = at.x + dx;
-        const y = at.y + dy;
-        nudgedTo.current = { x, y };
-        await host.setPosition(new PhysicalPosition(x, y));
-        window.clearTimeout(moveTimer.current);
-        moveTimer.current = window.setTimeout(() => {
-          // The run is over: the next key asks the window where it is, so a
-          // drag or a placement in between is not overwritten by a stale total.
+        try {
+          const at = nudgedTo.current ?? (await host.outerPosition());
+          const x = at.x + dx;
+          const y = at.y + dy;
+          nudgedTo.current = { x, y };
+          await host.setPosition(new PhysicalPosition(x, y));
+          window.clearTimeout(moveTimer.current);
+          moveTimer.current = window.setTimeout(() => {
+            // The run is over: the next key asks the window where it is, so a
+            // drag or a placement in between is not overwritten by a stale total.
+            nudgedTo.current = null;
+            setWidgetPosition(CARD, x, y).catch((err) =>
+              console.error("flux: widget position save failed", err),
+            );
+          }, SAVE_MS);
+        } catch (err) {
+          // Per step, not per run. A failure used to end the drain and take
+          // the whole queue with it, so one refused move dropped every press
+          // that had arrived while it was in flight — during a held arrow,
+          // that is most of them. The running total goes too: the window is no
+          // longer where this thought it was, so the next step asks it.
+          console.error("flux: widget move failed", err);
           nudgedTo.current = null;
-          setWidgetPosition(CARD, x, y).catch((err) =>
-            console.error("flux: widget position save failed", err),
-          );
-        }, SAVE_MS);
+        }
       }
-    } catch (err) {
-      console.error("flux: widget move failed", err);
     } finally {
       draining.current = false;
     }

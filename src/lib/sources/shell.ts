@@ -72,13 +72,35 @@ export const openInstallFolder = (verbs: ShellVerbs, target: string) =>
  */
 export type CopySink = (text: string) => Promise<void>;
 
-let copySink: CopySink = (text) => navigator.clipboard.writeText(text);
+/**
+ * A module global rather than another injectable, which is the shape the rest
+ * of this file is in.
+ *
+ * The verbs above take their `ShellVerbs` because every one of them is reached
+ * through a call that already has it to hand. A copy alternate is not: the
+ * sinks are built in `buildResults`, in `recents` and in `settings`, three
+ * layers below the component that knows where a copy should be announced, and
+ * threading a parameter through all three to reach a leaf would put the
+ * clipboard in the signature of everything that builds a row.
+ *
+ * The cost is a process-wide value a test can leave behind, so there is a way
+ * to put it back — `resetCopySink`, which every file that renders a search bar
+ * calls before each test.
+ */
+const CLIPBOARD: CopySink = (text) => navigator.clipboard.writeText(text);
+
+let copySink: CopySink = CLIPBOARD;
 
 /** Returns the previous sink, so a caller can put it back on unmount. */
 export function setCopySink(next: CopySink): CopySink {
   const held = copySink;
   copySink = next;
   return held;
+}
+
+/** The bare clipboard again, for a test whose predecessor unmounted badly. */
+export function resetCopySink(): void {
+  copySink = CLIPBOARD;
 }
 
 export const copyRowText = (text: string): Promise<void> => copySink(text);

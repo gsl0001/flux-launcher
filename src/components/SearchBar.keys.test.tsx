@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import SearchBar, { CLIP_MODE_CHORDS, COUNT_MS, SEARCH_BAR_CHORDS } from "./SearchBar";
 import { MotionProvider } from "../lib/MotionProvider";
 import KEYS from "../lib/keys.json";
+import { resetCopySink } from "../lib/sources/shell";
 import type { AppEntry, RecentFile, WindowInfo } from "../lib/commands";
 import { windowFixture } from "../lib/__fixtures__/window";
 
@@ -131,6 +132,10 @@ beforeEach(() => {
   calls.clipboard = false;
   written.length = 0;
   notified.mockClear();
+  // The copy sink is a module global that `SearchBar` installs on mount and
+  // puts back on unmount, so a render that never unmounts cleanly leaves the
+  // last test's sink in place and `written` fills up from somewhere else.
+  resetCopySink();
   Object.assign(navigator, {
     clipboard: {
       writeText: async (text: string) => {
@@ -214,23 +219,72 @@ describe("KB-12: the help page and the bindings are one list", () => {
       windows: arrows ? grouped : undefined,
     });
     await waitFor(() => expect(rowNames().length).toBeGreaterThan(0));
+    // AX-3's count lands 250 ms after the last source, so a run that has seen
+    // it has a list that has stopped moving. The sweep samples nothing until
+    // then, because a press measured against a surface still filling in is a
+    // press measured against the sources' timing.
+    await waitFor(() => expect(announced()).toMatch(/^\d+ results?$/), { timeout: 4000 });
     const field = input() as HTMLInputElement;
     // Something highlighted, for the chords whose verb is about a row.
     fireEvent.keyDown(field, { key: "ArrowDown" });
     await waitFor(() => expect(field.getAttribute("aria-activedescendant")).toBeTruthy());
     const caret = chord === "Home" ? 0 : query.length;
     field.setSelectionRange(caret, caret);
-    return { field, spies: [scrolled, changed, settings] };
+    return { field, spies: { scrolled, changed, settings } };
   }
 
-  /** Everything a press could visibly do, as one string to compare. */
-  const trace = (spies: ReturnType<typeof vi.fn>[]) =>
-    JSON.stringify([
-      document.body.innerHTML,
-      written.length,
-      spies.map((spy) => spy.mock.calls.length),
-      calls.list.length,
-    ]);
+  /** What one press did, sampled after it. */
+  interface Press {
+    /** The dispatched event was cancelled, which is what handling a key in
+     *  this field means: the character never reaches the query. */
+    prevented: boolean;
+    scrolled: number;
+    changed: number;
+    settings: number;
+    written: number;
+  }
+
+  /**
+   * What each chord is expected to have done, one press at a time.
+   *
+   * The oracle used to be the whole document plus a few counters, stringified
+   * before and after. That is not an oracle: a source landing late or a
+   * re-render moved it on its own, so a press that did nothing looked like a
+   * press that did something and the negative control below failed two runs in
+   * five. Every entry here is a fact about the press itself.
+   *
+   * `prevented` is the default because that is what the handler does with a
+   * chord it answers. `Escape` is the exception — it clears the query and lets
+   * the default through — so it is pinned to the effect it actually has.
+   */
+  type Oracle = (press: Press) => boolean;
+  const prevented: Oracle = (press) => press.prevented;
+  const EFFECT: Record<string, Oracle> = {
+    "Ctrl+,": (press) => press.prevented && press.settings === 1,
+    "Ctrl+C": (press) => press.prevented && press.written === 1,
+    "Ctrl+ArrowUp": (press) => press.prevented && press.scrolled === 1,
+    "Ctrl+ArrowDown": (press) => press.prevented && press.scrolled === 1,
+    "Ctrl+Home": (press) => press.prevented && press.scrolled === 1,
+    "Ctrl+End": (press) => press.prevented && press.scrolled === 1,
+    Escape: (press) => press.changed === 1,
+  };
+  const oracleFor = (chord: string): Oracle => EFFECT[chord] ?? prevented;
+
+  type Spies = Awaited<ReturnType<typeof stage>>["spies"];
+
+  /** Dispatch the chord and return a sampler, so `waitFor` can re-read the
+   *  counters for the handlers that finish on a microtask. */
+  function press(field: HTMLInputElement, event: ReturnType<typeof eventFor>, spies: Spies) {
+    const before = { written: written.length };
+    const cancelled = fireEvent.keyDown(field, event) === false;
+    return (): Press => ({
+      prevented: cancelled,
+      scrolled: spies.scrolled.mock.calls.length,
+      changed: spies.changed.mock.calls.length,
+      settings: spies.settings.mock.calls.length,
+      written: written.length - before.written,
+    });
+  }
 
   // A documented chord that nothing binds — a key removed from the handler and
   // left in `keys.json`, or a `SEARCH_BAR_CHORDS` entry that was only ever a
@@ -238,35 +292,38 @@ describe("KB-12: the help page and the bindings are one list", () => {
   // the same thing; this says the thing is true.
   it.each([...SEARCH_BAR_CHORDS])("binds %s in the search field", async (chord) => {
     const { field, spies } = await stage(chord);
-    const before = trace(spies);
-    const notHandled = fireEvent.keyDown(field, eventFor(chord));
-    await act(async () => {});
-    expect(notHandled === false || trace(spies) !== before, `${chord} did nothing`).toBe(true);
+    const sample = press(field, eventFor(chord), spies);
+    await waitFor(() => expect(oracleFor(chord)(sample()), `${chord} did nothing`).toBe(true));
   });
 
-  // The control for the two sweeps above. Without it a `trace` that moved on
-  // its own — a late source landing, a re-render — would pass every chord
-  // whether it was bound or not, and the sweep would assert nothing.
+  // The control for the two sweeps above. Without it an oracle that answered
+  // "yes" to everything — a `prevented` read off the wrong object, a counter
+  // that something else bumps — would pass every chord whether it was bound or
+  // not, and the sweeps would assert nothing.
   it("reports a key nothing binds", async () => {
     const { field, spies } = await stage("F7");
-    const before = trace(spies);
-    const notHandled = fireEvent.keyDown(field, { key: "F7" });
+    const sample = press(field, { key: "F7", ctrlKey: false, shiftKey: false }, spies);
     await act(async () => {});
-    expect(notHandled === false || trace(spies) !== before).toBe(false);
+    const after = sample();
+    expect(prevented(after)).toBe(false);
+    expect([after.scrolled, after.changed, after.settings, after.written]).toEqual([0, 0, 0, 0]);
   });
 
   it.each([...CLIP_MODE_CHORDS])("binds %s in clipboard history", async (chord) => {
-    const changed = vi.fn();
+    const spies: Spies = { scrolled: vi.fn(), changed: vi.fn(), settings: vi.fn() };
     calls.clipboard = true;
-    show("//", { onQueryChange: changed });
+    show("//", { onQueryChange: spies.changed });
     await waitFor(() => expect(rowNames().length).toBeGreaterThan(0));
+    // KB-14's own announcement is this mode's settled marker: the count above
+    // is not announced in clipboard mode.
+    await waitFor(() => expect(announced()).toMatch(/^Clipboard history\./), { timeout: 4000 });
     const field = input() as HTMLInputElement;
     fireEvent.keyDown(field, { key: "ArrowDown" });
     await waitFor(() => expect(field.getAttribute("aria-activedescendant")).toBeTruthy());
-    const before = trace([changed]);
-    const notHandled = fireEvent.keyDown(field, eventFor(chord));
-    await act(async () => {});
-    expect(notHandled === false || trace([changed]) !== before, `${chord} did nothing`).toBe(true);
+    const sample = press(field, eventFor(chord), spies);
+    // Every one of CL-17's keys means something else outside the mode, so all
+    // five are answered here rather than let through to the field.
+    await waitFor(() => expect(sample().prevented, `${chord} did nothing`).toBe(true));
   });
 
   it("documents all six Esc layers and every KB-8 row", () => {

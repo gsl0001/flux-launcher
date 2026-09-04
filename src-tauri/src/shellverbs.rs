@@ -24,6 +24,7 @@ use std::path::Path;
 use std::process::Command;
 
 use windows::core::PCWSTR;
+use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Shell::{
     ILCreateFromPathW, ILFree, SHOpenFolderAndSelectItems, ShellExecuteExW, SEE_MASK_INVOKEIDLIST,
     SEE_MASK_NOASYNC, SHELLEXECUTEINFOW,
@@ -52,26 +53,52 @@ pub struct TerminalPlan {
     pub cwd: String,
 }
 
-/// Windows Terminal if it is installed, `cmd.exe` otherwise.
+/// A share rather than a drive: `\\server\share\…`. The extended-length form of
+/// a local path, `\\?\C:\…`, starts the same way and is not one of these.
+fn is_unc(dir: &str) -> bool {
+    dir.starts_with(r"\\") && !dir.starts_with(r"\\?\")
+}
+
+/// Windows Terminal if it is installed; on a share, PowerShell; `cmd.exe`
+/// otherwise.
 ///
 /// `wt.exe` still takes `-d <dir>` as well as the working directory: it is a
 /// launcher for its own tab, and the tab's directory is a setting rather than
 /// something it inherits. `-d` and the path are two argv entries, so nothing
 /// re-parses either.
+///
+/// `cmd.exe` is the wrong shell for a share. It cannot hold a UNC working
+/// directory at all — it says so on start-up and puts the user in `C:\Windows`
+/// instead — so "open a terminal here" would open a terminal somewhere else,
+/// which is worse than refusing. PowerShell's provider holds one, so that is
+/// the fallback where `wt.exe` is not installed.
 pub fn terminal_launch_plan(dir: &str, windows_terminal: bool) -> TerminalPlan {
-    if windows_terminal {
-        TerminalPlan {
-            program: "wt.exe".into(),
-            args: vec!["-d".into(), dir.into()],
-            cwd: dir.into(),
-        }
+    let program = if windows_terminal {
+        "wt.exe"
+    } else if is_unc(dir) {
+        "powershell.exe"
     } else {
-        TerminalPlan {
-            program: "cmd.exe".into(),
-            args: Vec::new(),
-            cwd: dir.into(),
-        }
+        "cmd.exe"
+    };
+    TerminalPlan {
+        program: program.into(),
+        args: if windows_terminal {
+            vec!["-d".into(), dir.into()]
+        } else {
+            Vec::new()
+        },
+        cwd: dir.into(),
     }
+}
+
+/// Whether `wt.exe` is installed, asked once.
+///
+/// The probe spawns `where`, and the answer cannot change while Flux is
+/// running in any way that matters: a terminal installed mid-session is worth
+/// one restart, and a process spawned on every `Shift+Enter` is not.
+fn windows_terminal_installed() -> bool {
+    static INSTALLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *INSTALLED.get_or_init(|| on_path("wt.exe"))
 }
 
 fn on_path(program: &str) -> bool {
@@ -102,7 +129,7 @@ pub fn terminal_dir(dir: &str) -> Result<&str, String> {
 #[tauri::command(async)]
 pub fn open_terminal_at(dir: String) -> Result<(), String> {
     let dir = terminal_dir(&dir)?;
-    let plan = terminal_launch_plan(dir, on_path("wt.exe"));
+    let plan = terminal_launch_plan(dir, windows_terminal_installed());
     tracing::debug!(program = %plan.program, cwd = %plan.cwd, "opening a terminal");
     Command::new(&plan.program)
         .args(&plan.args)
@@ -153,8 +180,25 @@ pub fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
+/// The calling window is handed to the chooser as its owner, so the dialog is
+/// modal to Flux rather than parented to the desktop — where it can fall behind
+/// the window that opened it and leave that window clickable underneath. This
+/// is `savedialog.rs`'s arrangement, for the same reason.
 #[tauri::command(async)]
-pub fn open_with_dialog(path: String) -> Result<(), String> {
+pub fn open_with_dialog(window: tauri::WebviewWindow, path: String) -> Result<(), String> {
+    let owner = match window.hwnd() {
+        Ok(h) => Some(h.0 as isize),
+        Err(e) => {
+            tracing::warn!("flux: no window handle for the Open with chooser: {e}");
+            None
+        }
+    };
+    open_with_owned(owner, path)
+}
+
+/// The chooser, with the owner already resolved: a `WebviewWindow` cannot be
+/// built in a test, and the live verb below is run by hand.
+fn open_with_owned(owner: Option<isize>, path: String) -> Result<(), String> {
     let plan = open_with_plan(&path)?;
     // The chooser is a shell dialog, so this thread needs an apartment for as
     // long as the call takes — `SEE_MASK_NOASYNC` keeps it here rather than
@@ -165,6 +209,7 @@ pub fn open_with_dialog(path: String) -> Result<(), String> {
     let mut info = SHELLEXECUTEINFOW {
         cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
         fMask: SEE_MASK_INVOKEIDLIST | SEE_MASK_NOASYNC,
+        hwnd: HWND(owner.unwrap_or(0) as *mut core::ffi::c_void),
         lpVerb: PCWSTR(verb.as_ptr()),
         lpFile: PCWSTR(file.as_ptr()),
         nShow: SW_SHOWNORMAL.0,
@@ -215,8 +260,33 @@ mod tests {
                     plan.args
                 );
                 assert!(!plan.program.contains(dir));
+                // Which shell, per row: `cmd.exe` cannot hold a UNC working
+                // directory, so the share gets PowerShell when Windows
+                // Terminal is not there to take it.
+                let want = if wt {
+                    "wt.exe"
+                } else if dir.starts_with(r"\\") {
+                    "powershell.exe"
+                } else {
+                    "cmd.exe"
+                };
+                assert_eq!(plan.program, want, "{dir} was opened with the wrong shell");
             }
         }
+    }
+
+    #[test]
+    fn a_share_gets_a_shell_that_can_stand_in_it() {
+        let plan = terminal_launch_plan(r"\\server\share\f", false);
+        assert_eq!(plan.program, "powershell.exe");
+        assert!(plan.args.is_empty());
+        assert_eq!(plan.cwd, r"\\server\share\f");
+        // The extended-length form of a local path starts `\\` too, and `cmd`
+        // is perfectly able to sit in one.
+        assert_eq!(
+            terminal_launch_plan(r"\\?\C:\dir", false).program,
+            "cmd.exe"
+        );
     }
 
     #[test]
@@ -245,16 +315,21 @@ mod tests {
 
     #[test]
     fn the_shell_verbs_take_the_path_unquoted() {
-        let dir = std::env::temp_dir();
         for shape in SHAPES {
             // The planning half refuses what is not on disk, so the shapes are
             // asserted through the one path that exists: what matters is that
             // nothing is added to the string.
             assert!(open_with_plan(shape).is_err(), "{shape} was accepted blind");
         }
-        let plan = open_with_plan(&dir.to_string_lossy()).unwrap();
+        // A file, not the temp directory: "Open with…" is a verb on a file, and
+        // a directory would pass this while proving nothing about the one shape
+        // the verb is ever used on.
+        let file = std::env::temp_dir().join(format!("flux-openas-{}.txt", std::process::id()));
+        std::fs::write(&file, b"").unwrap();
+        let plan = open_with_plan(&file.to_string_lossy()).unwrap();
+        std::fs::remove_file(&file).unwrap();
         assert_eq!(plan.verb, "openas");
-        assert_eq!(plan.file, dir.to_string_lossy().trim());
+        assert_eq!(plan.file, file.to_string_lossy().trim());
         assert!(!plan.file.contains('"'));
     }
 
@@ -277,6 +352,11 @@ mod tests {
         let dir = std::env::temp_dir();
         open_terminal_at(dir.to_string_lossy().into_owned()).unwrap();
         reveal_in_explorer(dir.to_string_lossy().into_owned()).unwrap();
-        open_with_dialog(dir.join("flux-live.txt").to_string_lossy().into_owned()).unwrap();
+        // No owner: a `WebviewWindow` is a running app, and this is not one.
+        open_with_owned(
+            None,
+            dir.join("flux-live.txt").to_string_lossy().into_owned(),
+        )
+        .unwrap();
     }
 }

@@ -8,6 +8,7 @@
 // which is where a move actually happens.
 
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const tauri = vi.hoisted(() => ({
@@ -15,6 +16,8 @@ const tauri = vi.hoisted(() => ({
   /** Where the window is, in physical pixels — the unit the move is in. */
   at: { x: 100, y: 200 },
   moved: [] as Array<{ x: number; y: number }>,
+  /** One refused `setPosition`, for the drain's own error path. */
+  refuseOnce: false,
 }));
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -30,6 +33,10 @@ vi.mock("@tauri-apps/api/window", () => ({
     setSize: async () => {},
     outerPosition: async () => tauri.at,
     setPosition: async (position: { x: number; y: number }) => {
+      if (tauri.refuseOnce) {
+        tauri.refuseOnce = false;
+        throw new Error("the window manager refused the move");
+      }
       tauri.at = { x: position.x, y: position.y };
       tauri.moved.push({ ...tauri.at });
     },
@@ -59,8 +66,16 @@ const CONFIG = {
 window.history.replaceState({}, "", "/?view=widget&card=clock");
 const { WidgetWindow } = await import("./WidgetWindow");
 
-async function open() {
-  const { container } = render(<WidgetWindow />);
+async function open({ strict = false } = {}) {
+  const { container } = render(
+    strict ? (
+      <StrictMode>
+        <WidgetWindow />
+      </StrictMode>
+    ) : (
+      <WidgetWindow />
+    ),
+  );
   await waitFor(() => expect(tauri.calls.some((c) => c.cmd === "get_config")).toBe(true));
   const grip = container.querySelector<HTMLElement>('[title="Drag to move"]')!;
   return {
@@ -81,6 +96,7 @@ beforeEach(() => {
   tauri.calls.length = 0;
   tauri.moved.length = 0;
   tauri.at = { x: 100, y: 200 };
+  tauri.refuseOnce = false;
   // jsdom has no ResizeObserver, and the card watches itself with one.
   vi.stubGlobal(
     "ResizeObserver",
@@ -125,6 +141,16 @@ describe("AX-8: arrow keys move the widget", () => {
     await waitFor(() => expect(tauri.moved[tauri.moved.length - 1]).toEqual({ x: 100, y: 200 }));
   });
 
+  it("still moves under StrictMode's second mount", async () => {
+    // StrictMode runs every effect setup, cleanup, setup. The drain is guarded
+    // by a `mounted` ref, and an effect that only cleared that ref on cleanup
+    // left it false after the second setup — the card was mounted, the keys
+    // were handled, and nothing moved. That is the shape of `npm run dev`.
+    const { grip } = await open({ strict: true });
+    fireEvent.keyDown(grip, { key: "ArrowRight" });
+    await waitFor(() => expect(tauri.moved).toEqual([{ x: 101, y: 200 }]));
+  });
+
   it("moves ten with Shift", async () => {
     const { grip } = await open();
     fireEvent.keyDown(grip, { key: "ArrowRight", shiftKey: true });
@@ -143,6 +169,25 @@ describe("AX-8: arrow keys move the widget", () => {
     expect(tauri.moved.length).toBeLessThan(5);
     await vi.advanceTimersByTimeAsync(500);
     expect(saved("set_widget_position")).toEqual([{ card: "clock", x: 130, y: 200 }]);
+  });
+
+  it("keeps the presses that arrived while a refused move was in flight", async () => {
+    const { grip } = await open();
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    tauri.refuseOnce = true;
+    // The first press starts a drain and the drain is now waiting on the
+    // window; the next two land in the queue behind it. The refusal used to
+    // end the whole run, so those two were dropped — during a held arrow that
+    // is most of the presses, and the card stopped short of where the keys put
+    // it.
+    fireEvent.keyDown(grip, { key: "ArrowRight" });
+    fireEvent.keyDown(grip, { key: "ArrowRight" });
+    fireEvent.keyDown(grip, { key: "ArrowRight" });
+    // Two pixels, from where the window really is: the move that failed never
+    // happened, so the running total is thrown away with it.
+    await waitFor(() => expect(tauri.at).toEqual({ x: 102, y: 200 }));
+    expect(errors).toHaveBeenCalled();
+    errors.mockRestore();
   });
 
   it("writes the position once the keys stop, not once per press", async () => {

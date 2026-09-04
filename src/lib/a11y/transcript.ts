@@ -1,5 +1,5 @@
-import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, dirname } from "node:path";
 
 /**
  * What a screen reader would say, as a thing a test can record.
@@ -67,7 +67,55 @@ export function transcriptMarkdown(title: string, note: string, lines: Line[]): 
   ].join("\n");
 }
 
-export function writeTranscript(path: string, contents: string): void {
+function writeTranscript(path: string, contents: string): void {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, contents, "utf8");
+}
+
+/** Set by `scripts/gen-a11y-docs.mjs` when it is generating rather than
+ *  checking. A plain `vitest run` never sets it. */
+export const WRITE_ENV = "FLUX_WRITE_A11Y_DOCS";
+
+/** Line endings are a checkout setting, not a difference in the document. */
+const normalise = (text: string): string => text.replace(/\r\n/g, "\n");
+
+/**
+ * The rendered transcript against the checked-in one.
+ *
+ * Writing it from the test made a run edit the working tree — `--watch`
+ * rewrote it on every keystroke — and made drift impossible to fail on,
+ * because the run that would have noticed had already fixed it. The
+ * contrast matrix was moved out for the same reason and this is its shape:
+ * compared here, written only by the command that asks for it.
+ *
+ * `at` is the first line that differs, or -1, and `message` names it the way
+ * `contrast.test.ts` names a stale matrix.
+ */
+export function transcriptDrift(
+  path: string,
+  contents: string,
+): { at: number; message: string; want: number; have: number } {
+  if (process.env[WRITE_ENV] === "1") writeTranscript(path, contents);
+  let onDisk: string | null = null;
+  try {
+    onDisk = normalise(readFileSync(path, "utf8"));
+  } catch {
+    onDisk = null;
+  }
+  const want = normalise(contents).split("\n");
+  const have = (onDisk ?? "").split("\n");
+  const at = want.findIndex((line, i) => line !== have[i]);
+  const name = `docs/a11y/${basename(path)}`;
+  return {
+    at,
+    want: want.length,
+    have: have.length,
+    message:
+      onDisk === null
+        ? `${name} is missing. Run \`npm run a11y:docs\` and commit the result.`
+        : `${name} is out of date at line ${at + 1}:\n` +
+          `  checked in: ${have[at] ?? "(end of file)"}\n` +
+          `  generated:  ${want[at] ?? "(end of file)"}\n` +
+          "Run `npm run a11y:docs` and commit the result.",
+  };
 }

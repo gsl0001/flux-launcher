@@ -50,7 +50,9 @@ jobs:
 
       # The generated half of `docs/a11y/` is written by a command, not by the
       # suite, so a document that has drifted from the tokens it describes fails
-      # here instead of being quietly rewritten by the run that found it.
+      # here instead of being quietly rewritten by the run that found it. Both
+      # halves: the contrast matrix, and the two screen-reader transcripts,
+      # which this drives through the test that renders them.
       - name: Accessibility docs are current
         run: npm run a11y:docs -- --check
 
