@@ -186,10 +186,11 @@ impl Ring {
     pub fn pop(&self) -> Option<RawKey> {
         // A producer landing a push inside every lap would otherwise spin the
         // worker; the bound is unreachable from a keyboard and only matters at
-        // saturation. On the last lap the entry is returned as-is: the jump
-        // above it has just proved it untorn.
+        // saturation. Running out of laps answers `None`, never an entry the
+        // check below refused: the worker returns on its next wake and the
+        // entry is counted dropped, which drop-oldest already sanctions.
         const MAX_LAPS: u8 = 4;
-        for lap in 0..MAX_LAPS {
+        for _ in 0..MAX_LAPS {
             let head = self.head.load(Ordering::Acquire);
             let mut tail = self.tail.load(Ordering::Relaxed);
             if head == tail {
@@ -210,7 +211,7 @@ impl Ring {
             let key = unsafe { *self.slots[(tail as usize) % RING_SLOTS].get() };
             let overtaken = lapped(self.head.load(Ordering::Acquire), tail);
             self.tail.store(tail.wrapping_add(1), Ordering::Release);
-            if overtaken && lap + 1 < MAX_LAPS {
+            if overtaken {
                 self.dropped.fetch_add(1, Ordering::Relaxed);
                 continue;
             }
@@ -1416,7 +1417,6 @@ mod win {
         // so it cannot land on a thread `start_hook_thread` spawns in between.
         STOP_REQUESTED.store(true, Ordering::SeqCst);
         let handle = slot.take();
-        drop(slot);
         let thread = HOOK_THREAD.load(Ordering::SeqCst);
         if thread != 0 {
             // SAFETY: posting `WM_QUIT` to a thread id; a stale id fails rather
@@ -1425,6 +1425,10 @@ mod win {
                 let _ = PostThreadMessageW(thread, WM_QUIT, WPARAM(0), LPARAM(0));
             }
         }
+        // Held through the post so the id posted to is the thread this stop
+        // took the handle of, not one a concurrent start has since published.
+        // The hook thread never takes this lock, so the join cannot wait on it.
+        drop(slot);
         if let Some(handle) = handle {
             let _ = handle.join();
         }

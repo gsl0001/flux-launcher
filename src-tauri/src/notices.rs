@@ -92,10 +92,7 @@ pub fn aged(queued: &Queued, now_ms: u64) -> String {
 pub fn raise<R: Runtime>(app: &tauri::AppHandle<R>, message: impl Into<String>) {
     let message = message.into();
     tracing::warn!("flux: {message}");
-    if let Some(tray) = app.tray_by_id(crate::TRAY_ID) {
-        let _ = tray.set_tooltip(Some(format!("Flux — {message}")));
-    }
-    *tooltip_owner() = Some(message.clone());
+    set_tooltip(app, &message);
     *queue() = Some(Queued {
         message,
         at_ms: crate::window_store::now_ms(),
@@ -124,6 +121,16 @@ pub fn clear_tooltip<R: Runtime>(app: &tauri::AppHandle<R>, message: &str) {
     if let Some(tray) = app.tray_by_id(crate::TRAY_ID) {
         let _ = tray.set_tooltip(Some(crate::IDLE_TOOLTIP));
     }
+}
+
+/// The tooltip half of [`raise`] on its own, for a notice that is emitted
+/// live rather than queued (AU-5's device switch) but must still be the
+/// tooltip's owner of record, or a later `clear_tooltip` would take it down.
+pub fn set_tooltip<R: Runtime>(app: &tauri::AppHandle<R>, message: &str) {
+    if let Some(tray) = app.tray_by_id(crate::TRAY_ID) {
+        let _ = tray.set_tooltip(Some(format!("Flux — {message}")));
+    }
+    *tooltip_owner() = Some(message.to_string());
 }
 
 /// The message whose text the tray tooltip currently shows, if `raise` set it.

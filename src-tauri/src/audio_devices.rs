@@ -917,9 +917,7 @@ fn announce(app: &tauri::AppHandle, device: &str) {
     use tauri::Emitter;
 
     let message = format!("Output: {device}");
-    if let Some(tray) = app.tray_by_id(crate::TRAY_ID) {
-        let _ = tray.set_tooltip(Some(format!("Flux — {message}")));
-    }
+    crate::notices::set_tooltip(app, &message);
     let _ = app.emit("flux://notice", message);
 }
 
