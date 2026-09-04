@@ -36,9 +36,9 @@ use windows::Graphics::DirectX::DirectXPixelFormat;
 use windows::Win32::Foundation::{CloseHandle, HMODULE, HWND, RECT};
 use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP};
 use windows::Win32::Graphics::Direct3D11::{
-    D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D,
-    D3D11_CPU_ACCESS_READ, D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_MAPPED_SUBRESOURCE,
-    D3D11_MAP_READ, D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC, D3D11_USAGE_STAGING,
+    D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D, D3D11_CPU_ACCESS_READ,
+    D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_MAPPED_SUBRESOURCE, D3D11_MAP_READ, D3D11_SDK_VERSION,
+    D3D11_TEXTURE2D_DESC, D3D11_USAGE_STAGING,
 };
 use windows::Win32::Graphics::Dxgi::{
     IDXGIDevice, DXGI_ERROR_DEVICE_REMOVED, DXGI_ERROR_DEVICE_RESET,
@@ -198,12 +198,8 @@ fn capture(hwnd: isize, max_width: u32) -> Result<Option<String>, String> {
     let handle = HWND(hwnd as *mut core::ffi::c_void);
     // SAFETY: a stale handle fails the `IsWindow` guard rather than reaching
     // deeper into user32; `IsIconic` tolerates a window that died meanwhile.
-    let (live, minimized) = unsafe {
-        (
-            IsWindow(Some(handle)).as_bool(),
-            IsIconic(handle).as_bool(),
-        )
-    };
+    let (live, minimized) =
+        unsafe { (IsWindow(Some(handle)).as_bool(), IsIconic(handle).as_bool()) };
     if !live {
         return Err("that window is gone".into());
     }
@@ -231,8 +227,12 @@ fn run_ladder(
     let fresh = if minimized {
         None
     } else {
-        accept("Windows.Graphics.Capture", hwnd, backend.wgc(hwnd, max_width))
-            .or_else(|| accept("PrintWindow", hwnd, backend.print_window(hwnd, max_width)))
+        accept(
+            "Windows.Graphics.Capture",
+            hwnd,
+            backend.wgc(hwnd, max_width),
+        )
+        .or_else(|| accept("PrintWindow", hwnd, backend.print_window(hwnd, max_width)))
     };
 
     if let Some(jpeg) = fresh {
@@ -278,7 +278,8 @@ fn encode_jpeg(frame: &Frame) -> Option<Vec<u8>> {
     else {
         tracing::warn!(
             "flux: a {}x{} capture did not match its own dimensions",
-            frame.width, frame.height
+            frame.width,
+            frame.height
         );
         return None;
     };
@@ -322,7 +323,10 @@ fn fnv1a(s: &str) -> u32 {
 /// `%LocalAppData%\Flux\cache\thumbs\<key>.jpg`, with the key hashed down to a
 /// filename — the raw key holds a full path, and paths are not filenames.
 fn cache_path(key: &str) -> Option<PathBuf> {
-    let dir = dirs::data_local_dir()?.join("Flux").join("cache").join("thumbs");
+    let dir = dirs::data_local_dir()?
+        .join("Flux")
+        .join("cache")
+        .join("thumbs");
     Some(dir.join(format!("{:08x}.jpg", fnv1a(key))))
 }
 
@@ -342,9 +346,10 @@ fn write_cached(key: &str, jpeg: &[u8]) {
     // this file would otherwise be rewritten once a second per window, which is
     // disk churn for a picture nobody reads until the window is minimized.
     if let Ok(meta) = std::fs::metadata(&path) {
-        if meta.modified().is_ok_and(|t| {
-            t.elapsed().is_ok_and(|age| age < CACHE_REWRITE_AFTER)
-        }) {
+        if meta
+            .modified()
+            .is_ok_and(|t| t.elapsed().is_ok_and(|age| age < CACHE_REWRITE_AFTER))
+        {
             return;
         }
     }
@@ -495,7 +500,10 @@ fn create_gpu() -> windows::core::Result<Gpu> {
 /// one of those would throw away the thing the device exists to amortise and
 /// then fail again the same way.
 fn is_device_lost(e: &windows::core::Error) -> bool {
-    matches!(e.code(), DXGI_ERROR_DEVICE_REMOVED | DXGI_ERROR_DEVICE_RESET)
+    matches!(
+        e.code(),
+        DXGI_ERROR_DEVICE_REMOVED | DXGI_ERROR_DEVICE_RESET
+    )
 }
 
 /// Runs `f` against this thread's device, making one if there is none.
@@ -574,11 +582,7 @@ fn wgc_capture(hwnd: HWND, max_width: u32) -> windows::core::Result<Option<Frame
         session.StartCapture()?;
 
         let deadline = Instant::now() + Duration::from_millis(WGC_FIRST_FRAME_MS);
-        let frame = await_first_frame(
-            || pool.TryGetNextFrame(),
-            deadline,
-            std::thread::sleep,
-        )?;
+        let frame = await_first_frame(|| pool.TryGetNextFrame(), deadline, std::thread::sleep)?;
         let Some(frame) = frame else {
             return Ok(None);
         };
@@ -669,7 +673,8 @@ fn read_texture(
     // SAFETY: every pointer here is to a local this function owns, and the
     // device is this thread's.
     unsafe {
-        gpu.device.CreateTexture2D(&staging, None, Some(&mut copy))?;
+        gpu.device
+            .CreateTexture2D(&staging, None, Some(&mut copy))?;
     }
     let copy = copy.ok_or_else(windows::core::Error::from_thread)?;
     // SAFETY: source and destination share a description bar the usage flags,
@@ -679,14 +684,18 @@ fn read_texture(
     let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
     // SAFETY: subresource 0 exists on a non-array, non-mipped texture, and the
     // unmap below runs before `copy` is dropped.
-    unsafe { gpu.context.Map(&copy, 0, D3D11_MAP_READ, 0, Some(&mut mapped))? };
+    unsafe {
+        gpu.context
+            .Map(&copy, 0, D3D11_MAP_READ, 0, Some(&mut mapped))?
+    };
 
     // SAFETY: `Map` filled `pData` with `RowPitch * desc.Height` readable bytes;
     // only the first `height` rows and `width * 4` bytes of each are touched.
     let rgb = unsafe {
         let mut rgb = Vec::with_capacity((width * height * 3) as usize);
         for row in 0..height {
-            let start = (mapped.pData as *const u8).add((row as usize) * (mapped.RowPitch as usize));
+            let start =
+                (mapped.pData as *const u8).add((row as usize) * (mapped.RowPitch as usize));
             let line = std::slice::from_raw_parts(start, (width as usize) * 4);
             for px in line.as_chunks::<4>().0 {
                 // BGRA from the compositor; its alpha is premultiplied and a
@@ -1196,7 +1205,9 @@ mod tests {
         let got = await_first_frame(
             || -> windows::core::Result<i32> {
                 asked.set(asked.get() + 1);
-                Err(windows::core::Error::from_hresult(DXGI_ERROR_DEVICE_REMOVED))
+                Err(windows::core::Error::from_hresult(
+                    DXGI_ERROR_DEVICE_REMOVED,
+                ))
             },
             soon(),
             nap,
@@ -1353,7 +1364,9 @@ mod tests {
         // gives up.
         fn failed(guard: SessionGuard<impl FnMut()>) -> windows::core::Result<()> {
             let _ = guard;
-            Err(windows::core::Error::from_hresult(DXGI_ERROR_DEVICE_REMOVED))?;
+            Err(windows::core::Error::from_hresult(
+                DXGI_ERROR_DEVICE_REMOVED,
+            ))?;
             unreachable!("the line above always returns")
         }
         assert!(failed(SessionGuard::open(|| closed.set(closed.get() + 1))).is_err());
@@ -1381,11 +1394,21 @@ mod tests {
             // wgc, print_window, cached, minimized
             (Some(picture()), None, None, false),
             (Some(flat()), Some(picture()), None, false),
-            (Some(flat()), Some(flat()), Some("data:x".to_string()), false),
+            (
+                Some(flat()),
+                Some(flat()),
+                Some("data:x".to_string()),
+                false,
+            ),
             (Some(flat()), Some(flat()), None, false),
             (None, None, None, false),
             (None, Some(picture()), None, false),
-            (Some(picture()), Some(picture()), Some("data:x".to_string()), true),
+            (
+                Some(picture()),
+                Some(picture()),
+                Some("data:x".to_string()),
+                true,
+            ),
         ];
         for (wgc, print_window, cached, minimized) in scripts {
             let mock = Mock {
@@ -1433,7 +1456,10 @@ mod tests {
             .expect("WGC call failed")
             .expect("no frame inside the timeout");
         assert!(frame.width <= 400 && frame.width > 0);
-        assert!(!is_blank(&frame.rgb), "the foreground window came back flat");
+        assert!(
+            !is_blank(&frame.rgb),
+            "the foreground window came back flat"
+        );
         println!("captured {}x{} through WGC", frame.width, frame.height);
     }
 
@@ -1453,7 +1479,11 @@ mod tests {
             !windows.is_empty(),
             "no visible windows to capture on this desk"
         );
-        assert_eq!(OPEN_SESSIONS.load(Ordering::Relaxed), 0, "not a clean start");
+        assert_eq!(
+            OPEN_SESSIONS.load(Ordering::Relaxed),
+            0,
+            "not a clean start"
+        );
 
         for hwnd in windows.iter().take(20) {
             // The outcome does not matter — a protected window, one that
@@ -1466,7 +1496,10 @@ mod tests {
                 "a capture session outlived its capture() call for {hwnd:?}"
             );
         }
-        println!("closed every session across {} windows", windows.len().min(20));
+        println!(
+            "closed every session across {} windows",
+            windows.len().min(20)
+        );
     }
 
     /// The visible top-level windows, for the desktop tests. Flux's own

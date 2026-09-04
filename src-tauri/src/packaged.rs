@@ -14,8 +14,9 @@ use windows::Win32::System::Com::{
     CoInitializeEx, CoTaskMemFree, CoUninitialize, COINIT_MULTITHREADED,
 };
 use windows::Win32::UI::Shell::{
-    BHID_EnumItems, IEnumShellItems, IShellItem, IShellItemImageFactory, SHCreateItemFromParsingName,
-    SIGDN, SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING, SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY,
+    BHID_EnumItems, IEnumShellItems, IShellItem, IShellItemImageFactory,
+    SHCreateItemFromParsingName, SIGDN, SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING,
+    SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY,
 };
 
 /// The logo is asked for at 64px to match the Start Menu extraction, so a tile
@@ -183,8 +184,7 @@ fn logo_png(item: &IShellItem) -> Option<Vec<u8>> {
     };
     // SAFETY: the factory came from a live item, and the bitmap it returns is
     // ours to delete — which happens on both paths out below.
-    let bitmap =
-        unsafe { factory.GetImage(size, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK) }.ok()?;
+    let bitmap = unsafe { factory.GetImage(size, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK) }.ok()?;
     let png = bitmap_png(bitmap);
     unsafe {
         let _ = DeleteObject(HGDIOBJ(bitmap.0));
@@ -249,9 +249,9 @@ pub fn bitmap_png(bitmap: HBITMAP) -> Option<Vec<u8>> {
             return None;
         }
 
-        let opaque = bgra.chunks_exact(4).all(|px| px[3] == 0);
+        let opaque = bgra.as_chunks::<4>().0.iter().all(|px| px[3] == 0);
         let mut rgba = Vec::with_capacity(bgra.len());
-        for px in bgra.chunks_exact(4) {
+        for px in bgra.as_chunks::<4>().0 {
             rgba.extend_from_slice(&[px[2], px[1], px[0], if opaque { 255 } else { px[3] }]);
         }
 

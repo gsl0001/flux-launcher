@@ -5,8 +5,10 @@ import {
   commandProblem,
   expand,
   matchCommands,
+  parseClipboard,
   parseSlash,
   splitArgs,
+  CLIPBOARD_PREFIX,
   type CustomCommand,
 } from "./customCommands";
 
@@ -29,6 +31,49 @@ describe("parseSlash", () => {
 
   it("reads a lone slash as an empty name, which lists everything", () => {
     expect(parseSlash("/")).toEqual({ name: "", args: "" });
+  });
+
+  /**
+   * CL-15. `//foo` used to parse as a command named `/foo` — which matched
+   * nothing, so entering clipboard mode showed an empty command list. A command
+   * name can never begin with a slash, so the second one is free.
+   */
+  it("leaves the clipboard prefix alone", () => {
+    expect(parseSlash("//")).toBeNull();
+    expect(parseSlash("//foo")).toBeNull();
+    expect(parseSlash("  //foo")).toBeNull();
+  });
+
+  /** Only a *leading* `//`: a command whose name is empty is still a command. */
+  it("still parses a slash followed by a spaced slash as a command", () => {
+    expect(parseSlash("/ /foo")).toEqual({ name: "", args: "/foo" });
+  });
+});
+
+describe("parseClipboard (CL-15)", () => {
+  it("returns the query behind the prefix", () => {
+    expect(parseClipboard("//foo")).toBe("foo");
+    expect(parseClipboard("//  invoice 4471")).toBe("invoice 4471");
+  });
+
+  /**
+   * `""` and `null` are different answers and both callers depend on it: an
+   * empty clipboard query lists the history by recency (SI-15), where `null` is
+   * an ordinary search.
+   */
+  it("tells an empty clipboard query from no clipboard query at all", () => {
+    expect(parseClipboard("//")).toBe("");
+    expect(parseClipboard("/foo")).toBeNull();
+    expect(parseClipboard("foo")).toBeNull();
+    expect(parseClipboard("")).toBeNull();
+  });
+
+  it("only counts a leading prefix, so a path is not a mode", () => {
+    expect(parseClipboard("C://Users")).toBeNull();
+    expect(parseClipboard("/ /foo")).toBeNull();
+    // Leading whitespace is skipped, exactly as `parseSlash` skips it.
+    expect(parseClipboard("  //x")).toBe("x");
+    expect(CLIPBOARD_PREFIX).toBe("//");
   });
 
   /** Only the first space separates; everything after it is one argument

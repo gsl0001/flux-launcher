@@ -27,34 +27,36 @@ const TOOLS: Tool[] = [
   { key: "terminal", label: "Terminal", action: "terminal", d: "M4 5h16v14H4zM7.5 9.5 10 12l-2.5 2.5M12.5 15H16" },
   { key: "snipping", label: "Snipping", action: "snipping", d: "M6 4v11a3 3 0 1 0 3 3M18 4v11a3 3 0 1 1-3 3M8 12h8" },
   { key: "calculator", label: "Calculator", action: "calculator", d: "M6 3h12v18H6zM9 7h6M9 12h.01M12 12h.01M15 12h.01M9 16h.01M12 16h.01M15 16h.01" },
-  { key: "clipboard", label: "Clipboard", action: "clipboard", d: "M9 4h6v3H9zM7 5H6a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-1M9 12h6M9 16h4" },
+  // `action: null` — a view swap, like Settings below it (CL-21).
+  { key: "clipboard", label: "Clipboard", action: null, d: "M9 4h6v3H9zM7 5H6a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-1M9 12h6M9 16h4" },
   { key: "screen_record", label: "Record", action: "screen_record", d: "M3 7a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1zM14 10.5 21 7v10l-7-3.5z" },
   { key: "settings_app", label: "Settings", action: null, d: "M12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5Zm0-6 1.4 2.3 2.7-.4.5 2.7 2.3 1.4-1.4 2.5 1.4 2.5-2.3 1.4-.5 2.7-2.7-.4L12 20.5l-1.4-2.3-2.7.4-.5-2.7L5.1 14.5 6.5 12 5.1 9.5l2.3-1.4.5-2.7 2.7.4L12 3.5Z" },
 ];
 
 /**
- * Win+V attaches the clipboard flyout to whatever window has focus, so firing it
- * while the overlay is still up puts the flyout behind Flux and pastes into
- * nothing. The overlay is hidden first and the keystroke follows a beat later,
- * once Windows has handed focus back to the app underneath.
+ * CL-21: the Clipboard tile opens *Flux's* clipboard view.
+ *
+ * It used to hide the overlay, wait 150 ms and send Win+V — a fixed guess at
+ * how long Windows takes to hand focus back, unverified, and a shortcut to
+ * someone else's 25-item ceiling besides. `CLIPBOARD_FOCUS_HANDOVER_MS` is gone
+ * from here and from `QuickActions`; FR-2 replaced the guess with section 03's
+ * verified chain, and this tile no longer needs even that, because a view swap
+ * takes no foreground at all.
+ *
+ * `Action::WinChord(VK_V)` stays in `actions.rs` for a user who wants Win+V as
+ * a `/command` — it is only this tile that stopped pointing at it.
  */
-const CLIPBOARD_FOCUS_HANDOVER_MS = 150;
-
-export function ToolsGrid({ onOpenSettings }: { onOpenSettings: () => void }) {
+export function ToolsGrid({
+  onOpenSettings,
+  onOpenClipboard,
+}: {
+  onOpenSettings: () => void;
+  onOpenClipboard: () => void;
+}) {
   const { hoverLift, hoverTransition, tapPress, tapTransition } = useMotion();
   const notify = useNotify();
 
   const run = async (id: ActionId, label: string) => {
-    if (id === "clipboard") {
-      hide();
-      setTimeout(() => {
-        // Unlike the tiles below, a rejection here is only logged, deliberately:
-        // the overlay is already gone, so there is no surface left to report it
-        // on, and popping Flux back up to complain would be worse than silence.
-        runAction(id).catch((e) => console.error("flux: clipboard history failed", e));
-      }, CLIPBOARD_FOCUS_HANDOVER_MS);
-      return;
-    }
     try {
       await runAction(id);
     } catch (e) {
@@ -89,7 +91,13 @@ export function ToolsGrid({ onOpenSettings }: { onOpenSettings: () => void }) {
             // The label truncates in a three-column grid — "Calculator" already
             // sits close to the edge at label size.
             title={tool.label}
-            onClick={() => (tool.action ? void run(tool.action, tool.label) : onOpenSettings())}
+            onClick={() =>
+              tool.action
+                ? void run(tool.action, tool.label)
+                : tool.key === "clipboard"
+                  ? onOpenClipboard()
+                  : onOpenSettings()
+            }
             // Not aspect-square: in a 300px column that made each tile a 90px
             // block of mostly empty glass, and the column's height budget is
             // the scarce thing on this screen.

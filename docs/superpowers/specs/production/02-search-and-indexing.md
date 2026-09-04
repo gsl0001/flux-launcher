@@ -199,6 +199,7 @@ Rationale for inheriting rather than zero: a user's launch history *is* their wi
 *Acceptance:* copying the same string twice yields one `clip` row with an advanced timestamp, not two rows.
 
 **SI-15.** Inside clipboard mode, clipboard rows are **excluded when the query is shorter than `CLIP_MIN_QUERY = 3` characters and the query is not empty**: an empty clipboard-mode query lists the history by recency (CL-17's list), and one or two characters would match almost everything in it, which is worse than showing the recency list. There is no such floor for any other kind. In the general pool the question does not arise — clipboard entries are not in it (CL-16).
+The resting list's order is section 04's CL-17: pinned items sort above unpinned items, and within each group most recent first.
 *Acceptance:* in clipboard mode, query `a` with 2000 entries returns zero rows and the "keep typing" hint; query `api` returns them ranked normally; the empty query returns the recency list. In the general pool, no query of any length returns a `clip` row.
 
 ---

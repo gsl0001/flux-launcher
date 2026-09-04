@@ -39,6 +39,32 @@ export interface CustomCommand {
   description?: string;
 }
 
+/**
+ * The prefix that switches the result list to the clipboard view (CL-15).
+ *
+ * Two keystrokes, and the only prefix in the product that enters a *mode*:
+ * `@`, `~` and `:` filter the one pool, while this one replaces it, because
+ * clipboard entries are not in the pool at all (CL-16).
+ */
+export const CLIPBOARD_PREFIX = "//";
+
+/**
+ * The clipboard query behind `//`, or `null` when this is not clipboard mode.
+ *
+ * `""` and `null` say different things and both callers depend on it: `""` is
+ * clipboard mode with no query, which lists the history by recency (SI-15),
+ * while `null` is an ordinary search.
+ *
+ * Only a leading `//` counts, exactly as `parseSlash` only counts a leading
+ * slash: `/ /foo` is a command whose name is empty, and `C://` is somebody
+ * typing a path.
+ */
+export function parseClipboard(query: string): string | null {
+  const text = query.trimStart();
+  if (!text.startsWith(CLIPBOARD_PREFIX)) return null;
+  return text.slice(CLIPBOARD_PREFIX.length).trimStart();
+}
+
 /** The name and the rest, split out of a slash query. */
 export interface ParsedSlash {
   name: string;
@@ -55,6 +81,12 @@ export interface ParsedSlash {
 export function parseSlash(query: string): ParsedSlash | null {
   const text = query.trimStart();
   if (!text.startsWith("/")) return null;
+  // CL-15: `//` is the clipboard mode's prefix, never a command. A command name
+  // can never begin with a slash — `matchCommands` would have nothing to match
+  // it against — so the second slash was free, and it is adjacent to a grammar
+  // the user already knows. Before this guard `//foo` parsed as a command named
+  // `/foo`, which meant clipboard mode opened onto an empty command list.
+  if (text.startsWith(CLIPBOARD_PREFIX)) return null;
 
   const rest = text.slice(1);
   const gap = rest.indexOf(" ");
@@ -176,7 +208,7 @@ export const BUILTIN_COMMANDS: CustomCommand[] = [
   { id: "builtin:taskview", name: "taskview", kind: "action", target: "task_view", description: "Task view" },
   { id: "builtin:desktop", name: "desktop", kind: "action", target: "show_desktop", description: "Show the desktop" },
   { id: "builtin:project", name: "project", kind: "action", target: "project", description: "Projection settings" },
-  { id: "builtin:clipboard", name: "clipboard", kind: "action", target: "clipboard", description: "Clipboard history" },
+  { id: "builtin:clipboard", name: "clipboard", kind: "action", target: "windows_clipboard", description: "Windows clipboard history (Win+V)" },
 
   // Flux's own settings. Not an `actions.rs` id: the settings view is a
   // frontend swap, so `runCommand` routes this target to `openSettings`.

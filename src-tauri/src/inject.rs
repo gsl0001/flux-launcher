@@ -29,6 +29,7 @@
 //! rather than desktop tests nobody runs.
 
 use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::Mutex;
 
 /// SN-12's boundary, in UTF-16 code units. At or below it Flux types; above it
 /// Flux pastes.
@@ -61,19 +62,56 @@ pub const PASTE_OBSERVE_MS: u64 = 250;
 /// reads it, and an HWND is a word.
 static PRIOR: AtomicIsize = AtomicIsize::new(0);
 
+/// The title of the window `PRIOR` names, kept beside its own HWND (FR-2).
+///
+/// Not cleared by [`clear_prior`], and that is deliberate rather than an
+/// oversight: the *handle* is the capability, so clearing it is what stops a
+/// later showing pasting into a window whose showing has ended, while the title
+/// is only ever used to word an error about a handle the caller already holds.
+/// FR-2 step 4 needs that wording *after* step 1 has hidden the overlay — which
+/// is the moment `lib/hide.ts` clears the record — so a title cleared with the
+/// handle would never be readable when it is wanted. Storing the handle
+/// alongside it is what keeps a stale title from being attached to a window it
+/// does not belong to: [`prior_title`] answers only for a matching handle.
+static PRIOR_TITLE: Mutex<(isize, String)> = Mutex::new((0, String::new()));
+
 /// FR-1, called from the show path **before** the overlay takes the foreground.
 ///
-/// ponytail: one HWND, not the PID and exe path FR-1 also asks for. The exe is
-/// wanted for two things — FR-4's "could not paste into Notepad" wording and
-/// SN-11's deny-list — and both re-derive it from the HWND at the moment they
-/// need it, which is also the moment it is true. Section 03's window store
-/// keeps the full record; when it lands this becomes a read of that.
-pub fn record_prior(hwnd: isize) {
+/// ponytail: an HWND and a title, not the PID and exe path FR-1 also asks for.
+/// The exe is wanted for SN-11's deny-list, which re-derives it from the HWND
+/// at the moment it needs it — which is also the moment it is true. The title
+/// cannot be re-derived that late: FR-2 step 4 names the window in an error
+/// raised after the overlay hid and the window may already be gone, so it is
+/// read here, while the window is definitely the one the user was in. Section
+/// 03's window store keeps the full record; when it lands this becomes a read
+/// of that (its `WindowInfo` carries the same title).
+pub fn record_prior(hwnd: isize, title: String) {
     PRIOR.store(hwnd, Ordering::SeqCst);
+    *title_record() = (hwnd, title);
 }
 
 pub fn clear_prior() {
     PRIOR.store(0, Ordering::SeqCst);
+}
+
+fn title_record() -> std::sync::MutexGuard<'static, (isize, String)> {
+    // Poison is stepped over as `notices::queue` steps over it: one value with
+    // no invariant a panic could half-write, and refusing it would mean an
+    // error that names no window rather than an error that names the wrong one.
+    PRIOR_TITLE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// How FR-2 step 4 names the window it could not switch back to.
+///
+/// The recorded title when it belongs to this handle, and the generic phrase
+/// otherwise — a blank title (a window that has none) is the generic phrase
+/// too, because "could not switch back to " is not a sentence.
+pub fn prior_title(hwnd: isize) -> String {
+    let record = title_record();
+    if record.0 == hwnd && !record.1.is_empty() {
+        return record.1.clone();
+    }
+    "the window you were in".to_string()
 }
 
 /// FR-1: the record belongs to one showing, so the showing ending ends it.
@@ -153,11 +191,11 @@ pub fn return_to_prior(hwnd: isize) -> Result<(), String> {
                 "the window you were in has stopped responding".to_string()
             }
             crate::window_focus::RefusedReason::Unknown => {
-                "could not switch back to the window you were in".to_string()
+                format!("could not switch back to {}", prior_title(hwnd))
             }
         }),
         crate::window_focus::SwitchOutcome::TimedOut { .. } => {
-            Err("could not switch back to the window you were in".to_string())
+            Err(format!("could not switch back to {}", prior_title(hwnd)))
         }
     }
 }
@@ -302,9 +340,40 @@ pub fn plan(trigger_units: usize, text: &str, cursor_back: usize) -> Vec<Ev> {
     out
 }
 
-/// The same plan, cut into the ≤ 20-event calls SN-10 asks for.
+/// A `KEYEVENTF_UNICODE` event carrying the **first** half of a surrogate pair.
+///
+/// `0xD800..0xDC00` is the high half; the low half that completes it is
+/// `0xDC00..0xE000` and is never the thing that must not end a batch.
+fn is_high_surrogate(ev: Ev) -> bool {
+    matches!(ev, Ev::Unit(u) if (0xD800..0xDC00).contains(&u))
+}
+
+/// The same plan, cut into the ≤ 20-event calls SN-10 asks for, and **never**
+/// cut between the two halves of a surrogate pair.
+///
+/// An astral character — an emoji, a musical symbol, most of CJK Extension B —
+/// is one character sent as two `KEYEVENTF_UNICODE` events, and the receiving
+/// application only recombines them if they arrive together. Split across two
+/// `SendInput` calls, another process's input can land in the gap, and what the
+/// user gets is two replacement glyphs where their snippet said `𝄞`. The fix
+/// costs one event: a batch that would have ended on a high surrogate ends one
+/// short, and the pair leads the next call instead.
 pub fn batches(plan: &[Ev]) -> Vec<&[Ev]> {
-    plan.chunks(MAX_BATCH).collect()
+    let mut out = Vec::new();
+    let mut rest = plan;
+    while !rest.is_empty() {
+        let mut take = MAX_BATCH.min(rest.len());
+        // Only when there is a next batch for the pair to move into: a high
+        // surrogate at the very end of the plan is a lone half already, and
+        // holding it back would send nothing at all.
+        if take < rest.len() && is_high_surrogate(rest[take - 1]) {
+            take = take.saturating_sub(1).max(1);
+        }
+        let (batch, next) = rest.split_at(take);
+        out.push(batch);
+        rest = next;
+    }
+    out
 }
 
 /// The plan for the paste path: erase the trigger, then let `Ctrl+V` do the
@@ -368,6 +437,7 @@ mod win {
     use super::*;
     use std::ffi::c_void;
     use std::sync::mpsc;
+    use std::sync::OnceLock;
     use std::time::Duration;
 
     use windows::Win32::Foundation::{CloseHandle, HANDLE};
@@ -378,12 +448,12 @@ mod win {
         PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
     };
     use windows::Win32::UI::Accessibility::{
-        CUIAutomation, IUIAutomation, IUIAutomationLegacyIAccessiblePattern,
-        UIA_EditControlTypeId, UIA_LegacyIAccessiblePatternId,
+        CUIAutomation, IUIAutomation, IUIAutomationLegacyIAccessiblePattern, UIA_EditControlTypeId,
+        UIA_LegacyIAccessiblePatternId,
     };
     use windows::Win32::UI::Input::KeyboardAndMouse::{
-        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS,
-        KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, VIRTUAL_KEY, VK_BACK, VK_CONTROL, VK_LEFT, VK_V,
+        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP,
+        KEYEVENTF_UNICODE, VIRTUAL_KEY, VK_BACK, VK_CONTROL, VK_LEFT, VK_V,
     };
     use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 
@@ -552,25 +622,61 @@ mod win {
         }
     }
 
+    /// The prober's request channel: one long-lived thread, holding one COM
+    /// apartment, answering one question at a time.
+    ///
+    /// A thread per match was a thread per keystroke that completed a trigger,
+    /// and each one paid `CoInitializeEx` before it could ask anything — which
+    /// is most of what SN-11's 20 ms ceiling was being spent on. Worse, a probe
+    /// that timed out left its thread inside an uncancellable COM call with
+    /// nobody waiting for the answer, so a UIA server that had wedged
+    /// accumulated one stuck thread per expansion attempt. One thread wedges
+    /// once: every later request queues behind it, times out, and fails closed,
+    /// which is what SN-11 asks for anyway.
+    fn prober() -> &'static mpsc::Sender<mpsc::Sender<bool>> {
+        static PROBER: OnceLock<mpsc::Sender<mpsc::Sender<bool>>> = OnceLock::new();
+        PROBER.get_or_init(|| {
+            let (tx, rx) = mpsc::channel::<mpsc::Sender<bool>>();
+            let spawned = std::thread::Builder::new()
+                .name("flux-uia-prober".into())
+                .spawn(move || {
+                    // One apartment for the life of the process, rather than
+                    // one per question.
+                    let _guard = crate::actions::ComGuard::new();
+                    while let Ok(reply) = rx.recv() {
+                        // A closed receiver means the caller already gave up and
+                        // failed closed; there is nothing to report to.
+                        let _ = reply.send(probe());
+                    }
+                });
+            if let Err(e) = spawned {
+                // The channel's receiver went with the closure, so every send
+                // below fails and every caller fails closed.
+                tracing::warn!(
+                    "flux: could not start the UIA prober ({e}); expansion will fail closed"
+                );
+            }
+            tx
+        })
+    }
+
     /// SN-11 step 1, fail-closed.
     ///
-    /// The 20 ms ceiling is enforced by running the UIA round-trip on a thread
-    /// of its own and waiting on a channel, because a COM call cannot be
-    /// cancelled: what can be bounded is how long *this* thread waits for it.
-    /// A timeout, an error, a panic and a `true` all mean the same thing here —
-    /// do not expand — which is why every arm but the explicit `Ok(false)`
-    /// returns `true`.
+    /// The 20 ms ceiling is enforced by asking the prober thread and waiting on
+    /// a channel, because a COM call cannot be cancelled: what can be bounded is
+    /// how long *this* thread waits for it. A timeout, an error, a panic, a
+    /// prober that never started and a `true` all mean the same thing here — do
+    /// not expand — which is why every arm but the explicit `Ok(false)` returns
+    /// `true`.
     pub fn focused_is_password(timeout_ms: u64) -> bool {
         let (tx, rx) = mpsc::channel::<bool>();
-        std::thread::spawn(move || {
-            let answer = probe();
-            // A closed receiver means the caller already gave up and failed
-            // closed; there is nothing to report to.
-            let _ = tx.send(answer);
-        });
+        if prober().send(tx).is_err() {
+            return true;
+        }
         // A timeout, a dead prober, a panic: every one of them means the same
         // thing under SN-11, which is why they collapse to one `unwrap_or`.
-        rx.recv_timeout(Duration::from_millis(timeout_ms)).unwrap_or(true)
+        rx.recv_timeout(Duration::from_millis(timeout_ms))
+            .unwrap_or(true)
     }
 
     /// MSAA's `STATE_SYSTEM_PROTECTED` — the bit a legacy edit control sets to
@@ -588,8 +694,10 @@ mod win {
     ///    (`ES_PASSWORD`) actually expose to a client that asks.
     ///
     /// Either one true is a password field, and so is any failure at all.
+    ///
+    /// Called only from the prober thread, which owns the COM apartment these
+    /// interfaces are created in.
     fn probe() -> bool {
-        let _guard = crate::actions::ComGuard::new();
         let result = (|| -> windows::core::Result<bool> {
             // SAFETY: the interface pointers below are `?`-checked before use
             // and dropped at the end of this closure, inside the COM apartment
@@ -730,11 +838,49 @@ mod tests {
     fn batches_are_at_most_twenty_events_and_keep_their_order() {
         let plan = plan(0, &"x".repeat(45), 0);
         let batches = batches(&plan);
-        assert_eq!(batches.iter().map(|b| b.len()).collect::<Vec<_>>(), vec![20, 20, 5]);
+        assert_eq!(
+            batches.iter().map(|b| b.len()).collect::<Vec<_>>(),
+            vec![20, 20, 5]
+        );
         let mut sender = fake();
         send_plan(&mut sender, &plan).unwrap();
         assert_eq!(sender.seen, plan);
         assert_eq!(sender.calls, vec![20, 20, 5]);
+    }
+
+    /// SN-10's surrogate-pair clause, at the one index where the default
+    /// chunking would have split it: `𝄞` starts at unit 19, so the pair
+    /// straddles the 20-event boundary.
+    #[test]
+    fn a_surrogate_pair_is_never_split_across_two_send_input_calls() {
+        let plan = plan(0, &format!("{}𝄞tail", "x".repeat(19)), 0);
+        assert_eq!(plan.len(), 19 + 2 + 4);
+        let batches = batches(&plan);
+        // The first call stops one short rather than ending on the high half.
+        assert_eq!(
+            batches.iter().map(|b| b.len()).collect::<Vec<_>>(),
+            vec![19, 6]
+        );
+        for batch in &batches {
+            assert!(
+                !is_high_surrogate(*batch.last().unwrap()),
+                "a batch ended on a high surrogate"
+            );
+        }
+        // Cutting differently is still the same stream in the same order.
+        let mut sender = fake();
+        send_plan(&mut sender, &plan).unwrap();
+        assert_eq!(sender.seen, plan);
+    }
+
+    /// A lone high surrogate at the very end is sent rather than held back
+    /// forever: there is no next batch for it to lead.
+    #[test]
+    fn a_trailing_high_surrogate_still_gets_sent() {
+        let plan: Vec<Ev> = (0..20).map(|_| Ev::Unit(0xD83D)).collect();
+        let batches = batches(&plan);
+        assert_eq!(batches.len(), 1);
+        assert_eq!(batches[0].len(), 20);
     }
 
     #[test]
@@ -794,7 +940,11 @@ mod tests {
     #[test]
     fn the_deny_list_matches_base_names_case_insensitively() {
         let list = vec!["mstsc.exe".to_string()];
-        assert!(app_excluded("C:\\Windows\\System32\\MSTSC.EXE", &list, false));
+        assert!(app_excluded(
+            "C:\\Windows\\System32\\MSTSC.EXE",
+            &list,
+            false
+        ));
         assert!(app_excluded("mstsc.exe", &list, false));
         assert!(!app_excluded("C:\\Windows\\notepad.exe", &list, false));
     }
@@ -811,7 +961,12 @@ mod tests {
     fn the_defaults_carry_the_password_managers_and_the_remote_sessions() {
         let d = default_exclude();
         assert!(d.iter().any(|e| e == "1password.exe"));
-        for exe in ["mstsc.exe", "vmconnect.exe", "VirtualBoxVM.exe", "vmware.exe"] {
+        for exe in [
+            "mstsc.exe",
+            "vmconnect.exe",
+            "VirtualBoxVM.exe",
+            "vmware.exe",
+        ] {
             assert!(d.iter().any(|e| e == exe), "missing {exe}");
         }
     }
@@ -858,10 +1013,24 @@ mod tests {
 
     #[test]
     fn the_prior_window_is_recorded_and_cleared() {
-        record_prior(0x1234);
+        record_prior(0x1234, "Untitled - Notepad".into());
         assert_eq!(prior(), Some(0x1234));
         clear_prior();
         assert_eq!(prior(), None);
+    }
+
+    /// FR-2 step 4 names the window, and it has to still name it once the hide
+    /// has cleared the handle — which is exactly when the error is worded.
+    #[test]
+    fn the_recorded_title_names_the_window_in_the_error() {
+        record_prior(0x4321, "Notepad".into());
+        assert_eq!(prior_title(0x4321), "Notepad");
+        clear_prior();
+        assert_eq!(prior_title(0x4321), "Notepad");
+        // Never another window's title, and never a half-sentence.
+        assert_eq!(prior_title(0x9999), "the window you were in");
+        record_prior(0x4321, String::new());
+        assert_eq!(prior_title(0x4321), "the window you were in");
     }
 
     /// A real expansion into Notepad. Desktop-only, per §3.4's acceptance.

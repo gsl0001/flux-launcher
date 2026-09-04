@@ -4,6 +4,7 @@ import { availableMonitors } from "@tauri-apps/api/window";
 
 import { listWindows, WINDOWS_CHANGED_EVENT, type WindowInfo } from "./commands";
 import { useVisibility } from "./RefreshProvider";
+import { windowRankSignature } from "./sources/windows";
 
 /**
  * The store's change event, as a subscription (WS-21, SI-6).
@@ -39,17 +40,6 @@ export function useWindowsChanged(onWindows: (windows: WindowInfo[]) => void) {
 }
 
 /**
- * The open windows, kept current by the store rather than by a poll (WS-21).
- *
- * The 1 Hz poll this replaces cost a full `EnumWindows` plus a DWM round-trip
- * per surviving window every second the overlay was up, was up to a second
- * stale, and could not produce `last_focused_at` at all — a poll only ever
- * knows which window is focused *now*. The store's hooks cost nothing at idle
- * and its 5 s / 60 s reconciliation sweep (WS-23) is the backstop for hooks
- * being lossy, so there is no frontend fallback poll: a missed hook is the
- * sweep's problem, on the side that can actually see it.
- */
-/**
  * How many monitors are attached (SI-32).
  *
  * The badge naming a window's screen is noise on a laptop and the whole point
@@ -81,6 +71,21 @@ export function useMonitorCount(): number {
   return count;
 }
 
+/**
+ * The open windows, kept current by the store rather than by a poll (WS-21).
+ *
+ * The 1 Hz poll this replaces cost a full `EnumWindows` plus a DWM round-trip
+ * per surviving window every second the overlay was up, was up to a second
+ * stale, and could not produce `last_focused_at` at all — a poll only ever
+ * knows which window is focused *now*. The store's hooks cost nothing at idle
+ * and its 5 s / 60 s reconciliation sweep (WS-23) is the backstop for hooks
+ * being lossy, so there is no frontend fallback poll: a missed hook is the
+ * sweep's problem, on the side that can actually see it.
+ *
+ * Every emission is a fresh array, by design: `LiveWindows` and `ActiveApps`
+ * draw rects and want each of them. A consumer that ranks rather than draws
+ * wants `useRankerWindows` below instead.
+ */
 export function useWindowList() {
   const visible = useVisibility();
   const [windows, setWindows] = useState<WindowInfo[]>([]);
@@ -100,6 +105,36 @@ export function useWindowList() {
   useWindowsChanged(setWindows);
 
   return { windows, refresh };
+}
+
+/** One shared empty array, so an absent prop is not a fresh identity per render. */
+const NO_WINDOWS: WindowInfo[] = [];
+
+/**
+ * The same list, but with an identity that only changes when the *ranker's* view
+ * of it does (SI-74).
+ *
+ * `useWindowList` hands back a fresh array on every store emission, which is
+ * right for the surfaces that draw rects and wrong for the search pool: a source
+ * list rebuilt on array identity restarts the search epoch, and at a drag's ten
+ * emissions a second that aborts every out-of-process source and clears the
+ * 250 ms settle timer before it can fire — so the list never freezes. The
+ * signature is exactly the fields `windowSource` reads (`windowRankSignature`),
+ * so a window being dragged is not a new question.
+ *
+ * Derived during render rather than through `useMemo` on purpose: the signature
+ * has to be computed either way, and this keeps the returned array and the
+ * signature that justified it in step without a dependency array that lies.
+ */
+export function useRankerWindows(windows: WindowInfo[] = NO_WINDOWS): WindowInfo[] {
+  const signature = windowRankSignature(windows);
+  const held = useRef(windows);
+  const heldSignature = useRef(signature);
+  if (signature !== heldSignature.current) {
+    heldSignature.current = signature;
+    held.current = windows;
+  }
+  return held.current;
 }
 
 export default useWindowList;

@@ -356,7 +356,10 @@ mod tests {
         assert_eq!(resolve_invoke(1, now), now);
         // And exactly at the boundary the stamp still counts: the floor is
         // "older than", not "as old as".
-        assert_eq!(resolve_invoke(now - STALE_INVOKE_US, now), now - STALE_INVOKE_US);
+        assert_eq!(
+            resolve_invoke(now - STALE_INVOKE_US, now),
+            now - STALE_INVOKE_US
+        );
         assert_eq!(resolve_invoke(now - STALE_INVOKE_US - 1, now), now);
     }
 

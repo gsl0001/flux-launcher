@@ -16,6 +16,7 @@ import {
   parseViewRequest,
   rememberView,
   resolveViewRequest,
+  stageIsConsumed,
   stageSnippet,
   takeStagedSnippet,
   VIEWS,
@@ -87,6 +88,33 @@ describe("the staged snippet", () => {
   it("is empty when nothing staged one", () => {
     stageSnippet(null);
     expect(takeStagedSnippet()).toBeNull();
+  });
+
+  it("is discarded when the request it arrived on shows nothing", () => {
+    stageSnippet(null);
+
+    // The two requests that put nothing in front of the user.
+    const hide = resolveViewRequest("overlay", "overlay", true);
+    const ignore = resolveViewRequest("overlay", "onboarding", false);
+    expect(hide.kind).toBe("hide");
+    expect(ignore.kind).toBe("ignore");
+
+    for (const action of [hide, ignore]) {
+      expect(stageIsConsumed(action)).toBe(false);
+      if (stageIsConsumed(action)) stageSnippet("sn-1");
+    }
+    // Nothing was staged, so the next unrelated showing opens on the launcher
+    // rather than on a fill prompt for a snippet nobody just asked about.
+    expect(takeStagedSnippet()).toBeNull();
+  });
+
+  it("is kept for the requests that do lead to a showing", () => {
+    const pending = resolveViewRequest("overlay", "loading", false);
+    const switched = resolveViewRequest("settings", "overlay", true);
+    expect(pending.kind).toBe("pending");
+    expect(switched.kind).toBe("switch");
+    expect(stageIsConsumed(pending)).toBe(true);
+    expect(stageIsConsumed(switched)).toBe(true);
   });
 });
 
@@ -165,8 +193,32 @@ describe("resolveViewRequest", () => {
     });
   });
 
+  /**
+   * CL-15 / KB-1: `Ctrl+Alt+V` is a toggle like every other global shortcut,
+   * and that is the whole reason clipboard mode is a view rather than a flag on
+   * the launcher — a flag would compare equal to `overlay` and re-open it.
+   */
+  it("makes the clipboard shortcut a toggle of its own", () => {
+    expect(resolveViewRequest("clipboard", "overlay", false)).toEqual({
+      kind: "pending",
+      view: "clipboard",
+    });
+    expect(resolveViewRequest("clipboard", "overlay", true)).toEqual({
+      kind: "switch",
+      view: "clipboard",
+    });
+    // The second press of `Ctrl+Alt+V` puts it away…
+    expect(resolveViewRequest("clipboard", "clipboard", true)).toEqual({ kind: "hide" });
+    // …and `Ctrl+Space` over an open clipboard view returns to the launcher
+    // rather than hiding, because it is a different view.
+    expect(resolveViewRequest("overlay", "clipboard", true)).toEqual({
+      kind: "switch",
+      view: "overlay",
+    });
+  });
+
   it("covers every view Rust can ask for", () => {
     // Guards against a view added to the union but never routed here.
-    expect([...VIEWS]).toEqual(["overlay", "settings"] satisfies FluxView[]);
+    expect([...VIEWS]).toEqual(["overlay", "settings", "clipboard"] satisfies FluxView[]);
   });
 });

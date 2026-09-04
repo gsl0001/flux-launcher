@@ -35,7 +35,12 @@ fn wide(s: &str) -> Vec<u16> {
 /// `None` means cancelled, refused or unavailable. `filter_label` and
 /// `filter_pattern` are one filter (`"Zip archive"`, `"*.zip"`); the extension
 /// is appended by the dialog when the user does not type one.
-pub fn save_file(title: &str, default_name: &str, filter_label: &str, filter_pattern: &str) -> Option<PathBuf> {
+pub fn save_file(
+    title: &str,
+    default_name: &str,
+    filter_label: &str,
+    filter_pattern: &str,
+) -> Option<PathBuf> {
     // Apartment-threaded, and initialised per call: this runs on Tauri's async
     // command pool, whose threads are shared and may never have been
     // initialised. `RPC_E_CHANGED_MODE` means somebody else already did it in

@@ -29,12 +29,14 @@ import hide from "./lib/hide";
 import {
   rememberView,
   resolveViewRequest,
+  stageIsConsumed,
   stageSnippet,
   useOpenView,
   type FluxBranch,
   type FluxView,
 } from "./lib/openView";
 import { NotifyProvider, NotifyStrip } from "./lib/notify";
+import { CLIPBOARD_PREFIX } from "./lib/customCommands";
 import {
   useIsShowing,
   useRecheckVisibility,
@@ -354,15 +356,16 @@ function App() {
   const pendingView = useRef<FluxView>("overlay");
 
   useOpenView((requested, stage) => {
-    // SN-10 step 2. Written before the action is resolved, because every branch
-    // below either shows the overlay or leaves one up, and both consume it; a
-    // stage that outlives its showing is taken by the next one instead.
-    if (stage?.snippet) stageSnippet(stage.snippet);
     // `isShowing()` rather than the `visible` state: a request can arrive in the
     // gap between a dismissal and the re-render that reports it, and acting on a
     // render-old answer would hide a window already on its way down, eating the
     // keypress. The decision itself is `resolveViewRequest`, which is tested.
     const action = resolveViewRequest(requested, branchRef.current, isShowing());
+    // SN-10 step 2, and only for an action that actually leads to a showing.
+    // `hide` and `ignore` consume nothing, so a stage written on one of those
+    // would wait in the module cell and surface at the next unrelated
+    // Ctrl+Space as a question nobody just asked.
+    if (stage?.snippet && stageIsConsumed(action)) stageSnippet(stage.snippet);
     switch (action.kind) {
       case "pending":
         // Only stored when there is a showing coming to consume it. Writing it
@@ -505,7 +508,19 @@ function App() {
                     onRerunOnboarding={rerunOnboarding}
                   />
                 ) : (
-                  <Overlay config={config} onUpdate={update} onOpenSettings={openSettings} />
+                  // CL-15: `Ctrl+Alt+V` is the launcher, opened straight into
+                  // clipboard mode. It is a view of its own only so that a
+                  // second press toggles the overlay away rather than
+                  // re-opening it (see `openView.ts`); what it draws is the
+                  // launcher with its query seeded, because the whole point of
+                  // the mode is that it is "the same field, the same list, the
+                  // same keys" (05's wireframe (f)).
+                  <Overlay
+                    config={config}
+                    onUpdate={update}
+                    onOpenSettings={openSettings}
+                    initialQuery={view === "clipboard" ? CLIPBOARD_PREFIX : ""}
+                  />
                 )}
               </>
             )}

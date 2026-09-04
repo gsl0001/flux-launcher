@@ -135,6 +135,11 @@ export function RefreshProvider({ children }: { children: ReactNode }) {
     const apply = (next: boolean) => {
       if (!live || showing.current === next) return;
       showing.current = next;
+      // PA-27's timer is disarmed by the hide rather than left to the staleness
+      // floor: a keystroke typed just before a dismissal never paints, and an
+      // armed one would be closed by the next showing's first paint and land in
+      // the ring as a keystroke that took as long as the user was away.
+      if (!next) perf.hidden();
       // Every showing is a fresh invocation of Flux, so it bumps the key; a
       // hide changes visibility alone and refetches nothing.
       setState((prev) => ({

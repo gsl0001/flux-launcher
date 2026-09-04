@@ -20,6 +20,11 @@ export interface FileMeta {
   hidden: boolean;
   system: boolean;
   is_dir: boolean;
+  /** The shell's 96 px icon as a PNG data URL (QL-10), on the card's previews. */
+  icon_data_url: string | null;
+  /** An `.exe`/`.dll`'s version resource, when it has one (QL-10). */
+  product_name: string | null;
+  product_version: string | null;
 }
 
 /** One child of a previewed folder (QL-9). */
@@ -43,9 +48,17 @@ export type PreviewBody =
       total_bytes: number;
       language_hint: string | null;
     }
-  | { type: "markdown"; body: string; truncated_head: boolean; total_bytes: number }
+  | {
+      type: "markdown";
+      body: string;
+      tail: string | null;
+      truncated_head: boolean;
+      truncated_tail: boolean;
+      omitted_bytes: number;
+      total_bytes: number;
+    }
   | { type: "image"; url: string }
-  | { type: "pdf"; url: string }
+  | { type: "pdf"; url: string; thumbnail_data_url: string | null }
   | { type: "media"; url: string; kind: "video" | "audio" }
   | { type: "folder"; entries: FolderEntry[]; total: number }
   | { type: "thumbnail"; png_data_url: string }
@@ -56,28 +69,108 @@ export interface Preview {
   body: PreviewBody;
 }
 
-/** What the panel is pointed at. A path and the name to say while it loads. */
+/**
+ * What the panel is pointed at.
+ *
+ * `path` is the panel's identity as much as its address — it is what keys a
+ * pane and what decides "the selection moved somewhere new" — so a clipboard
+ * target carries its whole `clip:<id>` key there and names the payload in
+ * `clipId`. Nothing reads `path` as a filename unless `clipId` is absent.
+ */
 export interface PreviewTarget {
   path: string;
   name: string;
+  /** CL-17: the clipboard item to preview, instead of a file on disk. */
+  clipId?: string;
+  /** The stored thumbnail, for an image clip whose full blob was not kept. */
+  clipThumb?: string | null;
 }
 
 /**
- * The path a row can be previewed from, or null for a row that has none.
+ * What a row can be previewed from, or null for a row that has none.
  *
- * The `file:` namespace is the only one that names something on disk (SI-2), so
- * it is the only one Space opens — and the path is taken off the key rather
- * than off a new field, because the key is what the source already committed to
- * and every file source writes into the same namespace.
+ * Two namespaces reach Quick Look. `file:` names something on disk (SI-2) and
+ * the path is taken off the key rather than off a new field, because the key is
+ * what the source already committed to and every file source writes into the
+ * same namespace. `clip:` names a payload the clipboard store holds (CL-17),
+ * which is read through `clipboard_get` — the same fetch paste uses — rather
+ * than through a second path into the blob store.
  *
  * This is the whole of the frontend's side of the trust boundary: it never
  * composes a path, it only carries one that a source produced. `preview.rs`
  * validates whatever arrives regardless (see its module header).
  */
-export function previewTargetFor(row: { key: string; name: string } | undefined): PreviewTarget | null {
-  if (!row?.key.startsWith(KEY_PREFIX.file)) return null;
+export function previewTargetFor(
+  row: { key: string; name: string; clip?: { thumb?: string | null } } | undefined,
+): PreviewTarget | null {
+  if (!row) return null;
+  if (row.key.startsWith(KEY_PREFIX.clip)) {
+    const clipId = row.key.slice(KEY_PREFIX.clip.length);
+    return clipId
+      ? { path: row.key, name: row.name, clipId, clipThumb: row.clip?.thumb ?? null }
+      : null;
+  }
+  if (!row.key.startsWith(KEY_PREFIX.file)) return null;
   const path = row.key.slice(KEY_PREFIX.file.length);
   return path ? { path, name: row.name } : null;
+}
+
+/**
+ * §4's renderers, as they apply to a clipboard payload rather than a file
+ * (CL-17).
+ *
+ * Four classes, and the order is what a clip actually carries rather than what
+ * it is called: an item copied out of Explorer has both file paths and text,
+ * and the paths are the thing; an item copied out of Word has text, rich text
+ * and a bitmap, and the text is the thing. A pure image is the only case with
+ * no text to fall back on.
+ *
+ * A link is not a separate class on the clipboard — it is text that is one URL
+ * — and it is split out here because §4 gives it its own renderer: the URL and
+ * a way to open it, with nothing fetched.
+ */
+export type ClipPreviewBody =
+  | { type: "text"; text: string }
+  | { type: "link"; url: string }
+  | { type: "image"; url: string }
+  | { type: "files"; files: string[] }
+  | { type: "unavailable"; reason: string };
+
+/** A single `http(s)` URL and nothing else — the link renderer's condition. */
+function soleUrl(text: string): string | null {
+  const trimmed = text.trim();
+  if (/\s/u.test(trimmed) || !/^https?:\/\/\S+$/iu.test(trimmed)) return null;
+  try {
+    return new URL(trimmed).href;
+  } catch {
+    return null;
+  }
+}
+
+export function clipPreviewBody(
+  content: {
+    text: string | null;
+    files: string[] | null;
+    image: string | null;
+    unavailable: boolean;
+  },
+  thumbnail?: string | null,
+): ClipPreviewBody {
+  if (content.unavailable) {
+    return { type: "unavailable", reason: "content unavailable" };
+  }
+  if (content.files && content.files.length > 0) {
+    return { type: "files", files: content.files };
+  }
+  if (content.text) {
+    const url = soleUrl(content.text);
+    return url ? { type: "link", url } : { type: "text", text: content.text };
+  }
+  // CL-11: past the 64 MiB cap only the thumbnail was kept, and it is still a
+  // truer preview than a refusal.
+  const image = content.image ?? thumbnail ?? null;
+  if (image) return { type: "image", url: image };
+  return { type: "unavailable", reason: "content unavailable" };
 }
 
 /**
@@ -115,9 +208,33 @@ export function spacePreviews({
   return query.toLowerCase() === rowName.toLowerCase();
 }
 
-/** Quick Look's one command (QL-1). Rejects on a path the backend refuses. */
-export const previewFile = (path: string): Promise<Preview> =>
-  invoke<Preview>("preview_file", { path });
+/**
+ * Quick Look's one command (QL-1).
+ *
+ * `generation` is the selection this read belongs to (QL-3). The backend keeps
+ * the newest it has been asked for and abandons any read a later one overtakes,
+ * answering `null` — so twenty arrow presses cost one completed read rather than
+ * twenty, and the panel drops a `null` the way it already drops a late answer.
+ *
+ * Rejects on a path the backend refuses, which is a bug in the caller.
+ */
+export const previewFile = (path: string, generation: number): Promise<Preview | null> =>
+  invoke<Preview | null>("preview_file", { path, generation });
+
+/**
+ * Empty the backend's grant-dedup ledger (PA-55).
+ *
+ * Called from `hide.ts`. This revokes nothing: Tauri's forbidden list is
+ * permanent, so a path granted for a preview stays servable until Flux exits,
+ * and pretending otherwise is what used to make a second look at the same file
+ * degrade to its thumbnail. All this does is let the ledger stop growing across
+ * a long session. Failures are logged rather than thrown — the caller is a
+ * dismissal, with nowhere to report to.
+ */
+export const clearPreviewGrants = (): Promise<void> =>
+  invoke<void>("clear_preview_grants").catch((e: unknown) => {
+    console.error("flux: the preview grant ledger was not cleared", e);
+  });
 
 /** Bytes, in both the human form and the exact count QL-10 asks for. */
 export function formatBytes(bytes: number): string {

@@ -131,10 +131,7 @@ export function displayTitle(title: string, appName: string): string {
 
 /** The state tokens a row's subtitle carries after the app name (SI-8, SI-30,
  *  SI-32, SI-34, WS-11). Order is fixed so two rows read the same way. */
-export function badges(
-  w: WindowInfo,
-  { monitors = 1, windows = 1 }: { monitors?: number; windows?: number } = {},
-): string[] {
+export function badges(w: WindowInfo, { monitors = 1 }: { monitors?: number } = {}): string[] {
   const out: string[] = [];
   if (w.minimized) out.push("Minimized");
   // SI-34: enumerated, ranked, badged — and refused with a reason when the
@@ -148,7 +145,10 @@ export function badges(
   // laptop is noise.
   if (monitors > 1 && w.monitor[2] > 0) out.push(`Display ${monitorLabel(w)}`);
   if (w.off_screen) out.push("Off-screen");
-  if (windows > 1) out.push(`${windows} windows`);
+  // No `N windows` here: SI-27's count belongs to the collapsed *group*, not to
+  // a window, and `withCount` is what appends it once `refine` knows the group
+  // size. This function was carrying a second, never-passed way to produce the
+  // same string.
   return out;
 }
 
@@ -256,10 +256,16 @@ export function collapseWindowGroups(
         window: { ...head.row.window!, groupSize: bucket.length },
       },
     });
-    // SI-26 measures the *title* alone: a promotion has to be earned by the
-    // window's own identity, not by the app name every sibling shares.
+    // SI-26 measures the *title* alone, on both sides of the comparison: a
+    // promotion has to be earned by the window's own identity, not by the app
+    // name every sibling shares. Against `head.score` it was measuring a title
+    // against a whole row — frecency, kind prior and all — so a group whose
+    // head ranked highly for reasons that had nothing to do with its title
+    // could never promote a sibling, and one whose head ranked poorly promoted
+    // three.
+    const headTitle = head.row.leadFieldScore ?? 0;
     const promoted = rest
-      .filter((entry) => (entry.row.leadFieldScore ?? 0) >= head.score + TITLE_PROMOTE_MARGIN)
+      .filter((entry) => (entry.row.leadFieldScore ?? 0) >= headTitle + TITLE_PROMOTE_MARGIN)
       .sort((a, b) => (b.row.leadFieldScore ?? 0) - (a.row.leadFieldScore ?? 0))
       .slice(0, MAX_PROMOTED_WINDOWS);
     out.push(...promoted);
@@ -390,6 +396,43 @@ function newInstance(
   }
   return undefined;
 }
+
+/**
+ * Everything this source reads off a window, as one string (SI-74).
+ *
+ * The store emits `flux:windows-changed` ten times a second while a window is
+ * being dragged, and `useWindowList` hands back a fresh array each time. That
+ * array's *identity* was what `SearchBar` memoised its source list on, so a drag
+ * — or a tab that renames itself on a timer — restarted the search epoch ten
+ * times a second: every out-of-process source aborted mid-flight, and the 250 ms
+ * settle timer cleared before it could ever fire, so the list never froze and
+ * kept re-sorting under the cursor.
+ *
+ * A rect is not something this source reads. Neither is `last_focused_at`, which
+ * the pool takes from `frecency` instead, nor `window_rect`, `monitor`,
+ * `maximized`, `cloaked`, `desktop_id` or `pid`. What is left is the fields
+ * below — the ones that can actually change a row's text, its badges, its icon
+ * or its rank — and comparing those is what lets a drag reach `ActiveApps` and
+ * `LiveWindows`, which draw rects, without touching the ranker at all.
+ *
+ * `icon` is a presence bit rather than the data URL: what matters is that a row
+ * has gone from a letter placeholder to a picture, and the URLs are kilobytes.
+ */
+export const windowRankSignature = (windows: readonly WindowInfo[]): string =>
+  windows
+    .map((w) =>
+      [
+        w.hwnd,
+        w.title,
+        w.z_order,
+        w.minimized ? 1 : 0,
+        w.restricted ? 1 : 0,
+        w.on_current_desktop,
+        w.monitor_id,
+        w.icon ? 1 : 0,
+      ].join("|"),
+    )
+    .join("\n");
 
 /** The title-only score SI-26 promotes on, exported so the pool can stamp it
  *  onto a row before `refine` sees it. */

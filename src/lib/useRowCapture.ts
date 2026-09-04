@@ -100,8 +100,10 @@ export function useRowCapture(
       clearTimeout(timer);
     };
     // Keyed on the row's identity, not the object: a re-render that hands back
-    // an equal target must not restart the dwell.
-  }, [key, target?.hwnd, target?.minimized, capture]);
+    // an equal target must not restart the dwell. `key` is built from the hwnd
+    // and the identity key, so listing `target?.hwnd` alongside it was a
+    // dependency that could never change on its own.
+  }, [key, target?.minimized, capture]);
 
   return shot;
 }

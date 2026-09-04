@@ -5,16 +5,16 @@ mod clipboard;
 mod clipboard_store;
 mod config;
 mod expand;
+mod gpu;
 mod inject;
 mod keyhook;
+mod media;
+mod notes;
 mod packaged;
 mod preview;
 mod recent;
 mod settings_index;
 mod snippets;
-mod gpu;
-mod media;
-mod notes;
 mod stats;
 mod thumbs;
 mod toggles;
@@ -29,9 +29,13 @@ mod windows_list;
 mod datastore;
 mod diag;
 mod diagnostics;
-mod savedialog;
 mod netpolicy;
 mod perf;
+mod savedialog;
+// The clipboard's caller of `inject`'s shared mechanism (CL-18), and the
+// post-hide failure channel every caller of it reports through (FR-4).
+mod notices;
+mod paste;
 mod search_gen;
 
 use std::sync::Mutex;
@@ -178,6 +182,12 @@ fn show_overlay<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
     if let Err(e) = window.emit_to("main", VISIBILITY_EVENT, payload) {
         tracing::warn!("flux: visibility emit failed: {e}");
     }
+
+    // FR-4: a failure that happened while the overlay was down surfaces on the
+    // next showing, aged so it reads as a past problem rather than a current
+    // one. After the visibility event, so the frontend's listener is live and
+    // the strip has somewhere to render.
+    notices::flush(&window.app_handle().clone());
 }
 
 /// Names the view a showing is for, so the tray's Settings item can open
@@ -193,6 +203,14 @@ pub const OPEN_VIEW_EVENT: &str = "flux:open-view";
 /// frontend's copy is `FluxView` in `src/lib/openView.ts`.
 pub const VIEW_OVERLAY: &str = "overlay";
 pub const VIEW_SETTINGS: &str = "settings";
+/// CL-15's `Ctrl+Alt+V`: the launcher, opened straight into clipboard mode.
+///
+/// A view of its own rather than a flag on the launcher, and the reason is the
+/// toggle: `resolveViewRequest` resolves each hotkey's second press by
+/// comparing the request against what is drawn, so a flag would compare equal
+/// to the launcher and re-open it instead of putting it away. What the frontend
+/// *draws* for it is still the launcher, with its query seeded.
+pub const VIEW_CLIPBOARD: &str = "clipboard";
 
 /// Asks for a view, showing the window first if it is down.
 ///
@@ -246,19 +264,22 @@ fn set_current_view(view: String) {
     remember_view(&view);
 }
 
-/// The foreground window right now, as a raw HWND — FR-1's one fact.
+/// The foreground window right now, as a raw HWND and its title — FR-1's facts.
 ///
 /// Zero when there is none or when this is not Windows, which
-/// `inject::record_prior` treats as "nothing recorded".
+/// `inject::record_prior` treats as "nothing recorded". The title comes with it
+/// because FR-2 step 4 names the window in an error raised long after the
+/// overlay hid, by which time the window may be gone (see `inject::prior_title`).
 #[cfg(windows)]
-fn prior_foreground_hwnd() -> isize {
+fn prior_foreground_window() -> (isize, String) {
     // SAFETY: no arguments, and a null return is handled as "no window".
-    unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow().0 as isize }
+    let hwnd = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
+    (hwnd.0 as isize, windows_list::title_for(hwnd.0 as isize))
 }
 
 #[cfg(not(windows))]
-fn prior_foreground_hwnd() -> isize {
-    0
+fn prior_foreground_window() -> (isize, String) {
+    (0, String::new())
 }
 
 /// What `flux:open-view` carries.
@@ -317,7 +338,8 @@ pub(crate) fn request_view_staged<R: tauri::Runtime>(
         // answers "which window was recently in front" and not FR-1's "which
         // window was in front when *this* showing began" — so this record is
         // its own, and it is one word rather than a second store.
-        inject::record_prior(prior_foreground_hwnd());
+        let (hwnd, title) = prior_foreground_window();
+        inject::record_prior(hwnd, title);
         show_overlay(&window);
     }
 }
@@ -474,26 +496,102 @@ pub struct HotkeyRow {
 /// them and the uniqueness rule has to hold across the finished set, not only
 /// across what happens to be wired up today.
 pub const KB1_ROWS: &[HotkeyRow] = &[
-    HotkeyRow { action: "Show/hide the overlay", default: "Ctrl+Space", fallback: "Alt+Space" },
-    HotkeyRow { action: "Clipboard history", default: "Ctrl+Alt+V", fallback: "Ctrl+Shift+V" },
-    HotkeyRow { action: "Quick Look on the selection", default: "Ctrl+Alt+Space", fallback: "Ctrl+Shift+Space" },
-    HotkeyRow { action: "Act on the selection", default: "Ctrl+Alt+A", fallback: "Ctrl+Shift+A" },
-    HotkeyRow { action: "Cycle default audio output", default: "Ctrl+Alt+O", fallback: "Ctrl+Shift+O" },
+    HotkeyRow {
+        action: "Show/hide the overlay",
+        default: "Ctrl+Space",
+        fallback: "Alt+Space",
+    },
+    HotkeyRow {
+        action: "Clipboard history",
+        default: "Ctrl+Alt+V",
+        fallback: "Ctrl+Shift+V",
+    },
+    HotkeyRow {
+        action: "Quick Look on the selection",
+        default: "Ctrl+Alt+Space",
+        fallback: "Ctrl+Shift+Space",
+    },
+    HotkeyRow {
+        action: "Act on the selection",
+        default: "Ctrl+Alt+A",
+        fallback: "Ctrl+Shift+A",
+    },
+    HotkeyRow {
+        action: "Cycle default audio output",
+        default: "Ctrl+Alt+O",
+        fallback: "Ctrl+Shift+O",
+    },
     // SA-5 ships unbound: `sel ocr` is the default route.
-    HotkeyRow { action: "Capture text on screen (OCR)", default: "", fallback: "" },
-    HotkeyRow { action: "Place window: left half", default: "Ctrl+Alt+Left", fallback: "Ctrl+Shift+Alt+Left" },
-    HotkeyRow { action: "Place window: right half", default: "Ctrl+Alt+Right", fallback: "Ctrl+Shift+Alt+Right" },
-    HotkeyRow { action: "Place window: maximize", default: "Ctrl+Alt+Up", fallback: "Ctrl+Shift+Alt+Up" },
-    HotkeyRow { action: "Place window: restore", default: "Ctrl+Alt+Down", fallback: "Ctrl+Shift+Alt+Down" },
-    HotkeyRow { action: "Place window: top-left quarter", default: "Ctrl+Alt+1", fallback: "" },
-    HotkeyRow { action: "Place window: top-right quarter", default: "Ctrl+Alt+2", fallback: "" },
-    HotkeyRow { action: "Place window: bottom-left quarter", default: "Ctrl+Alt+3", fallback: "" },
-    HotkeyRow { action: "Place window: bottom-right quarter", default: "Ctrl+Alt+4", fallback: "" },
-    HotkeyRow { action: "Place window: centre", default: "Ctrl+Alt+5", fallback: "" },
-    HotkeyRow { action: "Place window: fill the work area", default: "Ctrl+Alt+6", fallback: "" },
-    HotkeyRow { action: "Move window to the previous monitor", default: "Ctrl+Alt+Shift+Left", fallback: "" },
-    HotkeyRow { action: "Move window to the next monitor", default: "Ctrl+Alt+Shift+Right", fallback: "" },
-    HotkeyRow { action: "Restore this topology's layout", default: "Ctrl+Alt+Shift+R", fallback: "" },
+    HotkeyRow {
+        action: "Capture text on screen (OCR)",
+        default: "",
+        fallback: "",
+    },
+    HotkeyRow {
+        action: "Place window: left half",
+        default: "Ctrl+Alt+Left",
+        fallback: "Ctrl+Shift+Alt+Left",
+    },
+    HotkeyRow {
+        action: "Place window: right half",
+        default: "Ctrl+Alt+Right",
+        fallback: "Ctrl+Shift+Alt+Right",
+    },
+    HotkeyRow {
+        action: "Place window: maximize",
+        default: "Ctrl+Alt+Up",
+        fallback: "Ctrl+Shift+Alt+Up",
+    },
+    HotkeyRow {
+        action: "Place window: restore",
+        default: "Ctrl+Alt+Down",
+        fallback: "Ctrl+Shift+Alt+Down",
+    },
+    HotkeyRow {
+        action: "Place window: top-left quarter",
+        default: "Ctrl+Alt+1",
+        fallback: "",
+    },
+    HotkeyRow {
+        action: "Place window: top-right quarter",
+        default: "Ctrl+Alt+2",
+        fallback: "",
+    },
+    HotkeyRow {
+        action: "Place window: bottom-left quarter",
+        default: "Ctrl+Alt+3",
+        fallback: "",
+    },
+    HotkeyRow {
+        action: "Place window: bottom-right quarter",
+        default: "Ctrl+Alt+4",
+        fallback: "",
+    },
+    HotkeyRow {
+        action: "Place window: centre",
+        default: "Ctrl+Alt+5",
+        fallback: "",
+    },
+    HotkeyRow {
+        action: "Place window: fill the work area",
+        default: "Ctrl+Alt+6",
+        fallback: "",
+    },
+    HotkeyRow {
+        action: "Move window to the previous monitor",
+        default: "Ctrl+Alt+Shift+Left",
+        fallback: "",
+    },
+    HotkeyRow {
+        action: "Move window to the next monitor",
+        default: "Ctrl+Alt+Shift+Right",
+        fallback: "",
+    },
+    HotkeyRow {
+        action: "Restore this topology's layout",
+        default: "Ctrl+Alt+Shift+R",
+        fallback: "",
+    },
 ];
 
 /// The named global shortcuts, beside the launcher's.
@@ -699,12 +797,12 @@ pub fn run() {
                                 });
                             }
                             Some(SLOT_CLIPBOARD) => {
-                                // CL-15's key. It shows the overlay, which is
-                                // where clipboard mode lives; entering the mode
-                                // itself belongs to the clipboard-mode work and
-                                // replaces this call rather than adding a
-                                // second registration for the same combo.
-                                request_view(app, VIEW_OVERLAY);
+                                // CL-15's key: the launcher, opened straight
+                                // into clipboard mode. A view of its own rather
+                                // than a flag, so that a second press toggles
+                                // it away instead of re-opening the launcher —
+                                // see `openView.ts`.
+                                request_view(app, VIEW_CLIPBOARD);
                             }
                             _ => {}
                         }
@@ -734,6 +832,9 @@ pub fn run() {
             toggles::list_toggles,
             toggles::set_toggle,
             toggles::toggles_diagnostics,
+            // WS-1's deprecated alias, registered on purpose until 0.3 so a
+            // stale frontend build does not hard-fail on an unknown command.
+            #[allow(deprecated)]
             windows_list::get_active_apps,
             windows_list::list_windows,
             window_focus::switch_to_window,
@@ -768,6 +869,7 @@ pub fn run() {
             clipboard::clipboard_set_classes,
             clipboard::clipboard_status,
             preview::preview_file,
+            preview::clear_preview_grants,
             snippets::snippets_list,
             snippets::snippets_get,
             snippets::snippets_upsert,
@@ -775,6 +877,9 @@ pub fn run() {
             snippets::snippets_import,
             snippets::snippets_export,
             expand::snippets_expand,
+            expand::snippets_needs_fill,
+            paste::paste_into_prior,
+            paste::prior_window,
             expand::snippets_copy,
             expand::snippets_terminal_preset,
             expand::snippets_take_notice,
@@ -817,6 +922,9 @@ pub fn run() {
             // The CPU reading is a delta between two refreshes of the same probe,
             // so it has to live for the life of the app rather than per command.
             app.manage(stats::init_state());
+            // PA-55: the asset-protocol grants Quick Look issues per previewed
+            // file, and QL-3's generation counter, both for the life of the app.
+            app.manage(preview::PreviewState::default());
 
             // The saved hotkeys, or the defaults when the config is unreadable —
             // an unreachable settings file must not also cost the user the way
@@ -997,7 +1105,24 @@ pub fn run() {
             // the user had just made, which came back on the next start. `Exit`
             // is after the last window has gone and before the process ends,
             // which is the one place that write is guaranteed to happen.
-            tauri::RunEvent::Exit => clipboard::shutdown(),
+            //
+            // The keyboard hook comes down *first*, and the order is
+            // load-bearing rather than tidy. Its worker thread expands
+            // snippets, and an expansion reads and restores the clipboard
+            // (SN-12's paste path) — so a keystroke arriving while
+            // `clipboard::shutdown` was writing the index would race the one
+            // write this whole branch exists to guarantee. Stopping the hook
+            // first means no expansion can start after this line.
+            //
+            // The window store's `SetWinEventHook` set lives in a system-wide
+            // table that outlives the thread that installed it, so it is
+            // removed here too rather than left to process teardown (WS-21).
+            tauri::RunEvent::Exit => {
+                keyhook::set_running(app, false);
+                clipboard::shutdown();
+                window_store::shutdown();
+                diag::flush();
+            }
 
             _ => {}
         });
@@ -1197,7 +1322,10 @@ mod tests {
             }
             let key = canonical(row.default);
             if let Some(other) = seen.insert(key, row.action) {
-                panic!("KB-1: {} and {} both default to {}", other, row.action, row.default);
+                panic!(
+                    "KB-1: {} and {} both default to {}",
+                    other, row.action, row.default
+                );
             }
         }
     }
@@ -1319,6 +1447,7 @@ mod tests {
         assert_eq!(OPEN_VIEW_EVENT, "flux:open-view");
         assert_eq!(VIEW_OVERLAY, "overlay");
         assert_eq!(VIEW_SETTINGS, "settings");
+        assert_eq!(VIEW_CLIPBOARD, "clipboard");
     }
 
     /// KB-1's audio row: the default in the config is the combination the
@@ -1355,7 +1484,10 @@ mod tests {
                 assert_ne!(a, b, "two registered shortcuts share a combination");
             }
         }
-        assert!(!fallback().to_string().to_ascii_lowercase().contains("super"));
+        assert!(!fallback()
+            .to_string()
+            .to_ascii_lowercase()
+            .contains("super"));
     }
 
     /// The slot name crosses the bridge into `commands.ts`; a rename on one

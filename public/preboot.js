@@ -32,4 +32,15 @@
   } catch (e) {
     el.focus();
   }
+
+  // If React never mounts — a bundle that failed to load, a crash during
+  // hydration — nothing ever calls `drain()`, and this off-screen input keeps
+  // the keyboard focus for the life of the window. Every keystroke would then
+  // land in an invisible field the user cannot see and cannot escape, which
+  // reads as "the launcher is frozen". Five seconds is an order of magnitude
+  // past a healthy mount, so reaching it means the app is not coming.
+  setTimeout(function () {
+    if (buffer.drained) return;
+    if (el.isConnected) el.remove();
+  }, 5000);
 })();

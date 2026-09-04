@@ -13,6 +13,7 @@ import { commandSource } from "./sources/customCommands";
 import type {
   Alternates,
   AnySource,
+  ClipRowFacts,
   Frecency,
   ResultRowSpec,
   ScoredRow,
@@ -64,6 +65,8 @@ export interface Result {
   frecency?: Frecency;
   /** SI-25: window rows only — z, group, handle and the collapse's own state. */
   window?: WindowRowFacts;
+  /** CL-17: clipboard rows only — the pinned / partial / unavailable badges. */
+  clip?: ClipRowFacts;
   /** The score of the row's *first* search field alone, before its weight.
    *
    *  The pool computes it because only the pool has the query; SI-26 is the one
@@ -100,6 +103,7 @@ export function rowFromSpec(spec: ResultRowSpec): Result {
     hint: spec.meta?.hint,
     frecency: spec.meta?.frecency,
     window: spec.meta?.window,
+    clip: spec.meta?.clip,
     exact: spec.exact,
   };
 }
@@ -392,6 +396,17 @@ export interface BuildResultsInput {
   webFallback?: boolean;
   /** Injected so this stays pure and testable without a Tauri bridge. */
   openPath: (path: string) => void | Promise<void>;
+  /**
+   * CL-16's single clipboard row, or `null` when there is nothing to offer.
+   *
+   * Injected rather than built here for two reasons: counting the matches is a
+   * round trip to the clipboard store, and the row is absent entirely while
+   * capture is off (SI-13) — a disabled source is not registered at all rather
+   * than registered and returning nothing. It is asked only on the path below
+   * where every other source returned nothing, so an ordinary query never pays
+   * for it.
+   */
+  clipFallback?: (query: string) => Promise<Result | null>;
   /** PA-33/SI-76: aborted the moment a newer keystroke starts an epoch. */
   signal?: AbortSignal;
   /** Called with the ranked pool each time a source answers, so a slow source
@@ -428,6 +443,7 @@ export async function buildResults({
   fileFilter = false,
   webFallback = true,
   openPath,
+  clipFallback,
   signal,
   onPartial,
 }: BuildResultsInput): Promise<Result[]> {
@@ -515,7 +531,23 @@ export async function buildResults({
   // scan is still running sends people off to Google for an app they have.
   if (ranked.length === 0) {
     if (indexing) return [indexingRow()];
-    return webFallback ? [webSearch(query, openPath)] : [];
+    // CL-16: exactly one clipboard row, above the web row and on the same
+    // shown-only-when-empty rule. It is asked here and nowhere else, so a
+    // history of every string the user has copied never dilutes a query that
+    // matched something. A failure is not worth losing the web row over.
+    const clip = clipFallback
+      ? await clipFallback(query).catch((e) => {
+          console.error("flux: the clipboard fallback row failed", e);
+          return null;
+        })
+      : null;
+    if (signal?.aborted) throw new QueryAborted();
+    // ST-4 §4.2's web switch applies to the web row alone. The clipboard row
+    // is CL-16's and follows the capture flag, so a user who turned the web
+    // fallback off still gets the row that is about their own machine —
+    // dropping both would make one switch govern two unrelated sources.
+    const web = webFallback ? [webSearch(query, openPath)] : [];
+    return clip ? [clip, ...web] : web;
   }
   return finish(ranked, query, { expanded, fileFilter });
 }

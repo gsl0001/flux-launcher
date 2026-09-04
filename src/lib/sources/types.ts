@@ -139,6 +139,33 @@ export interface WindowRowFacts {
   indented?: boolean;
 }
 
+/**
+ * What a clipboard row shows beside its title (CL-17).
+ *
+ * Declared here rather than in `clips.ts` for the same reason `WindowRowFacts`
+ * is: the pool carries it without interpreting it, and the row renderer needs
+ * the type without importing a source.
+ */
+export interface ClipRowFacts {
+  pinned: boolean;
+  /** CL-14: the payload went missing or will not decrypt. The row's *title* is
+   *  "content unavailable" — there is nothing left to name it by — and paste is
+   *  refused. */
+  unavailable: boolean;
+  /** CL-11: a size cap threw part of the payload away. The row still shows what
+   *  was kept, and paste is refused because it is not what was copied. A
+   *  separate fact from `unavailable`: one item is damaged, the other is gone. */
+  truncated: boolean;
+  /** The capture deadline skipped a later class. Paste is still allowed. */
+  partial: boolean;
+  /** Whether `Ctrl+Enter` (paste as plain text, CL-19) has anything to do. */
+  hasText: boolean;
+  /** CL-17: the stored thumbnail, for Quick Look on an image clip whose full
+   *  blob was over CL-11's cap. Not the row's icon — SI-14 gives that to the
+   *  source app. */
+  thumb?: string | null;
+}
+
 /** One scored candidate, which is what a source's `refine` rearranges. */
 export interface ScoredRow {
   row: Result;
@@ -162,6 +189,8 @@ export interface RowMeta {
   frecency?: Frecency;
   /** Window rows only — what the SI-25 collapse needs after scoring. */
   window?: WindowRowFacts;
+  /** Clipboard rows only — the badges CL-17 puts on the row. */
+  clip?: ClipRowFacts;
 }
 
 export interface ResultSource<T> {

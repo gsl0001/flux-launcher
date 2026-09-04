@@ -22,7 +22,13 @@ jobs:
 
       # PA-61: the pinned toolchain, read from `rust-toolchain.toml`, not
       # whatever `stable` happens to be on the day the job runs.
-      - uses: dtolnay/rust-toolchain@master
+      #
+      # The action itself is pinned to a commit, not to `@master`. A mutable ref
+      # is a third party's ability to change what runs in a job that has the
+      # repository token, and PA-61's whole argument is that a supply chain is
+      # only as pinned as its least pinned link. This is `master` as of
+      # 2026-09-04; bump it deliberately.
+      - uses: dtolnay/rust-toolchain@d1031067263f94b142dd6c0ce24c5eb9d02d52a0
         with:
           toolchain: "1.98.0"
           components: rustfmt, clippy
@@ -52,6 +58,82 @@ jobs:
       - name: Rust tests
         run: cargo test --locked
         working-directory: src-tauri
+
+      # The toolchain above installs `clippy` and `rustfmt`, and until now
+      # nothing ran either of them: two components fetched on every job to lint
+      # nothing. `-D warnings` rather than a report, because a lint nobody has
+      # to fix is a lint everybody scrolls past.
+      - name: Clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+        working-directory: src-tauri
+
+      - name: Rustfmt
+        run: cargo fmt --check
+        working-directory: src-tauri
+
+      # PA-30's installer ceiling, 12 MB.
+      #
+      # These two steps live in the `build` job rather than a job of their own,
+      # and that placement is the whole point. The MSI is Horizon 2 — signing,
+      # the WiX bundle and the helper land together (§2 of the spec) — so there
+      # is nothing to weigh yet. In a fresh-checkout job with no build in it,
+      # there never would be: both gates would report "inert" forever, including
+      # on the release that first blows the ceiling. Here they sit after the
+      # Rust build, stay inert until that build produces a bundle, and arm
+      # themselves the moment it does, with no second commit to remember.
+      - name: Weigh the MSI, if there is one (PA-30)
+        shell: bash
+        run: |
+          shopt -s nullglob
+          msis=(src-tauri/target/release/bundle/msi/*.msi)
+          if [ ${#msis[@]} -eq 0 ]; then
+            echo "No MSI: this job builds the debug profile and the bundle is Horizon 2."
+            echo "PA-30's installer gate is inert and arms itself as soon as a release"
+            echo "build in this job produces src-tauri/target/release/bundle/msi/*.msi."
+            exit 0
+          fi
+          limit=$((12 * 1024 * 1024))
+          for msi in "${msis[@]}"; do
+            size=$(stat -c%s "$msi")
+            echo "$msi: $size bytes (ceiling $limit)"
+            if [ "$size" -gt "$limit" ]; then
+              echo "::error::PA-30: $msi is over the 12 MB installer ceiling."
+              exit 1
+            fi
+          done
+
+      # PA-30's second ceiling: the installed footprint, 40 MB, "the sum of file
+      # sizes under `%ProgramFiles%\Flux\` after install".
+      #
+      # There is no install to measure until the MSI exists, so the stand-in is
+      # the release bundle's own payload directory — the same files, before they
+      # are packed. It is the closest honest proxy, and it moves for the same
+      # reasons the real number will, so a regression shows up here first.
+      # Indexes and caches are excluded by construction: they are written at
+      # runtime under `%LocalAppData%`, not shipped.
+      - name: Weigh the installed footprint (PA-30)
+        shell: bash
+        run: |
+          dir=src-tauri/target/release
+          if [ ! -d "$dir" ]; then
+            echo "No release build: this job builds the debug profile."
+            echo "PA-30's footprint gate is inert and arms itself as soon as a release"
+            echo "build in this job produces src-tauri/target/release."
+            exit 0
+          fi
+          # Only what actually ships: the executable and the resources beside it.
+          # `target/release` also holds build intermediates that never leave the
+          # machine, and weighing those would report a number four times the truth.
+          bytes=$(find "$dir" -maxdepth 1 -type f \( -name '*.exe' -o -name '*.dll' \) \
+                    -printf '%s\n' 2>/dev/null | awk '{s+=$1} END {print s+0}')
+          res=$(find "$dir/resources" -type f -printf '%s\n' 2>/dev/null | awk '{s+=$1} END {print s+0}')
+          total=$(( ${bytes:-0} + ${res:-0} ))
+          limit=$((40 * 1024 * 1024))
+          echo "installed footprint: $total bytes (ceiling $limit)"
+          if [ "$total" -gt "$limit" ]; then
+            echo "::error::PA-30: the installed footprint is over the 40 MB ceiling."
+            exit 1
+          fi
 
       # SN-5's hook-procedure discipline, as a build step rather than a code
       # review habit.
@@ -196,7 +278,13 @@ jobs:
 
       # PA-61: the pinned toolchain, read from `rust-toolchain.toml`, not
       # whatever `stable` happens to be on the day the job runs.
-      - uses: dtolnay/rust-toolchain@master
+      #
+      # The action itself is pinned to a commit, not to `@master`. A mutable ref
+      # is a third party's ability to change what runs in a job that has the
+      # repository token, and PA-61's whole argument is that a supply chain is
+      # only as pinned as its least pinned link. This is `master` as of
+      # 2026-09-04; bump it deliberately.
+      - uses: dtolnay/rust-toolchain@d1031067263f94b142dd6c0ce24c5eb9d02d52a0
         with:
           toolchain: "1.98.0"
           components: rustfmt, clippy
@@ -222,69 +310,6 @@ jobs:
       # dev-only advisory is a thing to fix, not a thing to block a release on.
       - name: npm audit
         run: npm audit --omit=dev --audit-level=high
-
-  # PA-30's installer-size ceiling.
-  #
-  # The MSI build itself is Horizon 2: signing, the WiX bundle and the helper all
-  # land together (§2 of the spec), so there is no artifact to weigh yet. This
-  # job is the gate, written now and inert until there is one — the moment an MSI
-  # appears at the path below it starts failing builds over 12 MB, rather than
-  # being remembered and added after the first release is already too big.
-  installer-size:
-    runs-on: windows-latest
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Weigh the MSI, if there is one
-        shell: bash
-        run: |
-          shopt -s nullglob
-          msis=(src-tauri/target/release/bundle/msi/*.msi)
-          if [ ${#msis[@]} -eq 0 ]; then
-            echo "No MSI in this build (the bundle is Horizon 2); PA-30's gate is inert."
-            exit 0
-          fi
-          limit=$((12 * 1024 * 1024))
-          for msi in "${msis[@]}"; do
-            size=$(stat -c%s "$msi")
-            echo "$msi: $size bytes (ceiling $limit)"
-            if [ "$size" -gt "$limit" ]; then
-              echo "::error::PA-30: $msi is over the 12 MB installer ceiling."
-              exit 1
-            fi
-          done
-
-      # PA-30's second ceiling: the installed footprint, 40 MB, "the sum of file
-      # sizes under `%ProgramFiles%\Flux\` after install".
-      #
-      # There is no install to measure until the MSI exists, so the stand-in is
-      # the release bundle's own payload directory — the same files, before they
-      # are packed. It is the closest honest proxy, and it moves for the same
-      # reasons the real number will, so a regression shows up here first.
-      # Indexes and caches are excluded by construction: they are written at
-      # runtime under `%LocalAppData%`, not shipped.
-      - name: Weigh the installed footprint
-        shell: bash
-        run: |
-          dir=src-tauri/target/release
-          if [ ! -d "$dir" ]; then
-            echo "No release build in this job; PA-30's footprint gate is inert."
-            exit 0
-          fi
-          # Only what actually ships: the executable and the resources beside it.
-          # `target/release` also holds build intermediates that never leave the
-          # machine, and weighing those would report a number four times the truth.
-          bytes=$(find "$dir" -maxdepth 1 -type f \( -name '*.exe' -o -name '*.dll' \) \
-                    -printf '%s\n' 2>/dev/null | awk '{s+=$1} END {print s+0}')
-          res=$(find "$dir/resources" -type f -printf '%s\n' 2>/dev/null | awk '{s+=$1} END {print s+0}')
-          total=$(( ${bytes:-0} + ${res:-0} ))
-          limit=$((40 * 1024 * 1024))
-          echo "installed footprint: $total bytes (ceiling $limit)"
-          if [ "$total" -gt "$limit" ]; then
-            echo "::error::PA-30: the installed footprint is over the 40 MB ceiling."
-            exit 1
-          fi
 
   # PA-30's frontend-bundle tracking: reported per-PR as a delta, "without a hard
   # gate, so growth is visible before it is a problem". Deliberately not a gate —

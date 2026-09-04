@@ -1460,9 +1460,11 @@ whether Flux *offers* a URL, not what the protocol will serve.
    video, audio) it calls `asset_protocol_scope().allow_file(&path)` for that one
    path, then returns the URL. A path Flux was never asked to preview is never
    servable.
-3. The session's grants are bounded and revoked: at most 64 live grants, LRU,
-   `forbid_file` on eviction, and all of them dropped when the overlay hides —
-   the same lifetime QL-11's 256 MiB preview budget already implies.
+3. ~~The session's grants are bounded and revoked: at most 64 live grants, LRU,
+   `forbid_file` on eviction, and all of them dropped when the overlay hides.~~
+   **Superseded 2026-09-04 — see "Grants are not revocable in-process" below.**
+   A grant lasts until the process exits; the ledger deduplicates rather than
+   revokes.
 4. Small images may instead cross as `data:` URLs from the command, which is what
    this row already requires of thumbnails; that is an optimisation, not the
    mechanism. PDFs, video and audio must stream, so they take the grant path.
@@ -1473,11 +1475,55 @@ avoidable. `in_asset_scope` and `scope_matches_the_home_check` are replaced by a
 test that asserts the *configured* scope contains no `$HOME` entry and that a
 grant is issued exactly once per previewed path.
 
+**Grants are not revocable in-process, and `forbid_file` must not be used to
+pretend otherwise (ruling, 2026-09-04).** The first implementation of the grant
+model above revoked on hide with `Scope::forbid_file`. It does not do what the
+name suggests: `forbid_file` appends to a forbidden pattern list that
+`is_allowed` consults *first* and that has no removal API (`tauri` 2.11.5,
+`src/scope/fs.rs`), so a "revoked" path is dead for the life of the process, and
+a later `allow_file` on it does nothing. Verified rather than assumed — a probe
+over the shipped ledger returns `re-preview after hide serves = false`. The
+user-visible consequence is that **every file previewed once becomes
+un-previewable after the next hide**: a photo silently downgrades to its shell
+thumbnail, and an MP3, which has no thumbnail, downgrades to a metadata card
+reading "No preview for .mp3 files." Flux hides after every use and runs for
+weeks, so this is not an edge case; it is the second time you look at anything.
+
+The implementation's fall-through (ask the scope, degrade quietly) is the right
+*handling* of a refused grant and stays, but it is here concealing a defect
+rather than absorbing one. So:
+
+* **`forbid_file` is not called — not on eviction, not on hide.** Grants are
+  allow-only.
+* **`revoke_all` becomes a ledger clear, and is named for what it does.** The
+  ledger's job is deduplication: without it every re-preview pushes another
+  pattern onto Tauri's allowed list, which grows unboundedly and is walked on
+  every `is_allowed`. The 64-entry cap goes with the revocation it existed for —
+  an evicted entry is only forgotten, never withdrawn, so capping it makes the
+  next preview of that file re-`allow_file` a path that is already allowed.
+* **The residual is stated, not hidden: a path granted for a preview stays
+  servable over `http://asset.localhost` until Flux exits.**
+
+Why that residual is acceptable, and it is not "the risk is low": **the grant
+lifetime was never the load-bearing control.** A renderer that can run script can
+call `invoke("preview_file", { path })` for any path `validate_path` admits — any
+absolute path without `..` — and get the bytes back, or get a *fresh* grant for
+an image, PDF or media file. Revocation cannot close a door the renderer can
+reopen by asking. What the narrow static scope genuinely buys is that a path
+Flux was never asked to preview is not servable at all, which closes the
+no-script paths — an injected `<img src="http://asset.localhost/…id_rsa">`, a
+leaked URL fetched by something that cannot invoke — and that property is
+unaffected by dropping `forbid_file`. The command surface is the wider hole and
+it belongs to PA-54/PA-56, not here; it is named so the next reader does not
+mistake the grant ledger for the whole boundary.
+
 *Acceptance:* a request through the asset protocol for a path outside the scope
 is refused; a test asserts the configured scope string matches the cache location
 exactly and contains no user-profile glob; a test asserts that a path never
-passed to `preview_file` is not servable, and that a previewed path is, and that
-the grant is revoked when the overlay hides.
+passed to `preview_file` is not servable and that a previewed path is; and — the
+regression test for this ruling — **a test asserts that a file previewed, hidden,
+and previewed again still renders as itself rather than as a thumbnail or a
+card.**
 
 ### 8.2 The elevated helper's attack surface
 
