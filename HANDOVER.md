@@ -83,8 +83,16 @@ committed files (they were committed out of sync); + 3 minors → fixes MERGED
 (4e2903b: perf-report.local.json, perf:promote, drift step, scorePool.test.ts,
 pool-vs-registry test; 1098 vitest / 82 bench / 573 cargo; bench runs leave
 the tree clean; perf:report is a no-op diff) → APPROVED. T15: DONE.
-ALL SEVENTEEN TASKS T1–T17 CLOSED. Second whole-implementation review running
-(ad7e1e3, resumed with the first review's coverage table).
+ALL SEVENTEEN TASKS T1–T17 CLOSED. Second whole-implementation review → NOT
+READY narrowly: coverage 256/258 (99.2%, table in
+`docs/superpowers/plans/2026-09-05-horizon-1-coverage-2.md`), every CI job
+green locally incl. reproducible + integration, flake did not reproduce (3×
+full suite). Four items ruled: PA-38 guard exempts VIEW_SETTINGS (PA-39);
+SI-95 gets a 2× baseline comparison against the promoted report; WS-59's real
+switch row gated at 450 ms best-of-three; the three unwritable config fields
+(audio_favourites, quick_toggles, audio_keep_comms_device) get controls. Plus
+residue (stale cross-refs, reproducible cargo clean, Cargo.toml metadata,
+QT-2). T18 implementer aaba79d running.
 T16 spec review → 4 code items + 8 amendments (A–H) MERGED (ebad40e via
 c5925df + 07a8ff0) → SPEC-COMPLIANT; quality review → 12 items (Critical:
 `openTerminalAt` builds a cmd line so a folder named `x&calc` runs calc;
@@ -112,7 +120,8 @@ order-dependent; hand to the second whole-implementation review.
 Reviewers are now told NOT to edit spec files; amendments come to me.
 
 ## Next steps
-1. Second whole-implementation review (resumed ad7e1e3) → fix loop → re-review.
+1. T18 → spec review → quality review → third whole-implementation review
+   (resume ad7e1e3) → READY.
 2. Delete HANDOVER.md in the final commit.
 
 ## Verify
