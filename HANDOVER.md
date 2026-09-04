@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-04T16:55Z · branch: feat/production-h1 · last commit: 677929c_
+_Updated: 2026-09-04T18:10Z · branch: feat/production-h1 · last commit: 4d0d376_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -15,10 +15,15 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
   T5 clipboard (b00b9df), T9 audio/toggles (96ed58f). Tree: 472 vitest / 214 cargo.
 
 ## In progress
-Wave 2 implementers in worktrees pinned to the branch: T3 windows (a2679f3),
-T10 platform (a114ec7), T8 Quick Look (aeba323), T7 snippets (a62e52a). Expect
-SearchBar.tsx / sources/index.ts / lib.rs / config.rs / commands.ts conflicts at
-merge — unions. T6 held until T3 lands. T11 after all; T12 last.
+- T10 platform MERGED (ac8eaca): tracing JSONL logs, CSP, no-telemetry gates,
+  config schema v2, perf timers, CI supply-chain jobs. Spec review running (a0e61a8).
+  NOTE: PA-46 guard test now forbids `eprintln!` in shipping Rust — use tracing.
+- T3 windows MERGED (b2c27d6 + 4d0d376): WindowInfo, WinEvent store, verified
+  focus chain `switch_to_window`, window source, SI-75 wired. Spec review running
+  (a85b8a1). Tree: 531 vitest / 276 cargo.
+- T6 clipboard mode + paste + hotkey: implementer started in a worktree pinned
+  to 4d0d376.
+- T8 Quick Look (aeba323) and T7 snippets (a62e52a) still implementing.
 
 ## Next steps
 1. As each wave-2 task lands: merge → spec review → fix loop → quality review →
