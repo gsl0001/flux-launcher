@@ -91,6 +91,19 @@ in `docs/KNOWN-ISSUES.md`.
   every row state (KB-6, AX-7).
 - **Custom `/` commands**, written on their own Settings page and ranked in the
   pool like everything else.
+- **"Show over full-screen games"**, a switch on the Overlay card of General:
+  off by default, Flux stays hidden while an exclusive full-screen game or a
+  presentation is running, and turning it on opens over one anyway (PA-38).
+- **An audio favourites editor** on General: the output devices the audio-cycle
+  shortcut steps through, in the order it steps through them, chosen from the
+  devices on this machine and reordered with Up and Down. Empty means the
+  shortcut cycles every output device (AU-5).
+- **"Keep the communications device"**, a switch on General beside the
+  audio-cycle shortcut: with it on, cycling changes the default playback device
+  and leaves the communications device where it is (AU-3).
+- **A quick-toggles order picker** on General: the order the overlay's Quick
+  Actions card draws its toggles in, set with Up and Down buttons. Order only —
+  a toggle the list does not name still draws, after the ones it does (QT-1).
 
 ### Changed
 
