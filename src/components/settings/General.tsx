@@ -583,14 +583,31 @@ function WeatherPlace({ config, update }: SectionProps) {
   // re-arming its own timer.
   const write = useRef(update);
   write.current = update;
+  // What the timer still owes the config, or null once it has been written.
+  const pending = useRef<string | null>(null);
+
+  const flush = useCallback(() => {
+    const value = pending.current;
+    if (value === null) return;
+    pending.current = null;
+    void write.current({ weather_place: value });
+  }, []);
 
   useEffect(() => setPlace(saved), [saved]);
 
   useEffect(() => {
-    if (place === saved) return;
-    const id = setTimeout(() => void write.current({ weather_place: place }), PLACE_SAVE_MS);
+    if (place === saved) {
+      pending.current = null;
+      return;
+    }
+    pending.current = place;
+    const id = setTimeout(flush, PLACE_SAVE_MS);
     return () => clearTimeout(id);
-  }, [place, saved]);
+  }, [place, saved, flush]);
+
+  // `Settings` unmounts the page on a section change, which clears the timer
+  // above; without this the last keystroke's edit would go down with it.
+  useEffect(() => () => flush(), [flush]);
 
   return (
     <label className="flex flex-col gap-1.5 border-t border-white/10 pt-4">
@@ -603,6 +620,7 @@ function WeatherPlace({ config, update }: SectionProps) {
         value={place}
         placeholder="Vancouver"
         onChange={(e) => setPlace(e.target.value)}
+        onBlur={flush}
         className="h-10 rounded-lg border border-white/10 bg-black/25 px-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus-visible:border-white/25 focus-visible:outline-none"
       />
       {/* PR-8's owner ruling of 2026-09-05: the card's empty state carries
