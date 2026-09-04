@@ -681,6 +681,12 @@ result list; the preview mirrors the selection. `Ctrl+↑` / `Ctrl+↓` scroll t
 preview; `Ctrl+Home` / `Ctrl+End` jump within it; `Space` closes it; `Esc`
 closes it (KB-10).
 
+**This is the only statement of the preview's scroll keys.** 04's QL-14 named
+`PageUp`/`PageDown` and `Home`/`End` for the same job; those are KB-6's keys for
+moving the selection five rows and jumping to the first and last row, and focus
+never leaves the search field while the preview is open, so there is no state in
+which they could mean two things. QL-14 now references this row.
+
 **KB-8. Enter semantics per kind.** This table is the contract; 02/03/04
 implement the verbs.
 
@@ -1211,6 +1217,20 @@ Space will preview. The
 badge is `aria-hidden` because its text is already in the name.
 *Acceptance:* one fixture per kind, asserted against the computed accessible
 name.
+
+*Scheduling note, 2026-09-04 — the `", previewable"` suffix is deferred to the
+accessibility task (T11) with the rest of this row, and that is deliberate.* The
+Quick Look task built the preview and the Space binding but renders no result
+row, so implementing one of AX-7's six suffixes there would have put half of this
+requirement in a file that owns none of it, in a different shape from the other
+five. The suffix also depends on §0.1's `previewable` field, which 02 does not
+yet emit — Quick Look derives previewability from the `file:` key prefix instead,
+which is right for a keyboard binding and wrong for an accessible name, since the
+name must say what Space will do on *this* row under KB-9's condition. T11
+implements all six suffixes together, reading `previewable` once 02 supplies it
+and falling back to the same `file:`-prefix test until then. **Until T11 lands,
+a screen-reader user is not told which rows preview**, which is a real gap and is
+recorded here rather than in a commit message.
 
 **AX-8. Keyboard-only completeness.** Every action in the product is reachable
 without a mouse, including: reordering pins, editing a snippet body, resizing

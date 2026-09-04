@@ -1,0 +1,600 @@
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+  type RefObject,
+} from "react";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+
+import { openPath } from "../lib/commands";
+import { useMotion } from "../lib/MotionProvider";
+import {
+  formatBytes,
+  formatDate,
+  previewFile,
+  summarise,
+  type Preview,
+  type PreviewTarget,
+} from "../lib/preview";
+import { loadRenderers, type Renderers } from "../lib/previewRender";
+
+/** How the preview scrolls without taking focus (KB-7). */
+export type PreviewScroll = "up" | "down" | "start" | "end";
+
+/** After this long with nothing painted, the skeleton appears (QL-12). */
+export const SKELETON_MS = 120;
+/** The selection can move faster than a read completes, so the read follows it
+ *  late rather than per keystroke (QL-3, QL-12's 150 ms move budget). */
+export const FOLLOW_MS = 60;
+/** WebView2's PDF viewer has this long to fire `load` before the fallback
+ *  renderer takes over (QL-5). */
+export const PDF_LOAD_MS = 1500;
+
+interface QuickLookProps {
+  /**
+   * What to preview. An array, not a single target, and that is deliberate:
+   * multi-select preview is a v1 non-goal (QL-13) because the result list is
+   * single-select, so this is always length 0 or 1 today. When section 02 adds
+   * multi-select, the panel grows the n-up grid QL-13 designs — 2×2 up to 4×4,
+   * each cell this same `Pane`, `Enter` opening all — and the only change here
+   * is the grid class below. Nothing else in the panel assumes one target.
+   */
+  targets: PreviewTarget[];
+  /** Set by the panel so the search bar can scroll it without taking focus. */
+  scrollRef?: RefObject<((cmd: PreviewScroll) => void) | null>;
+  /** Test seam: the command, so a render test needs no Tauri bridge. */
+  load?: (path: string) => Promise<Preview>;
+}
+
+/**
+ * Quick Look — the side panel (PS-14, QL-1…QL-15).
+ *
+ * It never takes focus. Focus stays in the search field so arrows and typing
+ * keep addressing the result list (PS-15, QL-14), which is why there is not a
+ * single `tabIndex` or `autoFocus` in this file and why the panel is
+ * `aria-modal="false"`: the list behind it is still live.
+ */
+export function QuickLook({ targets, scrollRef, load = previewFile }: QuickLookProps) {
+  const { dropdown } = useMotion();
+  const reducedMotion = useReducedMotion();
+  const open = targets.length > 0;
+
+  return (
+    <AnimatePresence>
+      {open && (
+        <motion.aside
+          // Cross-fade, and at zero duration under reduced motion (AX-5): the
+          // panel appears beside a list the user is still driving, so it must
+          // not travel across what they are reading.
+          initial={reducedMotion ? false : dropdown.initial}
+          animate={dropdown.animate}
+          exit={reducedMotion ? { opacity: 1 } : dropdown.exit}
+          transition={reducedMotion ? { duration: 0 } : dropdown.transition}
+          data-flux-surface=""
+          data-flux-quicklook=""
+          role="dialog"
+          aria-modal="false"
+          aria-label={`Preview of ${targets.map((t) => t.name).join(", ")}`}
+          className={`flex min-h-0 flex-1 flex-col gap-2 overflow-hidden rounded-2xl border p-3 ${
+            targets.length > 1 ? "grid grid-cols-2" : ""
+          }`}
+          style={{
+            background: "var(--panel-bg)",
+            borderColor: "var(--panel-border)",
+            backdropFilter: "blur(var(--panel-blur))",
+          }}
+        >
+          {targets.map((target) => (
+            <Pane key={target.path} target={target} scrollRef={scrollRef} load={load} />
+          ))}
+        </motion.aside>
+      )}
+    </AnimatePresence>
+  );
+}
+
+/** One previewed file. The unit the n-up grid would repeat (QL-13). */
+function Pane({
+  target,
+  scrollRef,
+  load,
+}: {
+  target: PreviewTarget;
+  scrollRef?: RefObject<((cmd: PreviewScroll) => void) | null>;
+  load: (path: string) => Promise<Preview>;
+}) {
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [skeleton, setSkeleton] = useState(false);
+  const [renderers, setRenderers] = useState<Renderers | null>(null);
+  /** QL-7: `R` toggles the Markdown source. Reset per file, not per session. */
+  const [raw, setRaw] = useState(false);
+  const body = useRef<HTMLDivElement>(null);
+
+  // QL-3: every move starts a new read and abandons the one before it. The
+  // frontend's half is this generation counter — a late answer for a file the
+  // selection has already left is dropped before it touches state, the same
+  // rule `resultList.receive` applies to a superseded search epoch.
+  const generation = useRef(0);
+  useEffect(() => {
+    const mine = ++generation.current;
+    setPreview(null);
+    setFailed(null);
+    setRaw(false);
+    const skeletonTimer = setTimeout(() => {
+      if (generation.current === mine) setSkeleton(true);
+    }, SKELETON_MS);
+
+    load(target.path)
+      .then((next) => {
+        if (generation.current !== mine) return;
+        setPreview(next);
+        setSkeleton(false);
+      })
+      .catch((e: unknown) => {
+        if (generation.current !== mine) return;
+        // A refusal from the backend is a bug in the caller, not something the
+        // user did — but a blank panel is what PS-16 forbids, so it is named.
+        console.error("flux: preview failed", target.path, e);
+        setFailed("Flux could not preview this file.");
+        setSkeleton(false);
+      });
+
+    return () => clearTimeout(skeletonTimer);
+  }, [target.path, load]);
+
+  // The chunks, only for the two renderers that need them (QL-6, QL-7). A code
+  // preview loads the highlighter alone; Markdown loads both, because its raw
+  // toggle renders the source through the highlighter's code path.
+  const needsChunk =
+    preview?.body.type === "text" || preview?.body.type === "markdown" ? preview.body.type : null;
+  useEffect(() => {
+    if (!needsChunk || renderers) return;
+    let live = true;
+    loadRenderers(needsChunk === "markdown")
+      .then((mod) => live && setRenderers(mod))
+      .catch((e: unknown) => console.error("flux: highlighter failed to load", e));
+    return () => {
+      live = false;
+    };
+  }, [needsChunk, renderers]);
+
+  // KB-7's `Ctrl+↑/↓` and `Ctrl+Home/End`, driven from the search field so the
+  // panel scrolls without ever holding focus.
+  const scroll = useCallback((cmd: PreviewScroll) => {
+    const node = body.current;
+    if (!node) return;
+    const page = node.clientHeight * 0.9;
+    if (cmd === "up") node.scrollBy({ top: -page });
+    else if (cmd === "down") node.scrollBy({ top: page });
+    else if (cmd === "start") node.scrollTo({ top: 0 });
+    else node.scrollTo({ top: node.scrollHeight });
+  }, []);
+  useEffect(() => {
+    if (!scrollRef) return;
+    scrollRef.current = scroll;
+    return () => {
+      scrollRef.current = null;
+    };
+  }, [scroll, scrollRef]);
+
+  const summary = preview ? summarise(preview) : `Loading preview of ${target.name}`;
+
+  return (
+    <div className="flex min-h-0 w-full flex-col gap-2">
+      {/* The title block: what the preview is of, and the line QL-14 has the
+          screen reader announce. */}
+      <header className="min-w-0">
+        <p
+          style={{ fontSize: "var(--text-body)" }}
+          className="flux-title truncate text-[var(--text-primary)]"
+        >
+          {target.name}
+        </p>
+        <p
+          style={{ fontSize: "var(--text-label)" }}
+          className="truncate font-mono text-[var(--text-tertiary)]"
+        >
+          {preview
+            ? [
+                preview.meta.is_dir ? "Folder" : preview.meta.extension.toUpperCase() || "File",
+                preview.meta.is_dir ? null : formatBytes(preview.meta.size_bytes),
+                formatDate(preview.meta.modified_ms),
+              ]
+                .filter(Boolean)
+                .join(" · ")
+            : target.path}
+        </p>
+      </header>
+
+      {/* The live region (QL-14, AX-3). Present in the DOM before it has
+          anything to say, and polite: the announcement follows the selection
+          rather than interrupting what the list just said. */}
+      <p aria-live="polite" className="sr-only" data-flux-quicklook-summary="">
+        {summary}
+      </p>
+
+      <div
+        ref={body}
+        // `overflow-auto` on the body alone: the results list beside it scrolls
+        // independently (PS-14), and the header above stays put while a long
+        // file moves under it.
+        className="min-h-0 flex-1 overflow-auto rounded-xl"
+        style={{ background: "var(--popover)" }}
+      >
+        {failed ? (
+          <Refusal reason={failed} />
+        ) : preview ? (
+          <Body preview={preview} renderers={renderers} raw={raw} onRaw={setRaw} />
+        ) : skeleton ? (
+          // QL-12: a skeleton rather than a blank pane, and it carries the file
+          // name so the user knows what is loading.
+          <div className="flex h-full flex-col gap-2 p-3">
+            <span
+              style={{ fontSize: "var(--text-label)" }}
+              className="text-[var(--text-tertiary)]"
+            >
+              Loading {target.name}…
+            </span>
+            <div className="h-3 w-2/3 rounded bg-white/6" />
+            <div className="h-3 w-1/2 rounded bg-white/6" />
+            <div className="h-3 w-3/4 rounded bg-white/6" />
+          </div>
+        ) : null}
+      </div>
+
+      {/* The wireframe's footer strip (05 §2, (e)). `aria-hidden`: every verb
+          here is already in the keyboard model the list announces. */}
+      <p
+        aria-hidden="true"
+        style={{ fontSize: "var(--text-label)" }}
+        className="flex shrink-0 gap-4 text-[var(--text-tertiary)]"
+      >
+        <span>
+          <kbd className="font-mono text-[var(--text-secondary)]">␣</kbd> close
+        </span>
+        <span>
+          <kbd className="font-mono text-[var(--text-secondary)]">↵</kbd> open
+        </span>
+        {preview?.body.type === "markdown" && (
+          <span>
+            <kbd className="font-mono text-[var(--text-secondary)]">R</kbd>{" "}
+            {raw ? "rendered" : "raw"}
+          </span>
+        )}
+      </p>
+    </div>
+  );
+}
+
+/** QL-10's terminal case, and PS-16's named refusal. Never a blank panel. */
+function Refusal({ reason }: { reason: string }) {
+  return (
+    <p
+      style={{ fontSize: "var(--text-body)" }}
+      className="p-4 text-[var(--text-secondary)]"
+      data-flux-quicklook-refusal=""
+    >
+      {reason}
+    </p>
+  );
+}
+
+function Body({
+  preview,
+  renderers,
+  raw,
+  onRaw,
+}: {
+  preview: Preview;
+  renderers: Renderers | null;
+  raw: boolean;
+  onRaw: (next: boolean) => void;
+}) {
+  const { meta, body } = preview;
+  switch (body.type) {
+    case "image":
+      // An `<img>`, never an inlined SVG: an `<img>` cannot execute script,
+      // which is what makes previewing an arbitrary `.svg` safe (QL-4, QL-15).
+      return (
+        <img
+          src={body.url}
+          alt={meta.name}
+          className="mx-auto max-h-full max-w-full object-contain"
+        />
+      );
+    case "thumbnail":
+      return (
+        <img
+          src={body.png_data_url}
+          alt={meta.name}
+          className="mx-auto max-h-full max-w-full object-contain"
+        />
+      );
+    case "pdf":
+      return <Pdf url={body.url} name={meta.name} />;
+    case "media":
+      return body.kind === "video" ? (
+        // `preload="metadata"`: the element streams the file and produces its
+        // own first frame as the poster — Flux decodes nothing (QL-4, QL-11).
+        <video src={body.url} controls preload="metadata" className="max-h-full w-full" />
+      ) : (
+        <audio src={body.url} controls preload="metadata" className="w-full p-3" />
+      );
+    case "folder":
+      return <Folder entries={body.entries} total={body.total} />;
+    case "text":
+      return <Code body={body} renderers={renderers} />;
+    case "markdown":
+      return (
+        <Markdown
+          source={body.body}
+          truncated={body.truncated_head}
+          renderers={renderers}
+          raw={raw}
+          onRaw={onRaw}
+        />
+      );
+    case "unavailable":
+      return (
+        <>
+          <Refusal reason={body.reason} />
+          <MetaCard meta={meta} />
+        </>
+      );
+  }
+}
+
+/**
+ * WebView2's own PDF viewer (QL-5).
+ *
+ * `sandbox="allow-same-origin"` and nothing else, so the document cannot run
+ * script or navigate anything (QL-15). If `load` has not fired within
+ * `PDF_LOAD_MS` the runtime has no PDF viewer, and the fallback is the metadata
+ * card with the offer to open it in the user's own reader.
+ */
+function Pdf({ url, name }: { url: string; name: string }) {
+  const [late, setLate] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setLate(true), PDF_LOAD_MS);
+    return () => clearTimeout(timer);
+  }, [url]);
+
+  if (late && !loaded) {
+    return (
+      <div className="p-4">
+        <Refusal reason="This build of WebView2 has no PDF viewer." />
+        <button
+          type="button"
+          // The one button in the panel, and it is not in the tab order: focus
+          // stays in the search field (QL-14). `Enter` on the row does the same
+          // thing, which is how a keyboard reaches it.
+          tabIndex={-1}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => void openPath(decodeURIComponent(new URL(url).pathname.slice(1)))}
+          style={{ fontSize: "var(--text-label)" }}
+          className="mt-2 rounded px-2 py-1 text-[var(--accent-text)] hover:bg-white/5"
+        >
+          Open {name} in your PDF reader
+        </button>
+      </div>
+    );
+  }
+  return (
+    <iframe
+      title={name}
+      src={`${url}#toolbar=0&navpanes=0`}
+      sandbox="allow-same-origin"
+      onLoad={() => setLoaded(true)}
+      className="h-full min-h-[320px] w-full border-0"
+    />
+  );
+}
+
+/** QL-9: 200 entries, directories first, and the true total in the footer. */
+function Folder({
+  entries,
+  total,
+}: {
+  entries: Array<{ name: string; is_dir: boolean; size_bytes: number | null; modified_ms: number | null }>;
+  total: number;
+}) {
+  return (
+    <div className="flex flex-col">
+      <ul className="divide-y divide-white/5">
+        {entries.map((entry) => (
+          <li
+            key={entry.name}
+            style={{ fontSize: "var(--text-label)" }}
+            className="flex items-center gap-2 px-3 py-1"
+          >
+            <span className="min-w-0 flex-1 truncate text-[var(--text-primary)]">
+              {entry.is_dir ? `${entry.name}\\` : entry.name}
+            </span>
+            <span className="shrink-0 font-mono text-[var(--text-tertiary)]">
+              {entry.size_bytes === null ? "" : formatBytes(entry.size_bytes)}
+            </span>
+            <span className="w-28 shrink-0 truncate text-right font-mono text-[var(--text-tertiary)]">
+              {formatDate(entry.modified_ms)}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p
+        style={{ fontSize: "var(--text-label)" }}
+        className="px-3 py-1.5 text-[var(--text-tertiary)]"
+      >
+        {entries.length === total
+          ? `${total} item${total === 1 ? "" : "s"}`
+          : `${entries.length} of ${total.toLocaleString()} items`}
+      </p>
+    </div>
+  );
+}
+
+/**
+ * Highlighted code, head and tail (QL-6, QL-11).
+ *
+ * The plain text is rendered while the chunk is still in flight, so a preview
+ * paints inside its budget on the very first code file of a session and gains
+ * its colours a moment later rather than waiting for them.
+ */
+function Code({
+  body,
+  renderers,
+}: {
+  body: Extract<Preview["body"], { type: "text" }>;
+  renderers: Renderers | null;
+}) {
+  const head = useMemo(
+    () => (renderers ? renderers.highlight(body.body, body.language_hint) : null),
+    [renderers, body.body, body.language_hint],
+  );
+  const tail = useMemo(
+    () => (renderers && body.tail ? renderers.highlight(body.tail, body.language_hint) : null),
+    [renderers, body.tail, body.language_hint],
+  );
+
+  return (
+    <div className="p-3 font-mono" style={{ fontSize: "var(--text-label)" }}>
+      <Slice text={body.body} html={head} />
+      {body.truncated_tail && (
+        <>
+          {/* QL-11's divider. `--text-secondary` on `--popover` rather than the
+              tertiary tier, because it has to clear 4.5:1 against every accent
+              (QL-14) and it is content, not chrome. */}
+          <p
+            data-flux-quicklook-divider=""
+            className="my-3 border-y border-[var(--rule)] py-1 text-center text-[var(--text-secondary)]"
+          >
+            … {formatBytes(body.omitted_bytes)} not shown …
+          </p>
+          <Slice text={body.tail ?? ""} html={tail} />
+        </>
+      )}
+    </div>
+  );
+}
+
+/** One slice, highlighted if the chunk has landed and plain text if not. */
+function Slice({ text, html }: { text: string; html: string | null }) {
+  // The only `dangerouslySetInnerHTML` in the panel that takes highlighter
+  // output, and highlight.js escapes every character it does not itself emit as
+  // a span. The `null` branch is the ordinary React text node, which escapes.
+  return html === null ? (
+    <pre className="whitespace-pre-wrap break-words text-[var(--text-primary)]">{text}</pre>
+  ) : (
+    <pre
+      className="hljs whitespace-pre-wrap break-words text-[var(--text-primary)]"
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
+  );
+}
+
+/**
+ * Markdown, rendered, with `R` toggling the source (QL-7).
+ *
+ * The rendered branch hands `dangerouslySetInnerHTML` output from a renderer
+ * configured with `html: false` — raw HTML never entered the pipeline, so a
+ * `<script>` in the file arrives here as the text `<script>`. The raw branch is
+ * a plain text node and cannot inject at all.
+ */
+function Markdown({
+  source,
+  truncated,
+  renderers,
+  raw,
+  onRaw,
+}: {
+  source: string;
+  truncated: boolean;
+  renderers: Renderers | null;
+  raw: boolean;
+  onRaw: (next: boolean) => void;
+}) {
+  const html = useMemo(
+    () => (renderers && !raw ? renderers.renderMarkdown(source) : null),
+    [renderers, raw, source],
+  );
+
+  // QL-7: links are rendered but inert — a click opens the default browser
+  // through the existing opener and never navigates the webview (QL-15).
+  const onClick = (e: MouseEvent<HTMLDivElement>) => {
+    const anchor = (e.target as HTMLElement).closest("a");
+    if (!anchor) return;
+    e.preventDefault();
+    const href = anchor.getAttribute("href");
+    if (href) void openPath(href);
+  };
+
+  return (
+    <div className="p-3" style={{ fontSize: "var(--text-body)" }}>
+      {truncated && (
+        <p
+          data-flux-quicklook-divider=""
+          className="mb-2 border-b border-[var(--rule)] pb-1 text-[var(--text-secondary)]"
+        >
+          … only the first part of this file is shown …
+        </p>
+      )}
+      {html === null ? (
+        <pre
+          className="whitespace-pre-wrap break-words font-mono text-[var(--text-primary)]"
+          style={{ fontSize: "var(--text-label)" }}
+          // A double-click is the mouse's way to the toggle the `R` key owns;
+          // it takes no focus, which is the constraint everything here is under.
+          onDoubleClick={() => onRaw(!raw)}
+        >
+          {source}
+        </pre>
+      ) : (
+        <div
+          className="flux-markdown text-[var(--text-primary)]"
+          onClick={onClick}
+          onDoubleClick={() => onRaw(!raw)}
+          dangerouslySetInnerHTML={{ __html: html }}
+        />
+      )}
+    </div>
+  );
+}
+
+/** QL-10's card. Under a refusal, it is the whole preview. */
+function MetaCard({ meta }: { meta: Preview["meta"] }) {
+  const rows: Array<[string, string]> = [
+    ["Path", meta.path],
+    ["Size", meta.is_dir ? "—" : `${formatBytes(meta.size_bytes)} (${meta.size_bytes.toLocaleString()} bytes)`],
+    ["Created", formatDate(meta.created_ms)],
+    ["Modified", formatDate(meta.modified_ms)],
+    ["Accessed", formatDate(meta.accessed_ms)],
+    [
+      "Attributes",
+      [meta.read_only && "read-only", meta.hidden && "hidden", meta.system && "system"]
+        .filter(Boolean)
+        .join(", ") || "none",
+    ],
+  ];
+  return (
+    <dl
+      style={{ fontSize: "var(--text-label)" }}
+      className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 px-4 pb-4"
+      data-flux-quicklook-meta=""
+    >
+      {rows.map(([label, value]) => (
+        <div key={label} className="contents">
+          <dt className="text-[var(--text-tertiary)]">{label}</dt>
+          {/* Selectable, per QL-10: the path is the thing people copy out. */}
+          <dd className="min-w-0 select-text break-all font-mono text-[var(--text-secondary)]">
+            {value}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+export default QuickLook;

@@ -22,6 +22,7 @@ export function windowFixture(over: Partial<WindowInfo> = {}): WindowInfo {
     rect: [0, 0, 800, 600],
     window_rect: [-7, 0, 814, 607],
     monitor: [0, 0, 1920, 1080],
+    off_screen: false,
     minimized: false,
     maximized: false,
     cloaked: false,

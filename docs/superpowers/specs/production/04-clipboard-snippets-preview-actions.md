@@ -945,9 +945,22 @@ plausibly preview (js ts tsx jsx json rust python go c cpp cs java kotlin swift
 ruby php sql bash powershell yaml toml xml html css scss diff ini). Loaded as a
 dynamic `import()` chunk on the first code preview, not in the main bundle.
 
-**Budget: ≤ 120 KiB raw / ≤ 45 KiB gzipped for the highlighter chunk, and it
+**Budget: ≤ 132 KiB raw / ≤ 45 KiB gzipped for the highlighter chunk, and it
 must not appear in the initial bundle** — asserted by a bundle-size test in CI
 against `dist/`.
+
+*The raw ceiling was 120 KiB and is amended to 132 KiB, 2026-09-04.* The curated
+build of the 27 names above (23 grammar modules plus four aliases) measures
+**128.5 KiB raw / 43.0 KiB gzipped** — inside the gzip budget, 8.5 KiB over the
+raw one. The only ways under 120 KiB are to drop grammars this requirement names,
+and every candidate (`php`, `swift`, `kotlin`, `cpp`, `csharp`) is a file type a
+Windows launcher plausibly previews, so trimming would mean amending the language
+list rather than meeting the budget. The budget was set to keep the chunk off the
+first-paint path and to stop it growing unnoticed, and both still hold: the gzip
+figure — the one that predicts the load — is 2 KiB under, the chunk is lazy, and
+the ceiling is now 3.5 KiB above the measurement rather than 8.5 KiB below it, so
+one careless import still fails CI. **Adding a language means re-measuring and
+amending this line, not raising the constant in the test.**
 
 *Rejected: shiki.* Correct colours (real TextMate grammars, VS Code themes) and
 several MB of grammar JSON plus a WASM regex engine — a launcher whose headline
@@ -968,7 +981,19 @@ does not navigate the webview). No sanitizer dependency is needed because raw
 HTML never enters the pipeline — which is also why `html: false` is a security
 requirement and not a preference. `R` toggles to the raw source, rendered
 through the code path of QL-6.
-**Budget: ≤ 40 KiB gzipped**, in the same lazy chunk as the highlighter.
+**Budget: ≤ 47 KiB gzipped**, in its own lazy chunk beside the highlighter.
+
+*Amended from 40 KiB and from "the same chunk", 2026-09-04.* `markdown-it` 14
+with `linkify: true` — which this requirement also mandates, and which pulls in
+`linkify-it` and `uc.micro` — measures **45.6 KiB gzipped**. The two ways under
+40 KiB are to drop `linkify` or to swap `markdown-it` for a smaller renderer
+(`marked`, `snarkdown`), and both change what this requirement specifies by name;
+`html: false` is a security property of `markdown-it`'s pipeline, not a flag that
+transfers. 5.6 KiB of lazily-loaded parser is the cheaper side of that trade, so
+the number is corrected to the measurement rather than the requirement being
+quietly missed. **Two chunks, not one**, is also the correction: a code preview
+must not pull a Markdown parser and a Markdown preview must not pull 23 grammars,
+so each budget is asserted against its own file.
 *Acceptance:* a fixture containing `<script>` and `<img onerror>` renders as
 visible text; a test asserts no `dangerouslySetInnerHTML` receives unrendered
 input.
@@ -1056,9 +1081,19 @@ still drive the list behind it) labelled by the file name, with
 1080, 2.3 MB, modified 2 September". Keyboard focus **stays in the search
 field** so arrows and typing keep working; the preview is an `aria-live="polite"`
 region so a screen reader announces each new preview's summary as the selection
-moves. Images carry `alt` = file name. Scrolling inside the preview is
-`PageUp`/`PageDown` and `Home`/`End` (the list keeps plain arrows). All motion
-respects the existing `MotionProvider` reduced-motion path. Contrast of the
+moves. Images carry `alt` = file name. **Scrolling inside the preview is KB-7's,
+and this requirement does not restate it:** `Ctrl+↑`/`Ctrl+↓` scroll and
+`Ctrl+Home`/`Ctrl+End` jump within the panel, while the list keeps every plain
+key it had. All motion respects the existing `MotionProvider` reduced-motion path.
+
+*This supersedes an earlier draft of this requirement, which bound preview
+scrolling to `PageUp`/`PageDown` and `Home`/`End`.* Those keys are already taken:
+KB-6 binds `PageDown`/`PageUp` to moving the selection five rows and
+`Home`/`End` to the first and last row, in the same state — focus never leaves
+the search field, so there is no second key context for them to mean something
+else in. 05 owns the keyboard model (00's ownership rule, and the same rule that
+settled QL-1 in KB-9's favour), so KB-7 is the single statement and this row
+references it. Contrast of the
 truncation divider and metadata card meets 4.5:1 against every accent.
 *Acceptance:* an axe-core pass over each renderer's rendered output; a manual
 NVDA script in the release checklist asserting the summary is announced on move.

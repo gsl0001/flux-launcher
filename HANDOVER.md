@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-04T16:55Z · branch: feat/production-h1 · last commit: 677929c_
+_Updated: 2026-09-05T01:20Z · branch: feat/production-h1 · last commit: 00e3962_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -15,10 +15,38 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
   T5 clipboard (b00b9df), T9 audio/toggles (96ed58f). Tree: 472 vitest / 214 cargo.
 
 ## In progress
-Wave 2 implementers in worktrees pinned to the branch: T3 windows (a2679f3),
-T10 platform (a114ec7), T8 Quick Look (aeba323), T7 snippets (a62e52a). Expect
-SearchBar.tsx / sources/index.ts / lib.rs / config.rs / commands.ts conflicts at
-merge — unions. T6 held until T3 lands. T11 after all; T12 last.
+- T10 platform MERGED (ac8eaca): tracing JSONL logs, CSP, no-telemetry gates,
+  config schema v2, perf timers, CI supply-chain jobs. Spec review → 9 items
+  (PA-32 startup ordering + PA-33 generation unbuilt, zip bundle, PA-49 balloon/
+  view/widgets, PA-28 stamp leak, PA-27 keydown, toolchain pins, CHANGELOG,
+  footprint gate); implementer a114ec7 fixing (worktree).
+  NOTE: PA-46 guard test now forbids `eprintln!` in shipping Rust — use tracing.
+- T3 windows MERGED (b2c27d6 + 4d0d376): WindowInfo, WinEvent store, verified
+  focus chain `switch_to_window`, window source, SI-75 wired. Spec review → 10
+  items (WS-17 UWP fallback, SI-32 badges dead in prod, SI-28 runProgram, WS-6
+  ceiling at step 7, WS-2 amend, WS-21/22 measure-then-decide, WS-13/23 tests,
+  WS-1 monitor_id TODO, four deviations to record, SI-33/WS-11 reconciliation);
+  implementer a2679f3 fixing (worktree).
+- T6 clipboard mode + paste + hotkey: implementer started in a worktree pinned
+  to 4d0d376.
+- T7 snippets MERGED (f46b89d); spec review → 10 items (SN-8 set_config doesn't
+  uninstall the hook, SN-7 liveness via GetLastInputInfo, PA-43 exemption to
+  record, PA-40 store path + 5 MB cap, SI-16 trigger collapse, SN-9 promptFill
+  wiring, SN-3 warnings, SN-5 bench + SN-11 injectable gate, SN-10/FR-1 staging,
+  deviations); implementer a62e52a fixing (worktree).
+- T6 clipboard mode (a977678) additionally owns FR-2's CLIPBOARD_FOCUS_HANDOVER_MS
+  call-site migration and FR-4's post-hide notice channel (tooltip + aged queued
+  strip + single notice listener); T7 adopts it after merge.
+- T8 Quick Look MERGED; spec review → 11 items, led by PA-55 (`$HOME/**` asset
+  scope rejected → runtime per-file `allow_file` grants, 64 LRU, revoke on hide)
+  and PA-53 amended (frame-src + media-src for asset origin). Fresh implementer
+  ac9889a fixing in a new worktree (the original T8 worktree was removed).
+- T3: SPEC-COMPLIANT (c8b74d9). Quality → 2 critical (store clone per event +
+  lock across icon I/O; every windows-changed emission restarts the epoch and
+  kills the settle freeze) + 10; fresh implementer aa22e33 fixing in a new
+  worktree (the original T3 worktree was removed).
+- T11 Settings/onboarding/Diagnostics: implementer started in a worktree pinned to
+  the current tip (all backends merged; T6's hotkey helper adopted at merge).
 
 ## Next steps
 1. As each wave-2 task lands: merge → spec review → fix loop → quality review →
@@ -31,7 +59,8 @@ merge — unions. T6 held until T3 lands. T11 after all; T12 last.
 5. Delete HANDOVER.md in the final commit.
 
 ## Verify
-`npx tsc --noEmit && npx vitest run` and `cd src-tauri && cargo test`
+`npm ci && npm run build && npx tsc --noEmit && npx vitest run` and `cd src-tauri && cargo test`
+(the bundle-size tests read `dist/`; CI now builds before vitest — be24454)
 
 ## Gotchas
 - Never register any `Win+…` chord (WS-31). Launcher default stays Ctrl+Space (KB-1).
@@ -41,6 +70,9 @@ merge — unions. T6 held until T3 lands. T11 after all; T12 last.
 - `usage.rs::KNOWN_PREFIXES` must gain every new key namespace (SI-3) or the
   migration rewrites keys.
 - `eprintln!` goes nowhere in release (`windows_subsystem = "windows"`); PA-46.
+- DISK: the drive hit 100% mid-run (worktree target/ dirs). Finished worktrees
+  are removed (`git worktree remove --force` + branch delete) as each task is
+  approved; do the same for T3/T10/T7/T8/T6 when they close.
 - Worktrees created by the Agent tool branch from `master`, not this branch;
   every wave-1 agent had to reset onto 55cc12d. Tell future agents the base SHA.
 - Merge conflicts so far were all "both added": `Cargo.toml` windows features
