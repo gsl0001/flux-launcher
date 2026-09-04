@@ -1412,6 +1412,8 @@ mod win {
 static APP: OnceLock<AppHandle> = OnceLock::new();
 static STORE: OnceLock<Mutex<Store>> = OnceLock::new();
 static FLUSHER: OnceLock<Arc<store::Flusher>> = OnceLock::new();
+/// CL-12's hourly prune, and the handle `shutdown` stops it with.
+static PRUNER: OnceLock<Arc<store::Pruner>> = OnceLock::new();
 static EXCLUDE: Mutex<Vec<String>> = Mutex::new(Vec::new());
 /// 05, §4.4's two class switches, read on the listener thread.
 ///
@@ -1484,7 +1486,7 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
     std::fs::create_dir_all(&dir).map_err(|e| format!("could not create {dir:?}: {e}"))?;
     let mut opened = Store::open(&dir, cfg.clipboard_budget_bytes, cfg.clipboard_max_age_days);
     opened.set_max_items(cfg.clipboard_max_items);
-    let recovered = opened.recovered_from_corruption;
+    let recovered = opened.recovered;
     let _ = STORE.set(Mutex::new(opened));
 
     *EXCLUDE.lock().unwrap_or_else(|e| e.into_inner()) = cfg.clipboard_exclude.clone();
@@ -1507,20 +1509,29 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
         }
     });
 
-    // CL-12's optional age policy, on startup and hourly.
-    std::thread::spawn(|| loop {
-        std::thread::sleep(std::time::Duration::from_secs(PRUNE_INTERVAL_SECS));
+    // CL-12's optional age policy, hourly, and endable: the interval is a
+    // condvar wait rather than a sleep so `shutdown` can bring the thread down
+    // with the rest of the subsystem.
+    let pruner = Arc::new(store::Pruner::new());
+    let _ = PRUNER.set(pruner.clone());
+    std::thread::spawn(move || loop {
+        if pruner.wait(std::time::Duration::from_secs(PRUNE_INTERVAL_SECS))
+            == store::Prune::Stopping
+        {
+            return;
+        }
         let _ = with_store(|s| {
             s.prune_by_age();
             let _ = s.flush();
         });
     });
 
-    if recovered {
-        notify(
-            app,
-            "Flux could not read its clipboard history; a copy has been kept.",
-        );
+    if let Some(recovery) = recovered {
+        // Through `notices` rather than `clipboard://notice`: this runs inside
+        // `setup()`, before the webview exists, so an emit here reaches nobody
+        // at all. `raise` is the channel built for exactly that — the tray
+        // tooltip now, and the red strip on the first showing.
+        crate::notices::raise(app, recovery_message(recovery));
     }
 
     if cfg.clipboard_enabled {
@@ -1538,6 +1549,12 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
 /// so nothing captures into a store that is about to be written.
 pub fn shutdown() {
     remove_listener();
+    // Before the final flush: a prune waking up between the flush and the end
+    // of the process would mark the store dirty again with nobody left to
+    // write it.
+    if let Some(pruner) = PRUNER.get() {
+        pruner.stop();
+    }
     if let Some(flusher) = FLUSHER.get() {
         // Wakes the writer thread out of its debounce so it writes now.
         flusher.stop();
@@ -1566,6 +1583,19 @@ fn update_config(
 
 fn notify(app: &AppHandle, message: &str) {
     let _ = app.emit("clipboard://notice", message.to_string());
+}
+
+/// The sentence a recovery gets, verbatim from section 04. Pure, so the wording
+/// the user reads is the wording a test asserts.
+pub fn recovery_message(recovery: store::Recovery) -> &'static str {
+    match recovery {
+        store::Recovery::Undecryptable => {
+            "Flux could not decrypt its clipboard history on this machine; it has been cleared."
+        }
+        store::Recovery::Unreadable => {
+            "Flux could not read its clipboard history; a copy has been kept."
+        }
+    }
 }
 
 fn install_listener() {
@@ -3302,5 +3332,37 @@ mod tests {
     #[ignore = "manual: needs the app running with capture on"]
     fn three_copies_are_three_handler_entries() {
         panic!("run by hand: copy three times, then read clipboard_status().updates");
+    }
+
+    /// §2.5's DPAPI row, word for word, on a channel that can deliver it.
+    ///
+    /// It used to be an `app.emit` from `setup()`, which runs before the
+    /// webview exists — so the one notice about the user's clipboard history
+    /// disappearing was emitted into a void every time.
+    #[test]
+    fn the_recovery_notice_reaches_the_strip_rather_than_a_void() {
+        assert_eq!(
+            recovery_message(store::Recovery::Undecryptable),
+            "Flux could not decrypt its clipboard history on this machine; it has been cleared."
+        );
+        assert_eq!(
+            recovery_message(store::Recovery::Unreadable),
+            "Flux could not read its clipboard history; a copy has been kept."
+        );
+
+        // The queued half of what `start` raises. Asserted through `enqueue`
+        // rather than `raise` because `raise` also writes the tray tooltip,
+        // and reaching a `TrayIcon` from a unit test drags the whole windowing
+        // runtime into this binary — which then will not start, because the
+        // test harness carries no application manifest for comctl32 v6.
+        crate::notices::take();
+        crate::notices::enqueue(recovery_message(store::Recovery::Undecryptable));
+        assert_eq!(
+            crate::notices::take().map(|q| q.message),
+            Some(
+                "Flux could not decrypt its clipboard history on this machine; it has been cleared."
+                    .to_string()
+            )
+        );
     }
 }

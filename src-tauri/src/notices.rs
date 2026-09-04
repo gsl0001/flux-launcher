@@ -91,8 +91,21 @@ pub fn aged(queued: &Queued, now_ms: u64) -> String {
 /// would be the bug this module exists to prevent.
 pub fn raise<R: Runtime>(app: &tauri::AppHandle<R>, message: impl Into<String>) {
     let message = message.into();
-    tracing::warn!("flux: {message}");
     set_tooltip(app, &message);
+    enqueue(message);
+}
+
+/// The queued half of [`raise`] on its own.
+///
+/// For a caller that has no `AppHandle` to give the tooltip half — the clipboard
+/// store's recovery notice is raised from `start`, which runs before the tray
+/// exists on the very first launch — and for the tests, which have no Tauri
+/// runtime to build one from. A notice that reaches only the strip is still a
+/// telling; one that reaches neither surface is the bug this module exists to
+/// prevent.
+pub fn enqueue(message: impl Into<String>) {
+    let message = message.into();
+    tracing::warn!("flux: {message}");
     *queue() = Some(Queued {
         message,
         at_ms: crate::window_store::now_ms(),
@@ -131,6 +144,32 @@ pub fn set_tooltip<R: Runtime>(app: &tauri::AppHandle<R>, message: &str) {
         let _ = tray.set_tooltip(Some(format!("Flux — {message}")));
     }
     *tooltip_owner() = Some(message.to_string());
+}
+
+/// Stamp the idle tooltip, unless a notice owns it.
+///
+/// The startup path writes "Flux" over the tooltip once the hotkey has been
+/// registered, to end the starting state. That write does not know about this
+/// module, and a `raise` that happened while the index was still warming — a
+/// clipboard store that would not decrypt, raised from `start` — was erased by
+/// it a second or two later, before the user had any chance to hover.
+///
+/// So the idle stamp asks first. `false` means a notice is showing and was left
+/// alone; its own `clear_tooltip` is what puts "Flux" back.
+pub fn set_idle_if_unowned<R: Runtime>(app: &tauri::AppHandle<R>) -> bool {
+    if !idle_stamp_allowed(tooltip_owner().as_deref()) {
+        return false;
+    }
+    if let Some(tray) = app.tray_by_id(crate::TRAY_ID) {
+        let _ = tray.set_tooltip(Some(crate::IDLE_TOOLTIP));
+    }
+    true
+}
+
+/// The rule [`set_idle_if_unowned`] applies, as a pure function so it has a
+/// test that needs no tray.
+fn idle_stamp_allowed(owner: Option<&str>) -> bool {
+    owner.is_none()
 }
 
 /// The message whose text the tray tooltip currently shows, if `raise` set it.
@@ -267,6 +306,33 @@ mod tests {
         });
         assert_eq!(delivered.as_deref(), Some("1 minute ago — landed"));
         assert_eq!(take(), None, "and a delivered message is spent");
+    }
+
+    /// The startup path stamps "Flux" over the tooltip once the hotkey is
+    /// registered. A notice raised before that — the clipboard store's
+    /// recovery, from `clipboard::start` — must survive it.
+    #[test]
+    fn the_idle_stamp_steps_around_an_owned_tooltip() {
+        assert!(idle_stamp_allowed(None));
+        assert!(!idle_stamp_allowed(Some(
+            "Flux could not decrypt its clipboard history on this machine; it has been cleared."
+        )));
+    }
+
+    /// A caller with no `AppHandle` still reaches the strip.
+    #[test]
+    fn a_queued_only_notice_is_taken_like_any_other() {
+        let _turn = alone();
+        enqueue(
+            "Flux could not decrypt its clipboard history on this machine; it has been cleared.",
+        );
+        assert_eq!(
+            take().map(|q| q.message),
+            Some(
+                "Flux could not decrypt its clipboard history on this machine; it has been cleared."
+                    .into()
+            )
+        );
     }
 
     /// The queue holds one message and clears on display: a third summon after

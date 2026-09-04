@@ -121,9 +121,92 @@ pub fn save_file(
     })
 }
 
+/// The window handle a dialog is made modal to, or `None` when it cannot be
+/// read — in which case Windows parents it to the desktop, which is worse but
+/// still a dialog.
+fn owner_of(window: &tauri::WebviewWindow) -> Option<isize> {
+    match window.hwnd() {
+        Ok(h) => Some(h.0 as isize),
+        Err(e) => {
+            tracing::warn!("flux: no window handle for the save dialog: {e}");
+            None
+        }
+    }
+}
+
+/// ST-12's export, first half: where should it go?
+///
+/// A picker and a Rust write, rather than the blob-URL download it was. That
+/// version created an object URL, clicked a synthetic link and revoked the URL
+/// in the same tick — the revoke races the browser's fetch of the blob, so the
+/// file either arrived or silently did not depending on how the WebView2 build
+/// scheduled the two. The picker is also the honest shape: the user chooses
+/// where their snippets land, exactly as they do for a diagnostics bundle.
+///
+/// `Ok(None)` is a cancelled dialog, which is an answer and not a failure.
+#[tauri::command(async)]
+pub fn pick_snippets_export_path(window: tauri::WebviewWindow) -> Result<Option<String>, String> {
+    Ok(save_file(
+        owner_of(&window),
+        "Export snippets",
+        "flux-snippets.json",
+        "JSON file",
+        "*.json",
+    )?
+    .map(|p| p.to_string_lossy().to_string()))
+}
+
+/// ST-12's export, second half: write it.
+///
+/// The text comes from `snippets_export` here rather than from the frontend, so
+/// what is written is the store's own serialisation and never a string that has
+/// been through the bridge and back.
+#[tauri::command(async)]
+pub fn write_snippets_export(app: tauri::AppHandle, path: String) -> Result<String, String> {
+    let json = crate::snippets::snippets_export(app)?;
+    write_text(std::path::Path::new(&path), &json)?;
+    Ok(path)
+}
+
+/// The write, split out so its failures have a test without a dialog.
+fn write_text(path: &std::path::Path, body: &str) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("could not create {}: {e}", parent.display()))?;
+    }
+    std::fs::write(path, body).map_err(|e| format!("could not write {}: {e}", path.display()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// ST-12: the export writes the bytes it was given, and a write that cannot
+    /// happen is reported with the path in it rather than swallowed.
+    #[test]
+    fn the_export_write_round_trips_and_names_what_failed() {
+        let dir = std::env::temp_dir().join(format!("flux-snippets-export-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("nested").join("flux-snippets.json");
+        write_text(&path, "{\"version\":1,\"snippets\":[]}").expect("the export should be written");
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "{\"version\":1,\"snippets\":[]}"
+        );
+
+        // A directory where a file should be: the one failure a picker can
+        // still hand back, and the message says which path could not be
+        // written rather than reporting a bare OS error.
+        let taken = dir.join("taken");
+        std::fs::create_dir_all(&taken).unwrap();
+        let refused = write_text(&taken, "x").expect_err("a directory is not a file");
+        assert!(
+            refused.contains("taken"),
+            "the message names the path: {refused}"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// The dialog itself needs a desktop and a user, so what is testable here
     /// is the buffer contract every argument depends on: NUL-terminated, and

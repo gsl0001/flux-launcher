@@ -386,6 +386,13 @@ pub(crate) fn request_view_staged<R: tauri::Runtime>(
         tracing::warn!("flux: open-view emit failed: {e}");
     }
     if !window.is_visible().unwrap_or(false) {
+        // PA-38, and before anything else this branch does: an exclusive
+        // full-screen D3D app is the one case where showing is worse than not
+        // showing, because a full-screen always-on-top window over it forces a
+        // display-mode switch that can minimise the game and lose the session.
+        if hold_for_fullscreen(app) {
+            return;
+        }
         // FR-1: the foreground window is recorded *before* the overlay takes
         // it, because after `show_overlay` the answer is Flux.
         //
@@ -398,6 +405,136 @@ pub(crate) fn request_view_staged<R: tauri::Runtime>(
         show_overlay(&window);
     }
 }
+
+// ---------------------------------------------------------------------------
+// PA-38 — the full-screen exclusive guard
+// ---------------------------------------------------------------------------
+
+/// What PA-38 decides about one showing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ShowVerdict {
+    Show,
+    /// Something is running that a full-screen always-on-top window would
+    /// disturb: an exclusive-fullscreen D3D app, or presentation mode.
+    HoldForFullscreen,
+}
+
+/// `SHQueryUserNotificationState`'s two "do not draw over me" states.
+///
+/// Named here rather than matched against the `windows` crate's constants so
+/// the decision is a pure function of an integer and has a test on every
+/// platform. Borderless-fullscreen — which is what most modern games actually
+/// use — reports neither and is deliberately unaffected.
+const QUNS_RUNNING_D3D_FULL_SCREEN: i32 = 3;
+const QUNS_PRESENTATION_MODE: i32 = 4;
+
+/// PA-38's rule, as a pure function. `None` is a query that failed, which shows:
+/// a guard that cannot read the state must not become a launcher that will not
+/// open.
+pub(crate) fn show_verdict(state: Option<i32>) -> ShowVerdict {
+    match state {
+        Some(QUNS_RUNNING_D3D_FULL_SCREEN) | Some(QUNS_PRESENTATION_MODE) => {
+            ShowVerdict::HoldForFullscreen
+        }
+        _ => ShowVerdict::Show,
+    }
+}
+
+/// PA-38's amended notice (2026-09-04). The spec asked for a tray-icon flash,
+/// which neither Tauri's `TrayIcon` nor the `tray-icon` crate under it exposes
+/// — the same deviation AU-5 and PA-49 already recorded — so the message goes
+/// to the channel that does exist.
+const FULLSCREEN_NOTICE: &str =
+    "Flux stayed hidden because a full-screen app is running; opening over it can change your display mode.";
+
+/// Said once per full-screen session, not once per keypress: a user leaning on
+/// the hotkey inside a game would otherwise queue the same sentence over and
+/// over and meet it on the next showing hours later.
+static FULLSCREEN_TOLD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Queries the state and, when PA-38 says hold, says so once. `true` means the
+/// caller must not show.
+fn hold_for_fullscreen<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
+    use std::sync::atomic::Ordering;
+    match show_verdict(user_notification_state()) {
+        ShowVerdict::Show => {
+            // The session is over: the next one gets its own telling.
+            FULLSCREEN_TOLD.store(false, Ordering::SeqCst);
+            false
+        }
+        ShowVerdict::HoldForFullscreen => {
+            tracing::info!("flux: not showing over a full-screen application (PA-38)");
+            if !FULLSCREEN_TOLD.swap(true, Ordering::SeqCst) {
+                notices::raise(app, FULLSCREEN_NOTICE);
+            }
+            true
+        }
+    }
+}
+
+#[cfg(windows)]
+fn user_notification_state() -> Option<i32> {
+    // SAFETY: no arguments and no out-parameters; it returns the state or an
+    // HRESULT, and a failure is `None` rather than a guess.
+    unsafe { windows::Win32::UI::Shell::SHQueryUserNotificationState() }
+        .ok()
+        .map(|state| state.0)
+}
+
+#[cfg(not(windows))]
+fn user_notification_state() -> Option<i32> {
+    None
+}
+
+// ---------------------------------------------------------------------------
+// The navigation backstop (QL-5, PA-53)
+// ---------------------------------------------------------------------------
+
+/// Whether the webview may navigate to this scheme and host.
+///
+/// Quick Look renders Markdown, and Markdown has links. A middle-click or a
+/// `target=_blank` on one of them asks the webview to *replace the app page*
+/// with whatever the previewed document points at — a launcher that has become
+/// a browser tab, with the user's own overlay gone and no way back but a
+/// restart. The CSP (PA-53) governs what the page may *fetch*; it says nothing
+/// about where the page may go, so this is the other half.
+///
+/// The allowed set is the app's own origins and nothing else. An external link
+/// still opens — through `tauri_plugin_opener`, in the user's browser, which is
+/// where it belonged all along.
+pub(crate) fn navigation_allowed(scheme: &str, host: Option<&str>) -> bool {
+    match scheme {
+        // Tauri's own page, and the two custom protocols PA-53 already names.
+        "tauri" | "asset" | "ipc" => true,
+        "http" | "https" => match host {
+            // Windows spells all three as sub-hosts of `localhost`; the
+            // `convertFileSrc` origin is how Quick Look serves a file at all.
+            Some("tauri.localhost" | "asset.localhost" | "ipc.localhost") => true,
+            // The Vite dev server. Debug builds only — a release build that
+            // followed a link to localhost would be a hole in the same guard.
+            Some("localhost") => cfg!(debug_assertions),
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+/// The guard as a plugin, because that is where Tauri exposes `on_navigation`
+/// for windows built from `tauri.conf.json` — the overlay and every widget
+/// window are, so a per-`WebviewWindowBuilder` handler would cover none of them.
+fn navigation_guard<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
+    tauri::plugin::Builder::new("flux-navigation")
+        .on_navigation(|_webview, url| {
+            let allowed = navigation_allowed(url.scheme(), url.host_str());
+            if !allowed {
+                tracing::warn!("flux: refused a navigation to {}", url.scheme());
+            }
+            allowed
+        })
+        .build()
+}
+
+// ---------------------------------------------------------------------------
 
 /// Rebinds the global shortcut, live.
 ///
@@ -870,6 +1007,7 @@ pub fn run() {
     tracing::info!(version = env!("CARGO_PKG_VERSION"), "flux starting");
 
     tauri::Builder::default()
+        .plugin(navigation_guard())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_autostart::init(
             MacosLauncher::LaunchAgent,
@@ -1007,6 +1145,8 @@ pub fn run() {
             snippets::snippets_delete,
             snippets::snippets_import,
             snippets::snippets_export,
+            savedialog::pick_snippets_export_path,
+            savedialog::write_snippets_export,
             expand::snippets_expand,
             expand::snippets_needs_fill,
             paste::paste_into_prior,
@@ -1316,9 +1456,11 @@ fn wait_then_arm(app: AppHandle, combo: Shortcut) {
         }
         // Either way the starting state is over: a hotkey Flux could not take
         // is a thing Settings fixes, not a thing to keep waiting on.
-        if let Some(tray) = app.tray_by_id(TRAY_ID) {
-            let _ = tray.set_tooltip(Some(IDLE_TOOLTIP));
-        }
+        //
+        // Unless a notice got there first. The clipboard store's recovery is
+        // raised from `clipboard::start`, seconds before this runs, and a plain
+        // stamp used to wipe it before anyone could hover the icon.
+        notices::set_idle_if_unowned(&app);
     });
 }
 
@@ -1417,9 +1559,12 @@ fn recreate_window(app: &AppHandle, label: &str) {
 /// `flux://notice`, which is the transient half AU-5 established.
 fn announce_crash_giving_up(app: &AppHandle) {
     const MESSAGE: &str = "Flux's window keeps crashing — see Settings → Diagnostics";
-    if let Some(tray) = app.tray_by_id(TRAY_ID) {
-        let _ = tray.set_tooltip(Some(MESSAGE));
-    }
+    // Through `notices` rather than straight at the tray: the tooltip has one
+    // owner of record, and a write that goes around it leaves `clear_tooltip`
+    // and `set_idle_if_unowned` believing nothing is showing — so the next idle
+    // stamp would quietly erase the one message that says why the launcher is
+    // not opening.
+    notices::set_tooltip(app, MESSAGE);
     let _ = app.emit("flux://notice", MESSAGE);
 }
 
@@ -1713,5 +1858,58 @@ mod tests {
             Some(SLOT_AUDIO_CYCLE)
         );
         assert_eq!(slot_for(&state, &chord("Ctrl+Space")), None);
+    }
+
+    /// PA-38, as the decision rather than as the Win32 call. Borderless
+    /// fullscreen — what most modern games use — reports one of the ordinary
+    /// states and must be unaffected, which is half of PA-38's acceptance.
+    #[test]
+    fn only_exclusive_fullscreen_and_presentation_mode_hold_the_overlay_back() {
+        use super::{show_verdict, ShowVerdict};
+        assert_eq!(show_verdict(Some(3)), ShowVerdict::HoldForFullscreen);
+        assert_eq!(show_verdict(Some(4)), ShowVerdict::HoldForFullscreen);
+        for ordinary in [1, 2, 5, 6, 7] {
+            assert_eq!(
+                show_verdict(Some(ordinary)),
+                ShowVerdict::Show,
+                "state {ordinary} is not a reason to refuse to open"
+            );
+        }
+        // A query that failed shows. A guard that cannot read the state must
+        // never become a launcher that will not open.
+        assert_eq!(show_verdict(None), ShowVerdict::Show);
+    }
+
+    /// The QuickLook backstop: a link in a previewed Markdown file may not
+    /// replace the app page.
+    #[test]
+    fn navigation_is_allowed_only_to_the_apps_own_origins() {
+        use super::navigation_allowed;
+        assert!(navigation_allowed("tauri", Some("localhost")));
+        assert!(navigation_allowed("asset", None));
+        assert!(navigation_allowed("ipc", Some("localhost")));
+        assert!(navigation_allowed("http", Some("tauri.localhost")));
+        assert!(navigation_allowed("http", Some("asset.localhost")));
+        assert!(navigation_allowed("http", Some("ipc.localhost")));
+
+        for (scheme, host) in [
+            ("https", Some("example.test")),
+            ("http", Some("evil.tauri.localhost.example.test")),
+            ("file", None),
+            ("javascript", None),
+            ("data", None),
+            ("ms-settings", None),
+        ] {
+            assert!(
+                !navigation_allowed(scheme, host),
+                "{scheme}://{host:?} must not replace the app page"
+            );
+        }
+
+        // The dev server is a debug-build concession and nothing more.
+        assert_eq!(
+            navigation_allowed("http", Some("localhost")),
+            cfg!(debug_assertions)
+        );
     }
 }
