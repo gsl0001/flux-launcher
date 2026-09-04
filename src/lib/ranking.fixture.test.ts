@@ -95,10 +95,6 @@ interface Golden {
   /** Defaults to the 230-app corpus. */
   apps?: AppEntry[];
   recents?: RecentFile[];
-  /** `registry` (the default) asks every registered source. `apps-only` is the
-   *  SI-89 anchor corpus, and exactly one row needs it — see the conflict test
-   *  below the table. */
-  pool?: "registry" | "apps-only";
   topName?: string;
   topKind?: ResultKind;
   rowCount?: number;
@@ -128,24 +124,11 @@ const TOOLS: ToolEntry[] = [
 const GOLDEN: Golden[] = [
   {
     query: "code",
-    // Apps-only, and only until the SI-38 ruling lands: against the shipped
-    // catalogue `Connected devices` takes this row on a title subsequence. See
-    // "short queries grazing the settings catalogue" below, which pins what the
-    // registry pool actually answers today.
-    why: "2026-08-23 anchor, against the SI-89 app corpus",
-    pool: "apps-only",
+    why: "2026-08-23 anchor, must not regress",
     topName: "Visual Studio Code",
     topKind: "app",
   },
-  {
-    query: "chr",
-    // Apps-only for the same reason as `code`: `Advanced display` and `Display`
-    // both outrank Chrome in the registry pool.
-    why: "2026-08-23 anchor, against the SI-89 app corpus",
-    pool: "apps-only",
-    topName: "Google Chrome",
-    topKind: "app",
-  },
+  { query: "chr", why: "2026-08-23 anchor", topName: "Google Chrome", topKind: "app" },
   {
     query: "usb selective suspend",
     why: "SI-38 — an alias is a full alternative title and matches at full weight",
@@ -244,27 +227,24 @@ const goldenPool = ({
   apps: over,
   recents = [],
   tools = TOOLS,
-  pool = "registry",
 }: {
   query: string;
   why?: string;
   apps?: AppEntry[];
   recents?: RecentFile[];
   tools?: ToolEntry[];
-  pool?: "registry" | "apps-only";
 }) =>
   buildResults({
     query,
-    sources:
-      pool === "apps-only"
-        ? [appSource(over ?? apps, () => {})]
-        : [
-            appSource(over ?? apps, () => {}),
-            toolSource(tools),
-            recentSource(recents, () => {}),
-            settings,
-            actions,
-          ],
+    // Every registered source, always: an apps-only pool is what hid the
+    // catalogue's collisions for two commits (SI-38).
+    sources: [
+      appSource(over ?? apps, () => {}),
+      toolSource(tools),
+      recentSource(recents, () => {}),
+      settings,
+      actions,
+    ],
     usage,
     now: NOW,
     openPath: () => {},
@@ -320,59 +300,37 @@ describe("golden queries (SI-90)", () => {
 });
 
 /**
- * Two SI-89 anchors that the settings catalogue takes, measured and pinned.
+ * SI-89's four anchors, against the pool that ships (SI-38's acceptance).
  *
- * **This whole block is temporary.** The SI-38 owner-reviewer is ruling on a
- * word-boundary-anchored match rule for setting rows. When it lands, these two
- * tests flip back to asserting the anchors hold *in the registry pool* — assert
- * `Visual Studio Code` and `Google Chrome` here, drop `pool: "apps-only"` from
- * both golden rows, and delete this comment.
+ * They ran apps-only for two commits, because the settings catalogue took
+ * `code` and `chr`: `Connected devices` reached `code` on a title subsequence
+ * and `change my resolution` reached `chr` on an alias. Word-anchored matching
+ * for `setting` rows refuses both — a query token must be a prefix of a whole
+ * word — and the anchors hold in the ordinary pool again.
  *
- * What is actually wrong is broader than the alias weighting it first looked
- * like. `chr` grazes Display's alias `change my resolution`, which is SI-38's
- * full-weight rule. But `code` grazes the *title* `Connected devices` —
- * C-o-n-n-e-cte-D-devices — with no alias involved at all. So a length floor on
- * aliases would fix one and not the other: the fault is that any short query is
- * a subsequence of a great many short phrases, and 320 catalogue entries is a
- * lot of phrases. Anchoring a setting match to word boundaries fixes both,
- * which is why that is the rule being ruled on.
- *
- * Neither requirement is bent in the meantime. SI-89 keeps `code` and `chr` as
- * regression anchors, and they still hold against the app corpus they were
- * measured on — the four `ranking, against the real corpus` tests above are
- * untouched. SI-90 pins them as golden queries, and those rows say in their own
- * comments why they are scoped. This block is the honest third thing: what the
- * pool that ships actually answers today.
+ * Kept as its own block rather than folded back into the golden table: the
+ * table asserts the top row, and what this needs to say is that all four hold
+ * *together, with every registered source asked*, which is the thing that was
+ * not true before.
  */
-describe("short queries grazing the settings catalogue (SI-38 vs SI-89)", () => {
-  it("lets a title subsequence take the 'code' anchor", async () => {
-    const ranked = await goldenPool({ query: "code" });
-
-    // `Connected devices`, on no alias at all.
-    expect(ranked[0]?.name).toBe("Connected devices");
-    expect(ranked[1]?.name).toBe("Visual Studio Code");
+describe("the SI-89 anchors, in the registry pool (SI-38)", () => {
+  it.each([
+    { query: "code", top: "Visual Studio Code" },
+    { query: "chr", top: "Google Chrome" },
+    { query: "cla", top: "Claude" },
+    { query: "vs", top: "Visual Studio Code" },
+  ])("$query still answers $top with the catalogue in the pool", async ({ query, top }) => {
+    expect((await goldenPool({ query }))[0]?.name).toBe(top);
   });
 
-  it("lets an alias and a title take the 'chr' anchor", async () => {
-    const ranked = await goldenPool({ query: "chr" });
-
-    expect(ranked.slice(0, 3).map((row) => row.name)).toEqual([
-      "Advanced display",
-      "Display",
-      "Google Chrome",
-    ]);
+  /** The two that never broke, asserted alongside the two that did, so a future
+   *  change to the rule cannot fix one pair by breaking the other. */
+  it("keeps the settings rows the catalogue is there for", async () => {
+    expect((await goldenPool({ query: "usb selective suspend" }))[0]?.name).toBe(
+      "Power Options (advanced)",
+    );
+    expect((await goldenPool({ query: "display" }))[0]?.name).toBe("Display");
   });
-
-  /** The blast radius is exactly two of the four anchors, which is worth
-   *  knowing before anyone re-tunes the scorer to chase it. */
-  it("leaves the other two anchors standing in the registry pool", async () => {
-    expect((await goldenPool({ query: "cla" }))[0]?.name).toBe("Claude");
-    expect((await goldenPool({ query: "vs" }))[0]?.name).toBe("Visual Studio Code");
-  });
-
-  it.todo(
-    "SI-38/SI-89: land the word-boundary-anchored match rule for setting rows, then flip the two tests above back to asserting the anchors hold in the registry pool and unscope the `code` and `chr` golden rows",
-  );
 });
 
 /**

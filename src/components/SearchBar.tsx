@@ -12,7 +12,12 @@ import { AnimatePresence, motion, useReducedMotion, type Transition } from "fram
 import * as perf from "../lib/perf";
 import AppIcon from "./AppIcon";
 import Card from "./Card";
-import { buildCommandResults, buildResults, type Result } from "../lib/buildResults";
+import {
+  buildCommandResults,
+  buildResults,
+  QueryAborted,
+  type Result,
+} from "../lib/buildResults";
 import { defaultSources, toolKey, type AnySource, type ToolEntry } from "../lib/sources";
 import {
   emptyList,
@@ -22,6 +27,7 @@ import {
   selectEdge,
   selectKey,
   selectedIndex,
+  selectedRow,
   startEpoch,
   SETTLE_MS,
   type ListModel,
@@ -179,6 +185,10 @@ interface SearchBarProps {
   onOpenSettings: () => void;
   /** Owned by Overlay so the "+ Add" pin tile can focus the bar. */
   inputRef: RefObject<HTMLInputElement | null>;
+  /** `FluxConfig.audio_keep_comms_device` (AU-3), on its way to the action
+   *  source: with it on, an audio output row offers "Set X as the
+   *  communications device" on `Ctrl+Enter`. */
+  keepCommsDevice?: boolean;
   /** Extra sources appended to `defaultSources` — the seam a test uses to hand
    *  the pool a deliberately slow source, and nothing in the app passes it. */
   extraSources?: AnySource[];
@@ -196,15 +206,23 @@ export function SearchBar({
   onPin,
   onOpenSettings,
   inputRef,
+  keepCommsDevice = false,
   extraSources,
 }: SearchBarProps) {
   const { dropdown, reticle } = useMotion();
   const notify = useNotify();
   const [list, setList] = useState<ListModel>(() => emptyList(0));
-  /** SI-70: `→` has opened a collapsed exact match. One-way for this query — a
-   *  second `→` does not toggle back — and cleared when the query changes. */
-  const [expanded, setExpanded] = useState(false);
-  useEffect(() => setExpanded(false), [query]);
+  /**
+   * SI-70: the query whose collapsed row `→` has opened, or null.
+   *
+   * The query it belongs to rather than a bare boolean, so it expires by simply
+   * no longer matching. A boolean needed an effect to reset it on every
+   * keystroke, and that effect ran *after* the pipeline's, so every keystroke
+   * following an expansion cost two epochs: one for the new query and one for
+   * the reset. One-way for its query — a second `→` does not toggle back.
+   */
+  const [expandedFor, setExpandedFor] = useState<string | null>(null);
+  const expanded = expandedFor === query;
   const refreshKey = useRefresh();
   const reducedMotion = useReducedMotion();
   const layerRef = useRef<HTMLDivElement>(null);
@@ -242,10 +260,17 @@ export function SearchBar({
   // are only in the sense that it hands them their effects.
   const sources = useMemo<AnySource[]>(
     () => [
-      ...defaultSources({ apps, recents, tools, launchApp, openPath }),
+      ...defaultSources({
+        apps,
+        recents,
+        tools,
+        launchApp,
+        openPath,
+        keepCommsDevice,
+      }),
       ...(extraSources ?? []),
     ],
-    [apps, recents, tools, extraSources],
+    [apps, recents, tools, keepCommsDevice, extraSources],
   );
 
   // A `/` query is a different question, so it gets a different answer: only
@@ -282,9 +307,15 @@ export function SearchBar({
   // can be tested without a clock. What this effect owns is only the epoch, the
   // cancellation and the 250 ms settle.
   const epochRef = useRef(0);
+  const lastQueryRef = useRef<string | null>(null);
   useEffect(() => {
     const epoch = ++epochRef.current;
-    setList((model) => startEpoch(model, epoch));
+    // Only a change to the query text is a new question (PA-34). An expansion,
+    // or a prop arriving, restarts the epoch without dropping what the user has
+    // already committed to.
+    const keepList = lastQueryRef.current === query;
+    lastQueryRef.current = query;
+    setList((model) => startEpoch(model, epoch, { keepList }));
 
     if (commandRows) {
       // Slash mode answers from memory, so there is nothing to cancel and
@@ -310,9 +341,16 @@ export function SearchBar({
       onPartial: apply,
     })
       .then(apply)
-      // A superseded epoch rejects rather than resolving empty, so there is
-      // nothing to report and nothing to render.
-      .catch(() => {});
+      .catch((e) => {
+        // A superseded epoch rejects rather than resolving empty, so there is
+        // nothing to report and nothing to render. Anything else is a real
+        // failure of the whole pipeline — individual sources are caught inside
+        // `buildResults` and logged there — and swallowing it silently is how a
+        // dropdown that has stopped answering looks exactly like one with
+        // nothing to say.
+        if (e instanceof QueryAborted) return;
+        console.error("flux: search failed", e);
+      });
 
     // Settle: a user who pauses to read never sees a re-sort, even without
     // touching the keyboard (SI-74).
@@ -370,6 +408,11 @@ export function SearchBar({
     }
     // Deliberately not awaited: a ranking hint is never worth delaying — or
     // failing — a launch that already succeeded.
+    //
+    // An alternate verb records under the row's own key, not a key of its own:
+    // `Shift+Enter` on Chrome is still the user choosing Chrome, and frecency
+    // ranks rows, not verbs. Splitting them would halve the count on the row
+    // and rank nothing better.
     void recordLaunch(result.key).catch((e) =>
       console.error("flux: could not record launch", result.key, e),
     );
@@ -443,11 +486,14 @@ export function SearchBar({
       setList(freeze);
       if (!collapsed) return;
       e.preventDefault();
-      setExpanded(true);
+      setExpandedFor(query);
       return;
     }
     if (e.key === "Enter") {
-      const result = results[active];
+      // By key, not by index: `active` falls back to 0 when the selection has
+      // no row, and launching row 0 because the cursor was nowhere is worse
+      // than doing nothing.
+      const result = selectedRow(list);
       if (!result) return;
       e.preventDefault();
       void activate(result, e);
@@ -673,7 +719,7 @@ export function SearchBar({
             ))}
             {/* SI-70: an exact name collapsed the list to one row, and this says
                 so rather than leaving the other candidates unaccounted for. */}
-            {results[0]?.collapsedOf !== undefined && (
+            {results.length === 1 && (results[0].collapsedOf ?? 0) > 1 && (
               <li
                 role="presentation"
                 style={{ fontSize: "var(--text-label)" }}

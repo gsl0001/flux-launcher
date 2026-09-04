@@ -1,4 +1,4 @@
-import type { ResultKind } from "../kinds";
+import type { ResultKind, RowGlyph } from "../kinds";
 
 /**
  * The one interface a search source implements (SI-4).
@@ -12,6 +12,9 @@ import type { ResultKind } from "../kinds";
  * ranking, the kind prior, the quota, the caps and the freeze/append machine
  * are the pool's, never the source's.
  */
+
+/** How a row's search fields are matched — see `ResultRowSpec.match` (SI-38). */
+export type MatchMode = "fuzzy" | "word-anchored";
 
 /** One alternate verb, per section 05's Enter matrix (KB-8). */
 export interface SecondaryAction {
@@ -51,6 +54,21 @@ export interface ResultRowSpec {
   icon?: string;
   searchText: string[];
   weights?: number[];
+  /**
+   * How the query is matched against `searchText` (SI-38).
+   *
+   * `"fuzzy"` — the default, and what every kind but `setting` uses — is
+   * ordinary subsequence matching. `"word-anchored"` requires every query token
+   * to be a prefix of a whole word of the field, which is what stops ~325 rows
+   * of short generic English out-scoring the app the user meant on a
+   * three-character query.
+   *
+   * It is a row property rather than a source one because `toResult` never sees
+   * the query (SI-4), so a source cannot choose its `searchText` per query. It
+   * decides *whether* a field matches, never how well: a field that passes is
+   * scored by `score` at its ordinary weight.
+   */
+  match?: MatchMode;
   primary: () => Promise<void>;
   alternates?: Alternates;
   /** Flux's own presentation extras. Optional, so a source that only fills the
@@ -61,8 +79,10 @@ export interface ResultRowSpec {
 export interface RowMeta {
   /** Tooltip: the full path the subtitle abbreviates. */
   tooltip?: string;
-  /** Drawn instead of a letter avatar when there is no icon. */
-  glyph?: "folder" | "command";
+  /** Drawn instead of a letter avatar when there is no icon: `folder` for a
+   *  folder row, `command` for a `/command`, or one of the fourteen category
+   *  glyphs a `setting` row carries (SI-11). */
+  glyph?: RowGlyph;
   /** Apps only — the value stored in `config.pins`. */
   pinPath?: string;
   /** The row swaps the view instead of launching, so the overlay stays. */

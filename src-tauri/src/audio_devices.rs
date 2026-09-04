@@ -15,14 +15,14 @@
 //! The COM is confined to the bottom of the file. Everything above it — which
 //! roles are set and in what order, what a partial failure reads as, what the
 //! cycle hotkey picks next — is pure and unit-tested without a sound card.
-
-// Some of what follows has no caller inside the crate yet, and the compiler is
-// right to say so. `in_pool`, `row_behaviour` and `MIN_QUERY_LEN` are the pool
-// rules AU-2 and AU-4 state; the frontend source in `src/lib/sources/actions.ts`
-// is what enforces them, and `roles_for` waits on the `audio_keep_comms_device`
-// field section 04 §8 adds to `FluxConfig`. They are declared and tested here
-// because this is where the rules belong, not where they happen to be read.
-#![allow(dead_code)]
+//!
+//! What is *not* here: AU-4's minimum query length and AU-2's "which row does
+//! this become" rule. Both once had a Rust copy alongside the TypeScript one in
+//! `src/lib/sources/actions.ts`, and neither had a caller — the pool is built in
+//! the frontend, so the frontend is the only place that can enforce them. Two
+//! statements of one rule, one of them unreachable, is a rule that drifts. The
+//! backend answers `switching_available` and stops there; `actions.ts` decides
+//! what that means for a row.
 
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -287,37 +287,6 @@ pub struct AudioDiagnostics {
     pub endpoint_count: usize,
 }
 
-/// AU-4: endpoints join the ranked pool only when they can actually do
-/// something, and only once the query is specific enough to have meant them.
-/// With an empty query "Speakers", "Headphones" and "Monitor" would take three
-/// of the top rows for nothing.
-pub const MIN_QUERY_LEN: usize = 2;
-
-/// What activating an endpoint row does on this machine (AU-2).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RowBehaviour {
-    /// The ordinary case: set the default.
-    SetDefault,
-    /// The degraded case: open Windows' own sound page and get out of the way.
-    OpenSoundSettings,
-}
-
-pub fn row_behaviour(switching_available: bool) -> RowBehaviour {
-    if switching_available {
-        RowBehaviour::SetDefault
-    } else {
-        RowBehaviour::OpenSoundSettings
-    }
-}
-
-/// Whether endpoint rows contribute to the ranked pool for this query.
-///
-/// `/audio` lists them regardless — it is an explicit request for exactly this
-/// list — which is why the command mode is not routed through here.
-pub fn in_pool(switching_available: bool, query_len: usize) -> bool {
-    switching_available && query_len >= MIN_QUERY_LEN
-}
-
 // ---------------------------------------------------------------------------
 // AU-5 — the cycle
 // ---------------------------------------------------------------------------
@@ -400,6 +369,11 @@ mod live {
     /// The property store hands back a `PROPVARIANT` the caller owns; it is
     /// cleared on every path, including the one where the variant turned out
     /// not to hold a string at all.
+    ///
+    /// # Safety
+    ///
+    /// `key` must point to a valid `PROPERTYKEY` for the duration of the call.
+    /// Every caller passes `&PKEY_…`, a `'static` constant.
     unsafe fn string_property(device: &IMMDevice, key: *const PROPERTYKEY) -> String {
         let Ok(store) = device.OpenPropertyStore(STGM_READ) else {
             return String::new();
@@ -407,6 +381,11 @@ mod live {
         let Ok(mut value) = store.GetValue(key) else {
             return String::new();
         };
+        // SAFETY: reading `pwszVal` out of the PROPVARIANT union is sound only
+        // for the variant the tag says it holds, which is what the `VT_LPWSTR`
+        // check establishes. `PWSTR::to_string` then requires the pointer be
+        // valid up to its NUL, which the property store guarantees for a
+        // string variant it just filled in.
         let text = if value.Anonymous.Anonymous.vt == VT_LPWSTR {
             value
                 .Anonymous
@@ -418,6 +397,10 @@ mod live {
         } else {
             String::new()
         };
+        // SAFETY: `value` was filled in by `GetValue` and is owned by this
+        // frame; clearing it exactly once, here, on both the string and
+        // non-string paths, is the documented way to release it. Nothing reads
+        // it afterwards.
         let _ = PropVariantClear(&mut value);
         text
     }
@@ -429,6 +412,11 @@ mod live {
         if raw.is_null() {
             return None;
         }
+        // SAFETY: `GetId` hands back a NUL-terminated buffer this frame now
+        // owns. It is read before the free and never after, and the free
+        // happens on both the decoded and the undecodable path — `to_string`'s
+        // `Result` is discarded into an `Option` rather than propagated with
+        // `?`, precisely so it cannot skip the `CoTaskMemFree` below.
         let text = raw.to_string().ok();
         CoTaskMemFree(Some(raw.0 as *const _));
         text
@@ -436,6 +424,10 @@ mod live {
 
     /// The current default for one role and direction, or `None` when there is
     /// none — a machine with no microphone is normal.
+    ///
+    /// # Safety
+    ///
+    /// Inherits `device_id`'s: nothing more than a live enumerator.
     unsafe fn default_id(
         enumerator: &IMMDeviceEnumerator,
         flow: EDataFlow,
@@ -447,6 +439,9 @@ mod live {
             .and_then(|d| device_id(&d))
     }
 
+    /// # Safety
+    ///
+    /// Inherits `string_property`'s and `device_id`'s.
     unsafe fn collect(
         enumerator: &IMMDeviceEnumerator,
         flow: EDataFlow,
@@ -482,8 +477,17 @@ mod live {
     /// device returns an empty list rather than an error" is why the per-flow
     /// failures are swallowed: only failing to reach the enumerator at all is
     /// an error.
+    /// It takes its own apartment: `list_endpoints` is called both from inside
+    /// `on_apartment` and — through `cached_endpoints` — from `audio_diagnostics`,
+    /// which is not COM work otherwise. A nested `CoInitializeEx` in the same
+    /// mode returns `S_FALSE` and is refcounted, so the inner guard's
+    /// `CoUninitialize` leaves an outer apartment standing.
     pub fn list_endpoints() -> Result<Vec<AudioEndpoint>, String> {
         let _com = ComGuard::new();
+        // SAFETY: every call below is made on the thread whose apartment
+        // `_com` is holding open, and it outlives the enumerator and every
+        // device the two `collect` calls touch. `collect`'s own preconditions
+        // are satisfied by handing it a live enumerator.
         unsafe {
             let enumerator: IMMDeviceEnumerator =
                 CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
@@ -495,13 +499,49 @@ mod live {
         }
     }
 
+    /// Runs `work` on a blocking thread that owns a COM apartment for all of
+    /// it, mirroring `toggles::on_apartment`.
+    ///
+    /// This is not a convenience. `IPolicyConfig` is created per role write, so
+    /// a switch is three `CoCreateInstance` calls; without an apartment that
+    /// spans them, every one returns `CO_E_NOTINITIALIZED` and the switch fails
+    /// on a machine the startup probe called capable. The probe runs in its own
+    /// apartment and tears it down, and `cached_endpoints` on a hit does no COM
+    /// at all — so there is nothing keeping one alive between the two, and
+    /// Tauri's command threads have none of their own.
+    ///
+    /// No multithreaded-apartment check, unlike `media` and `toggles`: nothing
+    /// here awaits a WinRT completion, so a single-threaded apartment serves
+    /// these synchronous calls perfectly well. That matches `actions.rs`, which
+    /// has taken the same view of the same audio interfaces since the volume
+    /// slider shipped.
+    pub async fn on_apartment<T, F>(work: F) -> Result<T, String>
+    where
+        F: FnOnce() -> Result<T, String> + Send + 'static,
+        T: Send + 'static,
+    {
+        tauri::async_runtime::spawn_blocking(move || {
+            let _com = ComGuard::new();
+            work()
+        })
+        .await
+        .unwrap_or_else(|e| Err(format!("the audio worker went away: {e}")))
+    }
+
     /// The real `IPolicyConfig`, created per switch. Creation is microseconds
     /// and the object is undocumented; there is no reason to hold one.
+    ///
+    /// The caller must already be in an apartment — see `on_apartment`.
     pub struct RealPolicy;
 
     impl PolicyConfig for RealPolicy {
         fn set_default_endpoint(&self, device_id: &str, role: Role) -> Result<(), String> {
             let wide: Vec<u16> = device_id.encode_utf16().chain(std::iter::once(0)).collect();
+            // SAFETY: `create_policy_raw` returns a pointer carrying one
+            // reference, which `from_raw` consumes — `policy` owns it and
+            // releases it at the end of this block, so the count balances. The
+            // `PCWSTR` borrows `wide`, which is NUL-terminated by construction
+            // and outlives the call it is passed to.
             unsafe {
                 let policy: com_policy_config::IPolicyConfig =
                     wpc::core::Interface::from_raw(create_policy_raw()?);
@@ -519,10 +559,23 @@ mod live {
     /// object through the 0.62 bindings and handing the raw interface pointer
     /// to the 0.61 wrapper is safe because an interface pointer is an interface
     /// pointer — the vtable is the ABI, and the ABI has not moved.
+    ///
+    /// # Safety
+    ///
+    /// The caller must be in a COM apartment, and **owns one reference** on the
+    /// returned pointer. Exactly two callers exist and each consumes it through
+    /// `Interface::from_raw`: `RealPolicy::set_default_endpoint`, which uses the
+    /// object, and `probe`, which drops it immediately. Losing the pointer
+    /// without doing one of those leaks the object.
     unsafe fn create_policy_raw() -> Result<*mut std::ffi::c_void, String> {
         let unknown: IUnknown = CoCreateInstance(&POLICY_CONFIG_CLSID, None, CLSCTX_ALL)
             .map_err(|e| format!("the audio policy service is unavailable: {}", e.message()))?;
         let mut raw = std::ptr::null_mut();
+        // SAFETY: `query` writes an AddRef'd interface pointer into `raw` on
+        // success and leaves it null otherwise, so the `?` below can neither
+        // hand back a dangling pointer nor leak a reference. The `unknown`
+        // released at the end of this frame is a different reference from the
+        // one handed out.
         unknown
             .query(&IPOLICY_CONFIG_IID, &mut raw)
             .ok()
@@ -537,15 +590,32 @@ mod live {
     const IPOLICY_CONFIG_IID: GUID = GUID::from_u128(0xf8679f50_850a_41cf_9c72_430f290290c8);
 
     /// AU-2's startup probe: create it once, release it, remember the answer.
+    ///
+    /// Called through a `OnceLock`, so the log line below is printed exactly
+    /// once per process however many times the config is saved.
     pub fn probe() -> Probe {
         let _com = ComGuard::new();
-        super::probe_with(|| unsafe {
+        // SAFETY: `_com` holds this thread's apartment open across both calls.
+        // `create_policy_raw`'s reference is consumed by `from_raw`, and the
+        // wrapper releases it when it drops at the end of the closure — which
+        // is the whole point: the probe asks whether the class is registered,
+        // and holding an undocumented object for the life of the process would
+        // be a liability with nothing to show for it.
+        let probe = super::probe_with(|| unsafe {
             let raw = create_policy_raw()?;
-            // Balance the AddRef `query` performed. The probe is about
-            // existence, not about keeping anything alive.
             let _released: com_policy_config::IPolicyConfig = wpc::core::Interface::from_raw(raw);
             Ok(())
-        })
+        });
+        if !probe.available {
+            // Until T11 draws the Diagnostics page this is where the answer is
+            // legible; `audio_diagnostics` is the same fact, structured.
+            tracing::warn!(
+                "flux: build {} has no IPolicyConfig, so Flux cannot change the default audio device ({})",
+                windows_build(),
+                probe.error.as_deref().unwrap_or("no reason given"),
+            );
+        }
+        probe
     }
 
     /// The build number, for Diagnostics.
@@ -561,6 +631,10 @@ mod live {
             dwOSVersionInfoSize: std::mem::size_of::<OSVERSIONINFOW>() as u32,
             ..Default::default()
         };
+        // SAFETY: `RtlGetVersion` fills in the caller's `OSVERSIONINFOW` and
+        // reads nothing but `dwOSVersionInfoSize`, which is set above to the
+        // size of the struct actually passed. `info` is a live local for the
+        // whole call and is read only after it returns.
         if unsafe { RtlGetVersion(&mut info) }.is_ok() {
             info.dwBuildNumber
         } else {
@@ -570,7 +644,7 @@ mod live {
 }
 
 #[cfg(windows)]
-pub use live::{list_endpoints, windows_build, RealPolicy};
+pub use live::{list_endpoints, on_apartment, windows_build, RealPolicy};
 
 /// The probe's answer, running it if `init` somehow did not.
 ///
@@ -649,16 +723,11 @@ pub fn init(keep_comms_device: bool, favourites: Vec<String>) {
         };
     }
 
-    let probe = probe_result();
-    if !probe.available {
-        // Until T11 draws the Diagnostics page this is where the answer is
-        // legible. `audio_diagnostics` is the same fact, structured.
-        tracing::warn!(
-            "flux: build {} has no IPolicyConfig, so Flux cannot change the default audio device ({})",
-            build_number(),
-            probe.error.as_deref().unwrap_or("no reason given"),
-        );
-    }
+    // Forces the AU-2 probe on the first call — which is `setup`, so the COM
+    // round-trip is off the show path. Every later call is a `OnceLock` read,
+    // which is why `set_config` can call this on every save. The probe logs its
+    // own failure, once, from inside the lock.
+    let _ = probe_result();
 }
 
 /// The build number, or 0 off Windows.
@@ -689,17 +758,29 @@ static ENDPOINT_CACHE: Mutex<Option<(Instant, Vec<AudioEndpoint>)>> = Mutex::new
 /// flags it carries are exactly what a switch changes, and a stale "Currently
 /// default" on the row you just pressed is the one wrong answer a user is
 /// guaranteed to be looking at.
+/// The lock is taken twice and held across neither the COM enumeration nor the
+/// `?` that a failed one returns through. Two threads that both miss will both
+/// enumerate, and the second store wins — which is a duplicated COM call once
+/// every five seconds at worst, and cheaper than the alternative: a mutex held
+/// across a cross-process call, where one blocked enumeration would block every
+/// other caller and a failure would carry the guard out through the `?`.
 pub fn cached_endpoints() -> Result<Vec<AudioEndpoint>, String> {
-    let mut guard = ENDPOINT_CACHE
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if let Some((at, endpoints)) = guard.as_ref() {
-        if at.elapsed() < ENDPOINT_CACHE_TTL {
-            return Ok(endpoints.clone());
-        }
+    let fresh = {
+        let guard = ENDPOINT_CACHE
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        guard.as_ref().and_then(|(at, endpoints)| {
+            (at.elapsed() < ENDPOINT_CACHE_TTL).then(|| endpoints.clone())
+        })
+    };
+    if let Some(endpoints) = fresh {
+        return Ok(endpoints);
     }
+
     let endpoints = list_endpoints()?;
-    *guard = Some((Instant::now(), endpoints.clone()));
+    *ENDPOINT_CACHE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((Instant::now(), endpoints.clone()));
     Ok(endpoints)
 }
 
@@ -738,8 +819,13 @@ pub fn audio_diagnostics() -> Result<AudioDiagnostics, String> {
 
 /// AU-2, AU-3. `roles` omitted follows `audio_keep_comms_device`; the caller
 /// passes an explicit list for the "set as the communications device" family.
-#[tauri::command(async)]
-pub fn set_default_audio_device(
+///
+/// The whole switch — the enumeration that finds the device and all three role
+/// writes — happens inside one apartment. `IPolicyConfig` is created per role,
+/// so without that, each `CoCreateInstance` lands on a Tauri worker thread that
+/// has never called `CoInitializeEx` and comes back `CO_E_NOTINITIALIZED`.
+#[tauri::command]
+pub async fn set_default_audio_device(
     id: String,
     roles: Option<Vec<Role>>,
 ) -> Result<SwitchOutcome, String> {
@@ -747,63 +833,75 @@ pub fn set_default_audio_device(
         return Ok(SwitchOutcome::unsupported());
     }
 
-    let endpoints = cached_endpoints()?;
-    let Some(endpoint) = endpoints.into_iter().find(|e| e.id == id) else {
-        // The failure table's first row: listed a moment ago, unplugged since.
-        // The cache is dropped first, so the list the user is looking at
-        // refreshes rather than repeating the same missing device.
-        invalidate_endpoint_cache();
-        return Ok(SwitchOutcome::Gone {
-            message: "That device is no longer connected.".into(),
-            device: id,
-        });
-    };
+    on_apartment(move || {
+        let endpoints = cached_endpoints()?;
+        let Some(endpoint) = endpoints.into_iter().find(|e| e.id == id) else {
+            // The failure table's first row: listed a moment ago, unplugged
+            // since. The cache is dropped first, so the list the user is
+            // looking at refreshes rather than repeating the missing device.
+            invalidate_endpoint_cache();
+            return Ok(SwitchOutcome::Gone {
+                message: "That device is no longer connected.".into(),
+                device: id,
+            });
+        };
 
-    let roles = roles.unwrap_or_else(|| roles_for(settings().keep_comms_device));
-    let outcome = apply_roles(&RealPolicy, &endpoint.id, &endpoint.name, &roles);
-    invalidate_endpoint_cache();
-    Ok(outcome)
+        let roles = roles.unwrap_or_else(|| roles_for(settings().keep_comms_device));
+        let outcome = apply_roles(&RealPolicy, &endpoint.id, &endpoint.name, &roles);
+        invalidate_endpoint_cache();
+        Ok(outcome)
+    })
+    .await
 }
 
 /// What the cycle hotkey did. `None` when there was nothing to cycle to — a
 /// single-device machine stays silent rather than announcing a change it did
 /// not make (AU-5).
-#[tauri::command(async)]
-pub fn cycle_output_device(app: tauri::AppHandle) -> Result<Option<SwitchOutcome>, String> {
+#[tauri::command]
+pub async fn cycle_output_device(
+    app: tauri::AppHandle,
+) -> Result<Option<SwitchOutcome>, String> {
     if !switching_available() {
         return Ok(Some(SwitchOutcome::unsupported()));
     }
 
-    let endpoints = cached_endpoints()?;
-    let render: Vec<&AudioEndpoint> = endpoints
-        .iter()
-        .filter(|e| e.direction == Direction::Render)
-        .collect();
-    let ids: Vec<String> = render.iter().map(|e| e.id.clone()).collect();
-    let current = render
-        .iter()
-        .find(|e| e.default_console)
-        .map(|e| e.id.as_str());
+    // Same apartment for the enumeration and the writes, per
+    // `set_default_audio_device`. The announcement is not COM and happens after
+    // the worker has given its thread back.
+    let outcome = on_apartment(|| {
+        let endpoints = cached_endpoints()?;
+        let render: Vec<&AudioEndpoint> = endpoints
+            .iter()
+            .filter(|e| e.direction == Direction::Render)
+            .collect();
+        let ids: Vec<String> = render.iter().map(|e| e.id.clone()).collect();
+        let current = render
+            .iter()
+            .find(|e| e.default_console)
+            .map(|e| e.id.as_str());
 
-    let Some(next) = next_render_id(&ids, &settings().favourites, current) else {
-        return Ok(None);
-    };
-    let target = render
-        .iter()
-        .find(|e| e.id == next)
-        .expect("next_render_id only ever returns an id it was given");
-    let outcome = apply_roles(
-        &RealPolicy,
-        &target.id,
-        &target.name,
-        &roles_for(settings().keep_comms_device),
-    );
-    invalidate_endpoint_cache();
+        let Some(next) = next_render_id(&ids, &settings().favourites, current) else {
+            return Ok(None);
+        };
+        let target = render
+            .iter()
+            .find(|e| e.id == next)
+            .expect("next_render_id only ever returns an id it was given");
+        let outcome = apply_roles(
+            &RealPolicy,
+            &target.id,
+            &target.name,
+            &roles_for(settings().keep_comms_device),
+        );
+        invalidate_endpoint_cache();
+        Ok(Some(outcome))
+    })
+    .await?;
 
-    if let SwitchOutcome::Switched { device, .. } = &outcome {
+    if let Some(SwitchOutcome::Switched { device, .. }) = &outcome {
         announce(&app, device);
     }
-    Ok(Some(outcome))
+    Ok(outcome)
 }
 
 /// The name of the new device, where a user who is not looking at the overlay
@@ -972,14 +1070,10 @@ mod tests {
     }
 
     #[test]
-    fn without_the_interface_rows_leave_the_pool_and_open_settings() {
-        // AU-2: unavailable means no pool contribution at any query length, and
-        // the `/audio` row becomes a link to Windows' own page.
-        for len in [0, 1, 2, 20] {
-            assert!(!in_pool(false, len), "len {len}");
-        }
-        assert_eq!(row_behaviour(false), RowBehaviour::OpenSoundSettings);
-
+    fn the_degraded_answer_points_at_windows_own_page() {
+        // AU-2. What the pool does with this — drop the rows, and make `/audio`
+        // a link — is `actions.ts`'s, and tested there. What the backend owes
+        // it is this outcome, with the URI to send the user to.
         match SwitchOutcome::unsupported() {
             SwitchOutcome::Unsupported { message, open_uri } => {
                 assert_eq!(open_uri, "ms-settings:sound");
@@ -987,15 +1081,6 @@ mod tests {
             }
             other => panic!("expected unsupported, got {other:?}"),
         }
-    }
-
-    #[test]
-    fn with_the_interface_rows_join_the_pool_at_two_characters() {
-        // AU-4: absent at 0 and 1, present at 2.
-        assert!(!in_pool(true, 0));
-        assert!(!in_pool(true, 1));
-        assert!(in_pool(true, 2));
-        assert_eq!(row_behaviour(true), RowBehaviour::SetDefault);
     }
 
     fn ids(v: &[&str]) -> Vec<String> {
@@ -1086,9 +1171,23 @@ mod tests {
 
     /// Switches to another output device and puts the original back. In the
     /// shape of `actions::live_audio_roundtrip`; run by hand only.
+    ///
+    /// This is the only test that catches a missing COM apartment. Every unit
+    /// test above drives `apply_roles` through a fake, and a fake needs no
+    /// apartment — so `CO_E_NOTINITIALIZED` from the real `CoCreateInstance`
+    /// is invisible until a real switch is attempted, which is exactly what
+    /// this does. If `set_default_audio_device` ever stops taking an apartment
+    /// again, this reports `Failed` where it expects `Switched`.
     #[test]
     #[ignore]
     fn live_switch_and_restore() {
+        // `set_default_audio_device` is async now — one apartment has to span
+        // all three role writes — so the test drives it the way Tauri does.
+        // `list_audio_devices` stays synchronous: it takes its own apartment
+        // inside `list_endpoints`, because it is also reached from
+        // `audio_diagnostics`, which does no other COM work.
+        let block = tauri::async_runtime::block_on;
+
         if !switching_available() {
             eprintln!("IPolicyConfig is not available here; nothing to test");
             return;
@@ -1108,7 +1207,7 @@ mod tests {
             return;
         };
 
-        let outcome = set_default_audio_device(other.id.clone(), None).unwrap();
+        let outcome = block(set_default_audio_device(other.id.clone(), None)).unwrap();
         assert!(
             matches!(outcome, SwitchOutcome::Switched { .. }),
             "{outcome:?}"
@@ -1119,6 +1218,6 @@ mod tests {
             .iter()
             .any(|e| e.id == other.id && e.default_console));
 
-        set_default_audio_device(before.id.clone(), None).unwrap();
+        block(set_default_audio_device(before.id.clone(), None)).unwrap();
     }
 }

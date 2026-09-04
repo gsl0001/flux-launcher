@@ -1,8 +1,8 @@
 mod actions;
 mod apps;
+mod audio_devices;
 mod clipboard;
 mod clipboard_store;
-mod audio_devices;
 mod config;
 mod packaged;
 mod recent;
@@ -34,12 +34,6 @@ use tauri::{
 use tauri_plugin_autostart::MacosLauncher;
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
-/// The combo Flux falls back to when the config holds something unparseable.
-///
-/// Built rather than parsed, so the fallback itself cannot fail and startup has
-/// no path that ends without a usable combo. It has to agree with
-/// `config::FluxConfig::default`, which `fallback_matches_the_config_default`
-/// pins.
 /// The tray icon's id.
 ///
 /// Named rather than left to the generated default so that code outside `setup`
@@ -47,6 +41,12 @@ use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut,
 /// tooltip after a cycle (AU-5), and `tray_by_id` is the only way there.
 pub const TRAY_ID: &str = "flux";
 
+/// The combo Flux falls back to when the config holds something unparseable.
+///
+/// Built rather than parsed, so the fallback itself cannot fail and startup has
+/// no path that ends without a usable combo. It has to agree with
+/// `config::FluxConfig::default`, which `fallback_matches_the_config_default`
+/// pins.
 fn fallback() -> Shortcut {
     Shortcut::new(Some(Modifiers::CONTROL), Code::Space)
 }
@@ -500,29 +500,35 @@ pub fn run() {
         })
         .build(tauri::generate_context!())
         .expect("error while running flux")
-        .run(|app, event| {
+        // One handler, two jobs: PA-49's webview-crash recovery and the
+        // clipboard's shutdown flush.
+        .run(|app, event| match event {
             // PA-49. WebView2's render process can die independently of the
-            // host, and the main window goes with it. Tauri surfaces that as the
-            // window being destroyed while nothing asked for it — the overlay is
-            // only ever *hidden*, never closed, so a `Destroyed` for `main` is
-            // always a crash rather than a user action.
+            // host, and the main window goes with it. Tauri surfaces that as
+            // the window being destroyed while nothing asked for it — the
+            // overlay is only ever *hidden*, never closed, so a `Destroyed` for
+            // `main` is always a crash rather than a user action.
             //
             // The renderer's own `ProcessFailed` event would say so more
             // precisely, but reaching it means a COM cast through
-            // `with_webview` into `ICoreWebView2`; that is worth doing and is
-            // not worth blocking this on, because the budget and the recovery
-            // are the parts a user feels. The budget is `CrashBudget`, tested
+            // `with_webview` into `ICoreWebView2`. That is worth doing and is
+            // not worth blocking this on: the budget and the recovery are the
+            // parts a user feels. The budget is `CrashBudget`, tested
             // separately; this is only the wiring.
-            if let tauri::RunEvent::WindowEvent {
-                label,
+            tauri::RunEvent::WindowEvent {
+                ref label,
                 event: tauri::WindowEvent::Destroyed,
                 ..
-            } = event
-            {
-                if label == "main" {
-                    recreate_main_window(app);
-                }
-            }
+            } if label == "main" => recreate_main_window(app),
+
+            // The clipboard index is written on a debounce (PA-43), so quitting
+            // inside that window used to lose it — including a delete or a pin
+            // the user had just made, which came back on the next start. `Exit`
+            // is after the last window has gone and before the process ends,
+            // which is the one place that write is guaranteed to happen.
+            tauri::RunEvent::Exit => clipboard::shutdown(),
+
+            _ => {}
         });
 }
 

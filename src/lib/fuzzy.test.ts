@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { fuzzy, fuzzyScored } from "./fuzzy";
+import { fuzzy, fuzzyScored, wordAnchored, words } from "./fuzzy";
 
 const self = (s: string) => s;
 
@@ -131,5 +131,69 @@ describe("fuzzyScored", () => {
 
   it("still backs fuzzy(), which keeps returning bare items", () => {
     expect(fuzzy("code", items, (s) => s)).toEqual(["Visual Studio Code"]);
+  });
+});
+
+/**
+ * SI-38's word-anchored predicate: every query token must be a prefix of a
+ * whole word of the field, tokens consuming words strictly left to right.
+ *
+ * It decides whether a `setting` row's field is matched at all. The two cases
+ * that motivated it are the two that broke SI-89's anchors — `code` reaching
+ * `Connected devices` on a title subsequence, and `chr` reaching
+ * `change my resolution` on an alias — and both are refused below.
+ */
+describe("word-anchored matching (SI-38)", () => {
+  it("splits a field into maximal runs of letters and digits", () => {
+    expect(words("Power Options (advanced)")).toEqual(["power", "options", "advanced"]);
+    // `&`, `—` and `›` separate exactly as a space does, so the words either
+    // side of them stay matchable.
+    expect(words("Bluetooth & devices")).toEqual(["bluetooth", "devices"]);
+    expect(words("System › Power & sleep")).toEqual(["system", "power", "sleep"]);
+    expect(words("Wi-Fi")).toEqual(["wi", "fi"]);
+    expect(words("")).toEqual([]);
+  });
+
+  it("refuses a query that is only a subsequence of the words", () => {
+    // The two anchors this rule exists for.
+    expect(wordAnchored("code", "Connected devices")).toBe(false);
+    expect(wordAnchored("chr", "change my resolution")).toBe(false);
+    expect(wordAnchored("chr", "Advanced display")).toBe(false);
+    expect(wordAnchored("vs", "Visual effects")).toBe(false);
+  });
+
+  it("accepts a query whose tokens each open a word", () => {
+    expect(wordAnchored("code", "Visual Studio Code")).toBe(true);
+    expect(wordAnchored("usb selective suspend", "usb selective suspend")).toBe(true);
+    expect(wordAnchored("bluetooth", "Bluetooth & devices")).toBe(true);
+    // A prefix of a word, not only a whole word.
+    expect(wordAnchored("blue", "Bluetooth & devices")).toBe(true);
+  });
+
+  it("lets tokens skip words, but only forwards", () => {
+    expect(wordAnchored("power adv", "Power Options (advanced)")).toBe(true);
+    expect(wordAnchored("power applet", "Power Options (applet)")).toBe(true);
+    // Strictly left to right: the field has the words, in the wrong order.
+    expect(wordAnchored("advanced power", "Power Options (advanced)")).toBe(false);
+    // Two tokens may not both land on one word.
+    expect(wordAnchored("po po", "Power")).toBe(false);
+  });
+
+  it("keeps a parenthesised suffix matchable as its own words", () => {
+    // What tells a `cpl-canonical` row from its `cpl-file` twin.
+    expect(wordAnchored("region applet", "Region (applet)")).toBe(true);
+    expect(wordAnchored("display control panel", "Display (Control Panel)")).toBe(true);
+  });
+
+  it("matches every field on an empty query, as ordinary matching does", () => {
+    expect(wordAnchored("", "Anything at all")).toBe(true);
+    expect(wordAnchored("   ", "Anything at all")).toBe(true);
+  });
+
+  it("is the authoring consequence the catalogue has to carry", () => {
+    // `Wi-Fi` splits to `wi` + `fi`, so the query `wifi` reaches the page only
+    // through its `wifi` alias — which the shipped catalogue carries.
+    expect(wordAnchored("wifi", "Wi-Fi")).toBe(false);
+    expect(wordAnchored("wifi", "wifi")).toBe(true);
   });
 });

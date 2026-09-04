@@ -65,6 +65,32 @@ jobs:
               exit 1
             }
 
+      # CL-20: Flux never changes Windows' own clipboard history setting.
+      # Reading it is fine — Settings shows one line saying Win+V still works —
+      # so the guard is that the key's name appears exactly once in the Rust
+      # tree, in `clipboard.rs::windows_history_enabled`, which only ever calls
+      # `RegGetValueW`, and that the clipboard files contain no registry-write
+      # API at all. (`toggles.rs` does write the registry, for the dark-mode
+      # toggle QT-1 specifies; this guard is about the clipboard, not the
+      # tree.) This is the grep-level assertion CL-20 asks for by name.
+      - name: Windows clipboard history is never written
+        shell: bash
+        run: |
+          hits=$(grep -rn "EnableClipboardHistory" src-tauri/src | wc -l)
+          if [ "$hits" -ne 1 ]; then
+            echo "::error::EnableClipboardHistory is mentioned $hits times in src-tauri/src;"\
+              " CL-20 allows exactly one — the read in clipboard.rs::windows_history_enabled."
+            grep -rn "EnableClipboardHistory" src-tauri/src
+            exit 1
+          fi
+          if grep -rnE "RegSetValue|RegCreateKey|RegDeleteValue|RegSetKeyValue" \
+               src-tauri/src/clipboard.rs src-tauri/src/clipboard_store.rs; then
+            echo "::error::a registry write API appeared in the clipboard files."\
+              " CL-20 says Flux never changes Windows' clipboard settings; if this is"\
+              " deliberate, the requirement has to change first."
+            exit 1
+          fi
+
       # PA-22. The three manifests must agree on the version. Also asserted by
       # `the_three_manifests_agree_on_the_version` in `config.rs`; this runs it
       # from outside the crate too, so a bad merge cannot be hidden by a build

@@ -130,8 +130,10 @@ export function recall(key: string): string | null {
  * asked-at rather than shot-at because a capture that timed out still spent its
  * 250 ms and still opened a session.
  *
- * In memory only. It bounds a burst measured in seconds, and a window that has
- * not been asked since Flux last started should be photographed.
+ * In memory only, and bounded by age rather than by count: an entry older than
+ * the floor can no longer say no to anything, and it is the only kind that is
+ * safe to drop. A window that has not been asked since Flux last started should
+ * be photographed.
  */
 const askedAt = new Map<string, number>();
 
@@ -141,12 +143,18 @@ const askedAt = new Map<string, number>();
 export const RECAPTURE_FLOOR_MS = 2000;
 
 export function markAsked(key: string, when: number): void {
+  // Bounded by age, not by count. A count would silently un-floor the oldest
+  // entries on a desk with more windows than the cap — which is exactly the
+  // desk where a refresh pass is most expensive — and these are numbers, not
+  // JPEGs, so the only reason to drop one is that it can no longer say no.
+  // Insertion order is ascending by time, so the scan stops at the first
+  // entry still inside the floor.
+  for (const [stale, at] of askedAt) {
+    if (when - at < RECAPTURE_FLOOR_MS) break;
+    askedAt.delete(stale);
+  }
   askedAt.delete(key);
   askedAt.set(key, when);
-  if (askedAt.size > CAP) {
-    const oldest = askedAt.keys().next().value;
-    if (oldest !== undefined) askedAt.delete(oldest);
-  }
 }
 
 /** Read straight into `dueForCapture`, which is why it is the whole map: the

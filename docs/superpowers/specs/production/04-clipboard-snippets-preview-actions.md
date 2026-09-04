@@ -1367,6 +1367,29 @@ is gone) are skipped, not pruned — the device may come back.
 favourites list containing a disconnected device, and a single-device machine
 (cycling is a no-op with no notification rather than a self-switch).
 
+> **Implementation note — v1 does not fire a balloon.** A successful cycle
+> announces the new device two ways instead: it writes the name into the **tray
+> icon's tooltip** (`Flux — Output: <device>`, so hovering the icon says which
+> device is live) and emits a **`flux://notice`** event carrying the same text.
+> Neither summons the overlay, which is the part of AU-5 that matters.
+>
+> A real balloon needs one of two things Flux does not have.
+> `tauri-plugin-notification` is not installed, and adding a plugin for one
+> string is a dependency and a capability entry for a line of text. The Win32
+> route, `Shell_NotifyIconW` with `NIF_INFO`, needs the `NOTIFYICONDATA` of an
+> existing tray icon — Tauri owns Flux's and does not expose it — so calling it
+> from here would mean adding a *second* tray icon, showing the balloon, and
+> removing it again on every switch: a visible flicker in the tray each time,
+> which is worse than no balloon. The tray builder gained
+> `TrayIconBuilder::with_id(TRAY_ID)` so that `tray_by_id` can reach the icon
+> for the tooltip at all.
+>
+> **T11 owns the `flux://notice` listener.** `notify.tsx` today is a React
+> context with a `notify()` hook and no Tauri event subscription, so until a
+> `listen("flux://notice", …)` lands in the overlay shell the tooltip is the
+> only visible half. Revisit the balloon if the notification plugin arrives for
+> another reason.
+
 **AU-6. Per-app routing is out of scope.** `IAudioSessionManager2` can enumerate
 sessions, but *routing* a session to a different endpoint is not exposed —
 Windows 11's per-app volume page does it through private interfaces. Any
@@ -1537,7 +1560,12 @@ dark_mode_apps_only: bool,               // false
 ```
 
 Unknown entries in `quick_toggles` are skipped rather than rejected, exactly as
-`widget_tools` and `widget_cards` already do.
+`widget_tools` and `widget_cards` already do. Unlike those two, however, the
+list **reorders and never filters**: a toggle the list does not name still
+draws, after every toggle it does. It has to, because the power-plan rows are
+generated per machine — `power_plan:<scheme guid>` for whatever schemes the OEM
+installed — and no static list can name them, so a filtering read would hide
+the picker entirely on a machine whose GUIDs the user has never seen.
 
 **Every hotkey field above takes its default from section 05's KB-1 table**,
 which is the single registry of every global shortcut Flux registers and the

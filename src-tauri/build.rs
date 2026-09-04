@@ -17,6 +17,11 @@ const JSON_PATH: &str = "resources/settings-index.json";
 fn main() {
     println!("cargo:rerun-if-changed={TOML_PATH}");
     println!("cargo:rerun-if-changed=src/catalogue.rs");
+    // Also the output. `settings_index.rs` bakes it in with `include_str!`, so a
+    // JSON edited or reverted by hand has to be repaired before the next
+    // compile rather than at the next TOML change — without this, cargo sees no
+    // changed input and the stale file goes on being compiled into the binary.
+    println!("cargo:rerun-if-changed={JSON_PATH}");
 
     let source = std::fs::read_to_string(TOML_PATH)
         .unwrap_or_else(|e| panic!("flux: cannot read {TOML_PATH}: {e}"));
