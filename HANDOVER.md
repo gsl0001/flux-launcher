@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-05T02:00:00Z · branch: feat/production-h1 · last commit: fe39bb4_
+_Updated: 2026-09-05T02:00:00Z · branch: feat/production-h1 · last commit: 6b053fa_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -73,7 +73,11 @@ closed, PERF_FIELDS card; SI-85 total 45.4→3.03 ms p99, all SI-84 budgets met;
 1071 vitest / 65 bench / 562 cargo) → SPEC-COMPLIANT (amendments eb9d053);
 quality review → 15 items (Important: SI-85 omits recents + actions sources;
 rejecting source records no latency; NUL byte in fuzzy.ts; narrowing untested;
-allowlist without context; report provenance) → fixer a42ae5e running.
+allowlist without context; report provenance) → fixes MERGED (6b053fa, seven
+commits: `synchronous` flag, scorePool.ts split, narrowing equivalence tests,
+provenance, tracked perf-report.json; SI-85 3.37 ms over all seven sources;
+1088 vitest / 73 bench / 573 cargo); re-review running (a7cbad7). NOTE: a local
+`FLUX_BENCH=1` run rewrites the tracked report files — restore them after.
 T16 spec review → 4 code items + 8 amendments (A–H) MERGED (ebad40e via
 c5925df + 07a8ff0) → SPEC-COMPLIANT; quality review → 12 items (Critical:
 `openTerminalAt` builds a cmd line so a folder named `x&calc` runs calc;
