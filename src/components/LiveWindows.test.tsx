@@ -69,16 +69,25 @@ const win = (hwnd: number, over: Partial<ActiveApp> = {}): ActiveApp => ({
 });
 
 describe("which windows a pass photographs", () => {
+  /** The shape `dueForCapture` takes: a handle, whether it is minimized, and
+   *  the key its picture and its floor are filed under. */
+  const tile = (hwnd: number, minimized = false) => ({
+    hwnd,
+    minimized,
+    key: shotKey(win(hwnd)),
+  });
+
   const base = {
     onScreen: new Set([1, 2]),
-    shotAt: new Map<number, number>(),
+    askedAt: new Map<string, number>(),
+    shotThisShowing: new Set<number>(),
     needsRefresh: new Set<number>(),
     live: false,
     now: 10_000,
   };
 
   it("never photographs a minimized window", () => {
-    const windows = [win(1), win(2, { minimized: true })];
+    const windows = [tile(1), tile(2, true)];
     expect(dueForCapture({ ...base, windows })).toEqual([1]);
     // Not even with live previews on, and not even when it is the front window.
     expect(
@@ -87,7 +96,7 @@ describe("which windows a pass photographs", () => {
   });
 
   it("never photographs a tile scrolled out of view", () => {
-    const windows = Array.from({ length: 30 }, (_, i) => win(i));
+    const windows = Array.from({ length: 30 }, (_, i) => tile(i));
     const visible = new Set([3, 4, 5, 6, 7, 8]);
     // WS-27's acceptance: 30 windows, 6 tiles on screen, 6 captures.
     expect(dueForCapture({ ...base, windows, onScreen: visible })).toHaveLength(6);
@@ -95,38 +104,67 @@ describe("which windows a pass photographs", () => {
   });
 
   it("photographs a window it has never seen this showing, in either mode", () => {
-    const windows = [win(1), win(2)];
+    const windows = [tile(1), tile(2)];
     expect(dueForCapture({ ...base, windows })).toEqual([1, 2]);
     expect(dueForCapture({ ...base, windows, live: true })).toEqual([1, 2]);
   });
 
   it("leaves a window alone until the re-capture floor has passed", () => {
-    const windows = [win(1)];
-    const shotAt = new Map([[1, base.now - (RECAPTURE_FLOOR_MS - 1)]]);
+    const windows = [tile(1)];
+    const justAsked = new Map([[windows[0].key, base.now - (RECAPTURE_FLOOR_MS - 1)]]);
     // Too soon, whatever the mode and whatever has happened to the window.
-    expect(dueForCapture({ ...base, windows, shotAt, live: true })).toEqual([]);
+    expect(dueForCapture({ ...base, windows, askedAt: justAsked, live: true })).toEqual([]);
     expect(
-      dueForCapture({ ...base, windows, shotAt, needsRefresh: new Set([1]) }),
+      dueForCapture({ ...base, windows, askedAt: justAsked, needsRefresh: new Set([1]) }),
     ).toEqual([]);
     // A millisecond past the floor, live previews refresh it.
-    const older = new Map([[1, base.now - RECAPTURE_FLOOR_MS]]);
-    expect(dueForCapture({ ...base, windows, shotAt: older, live: true })).toEqual([1]);
+    const older = new Map([[windows[0].key, base.now - RECAPTURE_FLOOR_MS]]);
+    expect(dueForCapture({ ...base, windows, askedAt: older, live: true })).toEqual([1]);
+  });
+
+  /** PA-24: the floor is unconditional. A fresh showing makes a tile eligible
+   *  again, and the floor still holds it back — otherwise hiding and reopening
+   *  the overlay inside two seconds re-flashes a capture border on every
+   *  window on screen. */
+  it("holds the floor across a showing, not only within one", () => {
+    const windows = [tile(1)];
+    const justAsked = new Map([[windows[0].key, base.now - 500]]);
+    // A new showing: nothing has been shot during it yet.
+    expect(
+      dueForCapture({ ...base, windows, askedAt: justAsked, shotThisShowing: new Set() }),
+    ).toEqual([]);
+    // Two seconds later the same new showing does photograph it.
+    expect(
+      dueForCapture({
+        ...base,
+        windows,
+        askedAt: justAsked,
+        shotThisShowing: new Set(),
+        now: base.now + RECAPTURE_FLOOR_MS,
+      }),
+    ).toEqual([1]);
   });
 
   /** PA-24's default: a still per showing, not a refreshing preview. */
   it("does not re-photograph an already-shot window with live previews off", () => {
-    const windows = [win(1), win(2)];
-    const shotAt = new Map([
-      [1, base.now - 60_000],
-      [2, base.now - 60_000],
-    ]);
-    expect(dueForCapture({ ...base, windows, shotAt })).toEqual([]);
+    const windows = [tile(1), tile(2)];
+    const askedAt = new Map(windows.map((w) => [w.key, base.now - 60_000]));
+    const shotThisShowing = new Set([1, 2]);
+    expect(dueForCapture({ ...base, windows, askedAt, shotThisShowing })).toEqual([]);
     // Except the one that has come to the front since its shot.
     expect(
-      dueForCapture({ ...base, windows, shotAt, needsRefresh: new Set([2]) }),
+      dueForCapture({
+        ...base,
+        windows,
+        askedAt,
+        shotThisShowing,
+        needsRefresh: new Set([2]),
+      }),
     ).toEqual([2]);
     // With the setting on, both refresh.
-    expect(dueForCapture({ ...base, windows, shotAt, live: true })).toEqual([1, 2]);
+    expect(dueForCapture({ ...base, windows, askedAt, shotThisShowing, live: true })).toEqual([
+      1, 2,
+    ]);
   });
 });
 
@@ -201,6 +239,34 @@ describe("the active-apps strip", () => {
     await vi.advanceTimersByTimeAsync(3_000);
     expect(captured.hwnds.length).toBeGreaterThan(2);
     expect(new Set(captured.hwnds)).toEqual(new Set([1, 2]));
+  });
+
+  /** PA-24: the floor outlives a showing. Hiding and reopening the overlay
+   *  inside two seconds must not flash a capture border on every tile again. */
+  it("takes no pictures when the overlay is reopened inside the floor", async () => {
+    vi.useFakeTimers();
+    const windows = [win(1), win(2)];
+    const first = render(<LiveWindows windows={windows} onRefresh={() => {}} />);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(captured.hwnds).toHaveLength(2);
+
+    // Hidden, then shown again half a second later: a brand new showing, with
+    // a fresh set of per-showing state.
+    first.unmount();
+    captured.hwnds.length = 0;
+    await vi.advanceTimersByTimeAsync(500);
+    overlay.refreshKey += 1;
+    render(<LiveWindows windows={windows} onRefresh={() => {}} />);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(captured.hwnds).toEqual([]);
+
+    // And past the floor, the showing does photograph them.
+    await vi.advanceTimersByTimeAsync(RECAPTURE_FLOOR_MS);
+    overlay.refreshKey += 1;
+    cleanup();
+    render(<LiveWindows windows={windows} onRefresh={() => {}} />);
+    await vi.advanceTimersByTimeAsync(0);
+    expect([...captured.hwnds].sort()).toEqual([1, 2]);
   });
 
   it("takes no pictures at all while the overlay is hidden", async () => {

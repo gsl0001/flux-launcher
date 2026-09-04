@@ -622,10 +622,23 @@ Shape of the implementation (crate surface only; `thumbs.rs` is rewritten):
 - `windows` crate features added: `Graphics_Capture`,
   `Graphics_DirectX_Direct3D11`, `Win32_Graphics_Direct3D11`,
   `Win32_Graphics_Dxgi`, `Win32_System_WinRT_Graphics_Capture`.
-- One process-wide `ID3D11Device` created lazily with
+- **One `ID3D11Device` per capture thread**, created lazily with
   `D3D_DRIVER_TYPE_HARDWARE`, falling back to `D3D_DRIVER_TYPE_WARP`, wrapped in
-  an `IDirect3DDevice` via `CreateDirect3D11DeviceFromDXGIDevice`. Device loss
-  (`DXGI_ERROR_DEVICE_REMOVED`) recreates it once per capture attempt.
+  an `IDirect3DDevice` via `CreateDirect3D11DeviceFromDXGIDevice`. Device loss —
+  and *only* device loss, `DXGI_ERROR_DEVICE_REMOVED` or
+  `DXGI_ERROR_DEVICE_RESET` — drops that thread's device and recreates it once
+  per capture attempt. Every other failure is about the capture rather than the
+  device, and rebuilding a working device for one of those throws away the thing
+  the device exists to amortise and then fails the same way.
+
+  > **Amended from "one process-wide device".** A device is cheap to share but
+  > its *immediate context* is not: `ID3D11DeviceContext` must be externally
+  > synchronised, and it is what a capture reads its staging texture through. A
+  > single process-wide device therefore puts one mutex across every capture,
+  > serialising exactly the three concurrent captures WS-27 asks the strip to
+  > issue. Captures run on Tauri's blocking pool, whose threads are reused, so a
+  > thread-local device is created about as rarely as a process-wide one and
+  > needs no lock at all. This is what `thumbs.rs` implements.
 - Per capture: `CreateForWindow` → `Direct3D11CaptureFramePool::CreateFreeThreaded`
   (free-threaded, because captures run on the blocking pool exactly as the current
   code does and must not need the caller's apartment to pump) → `CreateCaptureSession`
@@ -672,10 +685,26 @@ and the spec does not pretend otherwise.
 
 *Acceptance:* with default settings, opening the overlay over a Chromium window
 produces a real thumbnail (not the icon card); the yellow border is visible for
-less than 500 ms and is gone once the overlay is painted. A test asserts no
-capture session object outlives its `capture()` call by checking that
-`GraphicsCaptureSession` refcounts drop to zero (via a Drop-counting wrapper) for
-every window in a 20-window run.
+less than 500 ms and is gone once the overlay is painted.
+
+"No capture session outlives its `capture()` call" is asserted in **two halves**,
+because the interesting failures are the ones a desktop run does not reach.
+A session is held by a `Drop` guard that maintains a process-wide open-session
+count, and:
+
+- an **ordinary test**, running on any machine, asserts that count returns to
+  zero on every way out of a capture's scope — a normal return, an early return
+  from a window that produced no frame inside the timeout, a `?` propagating a
+  failed driver call, and a panic unwinding through the guard — and that it is
+  zero after every walk of the ladder, over every outcome the ladder has
+  (a tier that wins, a tier that comes back flat, a tier that misses, a
+  minimized window, and a walk that reaches the icon card);
+- an **`#[ignore]`d desktop test** enumerates the visible top-level windows and
+  asserts the same count is zero after capturing each of up to twenty of them.
+
+The count stands in for the refcount: a `GraphicsCaptureSession` is a COM object
+with no lifetime observable from outside, and what the requirement is actually
+about is whether a session is still open, which is what the count says.
 
 ### 3.4 Fallback ordering
 

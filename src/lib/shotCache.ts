@@ -20,28 +20,25 @@
  *
  * The handle alone was the recycled-handle hazard this cache's own note
  * recorded — Windows reuses HWNDs, so a picture could outlive its window and
- * attach to a stranger. The identity half is the executable and a hash of the
- * title, which is the same shape the Rust-side cache files a still under
- * (PA-24 §3.4).
+ * attach to a stranger. The identity half is the executable path, folded to
+ * lower case because Windows paths are.
+ *
+ * The title is deliberately *not* in the key. WS-41 rejects it outright, and
+ * the reason shows up here as a product defect rather than as theory: a
+ * browser's title is its current tab and an editor's is its current file, so
+ * keying on it means a window that has been used at all misses this cache, and
+ * a minimized tile that had a perfectly good picture falls back to a bare icon.
+ * The Rust-side disk cache does key on a title hash, and that is on purpose —
+ * PA-24 §3.4 spells that key out, and it is a different cache with a different
+ * lifetime.
  *
  * ponytail: WS-1 puts a real `identity_key` on every window — AUMID or
  * lowercased exe path, plus window class, plus a same-key ordinal (WS-41) —
  * computed once in the window store. When `ActiveApp` carries that field, this
- * becomes `${hwnd}|${w.identity_key}` and `titleHash` goes away.
+ * becomes `${hwnd}|${w.identity_key}`.
  */
-export function shotKey(w: { hwnd: number; exe: string; title: string }): string {
-  return `${w.hwnd}|${w.exe.toLowerCase()}|${titleHash(w.title)}`;
-}
-
-/** FNV-1a, 32 bits, hex. Matches `fnv1a` in `thumbs.rs` in spirit, not in
- *  bytes — nothing compares the two, they only have to be stable each side. */
-function titleHash(title: string): string {
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < title.length; i += 1) {
-    hash ^= title.charCodeAt(i) & 0xff;
-    hash = Math.imul(hash, 0x01000193) >>> 0;
-  }
-  return hash.toString(16).padStart(8, "0");
+export function shotKey(w: { hwnd: number; exe: string }): string {
+  return `${w.hwnd}|${w.exe.toLowerCase()}`;
 }
 
 const shots = new Map<string, string>();
@@ -52,10 +49,11 @@ const CAP = 60;
 const DB_NAME = "flux-shots";
 const STORE = "shots";
 
-/** Bumped from 1 when the key changed from a bare hwnd to hwnd+identity. The
- *  old rows are keyed by number and can never be read back under the new keys,
- *  so the upgrade drops them: this is a cache, and one sweep refills it. */
-const DB_VERSION = 2;
+/** Bumped whenever `shotKey`'s shape changes and the stored rows stop being
+ *  reachable: 1 was a bare hwnd, 2 added the executable and a title hash, 3
+ *  dropped the title hash again (WS-41). Each upgrade drops the store, because
+ *  this is a cache and one sweep refills it. */
+const DB_VERSION = 3;
 
 /** Null until the open answers, and stays null where IndexedDB is unavailable
  *  or broken — every path below degrades to the in-memory map alone. */
@@ -121,8 +119,45 @@ export function recall(key: string): string | null {
   return shots.get(key) ?? null;
 }
 
+/**
+ * When each window was last *asked* for a picture, whether or not one came
+ * back.
+ *
+ * Lives here rather than in the strip because the floor it feeds is
+ * unconditional: no window is re-captured within two seconds (PA-24), and a
+ * counter that resets when the overlay is hidden would let a hide-and-show
+ * inside those two seconds flash a capture border on every tile again. It is
+ * asked-at rather than shot-at because a capture that timed out still spent its
+ * 250 ms and still opened a session.
+ *
+ * In memory only. It bounds a burst measured in seconds, and a window that has
+ * not been asked since Flux last started should be photographed.
+ */
+const askedAt = new Map<string, number>();
+
+/** No window is asked for a picture more often than this, by any caller
+ *  (PA-24). Each capture flashes a yellow border on the window it photographs,
+ *  and the strip and the background sweep both have to respect that. */
+export const RECAPTURE_FLOOR_MS = 2000;
+
+export function markAsked(key: string, when: number): void {
+  askedAt.delete(key);
+  askedAt.set(key, when);
+  if (askedAt.size > CAP) {
+    const oldest = askedAt.keys().next().value;
+    if (oldest !== undefined) askedAt.delete(oldest);
+  }
+}
+
+/** Read straight into `dueForCapture`, which is why it is the whole map: the
+ *  decision is over a list of windows, not one at a time. */
+export function asked(): ReadonlyMap<string, number> {
+  return askedAt;
+}
+
 /** Testing seam: the module hydrates itself at import and never otherwise
  *  forgets anything, which would carry one test's shots into the next. */
 export function forgetAll(): void {
   shots.clear();
+  askedAt.clear();
 }

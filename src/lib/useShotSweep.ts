@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 
 import { captureWindow, getActiveApps } from "./commands";
-import { recall, remember, shotKey } from "./shotCache";
+import { markAsked, recall, remember, shotKey } from "./shotCache";
 import { useVisibility } from "./RefreshProvider";
 
 /**
@@ -59,6 +59,13 @@ export default function useShotSweep(): void {
           // border on a window the user is looking at.
           if (recall(key) !== null) continue;
           try {
+            // Recorded against the floor the strip reads (PA-24), because the
+            // floor is the product's and not the strip's: a user who reopens
+            // the overlay a moment after a sweep must not have every window on
+            // screen photographed again straight away. There is no check in the
+            // other direction because there is nothing to check — the first
+            // sweep lands five seconds after a hide, long past the floor.
+            markAsked(key, Date.now());
             const shot = await captureWindow(w.hwnd, SWEEP_WIDTH);
             if (shot) remember(key, shot);
           } catch {

@@ -7,7 +7,14 @@ import { useNotify } from "../lib/notify";
 import useVisiblePoll from "../lib/useVisiblePoll";
 import { useRefresh, useVisibility } from "../lib/RefreshProvider";
 import { captureWindow, focusWindow, type ActiveApp } from "../lib/commands";
-import { recall as recallShot, remember as rememberShot, shotKey } from "../lib/shotCache";
+import {
+  asked,
+  markAsked,
+  recall as recallShot,
+  remember as rememberShot,
+  shotKey,
+  RECAPTURE_FLOOR_MS,
+} from "../lib/shotCache";
 
 /** Wide enough to recognise a window by its content, small enough that a
  *  full strip of captures stays cheap. */
@@ -27,9 +34,9 @@ const REFRESH_MS = 1000;
  *  showing. */
 const STILL_MS = 60 * 60 * 1000;
 
-/** No window is re-captured more often than this, in either mode (PA-24).
- *  Each capture flashes a yellow border on the window it photographs. */
-export const RECAPTURE_FLOOR_MS = 2000;
+/** Re-exported for the strip's own tests. The floor lives with the timestamps
+ *  it guards, in `shotCache`, because the background sweep answers to it too. */
+export { RECAPTURE_FLOOR_MS };
 
 /**
  * Which windows this pass should photograph.
@@ -41,31 +48,39 @@ export const RECAPTURE_FLOOR_MS = 2000;
  *   photograph, and its tile shows the remembered still instead (WS-28);
  * - a tile scrolled out of view is never captured, so a strip of thirty
  *   windows showing six tiles issues six captures, not thirty (WS-27);
- * - no window is re-captured within `RECAPTURE_FLOOR_MS` (PA-24);
+ * - no window is asked again within `RECAPTURE_FLOOR_MS`, ever. The floor
+ *   outlives a showing, so hiding and reopening the overlay inside two seconds
+ *   does not flash a capture border across the desktop a second time (PA-24);
  * - with live previews off, which is the default, a tile is captured once per
  *   showing and again only when its window comes to the front (PA-24, WS-27);
  * - with them on, everything on screen refreshes every pass.
+ *
+ * The last two rules are separate on purpose: eligibility is per showing and
+ * the floor is not, so a new showing makes a tile eligible again while the
+ * floor may still hold it back.
  */
 export function dueForCapture(args: {
-  windows: readonly Pick<ActiveApp, "hwnd" | "minimized">[];
+  windows: readonly (Pick<ActiveApp, "hwnd" | "minimized"> & { key: string })[];
   /** Handles whose tile is currently scrolled into view. */
   onScreen: ReadonlySet<number>;
-  /** When each window was last photographed this showing, in ms. */
-  shotAt: ReadonlyMap<number, number>;
+  /** When each window was last asked for a picture, keyed by shot key and
+   *  carried across showings — see `shotCache.asked`. */
+  askedAt: ReadonlyMap<string, number>;
+  /** Handles already photographed during this showing. */
+  shotThisShowing: ReadonlySet<number>;
   /** Handles that have come to the front since their last shot. */
   needsRefresh: ReadonlySet<number>;
   live: boolean;
   now: number;
 }): number[] {
-  const { windows, onScreen, shotAt, needsRefresh, live, now } = args;
+  const { windows, onScreen, askedAt, shotThisShowing, needsRefresh, live, now } = args;
   return windows
     .filter((w) => {
       if (w.minimized) return false;
       if (!onScreen.has(w.hwnd)) return false;
-      const last = shotAt.get(w.hwnd);
-      if (last === undefined) return true;
-      if (now - last < RECAPTURE_FLOOR_MS) return false;
-      return live || needsRefresh.has(w.hwnd);
+      const last = askedAt.get(w.key);
+      if (last !== undefined && now - last < RECAPTURE_FLOOR_MS) return false;
+      return live || !shotThisShowing.has(w.hwnd) || needsRefresh.has(w.hwnd);
     })
     .map((w) => w.hwnd);
 }
@@ -104,9 +119,11 @@ export function LiveWindows({ windows, onRefresh, live = false }: LiveWindowsPro
   const [onScreen, setOnScreen] = useState<ReadonlySet<number>>(new Set());
   // One pass at a time: a slow capture must queue behind itself, not overlap.
   const capturing = useRef(false);
-  // When each window was last photographed, and which ones want photographing
-  // again. Refs, because a pass reads and writes them without needing a render.
-  const shotAt = useRef(new Map<number, number>());
+  // What has been photographed this showing, and which windows want
+  // photographing again. Refs, because a pass reads and writes them without
+  // needing a render. The two-second floor is *not* here: it outlives a
+  // showing, so `shotCache` holds it (PA-24).
+  const shotThisShowing = useRef(new Set<number>());
   const needsRefresh = useRef(new Set<number>());
 
   // EnumWindows yields the z-order, so the first window Flux keeps is the one
@@ -123,7 +140,7 @@ export function LiveWindows({ windows, onRefresh, live = false }: LiveWindowsPro
   // the foreground effect so a showing clears the slate before that showing's
   // front window is marked on it, because effects run in declaration order.
   useEffect(() => {
-    shotAt.current.clear();
+    shotThisShowing.current.clear();
     needsRefresh.current.clear();
   }, [refreshKey]);
 
@@ -131,14 +148,19 @@ export function LiveWindows({ windows, onRefresh, live = false }: LiveWindowsPro
     if (foreground !== null) needsRefresh.current.add(foreground);
   }, [foreground]);
 
-  const keys = useMemo(() => new Map(windows.map((w) => [w.hwnd, shotKey(w)])), [windows]);
+  const keyed = useMemo(
+    () => windows.map((w) => ({ hwnd: w.hwnd, minimized: w.minimized, key: shotKey(w) })),
+    [windows],
+  );
+  const keys = useMemo(() => new Map(keyed.map((w) => [w.hwnd, w.key])), [keyed]);
 
   const capturePass = useCallback(async () => {
     if (capturing.current) return;
     const queue = dueForCapture({
-      windows,
+      windows: keyed,
       onScreen,
-      shotAt: shotAt.current,
+      askedAt: asked(),
+      shotThisShowing: shotThisShowing.current,
       needsRefresh: needsRefresh.current,
       live,
       now: Date.now(),
@@ -149,13 +171,14 @@ export function LiveWindows({ windows, onRefresh, live = false }: LiveWindowsPro
     try {
       const worker = async () => {
         for (let hwnd = queue.shift(); hwnd !== undefined; hwnd = queue.shift()) {
+          const key = keys.get(hwnd);
           // Stamped before the call, not after: the floor is about how often a
           // window is asked, and a capture that times out took its 250 ms too.
-          shotAt.current.set(hwnd, Date.now());
+          if (key) markAsked(key, Date.now());
+          shotThisShowing.current.add(hwnd);
           needsRefresh.current.delete(hwnd);
           try {
             const shot = await captureWindow(hwnd, THUMB_WIDTH);
-            const key = keys.get(hwnd);
             if (shot && key) {
               rememberShot(key, shot);
               setShots((prev) => new Map(prev).set(key, shot));
@@ -170,7 +193,7 @@ export function LiveWindows({ windows, onRefresh, live = false }: LiveWindowsPro
     } finally {
       capturing.current = false;
     }
-  }, [windows, onScreen, live, keys]);
+  }, [keyed, onScreen, live, keys]);
 
   // One pass when the overlay appears, and, only with the setting on, once a
   // second after that (PA-24, WS-27).

@@ -3,7 +3,7 @@ import { cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import useShotSweep from "./useShotSweep";
-import { forgetAll, remember, shotKey } from "./shotCache";
+import { asked, forgetAll, remember, shotKey } from "./shotCache";
 
 const calls = vi.hoisted(() => ({ captured: [] as number[] }));
 const overlay = vi.hoisted(() => ({ visible: false }));
@@ -80,6 +80,22 @@ describe("the background shot sweep", () => {
     calls.captured.length = 0;
     await vi.advanceTimersByTimeAsync(60_000);
     expect(calls.captured).toEqual([]);
+  });
+
+  /** The floor is the product's, not the strip's (PA-24): a user who reopens
+   *  the overlay a moment after a sweep must not have every window on screen
+   *  photographed all over again. */
+  it("starts the two-second floor for the windows it photographs", async () => {
+    const target = win(1);
+    desktop.windows = [target];
+    render(<Sweeper />);
+
+    await sweepOnce();
+    expect(calls.captured).toEqual([1]);
+    // Stamped when the sweep ran, which `sweepOnce` has already advanced past.
+    const stamp = asked().get(shotKey(target as never));
+    expect(stamp).toBeTypeOf("number");
+    expect(stamp).toBeLessThanOrEqual(Date.now());
   });
 
   it("never photographs a minimized window", async () => {
