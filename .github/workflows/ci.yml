@@ -170,10 +170,19 @@ jobs:
       # because both steps above are inert until a release bundle exists and an
       # inert step writes nothing.
       - uses: actions/upload-artifact@v4
-        if: always() && hashFiles('perf-report.json') != ''
+        if: always() && hashFiles('perf-report.local.json') != ''
         with:
           name: perf-report-sizes
-          path: perf-report.json
+          path: perf-report.local.json
+
+      # The drift gate. `perf-report.json` is tracked and `docs/perf-report.md`
+      # is generated from it, and a generated file that is committed is only
+      # worth committing if it is provably the generator's output: regenerating
+      # from the tracked report has to change nothing. The steps above wrote
+      # `perf-report.local.json`, which is ignored, so this reads the committed
+      # numbers and asserts the committed markdown is what they render to.
+      - name: The tracked report and its markdown agree (QA-40)
+        run: npm run perf:report && git diff --exit-code docs/perf-report.md perf-report.json
 
       # SN-5's hook-procedure discipline, as a build step rather than a code
       # review habit.
@@ -563,8 +572,12 @@ jobs:
           FLUX_BENCH_REQUIRED: "1"
           FLUX_PERF_RUNNER: windows-latest (GitHub-hosted)
 
-      - name: Generate the report (QA-40)
-        run: npm run perf:report
+      # The benchmarks above wrote `perf-report.local.json`, which is ignored, so
+      # that running one on a laptop leaves no modified files behind. This is
+      # the one step that makes those numbers the tracked report and the
+      # markdown generated from it, and everything below reads what it wrote.
+      - name: Promote this run's measurements (QA-2, QA-40)
+        run: npm run perf:promote
 
       # The gate itself. It re-reads the written file rather than trusting the
       # benchmarks' own assertions, so a budget that is breached in a field the
@@ -591,6 +604,7 @@ jobs:
         with:
           name: perf-report
           path: |
+            perf-report.local.json
             perf-report.json
             docs/perf-report.md
 
