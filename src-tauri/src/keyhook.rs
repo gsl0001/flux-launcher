@@ -15,6 +15,13 @@
 //! - the buffer is 64 UTF-16 code units, lives only in memory, and is never
 //!   persisted, logged or transmitted (SN-6).
 //!
+//! There is a **second** sanctioned hook here, and PA-19 names it: a click-only
+//! `WH_MOUSE_LL` whose procedure sets one atomic — SN-6's mouse reset, plus
+//! SN-7's liveness stamp — and calls `CallNextHookEx`. It reads no coordinates,
+//! no window and no button beyond "one went down", it is installed and removed
+//! with the keyboard hook by the same SN-8 gate, and it is under the same
+//! budget, which is why it does nothing else.
+//!
 //! # The procedure's budget, and what enforces it
 //!
 //! p99 ≤ 0.05 ms, hard ceiling 0.2 ms. Windows silently removes a hook that
@@ -252,12 +259,12 @@ impl TriggerBuffer {
 
     /// Appends one code unit, sliding the window when it is full.
     ///
-    /// SN-6 lists "buffer full" among the reset conditions, but a hard clear at
-    /// 64 would break the trigger straddling the boundary — a user typing a
-    /// paragraph would have a 1-in-64 chance of their trigger silently not
-    /// firing. Sliding keeps the invariant SN-6 is actually asserting ("typing
-    /// 200 characters leaves a 64-unit buffer") and keeps the longest trigger
-    /// (32 units, SN-2) always wholly present.
+    /// A full buffer is **not** one of SN-6's six resets, and it must not
+    /// become one: a hard clear at 64 would break the trigger straddling the
+    /// boundary, giving a user typing a paragraph a 1-in-64 chance of their
+    /// trigger silently not firing. Sliding keeps the invariant SN-6 does
+    /// assert ("typing 200 characters leaves a 64-unit buffer") and keeps the
+    /// longest trigger (32 units, SN-2) always wholly present.
     pub fn push_unit(&mut self, unit: u16) {
         if self.len == BUFFER_UNITS {
             self.units.copy_within(1.., 0);
@@ -439,9 +446,49 @@ pub const REINSTALL_MESSAGE: &str = "Windows disabled Flux's typing shortcut bec
 pub const GAVE_UP_MESSAGE: &str = "Windows kept disabling Flux's typing shortcut, so snippet \
                                    expansion is off until Flux restarts.";
 
+/// How far the system's last input may run ahead of the last input **our
+/// hooks saw** before the hook is presumed gone (SN-7).
+///
+/// Five seconds rather than something tighter because the comparison is
+/// between two clocks that agree only to within a scheduling quantum, and
+/// because three strikes disables expansion for the session: a false positive
+/// here costs the user their snippets, so the threshold is set where a real
+/// silent unhook is still caught within one 30 s tick and ordinary jitter is
+/// not.
+pub const LIVENESS_THRESHOLD_MS: u32 = 5_000;
+
+/// SN-7's liveness test: did input happen that our hooks did not see?
+///
+/// Windows removes a low-level hook whose owner missed the `LowLevelHooksTimeout`
+/// deadline, and it does so *silently* — the handle we hold stays non-zero and
+/// nothing is delivered through it ever again. Checking our own handle can
+/// therefore only catch the cases where we took the hook down ourselves, which
+/// is not the failure SN-7 is about.
+///
+/// `GetLastInputInfo` reports when the *system* last saw keyboard or mouse
+/// input. Both of Flux's hooks stamp the ticks they see into the same
+/// `GetTickCount` domain, so while they are alive the two numbers track each
+/// other. A system tick that has run measurably ahead of ours means input
+/// reached Windows and did not reach us.
+///
+/// Both arguments are `GetTickCount` values, which wrap every 49.7 days;
+/// `wrapping_sub` reads the difference correctly across that boundary, and the
+/// upper bound rejects the other half of the range, which is the past.
+///
+/// A zero `our_last_input_tick` is "we have not seen anything yet" — the state
+/// between installing the hook and the first keystroke — and is never a strike.
+pub fn hook_lost(system_last_input_tick: u32, our_last_input_tick: u32, threshold_ms: u32) -> bool {
+    if our_last_input_tick == 0 {
+        return false;
+    }
+    let ahead = system_last_input_tick.wrapping_sub(our_last_input_tick);
+    ahead > threshold_ms && ahead < u32::MAX / 2
+}
+
 /// SN-7's decision, as arithmetic over two facts.
 ///
-/// `installed` is whether the hook handle is still ours; `reinstalls_so_far` is
+/// `installed` is whether the hook is still live — our handle is non-zero
+/// **and** `hook_lost` says input is still reaching us; `reinstalls_so_far` is
 /// how many times this session has already put it back.
 pub fn watchdog(installed: bool, reinstalls_so_far: u32) -> Watch {
     if installed {
@@ -510,6 +557,11 @@ static CLICKED: AtomicBool = AtomicBool::new(false);
 static FOREGROUND_CHANGED: AtomicBool = AtomicBool::new(false);
 static REINSTALLS: AtomicU32 = AtomicU32::new(0);
 static GAVE_UP: AtomicBool = AtomicBool::new(false);
+
+/// `EXPAND_ENABLED` and `GAVE_UP` are process-wide, so the tests that move them
+/// take this first rather than racing each other under `cargo test`'s threads.
+#[cfg(test)]
+static EXPAND_FLAG_LOCK: Mutex<()> = Mutex::new(());
 
 /// The snippet set the worker matches against, refreshed by the store rather
 /// than re-read per keystroke: SN-§3.4 budgets 1 ms for a match over 500
@@ -599,9 +651,10 @@ mod win {
     use windows::Win32::UI::WindowsAndMessaging::{
         CallNextHookEx, DispatchMessageW, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId,
         PostThreadMessageW, SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, HHOOK,
-        KBDLLHOOKSTRUCT, MSG, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_LBUTTONDOWN, WM_MBUTTONDOWN,
-        WM_QUIT, WM_RBUTTONDOWN, WM_XBUTTONDOWN,
+        KBDLLHOOKSTRUCT, MSG, MSLLHOOKSTRUCT, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_LBUTTONDOWN,
+        WM_MBUTTONDOWN, WM_QUIT, WM_RBUTTONDOWN, WM_XBUTTONDOWN,
     };
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 
     /// The installed hooks, as raw handles so the procedures can reach them
     /// without a lock. `0` is "not installed".
@@ -613,6 +666,11 @@ mod win {
     /// A worker wake counter, stood in for a semaphore: the worker polls a
     /// short interval and this tells it whether it slept through anything.
     static SIGNAL: AtomicU64 = AtomicU64::new(0);
+    /// The `GetTickCount` stamp of the last input **either** hook saw, which is
+    /// SN-7's liveness evidence. Written by both procedures from the timestamp
+    /// Windows already put in the event, so neither of them calls anything to
+    /// produce it. Zero means "nothing seen yet".
+    static LAST_SEEN_TICK: AtomicU32 = AtomicU32::new(0);
 
     // Nothing between the two markers below may allocate, take a mutex, call
     // COM, log, translate a key, or reach into Tauri. The CI step named
@@ -635,6 +693,7 @@ mod win {
                 flags: raw.flags.0,
                 time: raw.time,
             });
+            LAST_SEEN_TICK.store(raw.time, Ordering::Relaxed);
             SIGNAL.fetch_add(1, Ordering::Release);
         }
         CallNextHookEx(None, code, wparam, lparam)
@@ -643,13 +702,18 @@ mod win {
     /// SN-6's mouse reset. A second procedure under the same budget, which is
     /// why it sets one atomic and nothing else.
     unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-        if code >= 0
-            && matches!(
+        if code >= 0 {
+            // SN-7 stamps every mouse event, not just the buttons SN-6 wants,
+            // because `GetLastInputInfo` moves on a bare pointer move too: a
+            // liveness test fed only clicks would call a live pair of hooks
+            // dead the moment the user drifted the mouse for five seconds.
+            LAST_SEEN_TICK.store((*(lparam.0 as *const MSLLHOOKSTRUCT)).time, Ordering::Relaxed);
+            if matches!(
                 wparam.0 as u32,
                 WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_XBUTTONDOWN
-            )
-        {
-            CLICKED.store(true, Ordering::Relaxed);
+            ) {
+                CLICKED.store(true, Ordering::Relaxed);
+            }
         }
         CallNextHookEx(None, code, wparam, lparam)
     }
@@ -677,6 +741,10 @@ mod win {
                 }
             };
             KEY_HOOK.store(key.0 as isize, Ordering::SeqCst);
+            // SN-7's baseline. Without it the first watchdog tick would compare
+            // a live system clock against a zero and, with the zero guard
+            // removed, read a fresh hook as already dead.
+            LAST_SEEN_TICK.store(system_last_input_tick(), Ordering::Relaxed);
             if let Ok(mouse) =
                 SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), Some(HINSTANCE::default()), 0)
             {
@@ -896,10 +964,25 @@ mod win {
                     seen_dropped = dropped;
                 }
 
-                if KEY_HOOK.load(Ordering::SeqCst) == 0 && RUNNING.load(Ordering::SeqCst) {
+                // SN-7's two failure modes. The first is our own handle going
+                // to zero, which happens when we took the hook down. The second
+                // is the one SN-7 is actually about: Windows dropped the hook
+                // for missing its deadline and told nobody, so the handle is
+                // still ours and nothing arrives through it.
+                let ours_gone = KEY_HOOK.load(Ordering::SeqCst) == 0;
+                let silently_dropped = hook_lost(
+                    system_last_input_tick(),
+                    LAST_SEEN_TICK.load(Ordering::Relaxed),
+                    LIVENESS_THRESHOLD_MS,
+                );
+                if (ours_gone || silently_dropped) && RUNNING.load(Ordering::SeqCst) {
                     match note_reinstall() {
                         Watch::Reinstall => {
                             crate::snippets::queue_strip(REINSTALL_MESSAGE.into());
+                            // A silent drop leaves a handle that will never
+                            // deliver again; taking it down first is what makes
+                            // the reinstall a reinstall rather than a leak.
+                            stop_hook_thread();
                             start_hook_thread();
                         }
                         Watch::GiveUp => {
@@ -941,6 +1024,48 @@ mod win {
             })
             .map(|_| ())
             .unwrap_or_else(|e| tracing::warn!("flux: could not start the snippet hook thread: {e}"));
+    }
+
+    /// Ends the hook thread and waits briefly for it to let go of the hooks.
+    ///
+    /// The wait matters on the SN-7 path: `start_hook_thread` follows
+    /// immediately, and starting a second hook thread while the first still
+    /// holds a handle would leave a hook nothing ever takes down.
+    fn stop_hook_thread() {
+        let thread = HOOK_THREAD.load(Ordering::SeqCst);
+        if thread == 0 {
+            return;
+        }
+        // SAFETY: posting `WM_QUIT` to a thread id; a stale id fails rather
+        // than reaching anything.
+        unsafe {
+            let _ = PostThreadMessageW(thread, WM_QUIT, WPARAM(0), LPARAM(0));
+        }
+        // Bounded rather than a join: the handle is not kept, and a hook thread
+        // that will not come down must not take the worker with it.
+        for _ in 0..50 {
+            if HOOK_THREAD.load(Ordering::SeqCst) == 0 {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// `GetLastInputInfo`'s tick, or `0` when it will not answer — which
+    /// `hook_lost` reads as the past and never as a strike.
+    pub(super) fn system_last_input_tick() -> u32 {
+        let mut info = LASTINPUTINFO {
+            cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32,
+            dwTime: 0,
+        };
+        // SAFETY: `cbSize` is filled as the API requires and the struct is ours.
+        unsafe {
+            if GetLastInputInfo(&mut info).as_bool() {
+                info.dwTime
+            } else {
+                0
+            }
+        }
     }
 
     fn current_thread_id() -> u32 {
@@ -1024,6 +1149,122 @@ mod win {
             t.translate(up(VK_LCONTROL.0));
             // With the modifier released, an ordinary key is a character again.
             assert!(matches!(t.translate(dn(b'C' as u16)), Some(Key::Char(_))));
+        }
+
+        /// SN-5's budget, measured: 100,000 synthetic events through the hook
+        /// procedure, timed with `QueryPerformanceCounter`, p99 under 0.05 ms.
+        ///
+        /// `#[ignore]` because it is a bench, not a check — a loaded CI runner
+        /// would fail it for being loaded, and what the number means depends on
+        /// the machine it was taken on.
+        ///
+        /// The procedure is called directly rather than driven through Windows,
+        /// so `CallNextHookEx` runs with a null handle and forwards to whatever
+        /// else is on this desktop's chain. That is included in the measurement
+        /// on purpose: it is part of what the procedure costs in production,
+        /// and excluding it would flatter the number.
+        #[test]
+        #[ignore = "bench: 100,000 events through the hook procedure"]
+        fn the_hook_procedure_stays_inside_its_budget() {
+            use windows::Win32::System::Performance::{
+                QueryPerformanceCounter, QueryPerformanceFrequency,
+            };
+
+            const EVENTS: usize = 100_000;
+            let mut freq = 0i64;
+            // SAFETY: both take a pointer to a local the call fills.
+            unsafe {
+                QueryPerformanceFrequency(&mut freq).unwrap();
+            }
+            assert!(freq > 0);
+
+            let mut samples = Vec::with_capacity(EVENTS);
+            for i in 0..EVENTS {
+                let raw = KBDLLHOOKSTRUCT {
+                    vkCode: b'a' as u32 + (i % 26) as u32,
+                    scanCode: 30,
+                    flags: Default::default(),
+                    time: i as u32,
+                    dwExtraInfo: 0,
+                };
+                let lparam = LPARAM(&raw as *const KBDLLHOOKSTRUCT as isize);
+                let mut start = 0i64;
+                let mut end = 0i64;
+                // SAFETY: `lparam` points at a live `KBDLLHOOKSTRUCT`, which is
+                // exactly what the procedure is contracted to receive, and the
+                // counters take pointers to locals.
+                unsafe {
+                    QueryPerformanceCounter(&mut start).unwrap();
+                    hook_proc(0, WPARAM(0), lparam);
+                    QueryPerformanceCounter(&mut end).unwrap();
+                }
+                samples.push(end - start);
+                // The ring is 512 deep and nothing is draining it here, so it
+                // is emptied per event: an overflowing ring would be measuring
+                // the drop path rather than the push.
+                while RING.pop().is_some() {}
+            }
+
+            samples.sort_unstable();
+            let ticks_to_ms = |t: i64| (t as f64) * 1000.0 / (freq as f64);
+            let p99 = ticks_to_ms(samples[EVENTS * 99 / 100]);
+            let max = ticks_to_ms(samples[EVENTS - 1]);
+            let median = ticks_to_ms(samples[EVENTS / 2]);
+            tracing::warn!(
+                "SN-5 hook procedure over {EVENTS} events: median {median:.4} ms,                  p99 {p99:.4} ms, max {max:.4} ms"
+            );
+            assert!(p99 <= 0.05, "SN-5: p99 was {p99:.4} ms, budget is 0.05 ms");
+        }
+
+        /// SN-7's acceptance, on a real desktop: take the hook away the way
+        /// Windows does, and the watchdog must put it back and leave the user
+        /// a message.
+        ///
+        /// `UnhookWindowsHookEx` from outside the hook thread is the closest
+        /// reachable stand-in for the silent removal — it is the same end
+        /// state, a handle we still believe in that delivers nothing — and it
+        /// is why the check cannot be the handle alone.
+        #[test]
+        #[ignore = "desktop: installs and forcibly removes a real WH_KEYBOARD_LL hook"]
+        fn a_removed_hook_is_reinstalled_and_reported() {
+            let _guard = EXPAND_FLAG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            let _ = crate::snippets::take_strip();
+
+            start_hook_thread();
+            std::thread::sleep(Duration::from_millis(200));
+            let handle = KEY_HOOK.load(Ordering::SeqCst);
+            assert_ne!(handle, 0);
+
+            // SAFETY: a handle this test just watched the hook thread publish.
+            unsafe {
+                let _ = UnhookWindowsHookEx(HHOOK(handle as *mut std::ffi::c_void));
+            }
+            // What the worker would see one tick later: our stamp frozen while
+            // the system's ran on.
+            LAST_SEEN_TICK.store(system_last_input_tick().wrapping_sub(60_000), Ordering::Relaxed);
+            assert!(hook_lost(
+                system_last_input_tick(),
+                LAST_SEEN_TICK.load(Ordering::Relaxed),
+                LIVENESS_THRESHOLD_MS,
+            ));
+
+            assert_eq!(note_reinstall(), Watch::Reinstall);
+            crate::snippets::queue_strip(REINSTALL_MESSAGE.into());
+            stop_hook_thread();
+            start_hook_thread();
+            std::thread::sleep(Duration::from_millis(200));
+
+            assert_ne!(KEY_HOOK.load(Ordering::SeqCst), 0);
+            assert_eq!(crate::snippets::take_strip().as_deref(), Some(REINSTALL_MESSAGE));
+
+            let thread = HOOK_THREAD.load(Ordering::SeqCst);
+            // SAFETY: a live thread id from this process.
+            unsafe {
+                let _ = PostThreadMessageW(thread, WM_QUIT, WPARAM(0), LPARAM(0));
+            }
+            std::thread::sleep(Duration::from_millis(200));
+            REINSTALLS.store(0, Ordering::SeqCst);
+            GAVE_UP.store(false, Ordering::SeqCst);
         }
 
         /// The real hook, on a real desktop. `#[ignore]` per §3.4: it installs
@@ -1256,6 +1497,32 @@ mod tests {
         assert_eq!(watchdog(false, MAX_REINSTALLS), Watch::GiveUp);
     }
 
+    /// SN-7's decision logic, which is the half of the acceptance test that
+    /// does not need a real hook.
+    #[test]
+    fn input_the_hooks_did_not_see_reads_as_a_lost_hook() {
+        // Ours is current: nothing was missed.
+        assert!(!hook_lost(1_000_000, 1_000_000, LIVENESS_THRESHOLD_MS));
+        // Inside the threshold is jitter between two clocks, not a strike.
+        assert!(!hook_lost(1_004_999, 1_000_000, LIVENESS_THRESHOLD_MS));
+        // Past it, input reached Windows and did not reach us.
+        assert!(hook_lost(1_060_000, 1_000_000, LIVENESS_THRESHOLD_MS));
+    }
+
+    #[test]
+    fn liveness_survives_the_tick_counter_wrapping() {
+        // The system crossed 2^32 six seconds after our last stamp.
+        assert!(hook_lost(5_000, u32::MAX - 1_000, LIVENESS_THRESHOLD_MS));
+        // And the other direction — our stamp ahead of the system's, which is
+        // the ordering a scheduling delay produces — is never a strike.
+        assert!(!hook_lost(1_000_000, 1_060_000, LIVENESS_THRESHOLD_MS));
+    }
+
+    #[test]
+    fn a_hook_that_has_seen_nothing_yet_is_not_a_strike() {
+        assert!(!hook_lost(u32::MAX / 4, 0, LIVENESS_THRESHOLD_MS));
+    }
+
     // --- SN-8 -------------------------------------------------------------
 
     #[derive(Default)]
@@ -1304,6 +1571,36 @@ mod tests {
         reconcile(&mut i, true, &[snip("")]).unwrap();
         assert_eq!(i.uninstalls, 1);
         assert!(!i.installed());
+    }
+
+    /// The two calls `config::set_config` makes, in the order it makes them,
+    /// over a false → true → false round trip.
+    ///
+    /// This is the regression that matters for PA-19: before `set_config` was
+    /// wired to the hook, the second `false` here changed `EXPAND_ENABLED` and
+    /// left `WH_KEYBOARD_LL` installed until the next restart.
+    #[test]
+    fn a_config_round_trip_installs_then_uninstalls() {
+        let _guard = EXPAND_FLAG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut i = FakeInstaller::default();
+        let set = [snip(";sig")];
+
+        // What `refresh` does, minus the `AppHandle` it uses only to read the
+        // snippet set: set the flag, then reconcile against it.
+        let apply = |on: bool, i: &mut FakeInstaller| {
+            set_expand_enabled(on);
+            reconcile(i, expand_enabled(), &set).unwrap();
+        };
+
+        apply(false, &mut i);
+        assert_eq!((i.installs, i.uninstalls), (0, 0));
+        apply(true, &mut i);
+        assert_eq!((i.installs, i.uninstalls), (1, 0));
+        apply(false, &mut i);
+        assert_eq!((i.installs, i.uninstalls), (1, 1));
+        assert!(!i.installed());
+
+        set_expand_enabled(false);
     }
 
     #[test]

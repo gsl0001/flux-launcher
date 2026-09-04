@@ -19,6 +19,7 @@ import Settings from "./views/Settings";
 import hide from "./lib/hide";
 import {
   resolveViewRequest,
+  stageSnippet,
   useOpenView,
   type FluxBranch,
   type FluxView,
@@ -287,7 +288,11 @@ function App() {
   // still lands where Ctrl+Space has always landed.
   const pendingView = useRef<FluxView>("overlay");
 
-  useOpenView((requested) => {
+  useOpenView((requested, stage) => {
+    // SN-10 step 2. Written before the action is resolved, because every branch
+    // below either shows the overlay or leaves one up, and both consume it; a
+    // stage that outlives its showing is taken by the next one instead.
+    if (stage?.snippet) stageSnippet(stage.snippet);
     // `isShowing()` rather than the `visible` state: a request can arrive in the
     // gap between a dismissal and the re-render that reports it, and acting on a
     // render-old answer would hide a window already on its way down, eating the
