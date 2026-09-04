@@ -5,7 +5,7 @@ import Card from "../Card";
 import HotkeyCapture from "../HotkeyCapture";
 import Pins from "./Pins";
 import Workspaces from "./Workspaces";
-import { BUTTON_CLASS, Row, Segmented } from "./controls";
+import { BUTTON_CLASS, Row, Segmented, SwitchRow } from "./controls";
 import { resolveLayout } from "../../lib/appearance";
 import { formatHotkey } from "../../lib/hotkey";
 import { useNotify } from "../../lib/notify";
@@ -372,6 +372,31 @@ export function General({ config, update, apps }: GeneralProps) {
 
       <Card title="Startup">
         <Autostart config={config} update={update} />
+      </Card>
+
+      {/* QT-1 and QT-2's two settings. They live on General because the toggles
+          themselves live in the overlay's Quick Actions rather than on a page
+          of their own, and nine rail entries is the ceiling. */}
+      <Card title="Quick toggles">
+        <div className="flex flex-col gap-5">
+          <SwitchRow
+            title="Only change apps, not the taskbar"
+            description="Dark mode writes the app setting and leaves the taskbar and Start light."
+            checked={config.dark_mode_apps_only}
+            onToggle={() => void update({ dark_mode_apps_only: !config.dark_mode_apps_only })}
+          />
+          <SwitchRow
+            title="Experimental toggles"
+            // QT-2's label, close to verbatim: the user is agreeing to a
+            // control that reads an undocumented registry blob, and the honest
+            // version of that sentence is the one that says so.
+            description="Adds Night light and Focus assist. These depend on undocumented Windows internals and may stop working after an update; Flux checks the layout before it writes, and refuses rather than guesses when it does not recognise it."
+            checked={config.quick_toggles_experimental}
+            onToggle={() =>
+              void update({ quick_toggles_experimental: !config.quick_toggles_experimental })
+            }
+          />
+        </div>
       </Card>
 
       {/* ST-1 folds Pins and Workspaces in here rather than giving them

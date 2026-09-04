@@ -753,7 +753,10 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
         >
           <ToolsGrid onOpenSettings={onOpenSettings} />
           <SystemRings />
-          <QuickActions />
+          {/* QT-1: `quick_toggles` is the draw order, and it is passed rather
+              than read inside the card so a change in Settings redraws the
+              tiles without the card holding a second copy of the config. */}
+          <QuickActions quickToggles={config.quick_toggles} />
         </motion.div>
       </div>
 
