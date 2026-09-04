@@ -343,6 +343,12 @@ export function windowSource(
             group: groupKeyFor(w, lookup),
             identityKey: w.identity_key,
             minimized: w.minimized,
+            // AX-7's two remaining state suffixes. Carried on the row rather
+            // than re-read from `WindowInfo` at announce time, because by then
+            // the accessible name is built from the `Result` and the window it
+            // came from is out of scope — which is why these were missing.
+            restricted: w.restricted,
+            offScreen: w.off_screen,
           },
         },
       };

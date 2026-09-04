@@ -91,7 +91,7 @@ pub fn crash_dir() -> Option<PathBuf> {
 // The era arithmetic itself lives in `snippets::civil_from_days`, which needed
 // the same table for `%Y`/`%m`/`%d` and is the one copy in the crate.
 
-fn unix_millis() -> u64 {
+pub fn unix_millis() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)

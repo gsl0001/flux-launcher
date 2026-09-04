@@ -546,6 +546,65 @@ pub fn set_log_level(level: String) -> Result<(), String> {
     diag::set_level(&level)
 }
 
+/// The name a bundle is offered under, so the two call sites cannot drift.
+fn bundle_name() -> String {
+    format!(
+        "flux-diagnostics-{}.zip",
+        diag::day_stamp((diag::unix_millis() / 1000) as i64)
+    )
+}
+
+/// ST-16: "it writes to a path the user picks".
+///
+/// A separate command from the write, on purpose. The preview has to show what
+/// is *about* to be written before anything is, so the order is: pick a path,
+/// read the report, show it, and only then write — and a picker fused to the
+/// writer could not be put in the middle of that.
+///
+/// `Ok(None)` is a cancelled dialog, which is not an error and must not be
+/// reported as one.
+#[tauri::command(async)]
+pub fn pick_bundle_path() -> Result<Option<String>, String> {
+    Ok(crate::savedialog::save_file(
+        "Save diagnostics bundle",
+        &bundle_name(),
+        "Zip archive",
+        "*.zip",
+    )
+    .map(|p| p.to_string_lossy().to_string()))
+}
+
+/// ST-17's Logs row: the last `n` lines, in-app.
+///
+/// `diag::tail` is the same reader `copy_diagnostics` uses, so what the page
+/// shows and what an export carries are the same lines with the same PA-47
+/// redaction already applied on the way in.
+#[tauri::command(async)]
+pub fn log_tail(lines: Option<usize>) -> Vec<String> {
+    diag::tail(lines.unwrap_or(200).min(2000))
+}
+
+/// ST-17's Capture row.
+#[derive(serde::Serialize, Clone, Debug)]
+pub struct CaptureDiagnostics {
+    /// Whether this machine has Windows.Graphics.Capture at all (PA-23).
+    pub wgc_available: bool,
+    /// Always false before the packaged build: suppressing WGC's yellow border
+    /// needs a restricted capability an unpackaged app cannot hold (PA-24).
+    pub border_suppression: bool,
+    /// How many windows came back with no picture at all this session.
+    pub failures: u32,
+}
+
+#[tauri::command(async)]
+pub fn capture_diagnostics() -> CaptureDiagnostics {
+    CaptureDiagnostics {
+        wgc_available: crate::thumbs::wgc_available(),
+        border_suppression: false,
+        failures: crate::thumbs::capture_failures(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -62,6 +62,31 @@ const blank = (): Snippet => ({
  * allowed — the longer one wins at match time — so only an exact collision is
  * an error here.
  */
+/**
+ * SN-2: "Trigger length is bounded: 2–32 characters, no whitespace", and its
+ * acceptance asks for **distinct messages** for the three ways it can fail.
+ *
+ * Distinct rather than one restatement of the rule, because the three are
+ * different mistakes: too short is usually a typo, whitespace is a
+ * misunderstanding of what a trigger is (SN-6 matches against a keystroke
+ * buffer that a space terminates), and too long is a body pasted into the wrong
+ * field. One combined message leaves the user re-reading the rule to work out
+ * which half they broke.
+ *
+ * An empty trigger is not an error: SN-9's overlay path is a complete feature
+ * without one, and the editor says so beside the field.
+ */
+export function triggerProblem(trigger: string): string | null {
+  const value = trigger.trim();
+  if (!value) return null;
+  if (/\s/.test(value)) return "A trigger cannot contain spaces — Flux matches it as you type.";
+  if (value.length < 2) return "A trigger is at least 2 characters; a single one would fire constantly.";
+  // Counted in code points, not UTF-16 units, so an emoji trigger is not
+  // refused at 16 characters for being two units each.
+  if ([...value].length > 32) return "A trigger is at most 32 characters.";
+  return null;
+}
+
 export function triggerCollision(
   trigger: string,
   caseSensitive: boolean,
@@ -137,19 +162,17 @@ export function Snippets({ config, update }: SnippetsProps) {
     setDraft({ ...snippet });
   };
 
-  const collision = draft
-    ? triggerCollision(draft.trigger.trim(), draft.case_sensitive, draft.id, all)
-    : null;
+  // The length rules first: a 33-character trigger that also collides should be
+  // told the thing the user can act on, and shortening it is that thing.
+  const problem = draft ? (triggerProblem(draft.trigger) ??
+    triggerCollision(draft.trigger.trim(), draft.case_sensitive, draft.id, all)) : null;
 
   const save = async () => {
-    if (!draft || collision) return;
+    // SN-2 and SN-10 are both refused inline, beside the field, rather than
+    // trimmed into something the user did not type — the message is already on
+    // screen by the time Save is reachable, so there is nothing to announce.
+    if (!draft || problem) return;
     const trigger = draft.trigger.trim();
-    if (trigger && (trigger.length < 2 || /\s/.test(trigger))) {
-      // SN-2: 2–32 characters, no whitespace. Refused inline rather than
-      // trimmed into something the user did not type.
-      notify("A trigger is 2 to 32 characters with no spaces.");
-      return;
-    }
     try {
       const saved = await snippetsUpsert({ ...draft, trigger, name: draft.name.trim() });
       await reload();
@@ -393,7 +416,7 @@ export function Snippets({ config, update }: SnippetsProps) {
                   type="text"
                   value={draft.trigger}
                   placeholder="sig"
-                  aria-invalid={collision ? true : undefined}
+                  aria-invalid={problem ? true : undefined}
                   onChange={(e) => setDraft({ ...draft, trigger: e.target.value })}
                   className={`${FIELD_CLASS} font-mono`}
                 />
@@ -405,7 +428,7 @@ export function Snippets({ config, update }: SnippetsProps) {
                 {/* Present before it has anything to say, so the refusal is
                     announced rather than inserted. */}
                 <span role="alert" className="text-xs text-red-300 empty:hidden">
-                  {collision ?? ""}
+                  {problem ?? ""}
                 </span>
               </label>
 
@@ -461,7 +484,7 @@ export function Snippets({ config, update }: SnippetsProps) {
                 <button
                   type="button"
                   onClick={() => void save()}
-                  disabled={collision !== null}
+                  disabled={problem !== null}
                   className="h-9 rounded-lg border border-[var(--accent)] bg-[var(--accent-soft)] px-4 text-xs text-[var(--text-primary)] transition hover:bg-[var(--accent-glow)] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
                 >
                   Save

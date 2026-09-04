@@ -66,6 +66,70 @@ describe("AX-7, the accessible name", () => {
   });
 
   /** SI-75: a row whose target has gone says so, not only by being dimmed. */
+  /** AX-7's `", elevated"` — WS-10 / SI-34's restricted window. */
+  it("says a window belongs to an elevated process", () => {
+    const name = accessibleName(
+      row({
+        kind: "window",
+        window: { hwnd: 1, z: 0, group: "g", identityKey: "k", minimized: false, restricted: true },
+      }),
+    );
+    expect(name).toContain(", elevated");
+  });
+
+  /** AX-7's `", off-screen"` — SI-32. */
+  it("says a window is off-screen", () => {
+    const name = accessibleName(
+      row({
+        kind: "window",
+        window: { hwnd: 1, z: 0, group: "g", identityKey: "k", minimized: false, offScreen: true },
+      }),
+    );
+    expect(name).toContain(", off-screen");
+  });
+
+  /** Neither suffix appears on a window that is neither. */
+  it("says neither of an ordinary window", () => {
+    const name = accessibleName(
+      row({
+        kind: "window",
+        window: {
+          hwnd: 1,
+          z: 0,
+          group: "g",
+          identityKey: "k",
+          minimized: false,
+          restricted: false,
+          offScreen: false,
+        },
+      }),
+    );
+    expect(name).not.toContain("elevated");
+    expect(name).not.toContain("off-screen");
+  });
+
+  /** AX-7 lists them in this order, so two rows in the same state read alike. */
+  it("orders elevated and off-screen after minimized and before the count", () => {
+    const name = accessibleName(
+      row({
+        kind: "window",
+        window: {
+          hwnd: 1,
+          z: 0,
+          group: "g",
+          identityKey: "k",
+          minimized: true,
+          restricted: true,
+          offScreen: true,
+          groupSize: 2,
+        },
+      }),
+    );
+    expect(name.indexOf("minimized")).toBeLessThan(name.indexOf("elevated"));
+    expect(name.indexOf("elevated")).toBeLessThan(name.indexOf("off-screen"));
+    expect(name.indexOf("off-screen")).toBeLessThan(name.indexOf("2 windows"));
+  });
+
   it("says a row is stale", () => {
     expect(accessibleName(row({ stale: true }))).toContain(", stale");
   });

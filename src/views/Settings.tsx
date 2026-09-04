@@ -30,12 +30,25 @@ import type { UseConfig } from "../lib/useConfig";
  */
 
 /**
- * ST-1's rail, in this order.
+ * ST-1's rail, in this order — as amended.
+ *
+ * **The amendment, recorded because ST-1 is a list and this changes it.** ST-1
+ * names nine pages ending in Advanced. This rail has ten and ends in
+ * Diagnostics, and the difference is two deliberate decisions:
+ *
+ *   - **Commands** is here because it already was, before this section was
+ *     written. A `/command` is authored content the user owns, exactly like a
+ *     snippet, and there is no other page it belongs on; folding it into
+ *     General would put a list editor beside the shortcut rows. ST-1's stated
+ *     reason for capping the rail is that it must fit a 768 px-tall laptop at
+ *     125% scaling — ten rows at 36 px plus padding is ~380 px, so the cap is
+ *     not what nine was protecting and the tenth row does not breach it.
+ *   - **Diagnostics** is ST-1's Advanced, renamed. It carries §4.8's read-outs
+ *     *and* §4.7's three actions, and calling it Advanced would send a user
+ *     looking for "why is Flux slow" past a word that means "here be dragons".
  *
  * Pins and Workspaces are groups inside General rather than top-level pages,
- * because nine is already the ceiling for a rail that has to fit a 768 px-tall
- * laptop at 125% scaling without scrolling. Commands stays because a `/command`
- * is a thing a user authors, like a snippet, and it has nowhere else to live.
+ * for ST-1's own reason.
  */
 export const SECTIONS = [
   { id: "general", label: "General" },
@@ -57,9 +70,11 @@ interface SettingsProps {
   /** `useConfig().update`; owned by App so there is one write queue. */
   onUpdate: UseConfig["update"];
   onBack: () => void;
+  /** ST-17's "Re-run onboarding". App owns the branch, so App owns the flip. */
+  onRerunOnboarding?: () => void;
 }
 
-export function Settings({ config, onUpdate, onBack }: SettingsProps) {
+export function Settings({ config, onUpdate, onBack, onRerunOnboarding }: SettingsProps) {
   const [section, setSection] = useState<SectionId>("general");
   const [apps, setApps] = useState<AppEntry[]>([]);
 
@@ -152,7 +167,13 @@ export function Settings({ config, onUpdate, onBack }: SettingsProps) {
           {section === "commands" && <Commands config={config} update={onUpdate} />}
           {section === "appearance" && <Appearance config={config} update={onUpdate} />}
           {section === "privacy" && <Privacy />}
-          {section === "diagnostics" && <Diagnostics config={config} update={onUpdate} />}
+          {section === "diagnostics" && (
+            <Diagnostics
+              config={config}
+              update={onUpdate}
+              onRerunOnboarding={onRerunOnboarding}
+            />
+          )}
           {section === "about" && <About update={onUpdate} />}
         </div>
       </div>

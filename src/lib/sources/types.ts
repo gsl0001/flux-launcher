@@ -127,6 +127,12 @@ export interface WindowRowFacts {
   /** Re-resolves a handle that went stale under the user (WS-13). */
   identityKey: string;
   minimized: boolean;
+  /** WS-10 / SI-34: the owning process is elevated, so Flux can see the window
+   *  but cannot move or focus it. AX-7 announces it as ", elevated". */
+  restricted?: boolean;
+  /** SI-32: the window's rectangle does not intersect any attached monitor.
+   *  AX-7 announces it as ", off-screen". */
+  offScreen?: boolean;
   /** Set on a collapsed row: how many windows it stands for (SI-25). */
   groupSize?: number;
   /** Rendered under its collapsed row once the group has been expanded. */

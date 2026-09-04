@@ -1,6 +1,8 @@
 import { useEffect, useRef } from "react";
 import { listen } from "@tauri-apps/api/event";
 
+import { setCurrentView } from "./commands";
+
 /** Must match `OPEN_VIEW_EVENT` in `src-tauri/src/lib.rs`. */
 export const OPEN_VIEW_EVENT = "flux:open-view";
 
@@ -171,6 +173,26 @@ export const takeStagedSnippet = (): string | null => {
   const id = staged;
   staged = null;
   return id;
+};
+
+/**
+ * PA-49: tell Rust which view is on screen, on every in-app navigation.
+ *
+ * Rust keeps a record of the last view *it* asked for, so it can put the window
+ * back on the right page after a webview crash. That record is only as good as
+ * the hotkey and tray requests it saw — a user who pressed Ctrl+Space and then
+ * clicked through to Settings would come back to the launcher, on the page they
+ * were not looking at. This closes the gap, which is why App routes every
+ * `setView` through one wrapper rather than calling the state setter directly.
+ *
+ * Failures are logged and swallowed. The navigation has already happened by the
+ * time this is called, and a crash-recovery hint that could not be delivered is
+ * not worth a strip in front of a user who is simply changing pages.
+ */
+export const rememberView = (view: FluxView): void => {
+  void setCurrentView(view).catch((e) =>
+    console.error("flux: could not record the current view", e),
+  );
 };
 
 /**

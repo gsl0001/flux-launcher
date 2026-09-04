@@ -188,6 +188,42 @@ pub struct FluxConfig {
     /// names (SN-11 step 3). An empty allow-list therefore means nowhere, which
     /// is the only reading that is not a trap.
     pub snippets_exclude_is_allowlist: bool,
+
+    /// High contrast (ST-14, AX-6): `"auto"` — follow the OS — or `"always"`.
+    ///
+    /// A string rather than a bool or an enum for `widget_theme`'s reason: a
+    /// third mode (`"never"`, say) must lose the setting rather than the file,
+    /// and the frontend resolves an unknown value to `auto`.
+    pub high_contrast: String,
+
+    /// Whether images are kept in the clipboard history at all (05, §4.4).
+    /// On by default; off makes `choose_formats` never ask for a bitmap, so a
+    /// screenshot is not read into process memory and then discarded.
+    pub clipboard_store_images: bool,
+    /// The same switch for `CF_HDROP` file lists.
+    pub clipboard_store_files: bool,
+    /// CL-11's item ceiling, editable 100..=10_000 (ST-4 §4.4). Clamped here as
+    /// well as in the UI, and the store's `MAX_ITEMS` is the upper bound.
+    pub clipboard_max_items: usize,
+
+    /// ST-4 §4.2's per-source switches, keyed by `SOURCE_KINDS`.
+    ///
+    /// A map rather than five bools so a source added later is a key rather
+    /// than a schema change, and a missing key means on — SI-13 turns a source
+    /// off only when the user said so.
+    pub sources: BTreeMap<String, bool>,
+}
+
+/// The sources ST-4 §4.2 gives a switch, in the order Settings draws them.
+///
+/// Files and Clipboard are not here: the file index is Horizon 1's T5 and the
+/// clipboard follows the capture flag (CL-16), which is the Clipboard page's
+/// switch rather than a second one that could disagree with it.
+pub const SOURCE_KINDS: &[&str] = &["apps", "windows", "settings", "snippets", "web"];
+
+/// Every source on, which is what an install with no `sources` key means.
+pub fn default_sources() -> BTreeMap<String, bool> {
+    SOURCE_KINDS.iter().map(|k| (k.to_string(), true)).collect()
 }
 
 /// The password managers CL-8 ships excluded by default. Not a security
@@ -295,6 +331,13 @@ impl Default for FluxConfig {
             snippets_expand_enabled: false,
             snippets_exclude: crate::inject::default_exclude(),
             snippets_exclude_is_allowlist: false,
+            // Follow Windows. `always` is for a user who wants the treatment
+            // without turning the whole OS over to it.
+            high_contrast: "auto".into(),
+            clipboard_store_images: true,
+            clipboard_store_files: true,
+            clipboard_max_items: crate::clipboard_store::MAX_ITEMS,
+            sources: default_sources(),
         }
     }
 }
@@ -500,8 +543,22 @@ fn sanitize(mut cfg: FluxConfig) -> FluxConfig {
             .filter(|e| !e.contains(['\\', '/', '*', '?']))
             .collect(),
     );
+    // ST-4 §4.4: 100 is the floor a history stops being one below, and CL-11's
+    // 10,000 is the ceiling the store enforces regardless of what is written
+    // here — so clamping to it keeps the number on screen honest.
+    cfg.clipboard_max_items = cfg
+        .clipboard_max_items
+        .clamp(CLIPBOARD_MIN_ITEMS, crate::clipboard_store::MAX_ITEMS);
+    // An unknown key is dropped rather than kept: `sources` is read by kind
+    // name, and a key nothing asks about is a setting that appears to do
+    // something and does not.
+    cfg.sources
+        .retain(|k, _| SOURCE_KINDS.contains(&k.as_str()));
     cfg
 }
+
+/// ST-4 §4.4's floor for the entry cap.
+pub const CLIPBOARD_MIN_ITEMS: usize = 100;
 
 /// Trims, drops the empties and keeps the first of any repeat, preserving order
 /// — both lists above are draw or visit orders, so order is the content.

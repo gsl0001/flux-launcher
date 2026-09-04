@@ -8,11 +8,15 @@ import Card from "../Card";
 import MotionPreview from "./MotionPreview";
 import { AccentSwatches, MotionPicker, OptionButton } from "../AppearancePickers";
 import {
+  HIGH_CONTRAST_HINTS,
+  HIGH_CONTRAST_LABELS,
+  HIGH_CONTRAST_MODES,
   SURFACES,
   SURFACE_DIM_FLOOR,
   SURFACE_HINTS,
   SURFACE_LABELS,
   resolveAccent,
+  resolveHighContrast,
   resolveMotionName,
   resolveOpacity,
   resolveSurface,
@@ -61,6 +65,7 @@ export function Appearance({ config, update }: SectionProps) {
   const surface = resolveSurface(config.surface);
   const motionName = resolveMotionName(config.motion);
   const widgetTheme = resolveWidgetTheme(config.widget_theme);
+  const highContrast = resolveHighContrast(config.high_contrast);
 
   // The floor for the treatment that is on, and the value actually painted.
   // A stored value below the floor would otherwise leave the thumb pinned at a
@@ -123,6 +128,32 @@ export function Appearance({ config, update }: SectionProps) {
               />
             ))}
           </div>
+        </Card>
+
+        {/* ST-14 / AX-6. Two options, not a switch, because "off" is not one of
+            them: Flux follows Windows whether or not this control exists, and
+            what the user is choosing is whether to have the treatment *without*
+            Windows asking for it. */}
+        <Card title="High contrast">
+          <div
+            role="group"
+            aria-label="High contrast"
+            className="grid grid-cols-1 gap-2 sm:grid-cols-2"
+          >
+            {HIGH_CONTRAST_MODES.map((id) => (
+              <OptionButton
+                key={id}
+                label={HIGH_CONTRAST_LABELS[id]}
+                hint={HIGH_CONTRAST_HINTS[id]}
+                active={highContrast === id}
+                onClick={() => void update({ high_contrast: id })}
+              />
+            ))}
+          </div>
+          <p className="mt-2 text-xs text-[var(--text-tertiary)]">
+            Under high contrast Flux drops glass and blur entirely, paints on your system colours,
+            replaces the accent with the system highlight, and draws a border on every control.
+          </p>
         </Card>
 
         <Card title="Motion">

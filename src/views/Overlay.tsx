@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
 import { motion } from "framer-motion";
 import { getVersion } from "@tauri-apps/api/app";
 
+import ClipboardNote from "../components/ClipboardNote";
 import Card from "../components/Card";
 import LiveWindows from "../components/LiveWindows";
 import PinStrip, { usePinHotkeys } from "../components/PinStrip";
@@ -271,6 +272,7 @@ function CommandSheet({
   onOpenSettings,
   searchInput,
   keepCommsDevice,
+  sourceSwitches,
   quicklookSpaceAlways,
 }: {
   apps: AppEntry[];
@@ -292,6 +294,8 @@ function CommandSheet({
   searchInput: RefObject<HTMLInputElement | null>;
   /** AU-3, on its way to the action source. */
   keepCommsDevice: boolean;
+  /** `FluxConfig.sources` (ST-4 §4.2), on its way to the pool. */
+  sourceSwitches: Record<string, boolean>;
   /** `quicklook_space_always` (QL-1). */
   quicklookSpaceAlways: boolean;
 }) {
@@ -325,6 +329,7 @@ function CommandSheet({
           onOpenSettings={onOpenSettings}
           inputRef={searchInput}
           keepCommsDevice={keepCommsDevice}
+          sourceSwitches={sourceSwitches}
           previewOpen={preview.open}
           onPreviewChange={preview.change}
           onPreviewScroll={preview.scroll}
@@ -575,6 +580,7 @@ export function Overlay({ config, onUpdate, onOpenSettings, initialQuery = "" }:
           onOpenSettings={onOpenSettings}
           searchInput={searchInput}
           keepCommsDevice={config.audio_keep_comms_device}
+          sourceSwitches={config.sources}
           quicklookSpaceAlways={config.quicklook_space_always}
         />
       </div>
@@ -608,6 +614,7 @@ export function Overlay({ config, onUpdate, onOpenSettings, initialQuery = "" }:
     // the moment there is no free space, so on the laptop the footer simply
     // follows the bottom row into the scroll.
     <div className="mx-auto flex h-full min-h-0 w-full max-w-[1280px] flex-col gap-3 overflow-y-auto p-4">
+      <ClipboardNote />
       {/* `items-start` so neither column is stretched to the other's height: the
           right column has no growing member, so stretching only ever produced
           tall empty panels. Below the breakpoint the two columns stack, which is
@@ -671,6 +678,7 @@ export function Overlay({ config, onUpdate, onOpenSettings, initialQuery = "" }:
                 onOpenSettings={onOpenSettings}
                 inputRef={searchInput}
                 keepCommsDevice={config.audio_keep_comms_device}
+                sourceSwitches={config.sources}
                 previewOpen={preview.open}
                 onPreviewChange={preview.change}
                 onPreviewScroll={preview.scroll}

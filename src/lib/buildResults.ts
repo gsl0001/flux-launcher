@@ -385,6 +385,15 @@ export interface BuildResultsInput {
   expanded?: boolean;
   /** SI-68: the query carries a file filter token, so the file quota lifts. */
   fileFilter?: boolean;
+  /**
+   * ST-4 §4.2's web-fallback switch.
+   *
+   * It cannot live in `defaultSources` with the other four, because the web row
+   * is not a source: it is the one row offered when the pool came back empty.
+   * Off, an empty pool stays empty — which is the honest answer to "nothing on
+   * this machine matched" for a user who said they did not want the web offered.
+   */
+  webFallback?: boolean;
   /** Injected so this stays pure and testable without a Tauri bridge. */
   openPath: (path: string) => void | Promise<void>;
   /**
@@ -432,6 +441,7 @@ export async function buildResults({
   indexing = false,
   expanded = false,
   fileFilter = false,
+  webFallback = true,
   openPath,
   clipFallback,
   signal,
@@ -532,7 +542,12 @@ export async function buildResults({
         })
       : null;
     if (signal?.aborted) throw new QueryAborted();
-    return clip ? [clip, webSearch(query, openPath)] : [webSearch(query, openPath)];
+    // ST-4 §4.2's web switch applies to the web row alone. The clipboard row
+    // is CL-16's and follows the capture flag, so a user who turned the web
+    // fallback off still gets the row that is about their own machine —
+    // dropping both would make one switch govern two unrelated sources.
+    const web = webFallback ? [webSearch(query, openPath)] : [];
+    return clip ? [clip, ...web] : web;
   }
   return finish(ranked, query, { expanded, fileFilter });
 }

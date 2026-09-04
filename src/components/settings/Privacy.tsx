@@ -1,30 +1,37 @@
 import { useCallback, useEffect, useState } from "react";
 import { AnimatePresence } from "framer-motion";
 
+import BundleExport from "./BundleExport";
 import Card from "../Card";
 import ConfirmDialog from "../ConfirmDialog";
 import { BUTTON_CLASS, formatBytes } from "./controls";
 import { useNotify } from "../../lib/notify";
 import { report as perfReport } from "../../lib/perf";
 import {
-  clipboardClear,
   clipboardStatus,
   copyDiagnostics,
-  openLogFolder,
-  processStats,
-  saveDiagnosticsBundle,
+  dataInventory,
+  networkPolicy,
+  openDataFolder,
+  wipeAllData,
   type ClipStatus,
-  type ProcessStats,
+  type DataEntry,
+  type NetworkPolicy,
 } from "../../lib/commands";
 
 /**
  * Settings → Privacy (05, §4.7 and §7).
  *
  * The prose is §7.1's statement verbatim, because PR-1 makes every clause of it
- * testable and a paraphrase would break that mapping. The inventory is §7.2's
- * table with the sizes Flux can actually read filled in live; a row whose size
- * needs a directory walk Flux has no command for says so rather than showing a
- * number nobody measured.
+ * testable and a paraphrase would break that mapping.
+ *
+ * The inventory's paths and sizes come from `data_inventory`, which walks the
+ * real data roots. PR-2 requires the table be generated from the same table as
+ * the specification, and a second copy of the paths in TypeScript is exactly
+ * the drift it exists to catch — the enumeration test lives on the Rust side
+ * with the walk. What stays here is the prose the backend has no business
+ * holding: whether a store is encrypted, how long it is kept, and how to delete
+ * it, keyed by the row id Rust returns.
  */
 
 /**
@@ -40,99 +47,85 @@ export const PRIVACY_STATEMENT = [
   "Flux honours the markers apps use to say “don’t record this”. Password managers set them on copied passwords, and Flux never stores that content.",
 ] as const;
 
-/** §7.2's data inventory. `size` is filled in at render where Flux can read it. */
-export interface InventoryRow {
-  what: string;
-  where: string;
+/** §7.2's prose columns, keyed by the `id` `data_inventory` returns. */
+export interface InventoryProse {
   encrypted: string;
   retention: string;
   deleteBy: string;
 }
 
-export const DATA_INVENTORY: readonly InventoryRow[] = [
-  {
-    what: "Settings",
-    where: "%AppData%\\com.flux.launcher\\flux.config.json",
+/**
+ * A row Rust reports that this map does not know is still rendered — with its
+ * real path and size, and empty prose — rather than dropped. A store the user
+ * can see on disk must not be missing from the page that claims to list them
+ * all, and an unexplained row is a smaller failure than a hidden one.
+ */
+export const DATA_INVENTORY: Readonly<Record<string, InventoryProse>> = {
+  config: {
     encrypted: "No — there are no secrets in it",
     retention: "Until changed",
     deleteBy: "Diagnostics → Reset, or delete the file",
   },
-  {
-    what: "Config backups",
-    where: "flux.config.json.bak, flux.config.json.v<n>.bak",
+  config_backups: {
     encrypted: "No",
     retention: "One corruption slot, one per schema",
     deleteBy: "Delete the files",
   },
-  {
-    what: "Launch history",
-    where: "%AppData%\\com.flux.launcher\\usage.json",
+  usage: {
     encrypted: "No",
     retention: "500 entries, least-recently-used first",
     deleteBy: "Delete the file — search rebuilds it",
   },
-  {
-    what: "App icon cache",
-    where: "%LocalAppData%\\Flux\\cache\\icons\\",
+  icons: {
     encrypted: "No",
     retention: "200 MB, 90 days",
     deleteBy: "Delete the folder — it refills itself",
   },
-  {
-    what: "Window thumbnails",
-    where: "%LocalAppData%\\Flux\\cache\\thumbs\\",
+  thumbs: {
     encrypted: "No",
     retention: "500 MB, 30 days",
     deleteBy: "Delete the folder",
   },
-  {
-    what: "Quick Look previews",
-    where: "%LocalAppData%\\Flux\\cache\\preview\\",
-    encrypted: "No",
-    retention: "200 MB, 7 days",
-    deleteBy: "Delete the folder",
-  },
-  {
-    what: "Clipboard history",
-    where: "%LocalAppData%\\Flux\\store\\clipboard\\",
+  clipboard: {
     encrypted: "Yes — DPAPI, your account",
     retention: "Your retention and size settings",
     deleteBy: "Delete everything below, or Clipboard → Clear history",
   },
-  {
-    what: "Snippets",
-    where: "%LocalAppData%\\Flux\\store\\snippets.json",
+  snippets: {
     encrypted: "No — you wrote them",
     retention: "Until deleted",
     deleteBy: "The Snippets editor, or delete the file",
   },
-  {
-    what: "Logs",
-    where: "%LocalAppData%\\Flux\\logs\\flux-YYYY-MM-DD.jsonl",
+  logs: {
     encrypted: "No — redacted as they are written",
     retention: "5 files, 5 MB each",
     deleteBy: "Diagnostics → Open log folder",
   },
-  {
-    what: "Crash reports",
-    where: "%LocalAppData%\\Flux\\crashes\\",
+  crashes: {
     encrypted: "No",
     retention: "10 files",
     deleteBy: "Delete the folder",
   },
-  {
-    what: "Diagnostics you export",
-    where: "Wherever you saved it",
-    encrypted: "No",
-    retention: "Yours",
-    deleteBy: "Delete it",
-  },
-] as const;
+} as const;
+
+/**
+ * §7.2's last row, which is not on this machine and so is not walked: a bundle
+ * the user exported lives wherever they put it, and PR-3 explicitly leaves it
+ * alone. Rendered from here rather than measured, and it says so.
+ */
+const EXPORTED_DIAGNOSTICS = {
+  what: "Diagnostics you export",
+  path: "Wherever you saved it",
+  encrypted: "No",
+  retention: "Yours",
+  deleteBy: "Delete it",
+} as const;
 
 export function Privacy() {
   const notify = useNotify();
   const [clip, setClip] = useState<ClipStatus | null>(null);
-  const [stats, setStats] = useState<ProcessStats | null>(null);
+  const [inventory, setInventory] = useState<DataEntry[] | null>(null);
+  const [policy, setPolicy] = useState<NetworkPolicy | null>(null);
   const [wiping, setWiping] = useState(false);
   const [saved, setSaved] = useState<string | null>(null);
 
@@ -141,18 +134,15 @@ export function Privacy() {
     clipboardStatus().then(setClip, (e) =>
       console.error("flux: could not read the clipboard status", e),
     );
-    processStats().then(setStats, (e) =>
-      console.error("flux: could not read the process statistics", e),
+    dataInventory().then(setInventory, (e) =>
+      console.error("flux: could not read the data inventory", e),
+    );
+    networkPolicy().then(setPolicy, (e) =>
+      console.error("flux: could not read the network policy", e),
     );
   }, []);
 
   useEffect(refresh, [refresh]);
-
-  const sizeFor = (what: string): string | null => {
-    if (what === "Clipboard history") return clip ? formatBytes(clip.used_bytes) : null;
-    if (what === "Logs") return stats ? formatBytes(stats.log_bytes) : null;
-    return null;
-  };
 
   const copy = async () => {
     try {
@@ -165,40 +155,39 @@ export function Privacy() {
     }
   };
 
-  const save = async () => {
-    try {
-      // PR-7: it is written, never sent. The path it wrote is reported so the
-      // user can go and read it before sending it anywhere themselves.
-      setSaved(`Diagnostics written to ${await saveDiagnosticsBundle(perfReport())}`);
-    } catch (e) {
-      console.error("flux: could not write the diagnostics bundle", e);
-      notify(
-        typeof e === "string"
-          ? `The diagnostics bundle could not be written — ${e}`
-          : "The diagnostics bundle could not be written.",
-      );
-    }
-  };
-
   /**
-   * PR-3's "delete everything Flux has stored", as far as this build can reach.
+   * PR-3's "delete everything Flux has stored", for real.
    *
-   * The clipboard store is the one encrypted store and the only one with a
-   * delete command, so it is what actually goes; the caches and the logs are
-   * named with their folders so the user can finish the job, rather than being
-   * quietly left behind under a button that claimed to remove everything.
+   * Every row of the inventory except the config goes, and the config is
+   * rewritten with defaults — which is PR-3's acceptance word for word: the
+   * data folder is left holding a freshly written default config, and Flux
+   * keeps running. A row that would not go is named rather than swallowed; a
+   * button that claimed to delete everything and quietly left a store behind is
+   * the one failure this action may not have.
    */
   const wipe = async () => {
     setWiping(false);
     try {
-      await clipboardClear();
-      setSaved("The clipboard history is gone. Flux is still running on your settings.");
+      const report = await wipeAllData();
+      setSaved(
+        report.failed.length > 0
+          ? `Deleted ${report.removed.length}. These would not go: ${report.failed.join("; ")}`
+          : "Everything Flux had stored is gone, and your settings are back to their defaults. Flux is still running.",
+      );
     } catch (e) {
       console.error("flux: could not delete the stored data", e);
-      notify("The clipboard history could not be deleted.");
+      notify(
+        typeof e === "string"
+          ? `Not everything could be deleted — ${e}`
+          : "The stored data could not be deleted.",
+      );
     }
     refresh();
   };
+
+  /** The bytes of every row that is on disk, for the confirm's wording. */
+  const totalBytes = (inventory ?? []).reduce((sum, row) => sum + row.bytes, 0);
+  const presentRows = (inventory ?? []).filter((row) => row.exists).length;
 
   return (
     <div className="flex flex-col gap-4">
@@ -235,38 +224,88 @@ export function Privacy() {
               </tr>
             </thead>
             <tbody>
-              {DATA_INVENTORY.map((row) => (
-                <tr key={row.what} className="border-b border-white/5 last:border-b-0">
-                  <th
-                    scope="row"
-                    className="px-2 py-1.5 text-xs font-normal text-[var(--text-primary)]"
-                  >
-                    {row.what}
-                  </th>
-                  <td className="px-2 py-1.5 font-mono text-xs text-[var(--text-tertiary)]">
-                    {row.where}
-                  </td>
-                  <td className="px-2 py-1.5 font-mono text-xs tabular-nums text-[var(--text-secondary)]">
-                    {sizeFor(row.what) ?? "—"}
-                  </td>
-                  <td className="px-2 py-1.5 text-xs text-[var(--text-secondary)]">
-                    {row.encrypted}
-                  </td>
-                  <td className="px-2 py-1.5 text-xs text-[var(--text-secondary)]">
-                    {row.retention}
-                  </td>
-                  <td className="px-2 py-1.5 text-xs text-[var(--text-secondary)]">
-                    {row.deleteBy}
-                  </td>
-                </tr>
-              ))}
+              {(inventory ?? []).map((row) => {
+                const prose = DATA_INVENTORY[row.id];
+                return (
+                  <tr key={row.id} className="border-b border-white/5">
+                    <th
+                      scope="row"
+                      className="px-2 py-1.5 text-xs font-normal text-[var(--text-primary)]"
+                    >
+                      {row.what}
+                    </th>
+                    <td className="px-2 py-1.5 font-mono text-xs text-[var(--text-tertiary)]">
+                      {row.path}
+                    </td>
+                    <td className="px-2 py-1.5 font-mono text-xs tabular-nums text-[var(--text-secondary)]">
+                      {/* Nothing on disk is "nothing", not a dash: a dash means
+                          "not measured", and every row here now is. */}
+                      {row.exists ? formatBytes(row.bytes) : "nothing yet"}
+                    </td>
+                    <td className="px-2 py-1.5 text-xs text-[var(--text-secondary)]">
+                      {prose?.encrypted ?? ""}
+                    </td>
+                    <td className="px-2 py-1.5 text-xs text-[var(--text-secondary)]">
+                      {prose?.retention ?? ""}
+                    </td>
+                    <td className="px-2 py-1.5 text-xs text-[var(--text-secondary)]">
+                      {prose?.deleteBy ?? ""}
+                    </td>
+                  </tr>
+                );
+              })}
+              <tr className="border-b border-white/5 last:border-b-0">
+                <th
+                  scope="row"
+                  className="px-2 py-1.5 text-xs font-normal text-[var(--text-primary)]"
+                >
+                  {EXPORTED_DIAGNOSTICS.what}
+                </th>
+                <td className="px-2 py-1.5 font-mono text-xs text-[var(--text-tertiary)]">
+                  {EXPORTED_DIAGNOSTICS.path}
+                </td>
+                <td className="px-2 py-1.5 font-mono text-xs tabular-nums text-[var(--text-secondary)]">
+                  —
+                </td>
+                <td className="px-2 py-1.5 text-xs text-[var(--text-secondary)]">
+                  {EXPORTED_DIAGNOSTICS.encrypted}
+                </td>
+                <td className="px-2 py-1.5 text-xs text-[var(--text-secondary)]">
+                  {EXPORTED_DIAGNOSTICS.retention}
+                </td>
+                <td className="px-2 py-1.5 text-xs text-[var(--text-secondary)]">
+                  {EXPORTED_DIAGNOSTICS.deleteBy}
+                </td>
+              </tr>
             </tbody>
           </table>
         </div>
         <p className="mt-3 text-xs text-[var(--text-tertiary)]">
-          A dash means Flux has no command that measures that folder yet. Open the folder and look —
-          nothing in it is hidden from you.
+          {inventory === null
+            ? "Measuring…"
+            : `Every path and size above was read from this machine just now — ${formatBytes(totalBytes)} across ${presentRows} of ${inventory.length} places.`}
         </p>
+      </Card>
+
+      {/* ST-15's single network line, with the updater's origin in it. The
+          hosts come from the same PA-52 allow-list the network gate enforces,
+          so this cannot claim a policy the build does not have. */}
+      <Card title="What Flux talks to">
+        <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+          Update checks go to{" "}
+          <span className="font-mono text-[var(--text-primary)]">
+            {policy?.updater_origin ?? "the update endpoint"}
+          </span>{" "}
+          and nowhere else, and only while update checks are on. The only other outbound request is
+          the browser opening a web search you pressed Enter on. There is no analytics endpoint, no
+          crash-report upload and no model API.
+        </p>
+        {policy && (
+          <p className="mt-2 text-xs text-[var(--text-tertiary)]">
+            Every host this build is allowed to name:{" "}
+            <span className="font-mono">{policy.hosts.join(", ")}</span>.
+          </p>
+        )}
       </Card>
 
       <Card title="Your data">
@@ -274,15 +313,13 @@ export function Privacy() {
           <button type="button" onClick={() => void copy()} className={BUTTON_CLASS}>
             Copy diagnostics
           </button>
-          <button type="button" onClick={() => void save()} className={BUTTON_CLASS}>
-            Export diagnostics…
-          </button>
+          <BundleExport label="Export diagnostics…" onOutcome={setSaved} />
           <button
             type="button"
             onClick={() =>
-              openLogFolder().catch((e) => {
-                console.error("flux: could not open the log folder", e);
-                notify("The log folder could not be opened.");
+              openDataFolder().catch((e) => {
+                console.error("flux: could not open the data folder", e);
+                notify("The data folder could not be opened.");
               })
             }
             className={BUTTON_CLASS}
@@ -292,7 +329,7 @@ export function Privacy() {
           <button
             type="button"
             onClick={() => setWiping(true)}
-            className="h-8 rounded-lg border border-[var(--danger)] bg-[var(--danger-soft)] px-3 text-xs text-[var(--danger-text)] transition hover:bg-[var(--danger)]/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            className="danger-action h-8 rounded-lg border px-3 text-xs transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
           >
             Delete everything Flux has stored
           </button>
@@ -336,10 +373,15 @@ export function Privacy() {
       <AnimatePresence>
         {wiping && (
           <ConfirmDialog
+            // KB-11: the question carries the counts, and it names what
+            // survives as well as what goes — "everything" is a word people
+            // reasonably read as including the app itself.
             message={
-              clip
-                ? `Delete everything Flux has stored? That is ${clip.items.toLocaleString()} clipboard entries (${formatBytes(clip.used_bytes)}), pinned ones included. Your settings and snippets stay; the caches and logs are listed above with their folders.`
-                : "Delete everything Flux has stored? Your clipboard history goes, pinned entries included."
+              inventory
+                ? `Delete everything Flux has stored? That is ${formatBytes(totalBytes)} across ${presentRows} ${presentRows === 1 ? "place" : "places"}${
+                    clip ? `, including ${clip.items.toLocaleString()} clipboard entries and the ${clip.pinned.toLocaleString()} pinned ones` : ""
+                  }, plus your snippets, caches, logs and crash files. Your settings go back to their defaults and Flux keeps running. Anything you exported yourself is left alone.`
+                : "Delete everything Flux has stored? Your clipboard history, snippets, caches, logs and crash files go, your settings go back to their defaults, and Flux keeps running."
             }
             confirmLabel="Delete everything"
             onConfirm={() => void wipe()}

@@ -1,7 +1,20 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * The bridge is faked at module scope so `rememberView` can be asserted on the
+ * invoke it makes — which is the whole of PA-49's frontend half.
+ */
+const calls: Array<{ cmd: string; args: unknown }> = [];
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: async (cmd: string, args: unknown) => {
+    calls.push({ cmd, args });
+    return null;
+  },
+}));
 
 import {
   parseViewRequest,
+  rememberView,
   resolveViewRequest,
   stageIsConsumed,
   stageSnippet,
@@ -9,6 +22,32 @@ import {
   VIEWS,
   type FluxView,
 } from "./openView";
+
+beforeEach(() => {
+  calls.length = 0;
+});
+
+/**
+ * PA-49: "Flux listens for the webview's process-failed condition and recreates
+ * the main window, **preserving the current view**."
+ *
+ * Rust's record of the current view only ever saw the hotkey and tray requests
+ * it made itself, so a user who pressed Ctrl+Space and then clicked through to
+ * Settings came back to the launcher after a crash. This is the correction.
+ */
+describe("PA-49, telling Rust which view is on screen", () => {
+  it("sends the view to set_current_view", async () => {
+    rememberView("settings");
+    await Promise.resolve();
+    expect(calls).toEqual([{ cmd: "set_current_view", args: { view: "settings" } }]);
+  });
+
+  it("sends every view the union carries", async () => {
+    for (const view of VIEWS) rememberView(view);
+    await Promise.resolve();
+    expect(calls.map((c) => (c.args as { view: string }).view)).toEqual([...VIEWS]);
+  });
+});
 
 describe("the open-view payload (SN-10)", () => {
   it("still reads the bare view string builds sent before staging existed", () => {
