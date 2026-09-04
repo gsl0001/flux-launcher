@@ -169,12 +169,13 @@ pub fn write_snippets_export(app: tauri::AppHandle, path: String) -> Result<Stri
 }
 
 /// The write, split out so its failures have a test without a dialog.
+///
+/// Through `config::write_atomic` — temp file, then rename — because the user
+/// picked this path, and picking one that already holds an export means the old
+/// one is opened and truncated before the new bytes land. A failure in that
+/// window used to leave an empty file where their previous export had been.
 fn write_text(path: &std::path::Path, body: &str) -> Result<(), String> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|e| format!("could not create {}: {e}", parent.display()))?;
-    }
-    std::fs::write(path, body).map_err(|e| format!("could not write {}: {e}", path.display()))
+    crate::config::write_atomic(path, body.as_bytes())
 }
 
 #[cfg(test)]
@@ -203,6 +204,63 @@ mod tests {
         assert!(
             refused.contains("taken"),
             "the message names the path: {refused}"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// ST-12 end to end, on the half that touches the disk: the JSON
+    /// `snippets_export` produces is what the picked path holds afterwards, an
+    /// export written over an older one is replaced rather than truncated, and
+    /// a write that cannot finish leaves the previous export exactly as it was.
+    ///
+    /// The command itself takes a concrete `AppHandle` — the store it reads is
+    /// the running app's — so what is exercised here is everything from the
+    /// serialised body down.
+    #[test]
+    fn an_export_replaces_the_previous_one_whole_or_not_at_all() {
+        let dir = std::env::temp_dir().join(format!("flux-export-atomic-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("flux-snippets.json");
+
+        let first = serde_json::to_string_pretty(&serde_json::json!({
+            "version": 1,
+            "snippets": [{ "id": "a", "trigger": ";sig", "body": "Best,\nJo" }],
+        }))
+        .unwrap();
+        write_text(&path, &first).expect("the first export");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), first);
+
+        // A shorter body over a longer one: with a truncating write the tail of
+        // the old export would still be there.
+        let second = "{\"version\":1,\"snippets\":[]}";
+        write_text(&path, second).expect("the second export");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), second);
+
+        // A write that cannot land. The bytes go to a temp file, so the export
+        // the user already had is untouched and no half-written file is left
+        // beside it.
+        let mut perms = std::fs::metadata(&path).unwrap().permissions();
+        perms.set_readonly(true);
+        std::fs::set_permissions(&path, perms).unwrap();
+        let refused = write_text(&path, "{\"version\":1,\"snippets\":[\"lost\"]}")
+            .expect_err("a read-only file cannot be replaced");
+        assert!(refused.contains("flux-snippets.json"), "{refused}");
+        let mut perms = std::fs::metadata(&path).unwrap().permissions();
+        #[allow(clippy::permissions_set_readonly_false)]
+        perms.set_readonly(false);
+        std::fs::set_permissions(&path, perms).unwrap();
+
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), second);
+        let leftovers: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok().map(|e| e.file_name().to_string_lossy().to_string()))
+            .filter(|name| name.ends_with(".tmp"))
+            .collect();
+        assert!(
+            leftovers.is_empty(),
+            "temp files left behind: {leftovers:?}"
         );
 
         let _ = std::fs::remove_dir_all(&dir);

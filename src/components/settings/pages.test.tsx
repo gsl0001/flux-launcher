@@ -318,6 +318,51 @@ describe("General", () => {
       ),
     ).toBeTruthy();
   });
+
+  /**
+   * PR-8: the place is saved once the typing stops, not once per keystroke.
+   *
+   * The write is what the weather card watches, and the card turns a place name
+   * into a geocoding request — so a save per keystroke was nine requests naming
+   * where the user lives, eight of them for names they were passing through.
+   */
+  it("saves the weather place once the typing has stopped", async () => {
+    vi.useFakeTimers();
+    try {
+      const update = vi.fn(async () => true);
+      render(
+        <General config={config({ widget_cards: ["weather"] })} update={update} apps={[]} />,
+      );
+
+      const field = screen.getByPlaceholderText("Vancouver");
+      for (const place of [
+        "V",
+        "Va",
+        "Van",
+        "Vanc",
+        "Vanco",
+        "Vancou",
+        "Vancouv",
+        "Vancouve",
+        "Vancouver",
+      ]) {
+        fireEvent.change(field, { target: { value: place } });
+        // The field stays the user's: every keystroke is on screen at once.
+        expect((field as HTMLInputElement).value).toBe(place);
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(100);
+        });
+      }
+      expect(update).not.toHaveBeenCalled();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(500);
+      });
+      expect(update.mock.calls).toEqual([[{ weather_place: "Vancouver" }]]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("Windows", () => {
@@ -662,6 +707,34 @@ describe("Privacy", () => {
     expect(notified).toHaveBeenCalledWith(
       "Not everything could be deleted — no local data directory",
     );
+  });
+
+  /** PR-8: the list of outbound requests says it is still being read, the way
+   *  the inventory above it says it is still measuring. */
+  it("says the policy is being read before it has one", async () => {
+    let answer: (policy: unknown) => void = () => {};
+    answers.network_policy = new Promise((resolve) => {
+      answer = resolve;
+    });
+    render(<Privacy update={vi.fn(async () => true)} />);
+
+    expect(await screen.findByText("Reading the network policy…")).toBeTruthy();
+    await act(async () => answer(null));
+  });
+
+  /**
+   * PR-8's other half: a card that renders nothing where the outbound requests
+   * belong reads as "there are none", which is the one wrong answer this page
+   * may not give.
+   */
+  it("says so when the policy could not be read at all", async () => {
+    rejections.network_policy = "no policy";
+    render(<Privacy update={vi.fn(async () => true)} />);
+
+    expect(
+      await screen.findByText(/The network policy could not be read, so this list is not/),
+    ).toBeTruthy();
+    expect(screen.queryByText("Reading the network policy…")).toBeNull();
   });
 
   /** ST-15: "Open the data folder" is the data root, not the log folder. */

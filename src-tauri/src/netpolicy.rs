@@ -17,8 +17,10 @@
 //! they are also the documentation: the answer to "what is Flux allowed to talk
 //! to" should be a list somebody can read, not a claim somebody has to trust.
 //!
-//! Nothing outside the tests reads them, hence the `dead_code` allowance: they
-//! are a policy statement that happens to be checkable, not an API.
+//! `datastore::network_policy` reads them too: the Privacy page shows the user
+//! the same two lists these tests enforce, so the answer on screen cannot drift
+//! from the answer in the gate. The `dead_code` allowance is for the items no
+//! caller outside the tests happens to name.
 #![cfg_attr(not(test), allow(dead_code))]
 
 /// Every host Flux is allowed to name in its own source (PA-52's three

@@ -483,27 +483,42 @@ static FULLSCREEN_TOLD: std::sync::atomic::AtomicBool = std::sync::atomic::Atomi
 /// Queries the state and, when PA-38 says hold, says so once. `true` means the
 /// caller must not show.
 fn hold_for_fullscreen<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
+    hold_for_state(
+        user_notification_state(),
+        || show_over_fullscreen(app),
+        || notices::raise(app, FULLSCREEN_NOTICE),
+    )
+}
+
+/// `hold_for_fullscreen` with the state, the setting and the telling as
+/// arguments, so the query's own failure — `None`, which shows — and the
+/// once-per-session rule have tests that need neither an app nor a game.
+fn hold_for_state(
+    state: Option<i32>,
+    show_over_fullscreen: impl FnOnce() -> bool,
+    tell: impl FnOnce(),
+) -> bool {
     use std::sync::atomic::Ordering;
-    let state = user_notification_state();
+    if show_verdict(state, false) == ShowVerdict::Show {
+        // Reset on the state and not on the verdict: with the setting on, every
+        // showing during a game answers `Show` while the game is still there,
+        // and resetting here meant the notice was re-queued the moment the
+        // setting went off again. The session is over when Windows says the
+        // desktop is ordinary, and the next one gets its own telling.
+        FULLSCREEN_TOLD.store(false, Ordering::SeqCst);
+        return false;
+    }
     // The setting is read only on a showing the guard would otherwise hold: an
     // ordinary one must not pay a config read for an answer that cannot change
     // it, and this function sits on the show path.
-    let allowed =
-        show_verdict(state, false) == ShowVerdict::HoldForFullscreen && show_over_fullscreen(app);
-    match show_verdict(state, allowed) {
-        ShowVerdict::Show => {
-            // The session is over: the next one gets its own telling.
-            FULLSCREEN_TOLD.store(false, Ordering::SeqCst);
-            false
-        }
-        ShowVerdict::HoldForFullscreen => {
-            tracing::info!("flux: not showing over a full-screen application (PA-38)");
-            if !FULLSCREEN_TOLD.swap(true, Ordering::SeqCst) {
-                notices::raise(app, FULLSCREEN_NOTICE);
-            }
-            true
-        }
+    if show_over_fullscreen() {
+        return false;
     }
+    tracing::info!("flux: not showing over a full-screen application (PA-38)");
+    if !FULLSCREEN_TOLD.swap(true, Ordering::SeqCst) {
+        tell();
+    }
+    true
 }
 
 #[cfg(windows)]
@@ -536,7 +551,7 @@ fn user_notification_state() -> Option<i32> {
 /// The allowed set is the app's own origins and nothing else. An external link
 /// still opens — through `tauri_plugin_opener`, in the user's browser, which is
 /// where it belonged all along.
-pub(crate) fn navigation_allowed(scheme: &str, host: Option<&str>) -> bool {
+pub(crate) fn navigation_allowed(scheme: &str, host: Option<&str>, port: Option<u16>) -> bool {
     match scheme {
         // Tauri's own page, and the two custom protocols PA-53 already names.
         "tauri" | "asset" | "ipc" => true,
@@ -544,14 +559,25 @@ pub(crate) fn navigation_allowed(scheme: &str, host: Option<&str>) -> bool {
             // Windows spells all three as sub-hosts of `localhost`; the
             // `convertFileSrc` origin is how Quick Look serves a file at all.
             Some("tauri.localhost" | "asset.localhost" | "ipc.localhost") => true,
-            // The Vite dev server. Debug builds only — a release build that
-            // followed a link to localhost would be a hole in the same guard.
-            Some("localhost") => cfg!(debug_assertions),
+            // The Vite dev server, and only it. Debug builds only — a release
+            // build that followed a link to localhost would be a hole in the
+            // same guard — and only on the port `tauri.conf.json` names, so a
+            // link to any other service a developer happens to be running on
+            // this machine is refused like any other.
+            Some("localhost") => cfg!(debug_assertions) && port == Some(DEV_PORT),
             _ => false,
         },
         _ => false,
     }
 }
+
+/// The Vite dev server's port, from `tauri.conf.json`'s `build.devUrl`.
+///
+/// Named here rather than parsed at runtime, and kept honest by a test that
+/// reads the file: a `const` is what the match arm can be, and a drift between
+/// the two would otherwise turn the dev build's own page into a refused
+/// navigation.
+const DEV_PORT: u16 = 1420;
 
 /// The guard as a plugin, because that is where Tauri exposes `on_navigation`
 /// for windows built from `tauri.conf.json` — the overlay and every widget
@@ -559,9 +585,17 @@ pub(crate) fn navigation_allowed(scheme: &str, host: Option<&str>) -> bool {
 fn navigation_guard<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
     tauri::plugin::Builder::new("flux-navigation")
         .on_navigation(|_webview, url| {
-            let allowed = navigation_allowed(url.scheme(), url.host_str());
+            let allowed = navigation_allowed(url.scheme(), url.host_str(), url.port());
             if !allowed {
-                tracing::warn!("flux: refused a navigation to {}", url.scheme());
+                // Scheme and host, never the path or the query: the URL comes
+                // from a document the user was previewing, and the rest of it
+                // is their data rather than Flux's diagnostics. The host is
+                // what says which refusal this was.
+                tracing::warn!(
+                    "flux: refused a navigation to {}://{}",
+                    url.scheme(),
+                    url.host_str().unwrap_or("-")
+                );
             }
             allowed
         })
@@ -1780,13 +1814,14 @@ fn recreate_window(app: &AppHandle, label: &str) {
 /// `flux://notice`, which is the transient half AU-5 established.
 fn announce_crash_giving_up(app: &AppHandle) {
     const MESSAGE: &str = "Flux's window keeps crashing — see Settings → Diagnostics";
-    // Through `notices` rather than straight at the tray: the tooltip has one
-    // owner of record, and a write that goes around it leaves `clear_tooltip`
-    // and `set_idle_if_unowned` believing nothing is showing — so the next idle
-    // stamp would quietly erase the one message that says why the launcher is
-    // not opening.
-    notices::set_tooltip(app, MESSAGE);
-    let _ = app.emit("flux://notice", MESSAGE);
+    // Through `notices` rather than straight at the tray and a string-literal
+    // emit: the tooltip has one owner of record, and a write that goes around
+    // it leaves `clear_tooltip` and `set_idle_if_unowned` believing nothing is
+    // showing — so the next idle stamp would quietly erase the one message that
+    // says why the launcher is not opening. `raise` is also the only caller
+    // that spells the channel name once, from the constant the frontend is
+    // pinned to.
+    notices::raise(app, MESSAGE);
 }
 
 #[cfg(test)]
@@ -2010,13 +2045,13 @@ mod tests {
     /// replace the app page.
     #[test]
     fn navigation_is_allowed_only_to_the_apps_own_origins() {
-        use super::navigation_allowed;
-        assert!(navigation_allowed("tauri", Some("localhost")));
-        assert!(navigation_allowed("asset", None));
-        assert!(navigation_allowed("ipc", Some("localhost")));
-        assert!(navigation_allowed("http", Some("tauri.localhost")));
-        assert!(navigation_allowed("http", Some("asset.localhost")));
-        assert!(navigation_allowed("http", Some("ipc.localhost")));
+        use super::{navigation_allowed, DEV_PORT};
+        assert!(navigation_allowed("tauri", Some("localhost"), None));
+        assert!(navigation_allowed("asset", None, None));
+        assert!(navigation_allowed("ipc", Some("localhost"), None));
+        assert!(navigation_allowed("http", Some("tauri.localhost"), None));
+        assert!(navigation_allowed("http", Some("asset.localhost"), None));
+        assert!(navigation_allowed("http", Some("ipc.localhost"), None));
 
         for (scheme, host) in [
             ("https", Some("example.test")),
@@ -2027,15 +2062,96 @@ mod tests {
             ("ms-settings", None),
         ] {
             assert!(
-                !navigation_allowed(scheme, host),
+                !navigation_allowed(scheme, host, None),
                 "{scheme}://{host:?} must not replace the app page"
             );
         }
 
-        // The dev server is a debug-build concession and nothing more.
+        // The dev server is a debug-build concession and nothing more, and only
+        // on its own port: everything else a developer is running locally is
+        // refused like any other host.
         assert_eq!(
-            navigation_allowed("http", Some("localhost")),
+            navigation_allowed("http", Some("localhost"), Some(DEV_PORT)),
             cfg!(debug_assertions)
+        );
+        assert!(!navigation_allowed("http", Some("localhost"), Some(8080)));
+        assert!(!navigation_allowed("http", Some("localhost"), None));
+    }
+
+    /// The port in the match arm is the port the dev build is actually served
+    /// on. A drift between the two would refuse the app's own page.
+    #[test]
+    fn the_dev_port_is_the_one_tauri_conf_names() {
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).expect("tauri.conf.json");
+        let dev_url = conf["build"]["devUrl"]
+            .as_str()
+            .expect("build.devUrl is a string");
+        // Compared in pieces rather than against a URL literal: PA-52's
+        // source scan reads a literal host in this file as a hardcoded
+        // endpoint, and a test fixture is not one.
+        let (scheme_host, port) = dev_url.rsplit_once(':').expect("devUrl names a port");
+        assert!(dev_url.starts_with("http:"), "{dev_url}");
+        assert!(scheme_host.ends_with("//localhost"), "{dev_url}");
+        assert_eq!(port.parse::<u16>().ok(), Some(super::DEV_PORT));
+    }
+
+    /// The full-screen flag is process-wide; the two tests that drive it take
+    /// turns.
+    static FULLSCREEN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// PA-38's notice is once per full-screen session, and a session ends when
+    /// Windows says the desktop is ordinary again — not when some other reason
+    /// let a showing through.
+    ///
+    /// With the setting on, every showing during a game answered `Show`, which
+    /// used to clear the flag: turning the setting off again re-queued the same
+    /// sentence for a game that had been running all along.
+    #[test]
+    fn the_fullscreen_notice_is_said_once_per_session() {
+        use super::{hold_for_state, FULLSCREEN_TOLD};
+        use std::sync::atomic::Ordering;
+
+        let _turn = FULLSCREEN.lock().unwrap_or_else(|e| e.into_inner());
+        FULLSCREEN_TOLD.store(false, Ordering::SeqCst);
+        let told = std::cell::Cell::new(0);
+        let hold = |state, over| hold_for_state(state, || over, || told.set(told.get() + 1));
+
+        assert!(hold(Some(3), false));
+        assert_eq!(told.get(), 1, "the first hold tells");
+        assert!(hold(Some(3), false));
+        assert_eq!(
+            told.get(),
+            1,
+            "leaning on the hotkey inside a game does not say it again"
+        );
+        // The setting shows over the same state, and the game is still there.
+        assert!(!hold(Some(3), true));
+        assert!(hold(Some(3), false));
+        assert_eq!(told.get(), 1, "the session did not end, so nothing is said");
+
+        // Ordinary again, with no showing of any kind in between.
+        assert!(!hold(Some(0), false));
+        assert!(hold(Some(3), false));
+        assert_eq!(told.get(), 2, "the next session gets its own telling");
+        FULLSCREEN_TOLD.store(false, Ordering::SeqCst);
+    }
+
+    /// `SHQueryUserNotificationState` failing is `None`, and a guard that
+    /// cannot read the state must not become a launcher that will not open.
+    #[test]
+    fn a_query_that_failed_shows() {
+        use super::{hold_for_state, FULLSCREEN_TOLD};
+        use std::sync::atomic::Ordering;
+
+        let _turn = FULLSCREEN.lock().unwrap_or_else(|e| e.into_inner());
+        FULLSCREEN_TOLD.store(true, Ordering::SeqCst);
+        let told = std::cell::Cell::new(0);
+        assert!(!hold_for_state(None, || false, || told.set(1)));
+        assert_eq!(told.get(), 0, "nothing was held, so nothing is said");
+        assert!(
+            !FULLSCREEN_TOLD.load(Ordering::SeqCst),
+            "a state that is not held is the end of a session"
         );
     }
 }

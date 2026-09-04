@@ -139,9 +139,30 @@ pub fn clear_tooltip<R: Runtime>(app: &tauri::AppHandle<R>, message: &str) {
 /// The tooltip half of [`raise`] on its own, for a notice that is emitted
 /// live rather than queued (AU-5's device switch) but must still be the
 /// tooltip's owner of record, or a later `clear_tooltip` would take it down.
+///
+/// Ownership follows the write and not the intention. A raise from before the
+/// tray exists finds no tray, writes nothing, and must not record itself as the
+/// owner either: `set_idle_if_unowned` would then decline for the rest of the
+/// session and the tray would sit on "Flux — starting…" with no notice on it.
 pub fn set_tooltip<R: Runtime>(app: &tauri::AppHandle<R>, message: &str) {
-    if let Some(tray) = app.tray_by_id(crate::TRAY_ID) {
-        let _ = tray.set_tooltip(Some(format!("Flux — {message}")));
+    let Some(tray) = app.tray_by_id(crate::TRAY_ID) else {
+        record_owner(message, false);
+        return;
+    };
+    let _ = tray.set_tooltip(Some(format!("Flux — {message}")));
+    record_owner(message, true);
+}
+
+/// The ownership rule [`set_tooltip`] applies, as a function that needs no
+/// tray: only a write that landed is recorded.
+///
+/// A tray this build has no handle for cannot be tested against a real
+/// `AppHandle` — the mock runtime does not load in this test harness, which is
+/// the same reason `clipboard`'s recovery test asserts through `enqueue` — so
+/// the rule is the seam.
+fn record_owner(message: &str, wrote: bool) {
+    if !wrote {
+        return;
     }
     *tooltip_owner() = Some(message.to_string());
 }
@@ -176,6 +197,20 @@ fn idle_stamp_allowed(owner: Option<&str>) -> bool {
 fn tooltip_owner() -> std::sync::MutexGuard<'static, Option<String>> {
     static OWNER: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
     OWNER.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The queue is one process-wide slot, so every test that writes to it takes
+/// turns — the ones in this module and the ones in `clipboard` and `lib` that
+/// raise through it.
+#[cfg(test)]
+pub(crate) static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+/// This test's turn at the queue, with the queue emptied.
+#[cfg(test)]
+pub(crate) fn test_turn() -> std::sync::MutexGuard<'static, ()> {
+    let guard = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    *queue() = None;
+    guard
 }
 
 /// Take the queued message, if there is one, and clear the queue.
@@ -224,12 +259,8 @@ mod tests {
 
     /// The queue is process-wide; the tests that write to it take turns, as
     /// `paste`'s do with the prior-window record.
-    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
-
     fn alone() -> std::sync::MutexGuard<'static, ()> {
-        let guard = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
-        *queue() = None;
-        guard
+        test_turn()
     }
 
     /// The channel name is half of a contract with `src/lib/commands.ts`'s
@@ -314,25 +345,48 @@ mod tests {
     #[test]
     fn the_idle_stamp_steps_around_an_owned_tooltip() {
         assert!(idle_stamp_allowed(None));
-        assert!(!idle_stamp_allowed(Some(
-            "Flux could not decrypt its clipboard history on this machine; it has been cleared."
-        )));
+        assert!(!idle_stamp_allowed(Some(recovery())));
     }
 
     /// A caller with no `AppHandle` still reaches the strip.
     #[test]
     fn a_queued_only_notice_is_taken_like_any_other() {
         let _turn = alone();
-        enqueue(
-            "Flux could not decrypt its clipboard history on this machine; it has been cleared.",
+        enqueue(recovery());
+        assert_eq!(take().map(|q| q.message), Some(recovery().into()));
+    }
+
+    /// The sentence the clipboard store's recovery raises, from the one place
+    /// that owns its wording.
+    fn recovery() -> &'static str {
+        crate::clipboard::recovery_message(crate::clipboard_store::Recovery::Undecryptable)
+    }
+
+    /// `clipboard::start` raises before the tray is built. A claim recorded for
+    /// a tooltip that was never written is what left the tray stuck on
+    /// "starting…": the idle stamp saw an owner and stepped around a notice
+    /// that was not on screen.
+    #[test]
+    fn a_tooltip_that_could_not_be_written_is_not_owned() {
+        let _turn = alone();
+        *tooltip_owner() = None;
+
+        record_owner(recovery(), false);
+        assert!(
+            tooltip_owner().is_none(),
+            "no tray, no write, so nothing to own"
         );
-        assert_eq!(
-            take().map(|q| q.message),
-            Some(
-                "Flux could not decrypt its clipboard history on this machine; it has been cleared."
-                    .into()
-            )
+        assert!(
+            idle_stamp_allowed(tooltip_owner().as_deref()),
+            "the startup stamp still gets to end the starting state"
         );
+
+        // And a write that did land owns the tooltip, which is what stops the
+        // idle stamp erasing a notice the user has not seen.
+        record_owner(recovery(), true);
+        assert_eq!(tooltip_owner().as_deref(), Some(recovery()));
+        assert!(!idle_stamp_allowed(tooltip_owner().as_deref()));
+        *tooltip_owner() = None;
     }
 
     /// The queue holds one message and clears on display: a third summon after
