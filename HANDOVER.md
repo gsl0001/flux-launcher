@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-05T07:40Z · branch: feat/production-h1 · last commit: abf095c_
+_Updated: 2026-09-05T08:30Z · branch: feat/production-h1 · last commit: f67fa84_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -30,8 +30,6 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
   ceiling at step 7, WS-2 amend, WS-21/22 measure-then-decide, WS-13/23 tests,
   WS-1 monitor_id TODO, four deviations to record, SI-33/WS-11 reconciliation);
   implementer a2679f3 fixing (worktree).
-- T6 clipboard mode + paste + hotkey: implementer started in a worktree pinned
-  to 4d0d376.
 - T7 snippets: spec fixes MERGED (ca0702d); re-review → only the notice drain
   (`snippets_take_notice` has no caller) remains, forwarded to T6's shared notice
   channel with the FR-2 hide-first ordering ruling. Quality → 1 critical (Ring
@@ -40,9 +38,11 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
   batches, stale stage, dead SIGNAL → semaphore, save rollback); fresh
   implementer a850c1e fixing in a new worktree. Worktree removed. Note: `WidgetWindow.test.tsx` flaked twice in the
   full run under load (5 s timeouts) — the pre-existing flake parked on T12.
-- T6 clipboard mode (a977678) additionally owns FR-2's CLIPBOARD_FOCUS_HANDOVER_MS
-  call-site migration and FR-4's post-hide notice channel (tooltip + aged queued
-  strip + single notice listener); T7 adopts it after merge.
+- T6 clipboard mode MERGED (773 vitest / 417 cargo on its base): `//` mode,
+  clip source, paste via verified focus return with FR-2 hide-first ordering
+  applied to snippets too, `VIEW_CLIPBOARD` hotkey view, `notices.rs` shared
+  channel + aged queued strip + snippet drain. Spec review running (acfe271).
+  Worktree removed.
 - T8 Quick Look: spec fixes MERGED (abf095c; runtime asset grants, PA-53 media/
   frame, QL items); re-review running (a6dc910) with a PA-55 ruling pending on
   Tauri's permanent `forbid_file`. Worktree removed.
