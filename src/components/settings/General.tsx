@@ -399,6 +399,15 @@ export function General({ config, update, apps }: GeneralProps) {
             />
           )}
         />
+        {/* PA-38. The guard is on by default because opening over an
+            exclusive-fullscreen D3D app forces a display-mode switch that can
+            minimise the game; this is for the user who wants it anyway. */}
+        <SwitchRow
+          title="Show over full-screen games"
+          description="Flux normally stays hidden while an exclusive full-screen game or a presentation is running, because opening over one can change your display mode and drop you out of it. Turn this on to open anyway. Games in borderless-window mode are unaffected either way."
+          checked={config.show_over_fullscreen}
+          onToggle={() => void update({ show_over_fullscreen: !config.show_over_fullscreen })}
+        />
       </Card>
 
       <Card title="Startup">
@@ -594,8 +603,15 @@ function DesktopWidgets({ config, update }: SectionProps) {
             onChange={(e) => void update({ weather_place: e.target.value })}
             className="h-10 rounded-lg border border-white/10 bg-black/25 px-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus-visible:border-white/25 focus-visible:outline-none"
           />
+          {/* PR-8's owner ruling of 2026-09-05: the card's empty state carries
+              this sentence, and it is not enough on its own: it is on screen
+              only while the widget layer is, and it goes the moment a place is
+              set, which happens here rather than on the card. So the hint at
+              the field names both halves of the request and how to stop it, in
+              the privacy statement's own words. */}
           <span className="text-xs text-[var(--text-secondary)]">
-            A town or city. Forecast from Open-Meteo, which needs no account.
+            A town or city. Flux asks Open-Meteo where that place is and what the weather
+            there is; clearing this box stops both.
           </span>
         </label>
       )}

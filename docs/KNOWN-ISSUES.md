@@ -246,28 +246,13 @@ and read the strip. It is `paste.rs`'s `an_elevated_target_is_refused_by_name`,
 an `#[ignore]` test that carries those steps, so `cargo test -- --ignored`
 lists it rather than it living only here.
 
-**The overlay will not open over an exclusive-fullscreen game, and there is no
-setting to make it.** PA-38's guard is in: `SHQueryUserNotificationState` is
-queried before every showing, and `QUNS_RUNNING_D3D_FULL_SCREEN` or
-`QUNS_PRESENTATION_MODE` holds the overlay back with one tooltip and one queued
-strip per full-screen session. What is not in is PA-38's **"Show over
-full-screen games"** option, which defaults to off and would disable the guard:
-it needs a config field and a row on Settings → General, and neither was in
-T13's scope. So in 0.2 the guard is always on.
-
-Two things make that a small residual rather than a large one. Borderless
-fullscreen — which is what most modern games actually use — reports neither
-state and is completely unaffected, so the overlay opens over it as it always
-did. And the case the guard exists for is the one where showing anyway is worse
-than not showing: a full-screen always-on-top window over an exclusive-fullscreen
-D3D app forces a display-mode switch that at best flickers and at worst
-minimises the game and loses the session. A user who genuinely wants the
-launcher over such a game has, for this build, to leave it first.
-
-Also PA-38, and the same ceiling AU-5 and PA-49 already record: the tray icon
-does not flash, because neither Tauri's `TrayIcon` nor the `tray-icon` crate
-under it exposes a flash or a balloon. The message goes to the two surfaces
-that exist instead.
+**The tray icon does not flash when a showing is held back.** PA-38 asks for
+one, and this is the same ceiling AU-5 and PA-49 already record: neither
+Tauri's `TrayIcon` nor the `tray-icon` crate under it exposes a flash or a
+balloon. The message goes to the two surfaces that exist instead: the tray
+tooltip now, and the red strip on the next showing that succeeds. The rest of
+PA-38 ships, including the "Show over full-screen games" setting on
+Settings → General.
 
 **There is no Flux file index.** File search uses the Windows Search index and
 the recent-files list. Settings → Search → Index health says so in as many

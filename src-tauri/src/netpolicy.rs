@@ -94,7 +94,9 @@ pub const OUTBOUND: &[Outbound] = &[
 ///
 /// ST-15 requires Settings → Privacy to carry "a single line stating the
 /// network policy with the updater's URL", and PR-8 makes the updater one of
-/// only two outbound calls a shipping build makes. Releases are published as
+/// only three outbound calls a shipping build makes; the other two are the
+/// browser launch for a web-search result and the weather card's place lookup
+/// and forecast. Releases are published as
 /// GitHub release assets (PA-30), so this names the `github.com` entry above
 /// rather than adding a host — a second origin here would be a second thing to
 /// keep in step with the allow-list.

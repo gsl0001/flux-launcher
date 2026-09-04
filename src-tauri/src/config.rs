@@ -206,6 +206,20 @@ pub struct FluxConfig {
     /// well as in the UI, and the store's `MAX_ITEMS` is the upper bound.
     pub clipboard_max_items: usize,
 
+    /// PA-38's opt-out from the exclusive-fullscreen guard.
+    ///
+    /// Off, which is the guard on: a full-screen always-on-top window over an
+    /// exclusive-fullscreen D3D app forces a display-mode switch that can
+    /// minimise the game and lose the session. On, the overlay shows anyway,
+    /// for the user who wants it there and accepts that. Borderless fullscreen,
+    /// which is what most modern games actually use, reports neither state and
+    /// is unaffected either way.
+    ///
+    /// A new field with a default needs no migration: the struct is
+    /// `#[serde(default)]`, so a file written before this key existed loads as
+    /// the shipped default.
+    pub show_over_fullscreen: bool,
+
     /// ST-4 §4.2's per-source switches, keyed by `SOURCE_KINDS`.
     ///
     /// A map rather than five bools so a source added later is a key rather
@@ -337,6 +351,7 @@ impl Default for FluxConfig {
             clipboard_store_images: true,
             clipboard_store_files: true,
             clipboard_max_items: crate::clipboard_store::MAX_ITEMS,
+            show_over_fullscreen: false,
             sources: default_sources(),
         }
     }
@@ -672,7 +687,7 @@ pub fn save(path: &Path, cfg: &FluxConfig) -> Result<(), String> {
 
 /// Where the config lives. Also read at startup by `lib.rs`, which needs the
 /// hotkey before any window or command exists.
-pub fn config_path(app: &AppHandle) -> Result<PathBuf, String> {
+pub fn config_path<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<PathBuf, String> {
     app.path()
         .app_data_dir()
         .map(|dir| dir.join(CONFIG_FILE))
@@ -840,6 +855,12 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// PA-38 ships the guard on, and the setting is what turns it off.
+    #[test]
+    fn the_fullscreen_guard_is_on_by_default() {
+        assert!(!FluxConfig::default().show_over_fullscreen);
+    }
+
     #[test]
     fn partial_config_fills_missing_fields_from_defaults() {
         let dir = temp_dir("migrate");
@@ -861,6 +882,11 @@ mod tests {
         assert!(!cfg.live_window_previews);
         assert!(cfg.pins.is_empty());
         assert!(cfg.workspaces.is_empty());
+        // PA-38's setting is off in a file that predates it, which is the guard
+        // on, and it arrived with no migration: the schema below is what this
+        // asserts as much as the value itself.
+        assert!(!cfg.show_over_fullscreen);
+        assert_eq!(cfg.schema, CURRENT_SCHEMA);
         assert!(
             !dir.join("flux.config.json.bak").exists(),
             "a partial config is valid, not corrupt"
