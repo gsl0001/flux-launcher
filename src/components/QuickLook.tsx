@@ -145,6 +145,34 @@ export function QuickLook({
   );
 }
 
+
+/** KB-7's `Ctrl+↑/↓` and `Ctrl+Home/End`, driven from the search field so the
+ *  panel scrolls without ever holding focus. */
+function usePaneScroll(
+  body: RefObject<HTMLDivElement | null>,
+  scrollRef: RefObject<((cmd: PreviewScroll) => void) | null> | undefined,
+) {
+  const scroll = useCallback(
+    (cmd: PreviewScroll) => {
+      const node = body.current;
+      if (!node) return;
+      const page = node.clientHeight * 0.9;
+      if (cmd === "up") node.scrollBy({ top: -page });
+      else if (cmd === "down") node.scrollBy({ top: page });
+      else if (cmd === "start") node.scrollTo({ top: 0 });
+      else node.scrollTo({ top: node.scrollHeight });
+    },
+    [body],
+  );
+  useEffect(() => {
+    if (!scrollRef) return;
+    scrollRef.current = scroll;
+    return () => {
+      scrollRef.current = null;
+    };
+  }, [scroll, scrollRef]);
+}
+
 /** One previewed file. The unit the n-up grid would repeat (QL-13). */
 function Pane({
   target,
@@ -219,24 +247,7 @@ function Pane({
     };
   }, [needsChunk, renderers]);
 
-  // KB-7's `Ctrl+↑/↓` and `Ctrl+Home/End`, driven from the search field so the
-  // panel scrolls without ever holding focus.
-  const scroll = useCallback((cmd: PreviewScroll) => {
-    const node = body.current;
-    if (!node) return;
-    const page = node.clientHeight * 0.9;
-    if (cmd === "up") node.scrollBy({ top: -page });
-    else if (cmd === "down") node.scrollBy({ top: page });
-    else if (cmd === "start") node.scrollTo({ top: 0 });
-    else node.scrollTo({ top: node.scrollHeight });
-  }, []);
-  useEffect(() => {
-    if (!scrollRef) return;
-    scrollRef.current = scroll;
-    return () => {
-      scrollRef.current = null;
-    };
-  }, [scroll, scrollRef]);
+  usePaneScroll(body, scrollRef);
 
   const summary = preview ? summarise(preview) : `Loading preview of ${target.name}`;
 
@@ -381,22 +392,7 @@ function ClipPane({
     return () => clearTimeout(timer);
   }, [clipId, load]);
 
-  const scroll = useCallback((cmd: PreviewScroll) => {
-    const node = body.current;
-    if (!node) return;
-    const page = node.clientHeight * 0.9;
-    if (cmd === "up") node.scrollBy({ top: -page });
-    else if (cmd === "down") node.scrollBy({ top: page });
-    else if (cmd === "start") node.scrollTo({ top: 0 });
-    else node.scrollTo({ top: node.scrollHeight });
-  }, []);
-  useEffect(() => {
-    if (!scrollRef) return;
-    scrollRef.current = scroll;
-    return () => {
-      scrollRef.current = null;
-    };
-  }, [scroll, scrollRef]);
+  usePaneScroll(body, scrollRef);
 
   const rendered = content ? clipPreviewBody(content, target.clipThumb) : null;
 
