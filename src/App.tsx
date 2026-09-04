@@ -11,7 +11,7 @@ import { motion, useAnimationControls } from "framer-motion";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import Card from "./components/Card";
-import { resolveAccent, resolveSurface } from "./lib/appearance";
+import { resolveAccent, resolveOpacity, resolveSurface } from "./lib/appearance";
 import { MotionProvider, useMotion } from "./lib/MotionProvider";
 import Onboarding from "./views/Onboarding";
 import Overlay from "./views/Overlay";
@@ -358,12 +358,14 @@ function App() {
   }, [config?.accent, config?.surface]);
 
   // Dim strength is the user's overlay opacity; until the config loads, the
-  // stylesheet default holds.
+  // stylesheet default holds. Resolved rather than read raw, because ST-13's
+  // per-surface floor is a read-side clamp: the stored value is left alone and
+  // what gets painted is the one that clears AA on that treatment.
   useEffect(() => {
-    const opacity = config?.opacity;
-    if (opacity === undefined) return;
-    document.documentElement.style.setProperty("--dim", String(opacity));
-  }, [config?.opacity]);
+    if (config?.opacity === undefined) return;
+    const dim = resolveOpacity(config.opacity, config.surface);
+    document.documentElement.style.setProperty("--dim", String(dim));
+  }, [config?.opacity, config?.surface]);
 
   return (
     // An absent or unknown preset falls back to `subtle` inside the provider,
