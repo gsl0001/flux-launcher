@@ -48,6 +48,14 @@ jobs:
       - name: Frontend tests
         run: npx vitest run
 
+      # SI-89's corpora are generated from a seeded PRNG and committed, so that
+      # a benchmark's numbers can be compared between two pull requests. That
+      # only holds if the generator is deterministic: a change to it that moved
+      # every fixture would otherwise be invisible until somebody wondered why a
+      # p99 had doubled. Regenerating and diffing is the check.
+      - name: Perf fixtures are deterministic (SI-89)
+        run: npm run perf:fixtures && git diff --exit-code src/lib/__fixtures__
+
       # The generated half of `docs/a11y/` is written by a command, not by the
       # suite, so a document that has drifted from the tokens it describes fails
       # here instead of being quietly rewritten by the run that found it.
