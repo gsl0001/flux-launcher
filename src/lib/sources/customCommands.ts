@@ -7,6 +7,7 @@ import {
   type CustomCommand,
   type ParsedSlash,
 } from "../customCommands";
+import { commandKey } from "../kinds";
 import type { ResultSource } from "./types";
 
 /**
@@ -37,7 +38,7 @@ export function commandSource(
             "Takes no arguments";
 
       return {
-        key: `cmd:${command.id}`,
+        key: commandKey(command.id),
         kind: "tool",
         title: wanted && parsed.args ? `/${command.name} ${parsed.args}` : `/${command.name}`,
         subtitle: detail,

@@ -44,6 +44,19 @@ export const KEY_PREFIX = {
  */
 export const EXTRA_PREFIXES = ["cmd:", "web"] as const;
 
+/** `keyFor("setting", "ms-settings.powersleep")` → `set:ms-settings.powersleep`. */
+export const keyFor = (kind: ResultKind, id: string) => `${KEY_PREFIX[kind]}${id}`;
+
+/**
+ * A `/command` row's key. Its own builder rather than `keyFor("tool", id)`
+ * because a user's command and a built-in tool of the same name are different
+ * things with different histories (SI-2).
+ */
+export const commandKey = (id: string) => `cmd:${id}`;
+
+/** The web-search fallback: the one key with no namespace at all. */
+export const WEB_KEY = "web";
+
 /**
  * The canonical namespace list, shared with Rust.
  *
@@ -52,9 +65,6 @@ export const EXTRA_PREFIXES = ["cmd:", "web"] as const;
  * adding a kind without adding its namespace fails the build (SI-3).
  */
 export const KNOWN_PREFIXES: readonly string[] = KEY_PREFIXES;
-
-/** `keyFor("setting", "ms-settings.powersleep")` → `set:ms-settings.powersleep`. */
-export const keyFor = (kind: ResultKind, id: string) => `${KEY_PREFIX[kind]}${id}`;
 
 /** True when `key` sits in a namespace both sides of the bridge know about. */
 export const hasKnownPrefix = (key: string) =>

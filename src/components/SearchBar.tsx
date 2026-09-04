@@ -12,7 +12,7 @@ import { AnimatePresence, motion, useReducedMotion, type Transition } from "fram
 import AppIcon from "./AppIcon";
 import Card from "./Card";
 import { buildCommandResults, buildResults, type Result } from "../lib/buildResults";
-import { defaultSources, type AnySource, type ToolEntry } from "../lib/sources";
+import { defaultSources, toolKey, type AnySource, type ToolEntry } from "../lib/sources";
 import {
   emptyList,
   freeze,
@@ -222,12 +222,12 @@ export function SearchBar({
       { label: "Settings", run: () => runAction("settings_app") },
       { label: "Snipping Tool", run: () => runAction("snipping") },
     ].map<ToolEntry>(({ label, run }) => ({
-      key: `tool:${label}`,
+      key: toolKey(label),
       name: label,
       detail: "Tool",
       run,
     })).concat({
-      key: "tool:flux-settings",
+      key: toolKey("flux-settings"),
       name: "Flux Settings",
       detail: "Flux",
       run: onOpenSettings,
@@ -317,6 +317,13 @@ export function SearchBar({
     // touching the keyboard (SI-74).
     const settle = setTimeout(() => setList(freeze), SETTLE_MS);
 
+    // TODO(T3): SI-75 — call markStale when the window source's refresh drops a
+    // hwnd that is in the frozen list. `markStale(model, keys)` is written and
+    // tested in `lib/resultList.ts`; what is missing is the subscription to
+    // `SetWinEventHook`'s EVENT_OBJECT_DESTROY (SI-6), which T3 owns. The row
+    // is dimmed and kept, never removed, and `pick` already reports it instead
+    // of launching something else.
+
     return () => {
       controller.abort();
       clearTimeout(settle);
@@ -367,13 +374,21 @@ export function SearchBar({
   /**
    * `Enter`, `Shift+Enter`, `Ctrl+Enter` (KB-8).
    *
-   * The alternates come off the row itself: index 0 of `secondary` is the
-   * new-instance-style alternate and index 1 the reveal/inspect one, so a source
-   * declares its verbs and no key handler has to know what kind it is offering.
-   * T11 owns the rest of the keyboard model; this is the dispatch it binds to.
+   * The alternates come off the row itself, named by their modifier, so a
+   * source declares its verbs and no key handler has to know what kind it is
+   * offering. T11 owns the rest of the keyboard model; this is the dispatch it
+   * binds to.
    */
   const activate = (result: Result, e: KeyboardEvent<HTMLInputElement>) => {
-    const alternate = e.shiftKey ? result.secondary?.[0] : e.ctrlKey ? result.secondary?.[1] : null;
+    const alternate = e.shiftKey
+      ? result.alternates?.shift
+      : e.ctrlKey
+        ? result.alternates?.ctrl
+        : undefined;
+    // A "—" cell in the matrix means the modifier does nothing, not that it
+    // falls through to the primary verb: Shift+Enter on a row with no alternate
+    // must not silently launch the thing.
+    if ((e.shiftKey || e.ctrlKey) && !alternate) return;
     if (!alternate) return pick(result);
     return pick({ ...result, run: alternate.run });
   };
@@ -403,7 +418,25 @@ export function SearchBar({
       setList((model) => selectEdge(model, e.key === "Home" ? "first" : "last"));
       return;
     }
-    if (e.key === "ArrowRight" && results[0]?.collapsedOf !== undefined) {
+    // `Tab` opens the row's action menu (KB-6, T11's) and `→` expands a
+    // collapsed list or a multi-window group. Both are commitments in PA-34's
+    // list, so both freeze even when the thing they open is not built yet.
+    if (e.key === "Tab") {
+      if (results.length === 0) return;
+      setList(freeze);
+      // TODO(T11): KB-6 — open the highlighted row's action menu here. Until it
+      // exists, Tab still commits and then moves focus as it always did.
+      return;
+    }
+    if (e.key === "ArrowRight") {
+      if (results.length === 0) return;
+      const collapsed = results[0]?.collapsedOf !== undefined;
+      // On any other row `→` is text navigation, and stealing the caret would
+      // be worse than not freezing. The caret at the end of the query is the
+      // only place `→` can mean "expand".
+      if (!collapsed && e.currentTarget.selectionEnd !== query.length) return;
+      setList(freeze);
+      if (!collapsed) return;
       e.preventDefault();
       setExpanded(true);
       return;

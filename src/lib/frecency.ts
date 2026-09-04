@@ -1,4 +1,5 @@
 import type { Scored } from "./fuzzy";
+import { keyFor } from "./kinds";
 
 /**
  * How often and how recently each launchable thing was picked from the search
@@ -23,7 +24,7 @@ export type Usage = Record<string, UsageEntry>;
  * under a bare path writes a key nothing else ever reads, so the launch counts
  * and the thing ranking by them quietly stop being about the same apps.
  */
-export const appKey = (path: string) => `app:${path}`;
+export const appKey = (path: string) => keyFor("app", path);
 
 const DAY = 86_400_000;
 

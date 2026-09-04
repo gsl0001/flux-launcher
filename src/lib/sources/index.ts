@@ -6,9 +6,16 @@ import type { AnySource } from "./types";
 
 export { appSource } from "./apps";
 export { recentSource } from "./recents";
-export { toolSource, type ToolEntry } from "./tools";
+export { toolKey, toolSource, type ToolEntry } from "./tools";
 export { commandSource } from "./customCommands";
-export type { AnySource, ResultRowSpec, ResultSource, RowMeta, SecondaryAction } from "./types";
+export type {
+  Alternates,
+  AnySource,
+  ResultRowSpec,
+  ResultSource,
+  RowMeta,
+  SecondaryAction,
+} from "./types";
 
 export interface SourceDeps {
   apps: AppEntry[];
@@ -41,6 +48,10 @@ export function defaultSources(deps: SourceDeps): AnySource[] {
     // below this comment changes when they land:
     //
     //   T3  windowSource(windows, focusWindow)      — SI-5…SI-10, SI-20…SI-28
+    //       TODO(T3): SI-75 — the window source also owns the disappearance
+    //       signal: when a refresh drops a hwnd that is in the frozen list,
+    //       `SearchBar` must call `markStale` with that `win:` key rather than
+    //       rebuilding the list. The hook point is marked in `SearchBar.tsx`.
     //   T4  settingSource(catalogue, openSetting)   — SI-11, SI-36…SI-44
     //   T5  fileIndexSource(queryFiles)             — SI-12, SI-45…SI-59
     //   T7  snippetSource(snippets, expand)         — SI-16, SI-17

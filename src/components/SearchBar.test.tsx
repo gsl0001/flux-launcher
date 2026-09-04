@@ -5,7 +5,7 @@
 // component actually asks it, renders what it returns, and runs the right thing
 // when a row is picked.
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -126,6 +126,180 @@ describe("slash mode", () => {
 });
 
 /**
+ * A source that answers at a chosen point on the fake clock.
+ *
+ * `setTimeout` rather than a manual deferred, so `vi.advanceTimersByTime` is
+ * what makes it arrive: SI-91 asks for these cases to run against a fake clock
+ * with no real timers, and the 250 ms figure has to be exercised rather than
+ * declared.
+ */
+const arrivingAt = (ms: number, rows: Array<{ key: string; title: string }>): AnySource => ({
+  kind: "window",
+  load: () => new Promise((resolve) => setTimeout(() => resolve(rows), ms)),
+  toResult: (item) => {
+    const row = item as { key: string; title: string };
+    return {
+      key: row.key,
+      kind: "window",
+      title: row.title,
+      searchText: [row.title],
+      primary: async () => {},
+    };
+  },
+});
+
+const teaApps: AppEntry[] = [
+  { name: "Teams", path: "C:\\teams.exe", target: "C:\\teams.exe", icon: null, kind: "win32" },
+  { name: "TeaTimer", path: "C:\\tea.exe", target: "C:\\tea.exe", icon: null, kind: "win32" },
+];
+
+function showTea(extra: AnySource[] = []) {
+  return render(
+    <MotionProvider name="instant">
+      <SearchBar
+        apps={teaApps}
+        commands={[]}
+        recents={[]}
+        usage={{}}
+        indexing={false}
+        query="tea"
+        onQueryChange={() => {}}
+        addMode={false}
+        onPin={() => {}}
+        onOpenSettings={() => {}}
+        inputRef={createRef<HTMLInputElement>()}
+        extraSources={extra}
+      />
+    </MotionProvider>,
+  );
+}
+
+/**
+ * SI-91's settle cases, against a fake clock.
+ *
+ * The window row is an exact match for `tea` and carries the +2 window prior,
+ * so it outranks every app row: whether it lands first or last is entirely a
+ * question of whether the list had frozen when it arrived. That makes
+ * `SETTLE_MS = 250` the thing under test — at 200 ms the list is still fluid
+ * and re-sorts, at 300 ms it has settled and the row appends.
+ */
+describe("the settle, on a fake clock (SI-91, SI-74)", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  const late = [{ key: "win:c:\\tea.exe#0x1", title: "tea" }];
+
+  /** Lets the in-memory sources resolve without advancing the clock. */
+  const flush = async () => {
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+  };
+
+  it("re-sorts a source that arrives at 200 ms, before the settle", async () => {
+    showTea([arrivingAt(200, late)]);
+    await flush();
+    // The apps are painted and nothing has committed.
+    expect(rowNames().some((n) => n.includes("TeaTimer"))).toBe(true);
+
+    await act(async () => {
+      vi.advanceTimersByTime(200);
+    });
+
+    expect(rowNames()[0]).toContain("tea");
+  });
+
+  it("appends a source that arrives at 300 ms, after the settle", async () => {
+    showTea([arrivingAt(300, late)]);
+    await flush();
+    const before = rowNames();
+
+    // 250 ms: the settle fires with no key pressed and freezes what is drawn.
+    await act(async () => {
+      vi.advanceTimersByTime(300);
+    });
+
+    const after = rowNames();
+    expect(after.slice(0, before.length)).toEqual(before);
+    expect(after[after.length - 1]).toContain("tea");
+  });
+
+  it("appends when the user pressed ArrowDown before the source arrived", async () => {
+    showTea([arrivingAt(200, late)]);
+    await flush();
+    // Commitment at 60 ms, well inside the settle window.
+    await act(async () => {
+      vi.advanceTimersByTime(60);
+    });
+    const input = screen.getByRole("combobox");
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    const before = rowNames();
+
+    await act(async () => {
+      vi.advanceTimersByTime(200);
+    });
+
+    const after = rowNames();
+    expect(after.slice(0, before.length)).toEqual(before);
+    expect(after[after.length - 1]).toContain("tea");
+  });
+});
+
+/**
+ * PA-34's commitment list is a list of keys, not just the arrows: `Tab` opens a
+ * row's action menu and `→` expands a group, and both mean the user is reading
+ * the list rather than still typing at it.
+ */
+describe("Tab and → are commitments (SI-74, PA-34)", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  const late = [{ key: "win:c:\\tea.exe#0x1", title: "tea" }];
+
+  const flush = async () => {
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+  };
+
+  const freezesOn = async (key: string) => {
+    showTea([arrivingAt(200, late)]);
+    await flush();
+    fireEvent.keyDown(screen.getByRole("combobox"), { key });
+    const before = rowNames();
+
+    await act(async () => {
+      vi.advanceTimersByTime(200);
+    });
+
+    const after = rowNames();
+    // Frozen: the late winner appended instead of taking index 0.
+    expect(after.slice(0, before.length)).toEqual(before);
+    expect(after[after.length - 1]).toContain("tea");
+  };
+
+  it("freezes on Tab", async () => {
+    await freezesOn("Tab");
+  });
+
+  it("freezes on ArrowRight", async () => {
+    await freezesOn("ArrowRight");
+  });
+});
+
+describe("stale rows in the rendered list (SI-75)", () => {
+  // `markStale` and its ordering guarantees are unit-tested in
+  // `lib/resultList.test.ts`; what is missing is the signal that a window has
+  // gone, which is T3's `SetWinEventHook` subscription (SI-6). The hook point
+  // is marked `TODO(T3)` in `SearchBar.tsx`.
+  it.todo(
+    "SI-75: an integration test freezes a list, closes the window backing row 2, and asserts rows 3-8 keep their indices and the selection does not move — T3",
+  );
+});
+
+/**
  * PA-34's integration test: the row under the cursor is byte-identical before
  * and after a deliberately delayed source answers.
  *
@@ -134,11 +308,6 @@ describe("slash mode", () => {
  * list, and that a late arrival really does append rather than re-sort.
  */
 describe("result stability under the cursor (PA-34)", () => {
-  const teaApps: AppEntry[] = [
-    { name: "Teams", path: "C:\\teams.exe", target: "C:\\teams.exe", icon: null, kind: "win32" },
-    { name: "TeaTimer", path: "C:\\tea.exe", target: "C:\\tea.exe", icon: null, kind: "win32" },
-  ];
-
   it("keeps the selected row identical when a slow source lands", async () => {
     // Resolved by the test, after the ArrowDown, with a row that outranks every
     // displayed one. Frozen, it must still append last.
@@ -161,24 +330,7 @@ describe("result stability under the cursor (PA-34)", () => {
       },
     };
 
-    render(
-      <MotionProvider name="instant">
-        <SearchBar
-          apps={teaApps}
-          commands={[]}
-          recents={[]}
-          usage={{}}
-          indexing={false}
-          query="tea"
-          onQueryChange={() => {}}
-          addMode={false}
-          onPin={() => {}}
-          onOpenSettings={() => {}}
-          inputRef={createRef<HTMLInputElement>()}
-          extraSources={[slow]}
-        />
-      </MotionProvider>,
-    );
+    showTea([slow]);
 
     // The fast sources have answered; the slow one has not.
     await waitFor(() => expect(rowNames().some((n) => n.includes("TeaTimer"))).toBe(true));

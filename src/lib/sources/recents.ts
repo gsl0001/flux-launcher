@@ -1,4 +1,5 @@
 import type { RecentFile } from "../commands";
+import { keyFor } from "../kinds";
 import { dirname } from "../paths";
 import type { ResultSource } from "./types";
 
@@ -17,7 +18,7 @@ export function recentSource(
     kind: "file",
     load: async () => recents,
     toResult: (recent) => ({
-      key: `file:${recent.path}`,
+      key: keyFor("file", recent.path),
       kind: "file",
       title: recent.name,
       subtitle: dirname(recent.path),

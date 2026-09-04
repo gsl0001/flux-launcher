@@ -3,12 +3,13 @@ import { boost, type Usage } from "./frecency";
 import {
   KIND_TIEBREAK,
   MAX_PER_KIND,
+  WEB_KEY,
   kindPrior,
   type ResultKind,
 } from "./kinds";
 import { allCommands, matchCommands, parseSlash, type CustomCommand } from "./customCommands";
 import { commandSource } from "./sources/customCommands";
-import type { AnySource, ResultRowSpec, SecondaryAction } from "./sources/types";
+import type { Alternates, AnySource, ResultRowSpec } from "./sources/types";
 
 export { dirname } from "./paths";
 
@@ -31,10 +32,10 @@ export interface Result {
   /** Set on apps only — the value stored in `config.pins`. */
   pinPath?: string;
   run: () => void | Promise<void>;
-  /** The alternate verbs, per section 05's Enter matrix (KB-8). Index 0 is
-   *  `Shift+Enter` — the new-instance-style alternate — and index 1 is
-   *  `Ctrl+Enter`. T11 owns the full key model; this is the data it binds. */
-  secondary?: SecondaryAction[];
+  /** The alternate verbs, named by the modifier that reaches them (KB-8): the
+   *  matrix has "—" cells, so a named shape lets a kind leave one out rather
+   *  than pad a list. T11 owns the full key model; this is the data it binds. */
+  alternates?: Alternates;
   /** Flux Settings swaps the view instead of launching, so the overlay stays. */
   keepOpen?: boolean;
   /** A status row, not an action: picking it must do nothing at all. */
@@ -63,7 +64,7 @@ export const POOL_CANDIDATES = 50;
 export function rowFromSpec(spec: ResultRowSpec): Result {
   return {
     key: spec.key,
-    kind: spec.kind as ResultKind,
+    kind: spec.kind,
     name: spec.title,
     detail: spec.subtitle ?? "",
     title: spec.meta?.tooltip,
@@ -71,7 +72,7 @@ export function rowFromSpec(spec: ResultRowSpec): Result {
     glyph: spec.meta?.glyph,
     pinPath: spec.meta?.pinPath,
     run: spec.primary,
-    secondary: spec.secondary,
+    alternates: spec.alternates,
     keepOpen: spec.meta?.keepOpen,
     hint: spec.meta?.hint,
   };
@@ -109,7 +110,7 @@ export const webSearch = (
   query: string,
   openPath: (path: string) => void | Promise<void>,
 ): Result => ({
-  key: "web",
+  key: WEB_KEY,
   kind: "tool",
   name: `Search the web for "${query.trim()}"`,
   detail: "google.com",
@@ -325,7 +326,7 @@ export async function buildResults({
 
   await Promise.all(
     asked.map(async (source) => {
-      const items = await source.load(signal);
+      const items = await source.load(signal, POOL_CANDIDATES);
       if (signal?.aborted) return;
       const candidates: Candidate[] = [];
       for (const item of items) {

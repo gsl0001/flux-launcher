@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { buildResults, dirname, LIMITS, POOL_CANDIDATES } from "./buildResults";
+import { score as matchScore } from "./fuzzy";
+import { boost } from "./frecency";
+import { KIND_TIEBREAK, kindPrior, type ResultKind } from "./kinds";
 import { appSource, recentSource, toolSource, type ToolEntry } from "./sources";
 import type { AnySource } from "./sources";
 import type { Usage } from "./frecency";
@@ -268,7 +271,7 @@ describe("buildResults", () => {
 
 /** A source that answers from a literal list of rows, for the pool rules. */
 const fakeSource = (
-  kind: string,
+  kind: ResultKind,
   rows: Array<{ key: string; title: string; searchText?: string[]; weights?: number[] }>,
   { delay = 0, minQueryLength }: { delay?: number; minQueryLength?: number } = {},
 ): AnySource => ({
@@ -384,14 +387,42 @@ describe("the diversity quota (SI-68)", () => {
     expect(rows.filter((r) => r.kind === "app")).toHaveLength(5);
   });
 
-  it("asks each source for at most POOL_CANDIDATES and still renders eight", async () => {
-    const rows = await build({
+  it("tells each source the candidate limit, and still renders eight", async () => {
+    // The argument, not the constant: a source that queries out of process can
+    // only honour "asked for at most 50" if the number reaches it (SI-69).
+    const limits: Array<number | undefined> = [];
+    const deep: AnySource = {
+      kind: "file",
+      load: async (_signal, limit) => {
+        limits.push(limit);
+        return Array.from({ length: 500 }, (_, i) => ({
+          key: `file:C:\\Docs\\alpha-${i}.txt`,
+          title: `alpha-${i}.txt`,
+        }));
+      },
+      toResult: (item) => {
+        const r = item as { key: string; title: string };
+        return {
+          key: r.key,
+          kind: "file",
+          title: r.title,
+          searchText: [r.title],
+          primary: async () => {},
+        };
+      },
+    };
+
+    const many = Array.from({ length: 500 }, (_, i) => app(`Alpha ${i}`, `C:\\Apps\\a${i}.lnk`));
+    const rows = await buildResults({
       query: "a",
-      apps: Array.from({ length: 500 }, (_, i) => app(`Alpha ${i}`, `C:\\Apps\\a${i}.lnk`)),
+      sources: [appSource(many, () => {}), deep],
+      usage: {},
+      now: NOW,
+      openPath: () => {},
     });
 
+    expect(limits).toEqual([POOL_CANDIDATES]);
     expect(rows).toHaveLength(LIMITS.total);
-    expect(POOL_CANDIDATES).toBe(50);
   });
 });
 
@@ -597,4 +628,136 @@ describe("bounded work after the last keystroke (PA-33, SI-91)", () => {
     // rather than finishing it and discarding the result.
     expect(scored).toBe(1);
   });
+});
+
+/**
+ * SI-65's named acceptance test: the total is the sum of exactly three terms.
+ *
+ * Reconstructed from the outside — `matchScore` from `fuzzy`, `boost` from
+ * `frecency`, `kindPrior` from `kinds` — and compared against the order the
+ * pool actually produced. A fourth term anywhere in the stack changes the order
+ * and fails this.
+ */
+describe("score composition (SI-65)", () => {
+  const usage: Usage = {
+    "app:C:\Apps\Slack.lnk": { count: 50, last_used_ms: NOW },
+    "app:C:\Apps\Signal.lnk": { count: 2, last_used_ms: NOW - 40 * 86_400_000 },
+  };
+
+  /** Every row in the table, with the three terms named separately. */
+  const table = [
+    { key: "app:C:\Apps\Slack.lnk", kind: "app" as const, name: "Slack" },
+    { key: "app:C:\Apps\Signal.lnk", kind: "app" as const, name: "Signal" },
+    { key: "app:C:\Apps\Simple Sticky Notes.lnk", kind: "app" as const, name: "Simple Sticky Notes" },
+    { key: "win:c:\slack.exe#0x1", kind: "window" as const, name: "Slack | general" },
+    { key: "file:C:\Docs\summary.md", kind: "file" as const, name: "summary.md" },
+  ];
+
+  const reconstruct = (query: string) =>
+    table
+      .map((row) => {
+        const match = matchScore(query, row.name);
+        return {
+          name: row.name,
+          match,
+          boost: boost(usage[row.key], NOW),
+          prior: kindPrior(row.kind),
+        };
+      })
+      .filter((row): row is typeof row & { match: number } => row.match !== null)
+      .map((row) => ({ ...row, total: row.match + row.boost + row.prior }))
+      .sort((a, b) => b.total - a.total || KIND_TIEBREAK_OF(a.name) - KIND_TIEBREAK_OF(b.name));
+
+  /** The rows' kinds, by name, so the reconstruction can apply SI-67 too. */
+  const KIND_TIEBREAK_OF = (name: string) =>
+    KIND_TIEBREAK[table.find((row) => row.name === name)!.kind];
+
+  const pool = (query: string) =>
+    buildResults({
+      query,
+      expanded: true,
+      sources: [
+        appSource(
+          [
+            app("Slack", "C:\Apps\Slack.lnk"),
+            app("Signal", "C:\Apps\Signal.lnk"),
+            app("Simple Sticky Notes", "C:\Apps\Simple Sticky Notes.lnk"),
+          ],
+          () => {},
+        ),
+        fakeSource("window", [{ key: "win:c:\slack.exe#0x1", title: "Slack | general" }]),
+        recentSource([file("summary.md", "C:\Docs\summary.md")], () => {}),
+      ],
+      usage,
+      now: NOW,
+      openPath: () => {},
+    });
+
+  it("orders by match + boost + kindPrior and by nothing else", async () => {
+    for (const query of ["s", "sl", "slack", "si"]) {
+      const expected = reconstruct(query).map((row) => row.name);
+      const actual = (await pool(query)).map((row) => row.name);
+      expect(actual, `query ${query}`).toEqual(expected);
+    }
+  });
+
+  it("names the three terms for each row, so the sum is inspectable", () => {
+    const rows = reconstruct("slack");
+    for (const row of rows) expect(row.total).toBe(row.match + row.boost + row.prior);
+
+    const window = rows.find((row) => row.name === "Slack | general")!;
+    const appRow = rows.find((row) => row.name === "Slack")!;
+
+    // The window carries the one non-zero prior; the app carries a boost from
+    // its 50 launches; and neither carries anything else.
+    expect(window.prior).toBe(2);
+    expect(appRow.prior).toBe(0);
+    expect(appRow.boost).toBeGreaterThan(0);
+    // +2 is deliberately small: the app's tighter match still wins, which is
+    // SI-66's "cannot beat a materially better match" stated as a number.
+    expect(appRow.total).toBeGreaterThan(window.total);
+  });
+
+  it("follows the sum when the boost term changes, and by nothing else", async () => {
+    // The same rows with and without Slack's launch history. The order changes,
+    // and it changes to exactly what match + boost + kindPrior predicts — which
+    // is what rules out a fourth term.
+    const withHistory = (await pool("s")).map((row) => row.name);
+    const withoutHistory = (
+      await buildResults({
+        query: "s",
+        expanded: true,
+        sources: [
+          appSource(
+            [
+              app("Slack", "C:\\Apps\\Slack.lnk"),
+              app("Signal", "C:\\Apps\\Signal.lnk"),
+              app("Simple Sticky Notes", "C:\\Apps\\Simple Sticky Notes.lnk"),
+            ],
+            () => {},
+          ),
+          fakeSource("window", [{ key: "win:c:\\slack.exe#0x1", title: "Slack | general" }]),
+          recentSource([file("summary.md", "C:\\Docs\\summary.md")], () => {}),
+        ],
+        usage: {},
+        now: NOW,
+        openPath: () => {},
+      })
+    ).map((row) => row.name);
+
+    expect(withHistory).not.toEqual(withoutHistory);
+    // With every boost at zero the prior is the only thing left above the
+    // match, so the window row rises.
+    expect(withoutHistory.indexOf("Slack | general")).toBeLessThan(
+      withHistory.indexOf("Slack | general"),
+    );
+  });
+});
+
+describe("kinds not yet in the pool", () => {
+  // T4 lands `settingSource` and its catalogue fixture; until then there is no
+  // `setting` row to rank against an `app` row.
+  it.todo(
+    "SI-1: a fixture query exists for which a setting row outranks an app row, and another for which the reverse holds — T4 fixture",
+  );
 });

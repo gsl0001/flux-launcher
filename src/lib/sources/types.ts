@@ -1,3 +1,5 @@
+import type { ResultKind } from "../kinds";
+
 /**
  * The one interface a search source implements (SI-4).
  *
@@ -5,12 +7,31 @@
  * `ResultSource`, push it into the array in `./index.ts`, and the ranking,
  * cancellation, quota and stability machinery in `buildResults.ts` and
  * `resultList.ts` apply to it unchanged.
+ *
+ * A source supplies its items and says how one item becomes a row; scoring,
+ * ranking, the kind prior, the quota, the caps and the freeze/append machine
+ * are the pool's, never the source's.
  */
 
-/** A row's alternate verbs, per section 05's Enter matrix (KB-8). */
+/** One alternate verb, per section 05's Enter matrix (KB-8). */
 export interface SecondaryAction {
   label: string;
   run: () => Promise<void>;
+}
+
+/**
+ * A row's alternates, named by the modifier that reaches them (KB-8).
+ *
+ * Named rather than positional because the matrix has holes: a `setting` row
+ * has no `Shift+Enter` verb and an `action` row has neither, and a list indexed
+ * by position would need a placeholder for every "—" cell — which is exactly
+ * how a row ends up with an alternate that does nothing.
+ */
+export interface Alternates {
+  /** `Shift+Enter`: launch a new instance, open-with…, copy without pasting. */
+  shift?: SecondaryAction;
+  /** `Ctrl+Enter`: reveal, place, copy the URI — the inspect-side verb. */
+  ctrl?: SecondaryAction;
 }
 
 /**
@@ -24,14 +45,14 @@ export interface SecondaryAction {
  */
 export interface ResultRowSpec {
   key: string;
-  kind: string;
+  kind: ResultKind;
   title: string;
   subtitle?: string;
   icon?: string;
   searchText: string[];
   weights?: number[];
   primary: () => Promise<void>;
-  secondary?: SecondaryAction[];
+  alternates?: Alternates;
   /** Flux's own presentation extras. Optional, so a source that only fills the
    *  fields above still satisfies the interface. */
   meta?: RowMeta;
@@ -52,18 +73,47 @@ export interface RowMeta {
 
 export interface ResultSource<T> {
   /** The `ResultKind` every row from this source carries. */
-  kind: string;
+  kind: ResultKind;
   /**
-   * The source's candidate items for this epoch.
+   * This epoch's candidate items. Asynchronous for every source, including the
+   * in-memory ones, so the pool has one call shape rather than two.
    *
    * `signal` is aborted the moment a newer keystroke starts an epoch (PA-33,
    * SI-76): a source that reaches out of process must stop, not finish and
-   * discard. A source that answers from memory may ignore it.
+   * discard. A source that answers from memory may ignore it. A synchronous,
+   * pure, in-memory source must still resolve within SYNC_BUDGET_MS (SI-85).
+   *
+   * `limit` is `POOL_CANDIDATES` (SI-69) — the depth the ranker can use, not
+   * the display cap. A source that queries out of process passes it down so
+   * "each source was asked for at most 50" is true of the query and not merely
+   * of what the pool kept; a source answering from an in-memory array may
+   * ignore it, since the pool truncates either way.
    */
-  load(signal?: AbortSignal): Promise<T[]>;
+  load(signal?: AbortSignal, limit?: number): Promise<T[]>;
+  /** One item as a row: its key, kind, title, search fields and per-field
+   *  weights, its primary verb and its KB-8 alternates. */
   toResult(item: T): ResultRowSpec;
   /** Below this many characters the source is not asked at all (SI-15, SI-61). */
   minQueryLength?: number;
+
+  /**
+   * Called once at tray start; resolves when the source can answer (SI-87).
+   *
+   * Optional and **honoured by no caller yet**: until the pool invokes it,
+   * SI-87's warm-before-the-first-hotkey obligation is unmet and remains a
+   * requirement. The source that first needs it — the file index (SI-45–SI-59)
+   * and content search (SI-60–SI-63) need both this and `deadlineMs` — adds the
+   * call site along with its own implementation.
+   */
+  warm?(): Promise<void>;
+  /**
+   * Deadline after which late rows for a given epoch are discarded (SI-84).
+   *
+   * Optional and **honoured by no caller yet**, on the same terms as `warm`:
+   * the pool currently waits for every source it asked. A member added to this
+   * interface is additive for every existing source, because both are optional.
+   */
+  deadlineMs?: number;
 }
 
 /**
