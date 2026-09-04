@@ -264,9 +264,11 @@ fn create(spec: &Spec, registered: &mut Vec<String>) -> Result<isize, String> {
         // procedure above.
         unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, pack_min(w, h)) };
         // `CreateWindowExW` sent its own `WM_GETMINMAXINFO` before that line
-        // ran, so the window was sized with no minimum in force and the flag
-        // did nothing. Asking for the size again is what makes Windows send
-        // the message a second time, this time to a procedure that can answer.
+        // ran, so the window was sized with no minimum in force. Re-asking
+        // for the *same* size does not make Windows consult the minimum again
+        // (an unchanged size skips the query), so the window is sized to the
+        // larger of the two here; the procedure above then holds the floor
+        // for every later resize.
         // SAFETY: a live window this thread created.
         let _ = unsafe {
             SetWindowPos(
@@ -274,8 +276,8 @@ fn create(spec: &Spec, registered: &mut Vec<String>) -> Result<isize, String> {
                 None,
                 0,
                 0,
-                spec.size.0,
-                spec.size.1,
+                spec.size.0.max(w),
+                spec.size.1.max(h),
                 SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
             )
         };
