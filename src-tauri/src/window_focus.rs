@@ -959,8 +959,23 @@ mod tests {
             let mut harness = Harness::start();
             let hwnd = harness.create(&unique("switch"), "");
 
+            // `now_ms` is monotonic from the first call in the process, which in
+            // a test binary is this line — so the reading is taken before the
+            // switch and the assertion is "after that", not "non-zero". In the
+            // app the epoch is minutes old by the time anything is switched to.
+            // The sleep is so the clock has ticked even if the switch does not
+            // take a millisecond.
+            let before = crate::window_store::now_ms();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+
+            // Through the command the overlay calls, not through `switch`
+            // beneath it. WS-2 and SI-10 put the MRU stamp on the switch Flux
+            // performed rather than on a hook round-trip later, and
+            // `switch_to_window` is where that stamping lives — replaying
+            // `record_foreground` here by hand would assert the store works and
+            // leave the row that actually ships untested.
             let started = Instant::now();
-            let outcome = switch(&Live::new(), hwnd).expect("the window is live");
+            let outcome = switch_to_window(hwnd, None).expect("the window is live");
             let took = started.elapsed().as_millis() as u64;
 
             assert!(
@@ -972,17 +987,6 @@ mod tests {
                 "{took}ms exceeds WS-6's {SWITCH_BUDGET_MS}ms ceiling"
             );
 
-            // WS-2: the store owns `last_focused_at`, and a switch Flux
-            // performed is MRU immediately rather than a hook round-trip later
-            // (SI-10) — which is what `switch_to_window` does with the outcome.
-            //
-            // `now_ms` is monotonic from the first call in the process, which
-            // in a test binary is this line — so the reading is taken first and
-            // the assertion is "after that", not "non-zero". In the app the
-            // epoch is minutes old by the time anything is switched to.
-            let before = crate::window_store::now_ms();
-            std::thread::sleep(std::time::Duration::from_millis(5));
-            crate::window_store::record_foreground(hwnd);
             let mut windows = listed();
             crate::window_store::stamp_from_store(&mut windows);
             let row = windows

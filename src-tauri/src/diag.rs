@@ -1302,6 +1302,19 @@ mod tests {
     /// "Distinctive" is the point: each seed carries a nonce that appears
     /// nowhere else in the process, so a survivor cannot be mistaken for
     /// coincidence and the failure message names exactly which one lived.
+    ///
+    /// The query half of PR-7's sentence is the second nonce, and it is seeded
+    /// where a query actually persists rather than where it is typed. On the
+    /// config route that is the four fields holding text the user entered
+    /// (`weather_place`, a pin, a workspace app, a command target), and
+    /// `redacted_config` has no level, so "absent at every level" is one
+    /// assertion. On the log route it is the directory a search ran in, and the
+    /// assertion is per level: gone at `ERROR`, `WARN` and `INFO`, where a path
+    /// collapses to its extension, and kept at `DEBUG` and `TRACE`, which is
+    /// PA-47's stated bargain and the reason a query must never reach a log
+    /// line except as part of a path. That last clause is asserted too — as the
+    /// exact shape of what survives — so a change that starts logging queries
+    /// bare has to come past this test to do it.
     #[test]
     fn seeded_paths_and_queries_do_not_survive_into_a_diagnostics_export() {
         let mut next = lcg(0x_f10c_5eed);
@@ -1322,9 +1335,70 @@ mod tests {
 
         for round in 0..200u32 {
             let nonce = format!("zq{:x}nonce{round}", next());
+            let query = format!("qx{:x}query{round}", next());
             let folder = folders[(next() % folders.len() as u64) as usize];
             let extension = extensions[(next() % extensions.len() as u64) as usize];
             let path = home.join(folder).join(format!("{nonce}.{extension}"));
+            // The query as it persists on the log route: the folder a search
+            // was scoped to, on the way to a file the search found.
+            let searched = home
+                .join(folder)
+                .join(&query)
+                .join(format!("{nonce}.{extension}"));
+
+            for level in [Level::ERROR, Level::WARN, Level::INFO] {
+                let line = redact(&searched.display().to_string(), level);
+                assert!(
+                    !line.contains(&query),
+                    "PR-7: the query survived at {level}: {line}"
+                );
+            }
+            for level in [Level::DEBUG, Level::TRACE] {
+                let line = redact(&searched.display().to_string(), level);
+                assert!(
+                    !line.contains(&user),
+                    "PR-7: the username survived at {level}: {line}"
+                );
+                // Kept, deliberately, and asserted so that a future call site
+                // logging a bare query has to change this line to pass.
+                assert!(
+                    line.contains(&format!("%USERPROFILE%\\{folder}\\{query}\\")),
+                    "PA-47 keeps the path below DEBUG, query directory and all: {line}"
+                );
+            }
+
+            // The config route. The query goes in every field that holds text
+            // the user typed; the directories are the query, so a survivor is
+            // unambiguous even though `redacted_config` keeps basenames.
+            let under_query = |leaf: &str| home.join(&query).join(leaf).display().to_string();
+            let cfg = crate::config::FluxConfig {
+                weather_place: query.clone(),
+                pins: vec![under_query(&format!("{nonce}.lnk"))],
+                workspaces: vec![crate::config::Workspace {
+                    name: "seeded".into(),
+                    icon: String::new(),
+                    apps: vec![under_query(&format!("{nonce}.exe"))],
+                }],
+                commands: vec![crate::config::CustomCommand {
+                    id: "seeded".into(),
+                    name: "seeded".into(),
+                    kind: "path".into(),
+                    target: under_query(&format!("{nonce}.exe")),
+                    args: None,
+                    description: None,
+                }],
+                ..Default::default()
+            };
+            let exported = crate::diagnostics::redacted_config(&cfg);
+            assert!(
+                !exported.contains(&query),
+                "PR-7: the query survived into the exported config: {exported}"
+            );
+            assert!(
+                !exported.contains(&user),
+                "PR-7: the username survived into the exported config: {exported}"
+            );
+
             // The shapes a seeded path reaches a log line in: bare, inside a
             // sentence, and quoted with a Windows error code after it.
             let seeds = [

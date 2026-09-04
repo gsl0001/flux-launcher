@@ -201,6 +201,29 @@ mod tests {
         }
     }
 
+    /// True for a file under this crate's `src/bin/`, and nothing else.
+    ///
+    /// `src/bin/` is not shipping Rust: WS-57's `flux-testwin` is a test harness
+    /// whose stdout *is* its protocol, and a `tracing` line there would go to a
+    /// subscriber it never installs while the integration tests read nothing.
+    ///
+    /// Anchored at the manifest directory rather than matched anywhere in the
+    /// path, because "any component named `bin`" also exempts a future
+    /// `src/shell/bin/` and every checkout that happens to sit under a `bin`
+    /// directory — which would turn PA-46's gate off for the whole crate on one
+    /// developer's machine and nowhere else.
+    fn is_harness_bin(file: &Path) -> bool {
+        let Ok(relative) = file.strip_prefix(env!("CARGO_MANIFEST_DIR")) else {
+            return false;
+        };
+        let mut parts = relative.components();
+        matches!(
+            (parts.next(), parts.next()),
+            (Some(first), Some(second))
+                if first.as_os_str() == "src" && second.as_os_str() == "bin"
+        )
+    }
+
     /// Pulls the host out of every `http://` or `https://` in `text`.
     fn hosts_in(text: &str) -> Vec<String> {
         let mut found = Vec::new();
@@ -595,6 +618,31 @@ mod tests {
         );
     }
 
+    /// The exemption above is a hole if it is not anchored, so it is tested
+    /// against paths that contain `bin` somewhere it does not mean the harness.
+    #[test]
+    fn the_pa46_exemption_is_anchored_at_src_bin() {
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+        assert!(is_harness_bin(&manifest.join("src/bin/flux-testwin.rs")));
+
+        assert!(
+            !is_harness_bin(&manifest.join("src/bin.rs")),
+            "a module named bin is shipping Rust"
+        );
+        assert!(
+            !is_harness_bin(&manifest.join("src/shell/bin/mod.rs")),
+            "a bin directory that is not the crate's is shipping Rust"
+        );
+        assert!(
+            !is_harness_bin(&manifest.join("src/recycle_bin/mod.rs")),
+            "a component ending in bin is not a component named bin"
+        );
+        assert!(
+            !is_harness_bin(Path::new("C:/bin/checkout/src/netpolicy.rs")),
+            "a checkout sitting under a bin directory does not exempt itself"
+        );
+    }
+
     /// PA-46's ban, checked where CI would otherwise have to grep.
     #[test]
     fn no_shipping_rust_writes_to_a_console_nobody_has() {
@@ -603,11 +651,7 @@ mod tests {
 
         let mut offences = Vec::new();
         for file in files {
-            // `src/bin/` is not shipping Rust: WS-57's `flux-testwin` is a test
-            // harness whose stdout *is* its protocol, and a `tracing` line there
-            // would go to a subscriber it never installs while the integration
-            // tests read nothing.
-            if file.components().any(|c| c.as_os_str() == "bin") {
+            if is_harness_bin(&file) {
                 continue;
             }
             let Ok(text) = std::fs::read_to_string(&file) else {

@@ -1135,6 +1135,21 @@ mod tests {
                 "only a restricted window may have no exe"
             );
         }
+
+        // SI-94's other clause: `z_order` is the enumeration's own rank, so it
+        // is strictly increasing across the vector and never merely
+        // non-decreasing. Two windows sharing a rank would make the front-most
+        // one ambiguous, which is the tie the ranking exists to break.
+        for pair in windows.windows(2) {
+            assert!(
+                pair[0].z_order < pair[1].z_order,
+                "SI-94: z_order must increase across the list; {} ({}) then {} ({})",
+                pair[0].z_order,
+                pair[0].title,
+                pair[1].z_order,
+                pair[1].title
+            );
+        }
     }
 
     /// WS-58's enumeration rows and SI-94's, driven by WS-57's harness.
