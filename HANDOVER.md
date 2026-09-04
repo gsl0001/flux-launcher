@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-05T02:00:00Z · branch: feat/production-h1 · last commit: eb9d053_
+_Updated: 2026-09-05T02:00:00Z · branch: feat/production-h1 · last commit: bb3dad1_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -55,7 +55,9 @@ cargo) → SPEC-COMPLIANT; quality review → 11 items (Important: recovery noti
 claims a tooltip with no tray yet → tray stuck on "starting"; weather geocoded
 per keystroke vs the disclosure); fixes MERGED (487b4df via 115aa75; 1068
 vitest / 561 cargo) → APPROVED; two non-blocking minors (weather write lost on
-unmount, owner guard across the tray write) → fixer a6f37bc.
+unmount, owner guard across the tray write) MERGED (5e6250b). T13: DONE.
+A thumbs test race surfaced under the full suite (the failure-counter test ran
+the ladder outside `session_lock()`); serialised.
 T16 quality fixes MERGED (9a1bf2f, nine commits: shellverbs.rs with
 current_dir / ShellExecuteEx openas / SHOpenFolderAndSelectItems, focus
 visibility, widget timers + coalesced nudges, anchored CSS block parser,
