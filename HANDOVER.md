@@ -35,10 +35,8 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
   timeout, tautological test, record_prior race, announce ids, surrogate cut,
   notices put-back); implementer a563801 fixing. Pane/ClipPane scroll dedup
   PARKED until T8's QuickLook rewrite lands. Worktree removed.
-- T8 Quick Look: spec-compliant; quality fixes MERGED (f2c9e04 via 61a06eb; 875
-  vitest / 476 cargo): href allow-list, take-capped read, heap-capped folder,
-  `//./` guard, highlight caps, cancel checks, ledger never cleared, UTF-16,
-  onError, tests. Quality re-review running (a42fc6a). Worktree removed.
+- T8: DONE — spec-compliant and quality APPROVED (f2c9e04; raw hint hidden for
+  an over-cap markdown head). Pane/ClipPane scroll dedup PARKED until T6 lands.
 - T3: DONE — spec-compliant and quality APPROVED (a63b792).
 - T11 product surface: spec fixes MERGED (9c4019f; 868 vitest / 469 cargo) —
   bundle picker, high contrast, Advanced rows, ST-2 named conflicts, wipe-all,

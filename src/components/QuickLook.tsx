@@ -316,12 +316,13 @@ function Pane({
         <span>
           <kbd className="font-mono text-[var(--text-secondary)]">↵</kbd> open
         </span>
-        {preview?.body.type === "markdown" && (
-          <span>
-            <kbd className="font-mono text-[var(--text-secondary)]">R</kbd>{" "}
-            {raw ? "rendered" : "raw"}
-          </span>
-        )}
+        {preview?.body.type === "markdown" &&
+          preview.body.body.length <= HIGHLIGHT_CAP && (
+            <span>
+              <kbd className="font-mono text-[var(--text-secondary)]">R</kbd>{" "}
+              {raw ? "rendered" : "raw"}
+            </span>
+          )}
       </p>
     </div>
   );
