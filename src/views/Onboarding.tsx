@@ -79,6 +79,9 @@ export const STEPS = [
 /** Which step carries the "Launch Flux at startup" checkbox. */
 const STARTUP_STEP = 4;
 
+/** Which step picks the pinned apps. */
+const PINS_STEP = 3;
+
 /**
  * OB-11's "Set these up": the two steps OB-1 added, as a flow of their own.
  *
@@ -200,7 +203,12 @@ export function Onboarding({ config, onUpdate, onFinished, steps }: OnboardingPr
   const [accent, setAccent] = useState(() => resolveAccent(config.accent));
   // `motionName`, not `motion`: framer-motion's `motion` is imported above.
   const [motionName, setMotionName] = useState(() => resolveMotionName(config.motion));
-  const [pins, setPins] = useState<string[]>([]);
+  /**
+   * Seeded from what is already pinned, so a flow that never shows the Pins
+   * step — OB-11's "Set these up" — carries the user's own strip through the
+   * finish write instead of an empty list.
+   */
+  const [pins, setPins] = useState<string[]>(() => config.pins ?? []);
   const [draft, setDraft] = useState<WorkspaceDraft>({
     name: "",
     icon: DEFAULT_WORKSPACE_ICON,
@@ -267,15 +275,16 @@ export function Onboarding({ config, onUpdate, onFinished, steps }: OnboardingPr
         setApps(list);
         // Seeded from the index in the tick it arrives. The pins step cannot
         // have been touched yet, so there is no user choice to overwrite and no
-        // second effect that could clobber one later.
-        setPins(suggestPins(list));
+        // second effect that could clobber one later. A flow without that step
+        // keeps what is already pinned.
+        if (order.includes(PINS_STEP)) setPins(suggestPins(list));
       },
       (e) => console.error("flux: app index failed", e),
     );
     return () => {
       live = false;
     };
-  }, []);
+  }, [order]);
 
   /**
    * Catches focus when the step change took the focused control with it.
@@ -387,9 +396,14 @@ export function Onboarding({ config, onUpdate, onFinished, steps }: OnboardingPr
     // answered. A run that skipped out before the clipboard step writes nothing
     // for it, so capture stays off — which is what the config already said, and
     // what an unanswered question has to mean.
+    // Same shape as `sawStartup`: a flow that never showed the Pins step has
+    // no answer for it, and writing one would replace the strip the user built
+    // with whatever the suggester happened to like.
+    const sawPins = order.includes(PINS_STEP);
+
     const saved = await onUpdate({
       onboarded: true,
-      pins,
+      ...(sawPins ? { pins } : {}),
       workspaces,
       autostart,
       accent,

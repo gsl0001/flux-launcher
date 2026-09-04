@@ -5,8 +5,12 @@
 // document. The file-level pragma is the convention here (see
 // `dragRegion.test.tsx`): the rest of the suites are pure and run in node.
 
-import { afterEach, describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { HIGH_CONTRAST_KEY, applyHighContrast } from "./appearance";
 import { PREBOOT_ID, drain, isArmed } from "./preboot";
 
 interface PrebootWindow {
@@ -83,5 +87,56 @@ describe("the pre-hydration buffer", () => {
     document.body.append(input);
     expect(drain()).toBe("");
     expect(isArmed()).toBe(false);
+  });
+});
+
+/**
+ * AX-6's other pre-paint job. Read out of `public/preboot.js` and evaluated
+ * rather than reimplemented here, because a copy of that script in this file
+ * could pass while the shipped one did nothing.
+ */
+describe("the pre-paint high-contrast attribute", () => {
+  // From the project root: vitest serves this module over http, so
+  // `import.meta.url` is not a file URL to resolve against.
+  const script = readFileSync(resolve(process.cwd(), "public/preboot.js"), "utf8");
+
+  const run = () => {
+    document.documentElement.removeAttribute("data-high-contrast");
+    new Function(script)();
+  };
+
+  // A minimal `localStorage`, installed for the reason `Onboarding.steps`
+  // installs one: this jsdom build's own is not a working Storage.
+  beforeEach(() => {
+    const store = new Map<string, string>();
+    Object.defineProperty(window, "localStorage", {
+      configurable: true,
+      value: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => void store.set(k, v),
+        removeItem: (k: string) => void store.delete(k),
+        clear: () => store.clear(),
+      },
+    });
+  });
+
+  afterEach(() => {
+    document.documentElement.removeAttribute("data-high-contrast");
+  });
+
+  it("writes the attribute before anything is fetched or mounted", () => {
+    applyHighContrast(document.documentElement, "always");
+    run();
+    expect(document.documentElement.getAttribute("data-high-contrast")).toBe("always");
+  });
+
+  it("writes nothing when the last answer was auto", () => {
+    applyHighContrast(document.documentElement, "auto");
+    run();
+    expect(document.documentElement.hasAttribute("data-high-contrast")).toBe(false);
+  });
+
+  it("agrees with the key the app writes", () => {
+    expect(script).toContain(HIGH_CONTRAST_KEY);
   });
 });

@@ -79,6 +79,7 @@ fn fallback() -> Shortcut {
 ///
 /// `None` means no registration — the combo was lost to another app. It cannot
 /// fire, and it must not be released; rebinding later is a fresh registration.
+/// Lock order, wherever both are held: `HotkeyState` before `NamedHotkeys`.
 struct HotkeyState(Mutex<Option<Shortcut>>);
 
 /// Takes the hotkey lock, stepping over poisoning.
@@ -664,7 +665,72 @@ pub const KB1_ROWS: &[HotkeyRow] = &[
 /// shortcut" and the handler asks "which slot owns this combo"; a map from slot
 /// answers the first directly and the second by a scan of at most a handful of
 /// entries, inside a lock held for the length of a comparison.
+/// Lock order, wherever both are held: `HotkeyState` before `NamedHotkeys`.
 struct NamedHotkeys(Mutex<std::collections::BTreeMap<String, Shortcut>>);
+
+/// PR-3/ST-17: puts every registered shortcut back to what `cfg` says.
+///
+/// A reset rewrites the whole config, so the combos the OS is holding are the
+/// old ones until something re-registers them — which is what leaves a user
+/// who has just reset pressing a shortcut their settings no longer name.
+///
+/// Hops to the main thread because `RegisterHotKey` binds the combo to the
+/// calling thread's message queue and the resets are `async` commands, which
+/// Tauri runs off it.
+pub fn rebind_from_config(app: &AppHandle, cfg: &crate::config::FluxConfig) {
+    let launcher = cfg.hotkey.parse::<Shortcut>().ok();
+    let named: Vec<(String, Shortcut)> = [
+        (SLOT_CLIPBOARD, cfg.clipboard_hotkey.trim()),
+        (SLOT_AUDIO_CYCLE, cfg.audio_cycle_hotkey.trim()),
+    ]
+    .into_iter()
+    .filter_map(|(slot, want)| {
+        want.parse::<Shortcut>()
+            .ok()
+            .map(|combo| (slot.to_string(), combo))
+    })
+    .collect();
+
+    let app = app.clone();
+    let _ = app.clone().run_on_main_thread(move || {
+        let (Some(launcher_state), Some(named_state)) = (
+            app.try_state::<HotkeyState>(),
+            app.try_state::<NamedHotkeys>(),
+        ) else {
+            return;
+        };
+        let shortcuts = app.global_shortcut();
+        let mut held = lock_hotkeys(&launcher_state.0);
+        let mut held_named = lock_named(&named_state.0);
+
+        for previous in held
+            .take()
+            .into_iter()
+            .chain(std::mem::take(&mut *held_named).into_values())
+        {
+            if let Err(e) = shortcuts.unregister(previous) {
+                tracing::warn!("flux: failed to release {previous} while resetting: {e}");
+            }
+        }
+
+        if let Some(combo) = launcher {
+            match shortcuts.register(combo) {
+                Ok(()) => *held = Some(combo),
+                Err(e) => tracing::warn!("flux: failed to register the shortcut {combo}: {e}"),
+            }
+        }
+        for (slot, combo) in named {
+            match shortcuts.register(combo) {
+                Ok(()) => {
+                    held_named.insert(slot, combo);
+                }
+                Err(e) => {
+                    tracing::warn!("flux: failed to register the {slot} shortcut {combo}: {e}")
+                }
+            }
+        }
+    });
+}
 
 fn lock_named(
     state: &Mutex<std::collections::BTreeMap<String, Shortcut>>,
@@ -713,6 +779,11 @@ fn set_named_hotkey(
     }
 
     let shortcuts = app.global_shortcut();
+    // Launcher first, then named — the order `set_hotkey` takes them in. Taken
+    // the other way round here, the two commands could deadlock against each
+    // other; ST-2's conflict check needs both, so the order is what keeps them
+    // apart.
+    let launcher_held = lock_hotkeys(&launcher.0);
     let mut held = lock_named(&named.0);
 
     if hotkey.trim().is_empty() {
@@ -732,7 +803,7 @@ fn set_named_hotkey(
     // setting that already holds it. Checked against the launcher and against
     // every other slot before anything is released, so a refused rebind leaves
     // both shortcuts exactly as they were.
-    if *lock_hotkeys(&launcher.0) == Some(shortcut) {
+    if *launcher_held == Some(shortcut) {
         return Err(conflict_message(SLOT_LAUNCHER));
     }
     if let Some((owner, _)) = held

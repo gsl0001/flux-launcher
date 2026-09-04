@@ -161,12 +161,16 @@ describe("KB-6, the actions menu", () => {
     fireEvent.keyDown(field(), { key: "Tab" });
     const menu = await screen.findByRole("menu", { name: /^Actions/ });
 
+    // The menu keeps focus, so the highlight is named by
+    // `aria-activedescendant` rather than by an attribute on the item.
     const items = screen.getAllByRole("menuitem");
-    expect(items[0].getAttribute("aria-current")).toBe("true");
+    expect(menu.getAttribute("aria-activedescendant")).toBe(items[0].id);
     if (items.length > 1) {
       fireEvent.keyDown(menu, { key: "ArrowDown" });
       await waitFor(() =>
-        expect(screen.getAllByRole("menuitem")[1].getAttribute("aria-current")).toBe("true"),
+        expect(menu.getAttribute("aria-activedescendant")).toBe(
+          screen.getAllByRole("menuitem")[1].id,
+        ),
       );
     }
   });

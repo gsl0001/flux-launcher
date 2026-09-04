@@ -22,14 +22,30 @@ import type { FluxConfig, Snippet } from "../../lib/commands";
  * eight commands buries that in setup.
  */
 const answers: Record<string, unknown> = {};
+/** Commands that reject, with the string Rust would have sent back. */
+const rejections: Record<string, string> = {};
 const calls: Array<{ cmd: string; args: unknown }> = [];
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: async (cmd: string, args: unknown) => {
     calls.push({ cmd, args });
+    if (cmd in rejections) throw rejections[cmd];
     if (cmd in answers) return answers[cmd];
     return null;
   },
+}));
+
+/**
+ * The failure strip, as a spy.
+ *
+ * Every one of these pages reports a refused command through `notify`, and what
+ * these tests are about is the words the user reads — so the strip's own
+ * rendering is somebody else's suite and this is the message.
+ */
+const notified = vi.hoisted(() => vi.fn<(message: string) => void>());
+vi.mock("../../lib/notify", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/notify")>()),
+  useNotify: () => notified,
 }));
 
 vi.mock("@tauri-apps/plugin-autostart", () => ({
@@ -87,7 +103,9 @@ const config = (over: Partial<FluxConfig> = {}): FluxConfig =>
 
 beforeEach(() => {
   calls.length = 0;
+  notified.mockClear();
   for (const key of Object.keys(answers)) delete answers[key];
+  for (const key of Object.keys(rejections)) delete rejections[key];
   answers.get_hotkey_status = true;
   answers.named_hotkey_status = ["clipboard", "audio_cycle"];
   answers.get_settings_index = [{ id: "a" }, { id: "b" }];
@@ -133,7 +151,11 @@ beforeEach(() => {
     hosts: ["github.com", "www.google.com"],
   };
   answers.data_inventory = INVENTORY_ANSWER;
-  answers.wipe_all_data = { removed: ["Clipboard history"], failed: [] };
+  answers.wipe_all_data = {
+    removed: ["Clipboard history"],
+    failed: [],
+    config: config({ accent: "amber", pins: [] }),
+  };
   // Forward slashes in the fixtures: what these assert is that the path the
   // picker returned is the path the writer was handed, and a backslash would
   // only add escaping noise to every line that mentions it.
@@ -433,7 +455,7 @@ describe("Search", () => {
 describe("Privacy", () => {
   /** PR-1: the shipped copy is the statement, clause for clause. */
   it("renders §7.1's statement verbatim", async () => {
-    render(<Privacy />);
+    render(<Privacy update={vi.fn(async () => true)} />);
     for (const clause of PRIVACY_STATEMENT) {
       expect(await screen.findByText(clause)).toBeTruthy();
     }
@@ -441,7 +463,7 @@ describe("Privacy", () => {
 
   /** PR-2: every row the backend walked is rendered, with its prose. */
   it("renders a row for every store the backend reports", async () => {
-    render(<Privacy />);
+    render(<Privacy update={vi.fn(async () => true)} />);
     for (const row of INVENTORY_ANSWER) {
       expect(await screen.findByRole("rowheader", { name: row.what })).toBeTruthy();
     }
@@ -457,7 +479,7 @@ describe("Privacy", () => {
    * back in this file — a hardcoded path would not match the fixture.
    */
   it("shows the paths and sizes the backend measured", async () => {
-    render(<Privacy />);
+    render(<Privacy update={vi.fn(async () => true)} />);
     expect(await screen.findByText("C:/data/config")).toBeTruthy();
     expect(screen.getByText("C:/data/clipboard")).toBeTruthy();
     // 1_000_000 bytes for the first row, formatted by the shared helper.
@@ -466,13 +488,13 @@ describe("Privacy", () => {
 
   /** ST-15: the network line names the updater's origin. */
   it("states the network policy with the updater's origin", async () => {
-    render(<Privacy />);
+    render(<Privacy update={vi.fn(async () => true)} />);
     expect(await screen.findByText("https://github.com")).toBeTruthy();
   });
 
   /** PR-3, KB-11: deleting everything confirms first, and names the counts. */
   it("confirms before deleting everything", async () => {
-    render(<Privacy />);
+    render(<Privacy update={vi.fn(async () => true)} />);
     await screen.findByText("C:/data/config");
     fireEvent.click(screen.getByRole("button", { name: "Delete everything Flux has stored" }));
     expect(screen.getByText(/Delete everything Flux has stored\?/)).toBeTruthy();
@@ -482,16 +504,57 @@ describe("Privacy", () => {
 
   /** PR-3: confirming calls the one command that removes every row. */
   it("deletes everything through wipe_all_data", async () => {
-    render(<Privacy />);
+    render(<Privacy update={vi.fn(async () => true)} />);
     await screen.findByText("C:/data/config");
     fireEvent.click(screen.getByRole("button", { name: "Delete everything Flux has stored" }));
     fireEvent.click(screen.getByRole("button", { name: "Delete everything" }));
     await waitFor(() => expect(wrote("wipe_all_data").length).toBe(1));
   });
 
+  /**
+   * PR-3: the defaults Rust wrote have to reach the running app, or the next
+   * write of any kind merges onto the settings that were just deleted and puts
+   * them straight back on disk.
+   */
+  it("leaves the app holding the defaults, not the settings it deleted", async () => {
+    let current = config({ pins: ["C:/pinned.exe"], opacity: 0.42 });
+    const update = vi.fn(async (patch: Partial<FluxConfig>) => {
+      current = { ...current, ...patch };
+      return true;
+    });
+    render(<Privacy update={update} />);
+    await screen.findByText("C:/data/config");
+    fireEvent.click(screen.getByRole("button", { name: "Delete everything Flux has stored" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete everything" }));
+    await waitFor(() => expect(update).toHaveBeenCalled());
+
+    // The patch a later control would send, merged onto what the app now holds.
+    await act(async () => void (await update({ surface: "solid" })));
+    expect(current.pins).toEqual([]);
+    expect(current.opacity).toBe(config().opacity);
+    expect(current.surface).toBe("solid");
+  });
+
+  /**
+   * PR-3's other half: a wipe that could not run is the one failure this
+   * button may not have swallow, so the reason Rust gave is the reason shown.
+   */
+  it("names the reason when the wipe itself fails", async () => {
+    rejections.wipe_all_data = "no local data directory";
+    render(<Privacy update={vi.fn(async () => true)} />);
+    await screen.findByText("C:/data/config");
+    fireEvent.click(screen.getByRole("button", { name: "Delete everything Flux has stored" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete everything" }));
+
+    await waitFor(() => expect(notified).toHaveBeenCalled());
+    expect(notified).toHaveBeenCalledWith(
+      "Not everything could be deleted — no local data directory",
+    );
+  });
+
   /** ST-15: "Open the data folder" is the data root, not the log folder. */
   it("opens the data folder rather than the log folder", async () => {
-    render(<Privacy />);
+    render(<Privacy update={vi.fn(async () => true)} />);
     fireEvent.click(await screen.findByRole("button", { name: "Open the data folder" }));
     await waitFor(() => expect(wrote("open_data_folder").length).toBe(1));
     expect(wrote("open_log_folder")).toEqual([]);
@@ -697,8 +760,42 @@ describe("the diagnostics bundle", () => {
     expect(wrote("save_diagnostics_bundle")).toEqual([]);
   });
 
+  /**
+   * A picker that *failed* is not a picker that was cancelled — Rust now tells
+   * the two apart, and the page has to say so rather than going quiet the way
+   * a cancel does.
+   */
+  it("says so when the picker itself fails", async () => {
+    rejections.pick_bundle_path = "the save dialog failed (0x80004005)";
+    render(<Diagnostics config={config()} update={vi.fn(async () => true)} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Save bundle…" }));
+
+    await waitFor(() => expect(notified).toHaveBeenCalled());
+    expect(notified).toHaveBeenCalledWith(
+      "The diagnostics bundle could not be prepared — the save dialog failed (0x80004005)",
+    );
+    expect(screen.queryByLabelText("Diagnostics bundle contents")).toBeNull();
+  });
+
+  /** The write is the step that touches the disk, so its refusal is named. */
+  it("says so when the write fails", async () => {
+    rejections.save_diagnostics_bundle = "the folder is read-only";
+    render(<Diagnostics config={config()} update={vi.fn(async () => true)} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Save bundle…" }));
+    await screen.findByLabelText("Diagnostics bundle contents");
+    fireEvent.click(screen.getByRole("button", { name: "Write the file" }));
+
+    await waitFor(() => expect(notified).toHaveBeenCalled());
+    expect(notified).toHaveBeenCalledWith(
+      "The diagnostics bundle could not be written — the folder is read-only",
+    );
+    // The preview stays up: the user's consent still stands, and retrying
+    // should not mean picking the path again.
+    expect(screen.getByLabelText("Diagnostics bundle contents")).toBeTruthy();
+  });
+
   it("offers the same export on the Privacy page", async () => {
-    render(<Privacy />);
+    render(<Privacy update={vi.fn(async () => true)} />);
     fireEvent.click(await screen.findByRole("button", { name: "Export diagnostics…" }));
     await screen.findByLabelText("Diagnostics bundle contents");
     fireEvent.click(screen.getByRole("button", { name: "Write the file" }));
@@ -834,6 +931,21 @@ describe("the clipboard page", () => {
     fireEvent.blur(field);
     await waitFor(() => expect(wrote("clipboard_set_retention").length).toBe(1));
     expect((wrote("clipboard_set_retention")[0].args as { maxItems: number }).maxItems).toBe(100);
+  });
+
+  /**
+   * Clearing the box to retype is not an answer. `Number("")` is 0, so this
+   * used to commit the floor the instant focus left the field.
+   */
+  it("puts the value back when the field is emptied", async () => {
+    render(
+      <Clipboard config={config({ clipboard_max_items: 500 })} update={vi.fn(async () => true)} />,
+    );
+    const field = screen.getByLabelText("Maximum entries") as HTMLInputElement;
+    fireEvent.change(field, { target: { value: "" } });
+    fireEvent.blur(field);
+    expect(field.value).toBe("500");
+    expect(wrote("clipboard_set_retention")).toEqual([]);
   });
 });
 

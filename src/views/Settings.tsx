@@ -166,7 +166,7 @@ export function Settings({ config, onUpdate, onBack, onRerunOnboarding }: Settin
           {section === "snippets" && <Snippets config={config} update={onUpdate} />}
           {section === "commands" && <Commands config={config} update={onUpdate} />}
           {section === "appearance" && <Appearance config={config} update={onUpdate} />}
-          {section === "privacy" && <Privacy />}
+          {section === "privacy" && <Privacy update={onUpdate} />}
           {section === "diagnostics" && (
             <Diagnostics
               config={config}
