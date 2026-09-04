@@ -636,11 +636,7 @@ mod tests {
     fn a_named_slot_on_the_launchers_chord_is_taken_with_the_launcher_named() {
         let status = HotkeyStatus::shadowed_by_launcher();
         assert_eq!(status.state, Registration::Taken);
-        assert!(status
-            .reason
-            .as_deref()
-            .unwrap()
-            .contains("launcher shortcut"));
+        assert!(status.reason.unwrap().contains("launcher shortcut"));
     }
 
     #[test]
