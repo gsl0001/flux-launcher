@@ -8,13 +8,13 @@
  */
 
 import {
-  cycleOutputDevice,
   listAudioDevices,
   listToggles,
   setDefaultAudioDevice,
   setToggle,
   type AudioDevices,
   type AudioEndpoint,
+  type AudioRole,
   type ToggleInfo,
 } from "../commands";
 import { keyFor } from "../kinds";
@@ -32,15 +32,14 @@ export type ActionItem =
 export interface ActionDeps {
   listAudioDevices(): Promise<AudioDevices>;
   listToggles(): Promise<ToggleInfo[]>;
-  setDefaultAudioDevice(id: string, roles?: string[]): Promise<unknown>;
+  setDefaultAudioDevice(id: string, roles?: AudioRole[]): Promise<unknown>;
   setToggle(id: string, on: boolean): Promise<unknown>;
 }
 
 const REAL: ActionDeps = {
   listAudioDevices,
   listToggles,
-  setDefaultAudioDevice: (id, roles) =>
-    setDefaultAudioDevice(id, roles as never),
+  setDefaultAudioDevice,
   setToggle,
 };
 
@@ -242,8 +241,3 @@ export function createActionSource(
   };
 }
 
-/** The cycle hotkey's command, re-exported so T11 can bind it without reaching
- *  past this module into `commands.ts`. */
-export { cycleOutputDevice };
-
-export default createActionSource();
