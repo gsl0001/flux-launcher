@@ -2,6 +2,7 @@ import type { RecentFile } from "../commands";
 import { keyFor } from "../kinds";
 import { dirname } from "../paths";
 import {
+  copyRowText,
   openTerminalAt,
   openWith,
   revealInExplorer,
@@ -66,7 +67,7 @@ function fileAlternates(recent: RecentFile, verbs: ShellVerbs): Alternates {
       },
       ctrl: {
         label: "Copy the path",
-        run: () => navigator.clipboard.writeText(recent.path),
+        run: () => copyRowText(recent.path),
       },
     };
   }

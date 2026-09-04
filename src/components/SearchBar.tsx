@@ -51,6 +51,7 @@ import { useRefresh } from "../lib/RefreshProvider";
 import { snippetsList, type Snippet } from "../lib/commands";
 import { takeStagedSnippet } from "../lib/openView";
 import { snippetSource } from "../lib/sources/snippets";
+import { setCopySink } from "../lib/sources/shell";
 import { runCommand, type CommandEffects } from "../lib/runCommand";
 import ConfirmDialog from "./ConfirmDialog";
 import { CLIPBOARD_PREFIX, parseClipboard } from "../lib/customCommands";
@@ -524,7 +525,13 @@ export function SearchBar({
    *  list: `clipEffects` is memoised, and this prop is a fresh array ten times a
    *  second while a window is being dragged (see `useRankerWindows`). */
   const windowsRef = useRef<WindowInfo[]>(windows ?? []);
-  windowsRef.current = windows ?? [];
+  // In an effect rather than during the render: its one reader is an async
+  // callback, which cannot run between a render and the effect that follows
+  // it, and a ref written while rendering is a write React is allowed to throw
+  // away and redo.
+  useEffect(() => {
+    windowsRef.current = windows ?? [];
+  }, [windows]);
 
   /**
    * KB-6's actions menu, or null. Keyed on the row it was opened for so a list
@@ -1131,15 +1138,32 @@ export function SearchBar({
    * rather than through the failure strip, which is assertive and is for
    * failures. A clipboard that refuses is one.
    */
-  const copyText = async (text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      announce("Copied.");
-    } catch (e) {
-      console.error("flux: could not copy the row's text", e);
-      notify("That could not be copied.");
-    }
-  };
+  const copyText = useCallback(
+    async (text: string) => {
+      try {
+        await navigator.clipboard.writeText(text);
+        announce("Copied.");
+      } catch (e) {
+        console.error("flux: could not copy the row's text", e);
+        notify("That could not be copied.");
+      }
+    },
+    [announce, notify],
+  );
+
+  /**
+   * The same path for the copy *alternates* (KB-8's `Ctrl+Enter` on a folder,
+   * on the web row and on a settings row).
+   *
+   * Those three wrote to the clipboard from inside their own `run` and said
+   * nothing, so the identical outcome was announced or silent depending on
+   * which key reached it. A source cannot import a component, so the sink is
+   * installed here and read there — `sources/shell.ts` holds it.
+   */
+  useEffect(() => {
+    const previous = setCopySink(copyText);
+    return () => void setCopySink(previous);
+  }, [copyText]);
 
   /** `clip:<id>` back to the id the store knows the item by. */
   const clipIdOf = (row: Result) => row.key.slice(KEY_PREFIX.clip.length);

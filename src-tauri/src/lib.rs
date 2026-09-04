@@ -14,6 +14,7 @@ mod packaged;
 mod preview;
 mod recent;
 mod settings_index;
+mod shellverbs;
 mod snippets;
 mod stats;
 mod thumbs;
@@ -1099,6 +1100,9 @@ pub fn run() {
             apps::index_apps,
             apps::launch_app,
             apps::run_program,
+            shellverbs::open_terminal_at,
+            shellverbs::open_with_dialog,
+            shellverbs::reveal_in_explorer,
             recent::get_recent_files,
             recent::open_path,
             stats::get_stats,

@@ -29,11 +29,42 @@ const FOCUSABLE = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(",");
 
+/**
+ * Whether the platform would have stopped at this control.
+ *
+ * A control the layout has taken away is not a tab stop, and the trap owns the
+ * whole cycle, so one it keeps is a press that lands on nothing the user can
+ * see. The overlay hides real controls this way — `short:hidden` drops the
+ * hint strip and the pinned row on a short screen — and every one of them was
+ * still in the cycle.
+ *
+ * Both halves are needed because they answer in different places. A rendered
+ * page answers with boxes: no offset parent and no client rects means the
+ * element is not painted, whatever the reason. jsdom implements no layout at
+ * all, so *everything* there reports no boxes — hence the guard: a document
+ * whose own body has no box is one whose boxes cannot be read, and only the
+ * declared rules apply. Those are read up the ancestor chain, because
+ * `display: none` on a wrapper is not something a child's computed style
+ * repeats.
+ */
+function laysOut(doc: Document): boolean {
+  return doc.body.getClientRects().length > 0 || doc.body.offsetParent !== null;
+}
+
+export function isVisible(node: HTMLElement): boolean {
+  if (node.closest('[aria-hidden="true"],[inert],[hidden]')) return false;
+  const view = node.ownerDocument.defaultView;
+  for (let at: HTMLElement | null = node; at; at = at.parentElement) {
+    const style = view?.getComputedStyle(at);
+    if (style && (style.display === "none" || style.visibility === "hidden")) return false;
+  }
+  if (!laysOut(node.ownerDocument)) return true;
+  return node.offsetParent !== null || node.getClientRects().length > 0;
+}
+
 /** In DOM order, which is the order the platform would have used. */
 export function focusableWithin(root: HTMLElement): HTMLElement[] {
-  return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
-    (node) => !node.hasAttribute("hidden") && node.getAttribute("aria-hidden") !== "true",
-  );
+  return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(isVisible);
 }
 
 export function useFocusTrap(ref: RefObject<HTMLElement | null>): void {

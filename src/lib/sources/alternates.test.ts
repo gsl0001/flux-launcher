@@ -13,7 +13,16 @@ import type { AppEntry, RecentFile } from "../commands";
 
 const shell = () => {
   const run = vi.fn<(path: string, args: string[]) => void>();
-  return { verbs: { run }, run };
+  const terminalAt = vi.fn<(dir: string) => void>();
+  const openWithSpy = vi.fn<(path: string) => void>();
+  const reveal = vi.fn<(path: string) => void>();
+  return {
+    verbs: { run, terminalAt, openWith: openWithSpy, reveal },
+    run,
+    terminalAt,
+    openWith: openWithSpy,
+    reveal,
+  };
 };
 
 const app = (over: Partial<AppEntry> = {}): AppEntry => ({
@@ -60,23 +69,22 @@ describe("KB-8: an app row", () => {
 
 describe("KB-8 / SI-12: a file row", () => {
   it("opens the chooser on Shift+Enter", async () => {
-    const { verbs, run } = shell();
+    const { verbs, run, openWith: chooser } = shell();
     const row = recentSource([file()], vi.fn(), verbs).toResult(file());
     expect(row.alternates?.shift?.label).toBe("Open with…");
     await row.alternates?.shift?.run();
-    expect(run).toHaveBeenCalledWith("rundll32.exe", [
-      "shell32.dll,OpenAs_RunDLL",
-      "C:\\Users\\me\\Docs\\report.pdf",
-    ]);
+    // The path is a value the command carries, not a fragment of a `rundll32`
+    // command line that `rundll32` would split again.
+    expect(chooser).toHaveBeenCalledWith("C:\\Users\\me\\Docs\\report.pdf");
+    expect(run).not.toHaveBeenCalled();
   });
 
   it("reveals it in Explorer on Ctrl+Enter, with the file selected", async () => {
-    const { verbs, run } = shell();
+    const { verbs, run, reveal } = shell();
     const row = recentSource([file()], vi.fn(), verbs).toResult(file());
     await row.alternates?.ctrl?.run();
-    // The comma belongs to the switch: `/select, path` with a space opens
-    // Documents instead of the folder asked for.
-    expect(run).toHaveBeenCalledWith("explorer.exe", ["/select,C:\\Users\\me\\Docs\\report.pdf"]);
+    expect(reveal).toHaveBeenCalledWith("C:\\Users\\me\\Docs\\report.pdf");
+    expect(run).not.toHaveBeenCalled();
   });
 });
 
@@ -84,11 +92,27 @@ describe("KB-8: a folder row is its own line in the table", () => {
   const folder = file({ name: "Docs", path: "C:\\Users\\me\\Docs", kind: "folder" });
 
   it("opens a terminal there on Shift+Enter", async () => {
-    const { verbs, run } = shell();
+    const { verbs, run, terminalAt } = shell();
     const row = recentSource([folder], vi.fn(), verbs).toResult(folder);
     await row.alternates?.shift?.run();
-    expect(run.mock.calls[0][0]).toBe("cmd.exe");
-    expect(run.mock.calls[0][1].join(" ")).toContain('cd /d "C:\\Users\\me\\Docs"');
+    expect(terminalAt).toHaveBeenCalledWith("C:\\Users\\me\\Docs");
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  // The three shapes `cmd /c start cmd /d /k "cd /d <path>"` broke on: a space
+  // split the command line, `&` ran the rest of it, and `cd` cannot enter a UNC
+  // root at all. Nothing builds a command line now, so each arrives whole —
+  // `shellverbs.rs` asserts the same three at the other end of the bridge.
+  it.each([
+    ["a space", "C:\\Program Files\\a b"],
+    ["a cmd metacharacter", "C:\\dir&name"],
+    ["a UNC root", "\\\\server\\share\\f"],
+  ])("carries a folder path with %s through untouched", async (_shape, path) => {
+    const { verbs, terminalAt } = shell();
+    const item = file({ name: "f", path, kind: "folder" });
+    const row = recentSource([item], vi.fn(), verbs).toResult(item);
+    await row.alternates?.shift?.run();
+    expect(terminalAt).toHaveBeenCalledWith(path);
   });
 
   it("copies the path on Ctrl+Enter", async () => {
@@ -103,18 +127,17 @@ describe("KB-8: a folder row is its own line in the table", () => {
 });
 
 describe("the shell verbs", () => {
-  it("are four invocations of one command, and each names its own program", async () => {
-    const { verbs, run } = shell();
+  it("each reach their own half of the bridge, and only the folder verb runs a program", async () => {
+    const { verbs, run, reveal, openWith: chooser, terminalAt } = shell();
     await revealInExplorer(verbs, "C:\\a.txt");
     await openWith(verbs, "C:\\a.txt");
     await openTerminalAt(verbs, "C:\\dir");
     await openInstallFolder(verbs, "C:\\dir\\app.exe");
-    expect(run.mock.calls.map((call) => call[0])).toEqual([
-      "explorer.exe",
-      "rundll32.exe",
-      "cmd.exe",
-      "explorer.exe",
-    ]);
+    expect(reveal).toHaveBeenCalledWith("C:\\a.txt");
+    expect(chooser).toHaveBeenCalledWith("C:\\a.txt");
+    expect(terminalAt).toHaveBeenCalledWith("C:\\dir");
+    // The one verb left whose argument is a path Explorer takes as a path.
+    expect(run.mock.calls).toEqual([["explorer.exe", ["C:\\dir"]]]);
   });
 
   it("closes no window, on any row — 03's non-goal 6", () => {

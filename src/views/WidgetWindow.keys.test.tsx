@@ -131,10 +131,24 @@ describe("AX-8: arrow keys move the widget", () => {
     await waitFor(() => expect(tauri.moved).toEqual([{ x: 110, y: 200 }]));
   });
 
+  it("coalesces a held arrow instead of queueing one round trip per press", async () => {
+    const { grip } = await open();
+    for (let i = 0; i < 30; i += 1) fireEvent.keyDown(grip, { key: "ArrowRight" });
+    await vi.advanceTimersByTimeAsync(0);
+    // Every press counts, and the card is where thirty of them put it.
+    await waitFor(() => expect(tauri.at).toEqual({ x: 130, y: 200 }));
+    // A chain of one promise per press left thirty links to walk after the key
+    // came up, so the card crawled on for a second after the user stopped. The
+    // drain applies whatever has arrived, which is a handful of round trips.
+    expect(tauri.moved.length).toBeLessThan(5);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(saved("set_widget_position")).toEqual([{ card: "clock", x: 130, y: 200 }]);
+  });
+
   it("writes the position once the keys stop, not once per press", async () => {
     const { grip } = await open();
     for (let i = 0; i < 5; i += 1) fireEvent.keyDown(grip, { key: "ArrowRight" });
-    await waitFor(() => expect(tauri.moved).toHaveLength(5));
+    await waitFor(() => expect(tauri.at).toEqual({ x: 105, y: 200 }));
     expect(saved("set_widget_position")).toEqual([]);
     await vi.advanceTimersByTimeAsync(500);
     expect(saved("set_widget_position")).toEqual([{ card: "clock", x: 105, y: 200 }]);
@@ -153,6 +167,20 @@ describe("AX-8: Ctrl and the arrows resize it", () => {
     expect(tauri.moved).toEqual([]);
     await vi.advanceTimersByTimeAsync(500);
     expect(saved("set_widget_scale")).toEqual([{ card: "clock", scale: 0.95 }]);
+  });
+
+  it("saves the size and the position when the two gestures share a run", async () => {
+    const view = await open();
+    // The two gestures are on the same keys, and they had one debounce between
+    // them: the move cleared the size's pending write, so a card the user had
+    // just grown came back its old size.
+    fireEvent.keyDown(view.grip, { key: "ArrowRight", ctrlKey: true });
+    await waitFor(() => expect(view.scale()).toBeCloseTo(1.05));
+    fireEvent.keyDown(view.grip, { key: "ArrowRight" });
+    await waitFor(() => expect(tauri.at).toEqual({ x: 101, y: 200 }));
+    await vi.advanceTimersByTimeAsync(500);
+    expect(saved("set_widget_scale")).toEqual([{ card: "clock", scale: 1.05 }]);
+    expect(saved("set_widget_position")).toEqual([{ card: "clock", x: 101, y: 200 }]);
   });
 
   it("stops at the floor rather than shrinking to nothing", async () => {

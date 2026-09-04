@@ -17,12 +17,41 @@ import KEYS from "../lib/keys.json";
 import type { AppEntry, RecentFile, WindowInfo } from "../lib/commands";
 import { windowFixture } from "../lib/__fixtures__/window";
 
-const calls = vi.hoisted(() => ({ list: [] as Array<{ cmd: string; args: Record<string, unknown> }> }));
+const calls = vi.hoisted(() => ({
+  list: [] as Array<{ cmd: string; args: Record<string, unknown> }>,
+  /** Whether the store is on. Off by default, because a status that arrives
+   *  while a count is being announced re-runs KB-14's effect and clears it. */
+  clipboard: false,
+}));
+
+/** One clipboard item, so CL-17's keys have a row to act on. */
+const CLIP = {
+  id: "clip-1",
+  created_ms: 0,
+  last_used_ms: 0,
+  use_count: 0,
+  pinned: false,
+  source_exe: "notepad",
+  source_title: "notes.txt - Notepad",
+  kinds: ["text"],
+  preview: "a copied line",
+  files: null,
+  thumb: null,
+  width: null,
+  height: null,
+  bytes: 13,
+  truncated: false,
+  truncated_by_cap: false,
+  truncated_by_deadline: false,
+  unavailable: false,
+};
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: async (cmd: string, args: Record<string, unknown> = {}) => {
     calls.list.push({ cmd, args });
     if (cmd === "list_windows") return [];
+    if (cmd === "clipboard_list") return calls.clipboard ? [CLIP] : [];
+    if (cmd === "clipboard_status") return calls.clipboard ? { enabled: true, items: 1 } : null;
     // WS-5's chain, as its happy answer: the row's own verb reads this, and a
     // `null` here would look to it like a switch that came back with nothing.
     if (cmd === "switch_to_window") return { outcome: "focused", steps: 1 };
@@ -60,6 +89,14 @@ const recents: RecentFile[] = [
     kind: "file",
     last_used_ms: 0,
   },
+  // A folder, because KB-8 gives it a different `Ctrl+Enter`: copy the path.
+  {
+    name: "Ledger",
+    path: "C:\\Users\\me\\Ledger",
+    icon: null,
+    kind: "folder",
+    last_used_ms: 0,
+  },
 ];
 
 const written: string[] = [];
@@ -91,6 +128,7 @@ const rowNames = () => screen.queryAllByRole("option").map((row) => row.textCont
 
 beforeEach(() => {
   calls.list.length = 0;
+  calls.clipboard = false;
   written.length = 0;
   notified.mockClear();
   Object.assign(navigator, {
@@ -130,6 +168,105 @@ describe("KB-12: the help page and the bindings are one list", () => {
         expect(key.label.length).toBeGreaterThan(0);
       }
     }
+  });
+
+  /**
+   * The chord as the event that reaches the field. A single-letter key is
+   * lower-cased because that is what a keyboard sends; `Space` is a space.
+   */
+  const eventFor = (chord: string) => {
+    const parts = chord.split("+");
+    const key = parts[parts.length - 1];
+    return {
+      key: key === "Space" ? " " : key.length === 1 ? key.toLowerCase() : key,
+      ctrlKey: parts.includes("Ctrl"),
+      shiftKey: parts.includes("Shift"),
+    };
+  };
+
+  /** Two windows of one app, which is what SI-25 collapses into a group row —
+   *  the state `→` opens and `←` closes. */
+  const grouped: WindowInfo[] = [
+    windowFixture({ hwnd: 31, title: "one.txt - Notepad", z_order: 0 }),
+    windowFixture({ hwnd: 32, title: "two.txt - Notepad", z_order: 1 }),
+  ];
+
+  /**
+   * The state that chord is documented to work in, since most of them are
+   * conditional: `Home` needs the caret at the start, `Ctrl+↑` needs an open
+   * preview, `→` needs something to expand.
+   */
+  async function stage(chord: string) {
+    const scrolled = vi.fn();
+    const changed = vi.fn();
+    const settings = vi.fn();
+    const arrows = chord === "ArrowRight" || chord === "ArrowLeft";
+    const preview = chord.startsWith("Ctrl+") && /Arrow|Home|End/.test(chord);
+    // KB-9 binds Space only where a space cannot be part of the query, and a
+    // query that is exactly the highlighted row's name is one of the three.
+    const query = chord === "Space" ? "report.pdf" : arrows ? "notepad" : "report";
+    show(query, {
+      onQueryChange: changed,
+      onOpenSettings: settings,
+      onPreviewScroll: scrolled,
+      onPreviewChange: vi.fn(),
+      previewOpen: preview,
+      windows: arrows ? grouped : undefined,
+    });
+    await waitFor(() => expect(rowNames().length).toBeGreaterThan(0));
+    const field = input() as HTMLInputElement;
+    // Something highlighted, for the chords whose verb is about a row.
+    fireEvent.keyDown(field, { key: "ArrowDown" });
+    await waitFor(() => expect(field.getAttribute("aria-activedescendant")).toBeTruthy());
+    const caret = chord === "Home" ? 0 : query.length;
+    field.setSelectionRange(caret, caret);
+    return { field, spies: [scrolled, changed, settings] };
+  }
+
+  /** Everything a press could visibly do, as one string to compare. */
+  const trace = (spies: ReturnType<typeof vi.fn>[]) =>
+    JSON.stringify([
+      document.body.innerHTML,
+      written.length,
+      spies.map((spy) => spy.mock.calls.length),
+      calls.list.length,
+    ]);
+
+  // A documented chord that nothing binds — a key removed from the handler and
+  // left in `keys.json`, or a `SEARCH_BAR_CHORDS` entry that was only ever a
+  // list — passes the two set comparisons above and fails here. The lists say
+  // the same thing; this says the thing is true.
+  it.each([...SEARCH_BAR_CHORDS])("binds %s in the search field", async (chord) => {
+    const { field, spies } = await stage(chord);
+    const before = trace(spies);
+    const notHandled = fireEvent.keyDown(field, eventFor(chord));
+    await act(async () => {});
+    expect(notHandled === false || trace(spies) !== before, `${chord} did nothing`).toBe(true);
+  });
+
+  // The control for the two sweeps above. Without it a `trace` that moved on
+  // its own — a late source landing, a re-render — would pass every chord
+  // whether it was bound or not, and the sweep would assert nothing.
+  it("reports a key nothing binds", async () => {
+    const { field, spies } = await stage("F7");
+    const before = trace(spies);
+    const notHandled = fireEvent.keyDown(field, { key: "F7" });
+    await act(async () => {});
+    expect(notHandled === false || trace(spies) !== before).toBe(false);
+  });
+
+  it.each([...CLIP_MODE_CHORDS])("binds %s in clipboard history", async (chord) => {
+    const changed = vi.fn();
+    calls.clipboard = true;
+    show("//", { onQueryChange: changed });
+    await waitFor(() => expect(rowNames().length).toBeGreaterThan(0));
+    const field = input() as HTMLInputElement;
+    fireEvent.keyDown(field, { key: "ArrowDown" });
+    await waitFor(() => expect(field.getAttribute("aria-activedescendant")).toBeTruthy());
+    const before = trace([changed]);
+    const notHandled = fireEvent.keyDown(field, eventFor(chord));
+    await act(async () => {});
+    expect(notHandled === false || trace([changed]) !== before, `${chord} did nothing`).toBe(true);
   });
 
   it("documents all six Esc layers and every KB-8 row", () => {
@@ -175,6 +312,18 @@ describe("KB-6 / KB-15: Ctrl+C copies the row's canonical text", () => {
     fireEvent.keyDown(input(), { key: "ArrowDown" });
     fireEvent.keyDown(input(), { key: "c", ctrlKey: true });
     await waitFor(() => expect(written).toEqual(["C:\\chrome.lnk"]));
+  });
+
+  it("says the same word for the copy alternates KB-8 puts on Ctrl+Enter", async () => {
+    // A folder's `Ctrl+Enter` is "copy the path". It wrote to the clipboard and
+    // announced nothing, so the same outcome was spoken or silent depending on
+    // which key the user reached it by.
+    show("Ledger");
+    await waitFor(() => expect(rowNames().length).toBeGreaterThan(0));
+    fireEvent.keyDown(input(), { key: "ArrowDown" });
+    fireEvent.keyDown(input(), { key: "Enter", ctrlKey: true });
+    await waitFor(() => expect(written).toEqual(["C:\\Users\\me\\Ledger"]));
+    await waitFor(() => expect(announced()).toBe("Copied."));
   });
 
   it("stands aside for the field's own copy when text is selected", async () => {

@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
@@ -6,6 +6,7 @@ import { BARS, composite, contrastRatio, parseColor, round2 } from "./contrast";
 import {
   ROLES,
   WALLPAPERS,
+  block,
   buildMatrix,
   dimsFor,
   matrixMarkdown,
@@ -34,6 +35,34 @@ describe("contrast arithmetic", () => {
     expect(parseColor("rgb(20 21 25 / 0.92)").a).toBeCloseTo(0.92);
     expect(parseColor("rgba(20, 21, 25, 0.92)").a).toBeCloseTo(0.92);
     expect(() => parseColor("var(--nope)")).toThrow();
+  });
+});
+
+describe("reading the shipped palette out of theme.css", () => {
+  it("anchors a selector to its own block", () => {
+    const css = `
+      :root[data-accent="violet"] { --accent-text: #a78bfa; }
+      :root { --text-primary: #ffffff; }
+    `;
+    // Unanchored, `:root` found the accent block first and the matrix was
+    // measured against one accent's overrides as if they were the defaults.
+    expect(block(css, ":root")).toEqual({ "--text-primary": "#ffffff" });
+    expect(block(css, ':root[data-accent="violet"]')).toEqual({ "--accent-text": "#a78bfa" });
+  });
+
+  it("ends a block at its matching brace, not at the first one inside it", () => {
+    const css = `:root { --a: 1; @media (min-width: 1px) { --ignored: 2; } --b: 3; }`;
+    expect(block(css, ":root")).toMatchObject({ "--a": "1", "--b": "3" });
+  });
+
+  it("throws on a block it could not read rather than reporting an empty one", () => {
+    // The difference the `??` in `buildMatrix` turns on: an accent with no
+    // override for a role falls back to `:root`, which is right; an accent
+    // block nobody could parse falls back for *every* role, which measures the
+    // wrong palette and passes.
+    expect(() => block(":root { color: red }", ":root")).toThrow(/no custom properties/);
+    expect(() => block(":root { --a: 1;", ":root")).toThrow(/never closed/);
+    expect(() => block(":root { --a: 1 }", ":hover")).toThrow(/has no :hover/);
   });
 });
 
@@ -84,10 +113,25 @@ describe("AX-4: the full matrix clears AA", () => {
     expect(resolveOpacity(0.4, "glass")).toBe(SURFACE_DIM_FLOOR.glass);
   });
 
-  it("writes docs/a11y/contrast-matrix.md from the fixture", () => {
-    mkdirSync(fileURLToPath(new URL("../../../docs/a11y/", import.meta.url)), { recursive: true });
-    writeFileSync(DOC, matrixMarkdown(cells), "utf8");
-    expect(matrixMarkdown(cells)).toContain("--text-tertiary");
+  it("agrees with the checked-in docs/a11y/contrast-matrix.md", () => {
+    // Compared, not written. Writing it here made a test run edit the working
+    // tree — `--watch` rewrote it on every keystroke — and made drift
+    // impossible to fail on, because the run that would have noticed had
+    // already fixed it. `npm run a11y:docs` writes it now.
+    const rendered = matrixMarkdown(cells);
+    expect(rendered).toContain("--text-tertiary");
+    const onDisk = readFileSync(DOC, "utf8").replace(/\r\n/g, "\n");
+    const want = rendered.split("\n");
+    const have = onDisk.split("\n");
+    const at = want.findIndex((line, i) => line !== have[i]);
+    expect(
+      at,
+      `docs/a11y/contrast-matrix.md is out of date at line ${at + 1}:\n` +
+        `  checked in: ${have[at] ?? "(end of file)"}\n` +
+        `  generated:  ${want[at] ?? "(end of file)"}\n` +
+        "Run `npm run a11y:docs` and commit the result.",
+    ).toBe(-1);
+    expect(have.length).toBe(want.length);
   });
 
   it("reads its tokens from the shipped stylesheet", () => {

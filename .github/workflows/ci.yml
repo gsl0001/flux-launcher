@@ -48,6 +48,12 @@ jobs:
       - name: Frontend tests
         run: npx vitest run
 
+      # The generated half of `docs/a11y/` is written by a command, not by the
+      # suite, so a document that has drifted from the tokens it describes fails
+      # here instead of being quietly rewritten by the run that found it.
+      - name: Accessibility docs are current
+        run: npm run a11y:docs -- --check
+
       # Also the settings-catalogue compile step: `build.rs` validates
       # `resources/settings-index.toml` and regenerates `settings-index.json`,
       # and a catalogue entry that fails validation fails this step (SI-36…SI-44).

@@ -12,6 +12,7 @@
     "perf:report": "node --experimental-strip-types scripts/perf-report.mjs",
     "perf:gate": "node --experimental-strip-types scripts/perf-gate.mjs",
     "perf:fixtures": "node scripts/gen-perf-fixtures.mjs",
+    "a11y:docs": "node scripts/gen-a11y-docs.mjs",
     "tauri": "tauri"
   },
   "dependencies": {
