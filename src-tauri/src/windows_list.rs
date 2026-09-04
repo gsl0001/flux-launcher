@@ -2,7 +2,10 @@ use serde::Serialize;
 use std::ffi::c_void;
 use tauri::{AppHandle, Manager};
 use windows::core::{BOOL, PCWSTR, PWSTR};
-use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, RECT};
+use windows::Win32::Security::{
+    GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY,
+};
 use windows::Win32::Graphics::Dwm::{
     DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS,
 };
@@ -11,13 +14,15 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
 use windows::Win32::System::Threading::{
-    OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    GetCurrentProcess, OpenProcess, OpenProcessToken, QueryFullProcessImageNameW,
+    PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
 use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow};
 use windows::Win32::UI::Shell::{IVirtualDesktopManager, VirtualDesktopManager};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, FindWindowExW, GetAncestor, GetClassNameW, GetWindowLongPtrW, GetWindowRect,
+    EnumWindows, FindWindowExW, GetAncestor, GetClassNameW, GetForegroundWindow,
+    GetWindowLongPtrW, GetWindowRect,
     GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsZoomed,
     GA_ROOTOWNER, GWL_EXSTYLE, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
 };
@@ -316,6 +321,61 @@ unsafe fn window_title(hwnd: HWND) -> String {
     let mut buf = vec![0u16; len as usize + 1];
     let copied = unsafe { GetWindowTextW(hwnd, &mut buf) };
     String::from_utf16_lossy(&buf[..copied.max(0) as usize])
+}
+
+/// The foreground window right now, or 0.
+///
+/// Here rather than in `inject.rs` so that every `user32` call in the app that
+/// asks a window a question lives in one module — `inject.rs` deliberately owns
+/// no window API of its own beyond `SendInput` (FR-2).
+pub fn foreground_window() -> isize {
+    // SAFETY: no arguments, no out parameters; returns null when there is no
+    // foreground window (a secure-desktop prompt is up, for instance).
+    unsafe { GetForegroundWindow() }.0 as isize
+}
+
+/// The process behind a window, or `None` for a handle that is no longer one.
+pub fn window_pid(hwnd: isize) -> Option<u32> {
+    let mut pid = 0u32;
+    // SAFETY: writes only to our local; a dead handle leaves it zero.
+    unsafe { GetWindowThreadProcessId(HWND(hwnd as *mut c_void), Some(&mut pid)) };
+    (pid != 0).then_some(pid)
+}
+
+/// A window's title, by handle. The unsafe half is `window_title` above.
+pub fn window_title_of(hwnd: isize) -> String {
+    // SAFETY: `GetWindowTextW` tolerates a dead handle and reports zero length.
+    unsafe { window_title(HWND(hwnd as *mut c_void)) }
+}
+
+/// Whether Flux's own process is elevated (FR-5's other half).
+///
+/// `TokenElevation` rather than a group check: it answers "is this token
+/// running with administrator rights *right now*", which is the question UIPI's
+/// behaviour actually turns on, where membership of the Administrators group is
+/// true for a filtered token that has none of them.
+pub fn process_is_elevated() -> bool {
+    // SAFETY: the pseudo-handle from `GetCurrentProcess` needs no close; the
+    // token handle is closed on every path out, and `GetTokenInformation`
+    // writes at most `size_of::<TOKEN_ELEVATION>()` bytes into our local.
+    unsafe {
+        let mut token = HANDLE::default();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).is_err() {
+            return false;
+        }
+        let mut elevation = TOKEN_ELEVATION::default();
+        let mut returned = 0u32;
+        let ok = GetTokenInformation(
+            token,
+            TokenElevation,
+            Some(&mut elevation as *mut _ as *mut c_void),
+            std::mem::size_of::<TOKEN_ELEVATION>() as u32,
+            &mut returned,
+        )
+        .is_ok();
+        let _ = CloseHandle(token);
+        ok && elevation.TokenIsElevated != 0
+    }
 }
 
 /// Full image path for `pid`, or `None` when the process refuses to be opened.

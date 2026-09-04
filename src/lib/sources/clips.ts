@@ -182,6 +182,12 @@ export function clipSource(query: string, effects: ClipEffects): ResultSource<Cl
             : {}),
         },
         meta: {
+          // Both verbs put the overlay away themselves — the paste has to hide
+          // *before* it takes the foreground back (FR-2), and the copy hides
+          // after its write lands. So the pool must not hide a second time on
+          // their behalf, which would announce a visibility change for a window
+          // that is already down.
+          keepOpen: true,
           // SI-14: the count is incremented on *paste*, not on capture, and the
           // store owns that — capture is not a choice the user made about the
           // entry, so no `clip:` key ever reaches `record_launch`.
@@ -243,9 +249,15 @@ export async function buildClipResults({
   effects,
   signal,
 }: BuildClipResultsInput): Promise<Result[]> {
+  const needle = query.trim().toLowerCase();
+  // SI-15's floor, enforced before the store is asked rather than after: one
+  // or two characters match almost everything in a 2,000-entry history, so the
+  // round trip is wasted as well as the rows. The caller shows the keep-typing
+  // hint in the list's place.
+  if (needle.length > 0 && needle.length < CLIP_MIN_QUERY) return [];
+
   const source = clipSource(query, effects);
   const items = await source.load(signal, LIMITS.total * 4);
-  const needle = query.trim().toLowerCase();
 
   let scored: ScoredRow[] = [];
   for (const item of items) {

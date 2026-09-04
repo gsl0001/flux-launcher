@@ -351,18 +351,31 @@ pub fn switch_to_window(hwnd: isize, identity_key: Option<String>) -> Result<Swi
         }
         Err(gone) => {
             let Some(key) = identity_key.filter(|k| !k.is_empty()) else {
-                return Err(gone);
+                tracing::warn!("flux: {gone}");
+                return Err(WINDOW_GONE.into());
             };
             let Some(replacement) = crate::windows_list::active_windows()
                 .ok()
                 .and_then(|windows| windows.into_iter().find(|w| w.identity_key == key))
             else {
-                return Err(gone);
+                // FR-2's wording, applied at the point the message reaches a
+                // person. `switch`'s own `Err` keeps the handle in it because
+                // it is a diagnostic *and* WS-13's re-resolution trigger; what
+                // a user is told is a sentence about their window, not about a
+                // number they have never seen.
+                tracing::warn!("flux: {gone}");
+                return Err(WINDOW_GONE.into());
             };
             switch(&Live::new(), replacement.hwnd)
         }
     }
 }
+
+/// The one sentence a user reads when the window they asked for is not there.
+///
+/// Shared with `inject.rs`, which reaches the same state by a different route
+/// (FR-2 step 2) — two spellings of this would be two different bugs reported.
+pub const WINDOW_GONE: &str = "the window you were in has closed";
 
 /// The pre-WS-5 command name. Kept as a thin alias because the active-apps
 /// strip and the widget layer both call it; it discards the outcome the way it
