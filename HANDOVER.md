@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-05T03:30Z · branch: feat/production-h1 · last commit: ca0702d_
+_Updated: 2026-09-05T04:20Z · branch: feat/production-h1 · last commit: eac66b5_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -18,7 +18,7 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
 - T10 platform: spec fixes MERGED (47cff70; PA-32 warm start + preboot buffer,
   PA-33 generation, PA-51 zip bundle, PA-49 per-window budgets, toolchain pins,
   CHANGELOG.md); re-review → 4 small items, fixed by the controller (c973403,
-  8dff08d); final check running (a0e61a8). Worktree removed.
+  8dff08d); SPEC-COMPLIANT. Quality review running (adda49d). Worktree removed.
   NOTE: PA-46 guard test now forbids `eprintln!` in shipping Rust — use tracing.
 - T3 windows MERGED (b2c27d6 + 4d0d376): WindowInfo, WinEvent store, verified
   focus chain `switch_to_window`, window source, SI-75 wired. Spec review → 10
@@ -28,8 +28,9 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
   implementer a2679f3 fixing (worktree).
 - T6 clipboard mode + paste + hotkey: implementer started in a worktree pinned
   to 4d0d376.
-- T7 snippets: spec fixes MERGED (ca0702d; 406 cargo). Re-review running
-  (aa72484). Worktree removed. Note: `WidgetWindow.test.tsx` flaked twice in the
+- T7 snippets: spec fixes MERGED (ca0702d); re-review → only the notice drain
+  (`snippets_take_notice` has no caller) remains, forwarded to T6's shared notice
+  channel with the FR-2 hide-first ordering ruling. Quality review not yet run. Worktree removed. Note: `WidgetWindow.test.tsx` flaked twice in the
   full run under load (5 s timeouts) — the pre-existing flake parked on T12.
 - T6 clipboard mode (a977678) additionally owns FR-2's CLIPBOARD_FOCUS_HANDOVER_MS
   call-site migration and FR-4's post-hide notice channel (tooltip + aged queued
