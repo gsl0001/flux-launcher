@@ -4,10 +4,9 @@ import { forgetAll, recall, remember, shotKey } from "./shotCache";
 
 afterEach(forgetAll);
 
-const window = (over: Partial<{ hwnd: number; exe: string; title: string }> = {}) => ({
+const window = (over: Partial<{ hwnd: number; exe: string }> = {}) => ({
   hwnd: 0x1234,
   exe: "C:\\Program Files\\Chrome\\chrome.exe",
-  title: "GitHub",
   ...over,
 });
 
@@ -20,10 +19,24 @@ describe("the shot cache's key", () => {
 
     // Same handle, a different program: a stranger.
     expect(recall(shotKey(window({ exe: "C:\\Windows\\explorer.exe" })))).toBeNull();
-    // Same handle and program, showing something else.
-    expect(recall(shotKey(window({ title: "Gmail" })))).toBeNull();
     // The window it was actually taken of.
     expect(recall(shotKey(window()))).toBe("data:image/jpeg;base64,chrome");
+  });
+
+  /** WS-41 keeps the title out of an identity key, and this is why it matters
+   *  here: a browser's title is its current tab and an editor's is its current
+   *  file, so a title in the key would make a window that has been used at all
+   *  miss its own picture — and a minimized tile that had a good one would fall
+   *  back to a bare icon. */
+  it("still returns a window's picture after its title has changed", () => {
+    // Callers hand `shotKey` a whole window, title and all; it must not read it.
+    type Window = { hwnd: number; exe: string; title: string };
+    const onGitHub: Window = { hwnd: 0x1234, exe: "C:\\chrome.exe", title: "GitHub" };
+    const onGmail: Window = { ...onGitHub, title: "Gmail" };
+
+    remember(shotKey(onGitHub), "data:image/jpeg;base64,chrome");
+
+    expect(recall(shotKey(onGmail))).toBe("data:image/jpeg;base64,chrome");
   });
 
   it("does not return the same window's picture at a different handle", () => {

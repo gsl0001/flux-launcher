@@ -31,7 +31,9 @@ use windows::Win32::Graphics::Direct3D11::{
     D3D11_CPU_ACCESS_READ, D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_MAPPED_SUBRESOURCE,
     D3D11_MAP_READ, D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC, D3D11_USAGE_STAGING,
 };
-use windows::Win32::Graphics::Dxgi::IDXGIDevice;
+use windows::Win32::Graphics::Dxgi::{
+    IDXGIDevice, DXGI_ERROR_DEVICE_REMOVED, DXGI_ERROR_DEVICE_RESET,
+};
 use windows::Win32::Graphics::Gdi::{
     CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits, PatBlt,
     ReleaseDC, SelectObject, SetBrushOrgEx, SetStretchBltMode, StretchBlt, BITMAPINFO,
@@ -91,8 +93,37 @@ const CACHE_REWRITE_AFTER: Duration = Duration::from_secs(10);
 /// How many WGC sessions are open right now. Every capture opens exactly one
 /// and closes it before returning, so this is zero between captures — which is
 /// the observable form of "no session outlives its `capture()` call"
-/// (PA-24's acceptance, WS-24, WS-25), asserted by `wgc_closes_every_session`.
+/// (PA-24's acceptance, WS-24, WS-25). Two tests watch it: `sessions_close_on_
+/// every_way_out_of_a_capture` on this desk, and `wgc_closes_every_session`
+/// against real windows.
 static OPEN_SESSIONS: AtomicIsize = AtomicIsize::new(0);
+
+/// Holds a capture session open for exactly the scope it was made in, and
+/// closes it on every way out of that scope — a return, a `?`, or a panic.
+///
+/// A `Drop` guard rather than a close at the end of the happy path, because the
+/// yellow border Windows paints is a property of an *open* session: a capture
+/// that returns early through `?` and leaves one open leaves that border on the
+/// user's window until the process exits. The counter is what a test can see
+/// this by, since the session itself is a COM object with no observable
+/// lifetime from outside.
+struct SessionGuard<F: FnMut()> {
+    close: F,
+}
+
+impl<F: FnMut()> SessionGuard<F> {
+    fn open(close: F) -> Self {
+        OPEN_SESSIONS.fetch_add(1, Ordering::Relaxed);
+        Self { close }
+    }
+}
+
+impl<F: FnMut()> Drop for SessionGuard<F> {
+    fn drop(&mut self) {
+        (self.close)();
+        OPEN_SESSIONS.fetch_sub(1, Ordering::Relaxed);
+    }
+}
 
 /// A frame that has already been shrunk to the caller's cap, as packed RGB.
 /// Every live tier produces one of these, so the flat-colour rule and the
@@ -443,12 +474,24 @@ fn create_gpu() -> windows::core::Result<Gpu> {
     })
 }
 
+/// The two failures that mean this device is finished: a driver reset, an
+/// adapter pulled, a GPU hang the OS recovered from (PA-23).
+///
+/// Every other error — a window that vanished mid-capture, a texture that could
+/// not be allocated, a frame pool the compositor refused — is about *this
+/// capture*, not about the device, and rebuilding a perfectly good device for
+/// one of those would throw away the thing the device exists to amortise and
+/// then fail again the same way.
+fn is_device_lost(e: &windows::core::Error) -> bool {
+    matches!(e.code(), DXGI_ERROR_DEVICE_REMOVED | DXGI_ERROR_DEVICE_RESET)
+}
+
 /// Runs `f` against this thread's device, making one if there is none.
 ///
-/// A device that has been removed — a driver reset, an adapter pulled — fails
-/// every call made through it forever, so the failure drops it and the next
-/// capture builds a fresh one. One retry per attempt, not a loop: if the second
-/// device fails too, the ladder should move on rather than keep trying.
+/// A removed device fails every call made through it forever, so that one
+/// failure drops it and a second attempt builds a fresh one. Exactly one retry:
+/// if the new device is lost too, something is wrong with the machine rather
+/// than with the device, and the ladder should move on rather than keep trying.
 fn with_gpu<T>(f: impl Fn(&Gpu) -> windows::core::Result<T>) -> windows::core::Result<T> {
     for attempt in 0..2 {
         let outcome = GPU.with(|slot| {
@@ -460,12 +503,11 @@ fn with_gpu<T>(f: impl Fn(&Gpu) -> windows::core::Result<T>) -> windows::core::R
         });
         match outcome {
             Ok(value) => return Ok(value),
-            Err(e) => {
+            Err(e) if attempt == 0 && is_device_lost(&e) => {
+                eprintln!("flux: the capture device was lost ({e}); rebuilding it once");
                 GPU.with(|slot| *slot.borrow_mut() = None);
-                if attempt == 1 {
-                    return Err(e);
-                }
             }
+            Err(e) => return Err(e),
         }
     }
     unreachable!("the loop returns on both outcomes of its last pass")
@@ -504,17 +546,11 @@ fn wgc_capture(hwnd: HWND, max_width: u32) -> windows::core::Result<Option<Frame
 
         // Closed on every path out, including the error ones, so no session can
         // outlive this call and leave a yellow border painted on the window
-        // (PA-24, WS-24, WS-25). `OPEN_SESSIONS` is what a test can see that by.
-        struct Open<'a>(&'a GraphicsCaptureSession, &'a Direct3D11CaptureFramePool);
-        impl Drop for Open<'_> {
-            fn drop(&mut self) {
-                let _ = self.0.Close();
-                let _ = self.1.Close();
-                OPEN_SESSIONS.fetch_sub(1, Ordering::Relaxed);
-            }
-        }
-        OPEN_SESSIONS.fetch_add(1, Ordering::Relaxed);
-        let _open = Open(&session, &pool);
+        // (PA-24, WS-24, WS-25).
+        let _open = SessionGuard::open(|| {
+            let _ = session.Close();
+            let _ = pool.Close();
+        });
         session.StartCapture()?;
 
         // Polled rather than event-driven: a `FrameArrived` handler would need a
@@ -959,14 +995,21 @@ mod tests {
     impl Backend for Mock {
         fn wgc(&self, _hwnd: isize, _max_width: u32) -> Option<Frame> {
             self.calls.borrow_mut().push("wgc");
+            // Scoped exactly as the real tier scopes its session, so a ladder
+            // that held one open across the tiers below it would show up in
+            // `OPEN_SESSIONS` after `run_ladder` returns.
+            let _open = SessionGuard::open(|| {});
+            assert_eq!(OPEN_SESSIONS.load(Ordering::Relaxed), 1);
             self.wgc.clone()
         }
         fn print_window(&self, _hwnd: isize, _max_width: u32) -> Option<Frame> {
             self.calls.borrow_mut().push("print_window");
+            let _open = SessionGuard::open(|| {});
             self.print_window.clone()
         }
         fn dwm(&self, _hwnd: isize, _max_width: u32) -> Option<Frame> {
             self.calls.borrow_mut().push("dwm");
+            let _open = SessionGuard::open(|| {});
             self.dwm.clone()
         }
         fn recall(&self, key: &str) -> Option<String> {
@@ -978,6 +1021,16 @@ mod tests {
             self.calls.borrow_mut().push("remember");
             self.remembered.borrow_mut().push(key.to_string());
         }
+    }
+
+    /// `OPEN_SESSIONS` is process-wide and `cargo test` runs these on a thread
+    /// pool, so one test's open session would otherwise be another test's
+    /// failing assertion. Every test below that opens a guard or reads the
+    /// counter takes this first. Poisoning is ignored: a test that panicked
+    /// while holding it has already failed, and there is no state to corrupt.
+    fn session_lock() -> std::sync::MutexGuard<'static, ()> {
+        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        LOCK.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// A 2x1 frame of two different colours: a picture of something.
@@ -1001,6 +1054,7 @@ mod tests {
 
     #[test]
     fn wgc_wins_and_nothing_below_it_is_asked() {
+        let _serialised = session_lock();
         let mock = Mock {
             wgc: Some(picture()),
             print_window: Some(picture()),
@@ -1016,6 +1070,7 @@ mod tests {
     /// to the cache, then to the icon.
     #[test]
     fn a_blank_wgc_frame_falls_through_the_whole_ladder() {
+        let _serialised = session_lock();
         // Blank WGC, good PrintWindow: tier 2 wins.
         let mock = Mock {
             wgc: Some(flat()),
@@ -1056,6 +1111,7 @@ mod tests {
     /// revisit rather than a silent behaviour change.
     #[test]
     fn the_dwm_tier_is_specified_and_disabled() {
+        let _serialised = session_lock();
         // Through a binding: asserting on the constant directly is an
         // assertion clippy can see the answer to, and it says so.
         let enabled: bool = DWM_THUMBNAIL_TIER;
@@ -1073,6 +1129,7 @@ mod tests {
     /// WS-28: a minimized window is never photographed, at any tier.
     #[test]
     fn a_minimized_window_is_never_captured() {
+        let _serialised = session_lock();
         let mock = Mock {
             wgc: Some(picture()),
             print_window: Some(picture()),
@@ -1090,6 +1147,7 @@ mod tests {
     /// checked when it was written, and it is returned byte for byte.
     #[test]
     fn a_cached_still_is_not_re_validated() {
+        let _serialised = session_lock();
         let mock = Mock {
             cached: Some("data:image/jpeg;base64,anything".into()),
             ..Default::default()
@@ -1174,6 +1232,100 @@ mod tests {
         assert!(capture(0x7fff_ffff, 400).is_err());
     }
 
+    /// PA-24's acceptance, in the half that needs no desktop: a session is
+    /// closed on every way out of the scope that opened it, including the ways
+    /// a capture actually fails — an early return, a `?`, and a panic.
+    #[test]
+    fn sessions_close_on_every_way_out_of_a_capture() {
+        let _serialised = session_lock();
+        let before = OPEN_SESSIONS.load(Ordering::Relaxed);
+        let closed = std::cell::Cell::new(0);
+
+        // The happy path.
+        {
+            let _open = SessionGuard::open(|| closed.set(closed.get() + 1));
+            assert_eq!(OPEN_SESSIONS.load(Ordering::Relaxed), before + 1);
+        }
+        assert_eq!(OPEN_SESSIONS.load(Ordering::Relaxed), before);
+
+        // An early return out of the middle of a capture, which is what a
+        // window that produces no frame inside the timeout does.
+        fn missed(guard: SessionGuard<impl FnMut()>) -> Option<Frame> {
+            let _ = guard;
+            None
+        }
+        assert!(missed(SessionGuard::open(|| closed.set(closed.get() + 1))).is_none());
+        assert_eq!(OPEN_SESSIONS.load(Ordering::Relaxed), before);
+
+        // A `?` propagating a failed call, which is how most of `wgc_capture`
+        // gives up.
+        fn failed(guard: SessionGuard<impl FnMut()>) -> windows::core::Result<()> {
+            let _ = guard;
+            Err(windows::core::Error::from_hresult(DXGI_ERROR_DEVICE_REMOVED))?;
+            unreachable!("the line above always returns")
+        }
+        assert!(failed(SessionGuard::open(|| closed.set(closed.get() + 1))).is_err());
+        assert_eq!(OPEN_SESSIONS.load(Ordering::Relaxed), before);
+
+        // And a panic, which unwinds through the guard like anything else.
+        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _open = SessionGuard::open(|| {});
+            panic!("a driver call went wrong");
+        }));
+        assert!(panicked.is_err());
+        assert_eq!(OPEN_SESSIONS.load(Ordering::Relaxed), before);
+
+        // Every guard that was dropped actually closed its session.
+        assert_eq!(closed.get(), 3);
+    }
+
+    /// And the same invariant across a whole walk of the ladder, on every
+    /// outcome it has: a tier that wins, one that comes back flat, one that
+    /// misses, a minimized window, and a walk that reaches the icon card.
+    #[test]
+    fn no_capture_session_outlives_a_walk_of_the_ladder() {
+        let _serialised = session_lock();
+        let scripts = [
+            // wgc, print_window, cached, minimized
+            (Some(picture()), None, None, false),
+            (Some(flat()), Some(picture()), None, false),
+            (Some(flat()), Some(flat()), Some("data:x".to_string()), false),
+            (Some(flat()), Some(flat()), None, false),
+            (None, None, None, false),
+            (None, Some(picture()), None, false),
+            (Some(picture()), Some(picture()), Some("data:x".to_string()), true),
+        ];
+        for (wgc, print_window, cached, minimized) in scripts {
+            let mock = Mock {
+                wgc,
+                print_window,
+                cached,
+                ..Default::default()
+            };
+            let _ = run_ladder(&mock, 1, 400, minimized, "k");
+            assert_eq!(
+                OPEN_SESSIONS.load(Ordering::Relaxed),
+                0,
+                "a capture session outlived the ladder for {:?}",
+                mock.calls.borrow()
+            );
+        }
+    }
+
+    /// PA-23 scopes the rebuild to device loss. Anything else is about this
+    /// capture rather than about the device, and throwing a working device away
+    /// for one would only fail the same way with more work done first.
+    #[test]
+    fn only_device_loss_rebuilds_the_device() {
+        use windows::Win32::Foundation::{E_INVALIDARG, E_OUTOFMEMORY};
+        for lost in [DXGI_ERROR_DEVICE_REMOVED, DXGI_ERROR_DEVICE_RESET] {
+            assert!(is_device_lost(&windows::core::Error::from_hresult(lost)));
+        }
+        for kept in [E_INVALIDARG, E_OUTOFMEMORY] {
+            assert!(!is_device_lost(&windows::core::Error::from_hresult(kept)));
+        }
+    }
+
     /// Opt-in: needs a real window on a real desktop. Flux's own enumeration is
     /// not available here, so this drives the foreground window, whatever it is.
     #[test]
@@ -1193,22 +1345,68 @@ mod tests {
         println!("captured {}x{} through WGC", frame.width, frame.height);
     }
 
-    /// PA-24's acceptance, in the form this process can actually observe: after
-    /// a run of captures no session is still open, so no window is left wearing
-    /// a yellow border.
+    /// PA-24's acceptance against a real desktop: across a run of up to twenty
+    /// real windows, no session is left open, so no window is left wearing a
+    /// yellow border. The counter is the observable form of that.
     #[test]
     #[ignore]
     fn wgc_closes_every_session() {
-        use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
-        let hwnd = unsafe { GetForegroundWindow() };
-        for _ in 0..20 {
-            let _ = wgc_capture(hwnd, 200);
+        let _serialised = session_lock();
+        assert!(
+            wgc_supported(),
+            "this desktop has no Windows.Graphics.Capture"
+        );
+        let windows = visible_windows();
+        assert!(
+            !windows.is_empty(),
+            "no visible windows to capture on this desk"
+        );
+        assert_eq!(OPEN_SESSIONS.load(Ordering::Relaxed), 0, "not a clean start");
+
+        for hwnd in windows.iter().take(20) {
+            // The outcome does not matter — a protected window, one that
+            // produces no frame inside the timeout, and one that closed
+            // mid-run all have to leave the counter where they found it.
+            let _ = wgc_capture(*hwnd, 200);
             assert_eq!(
                 OPEN_SESSIONS.load(Ordering::Relaxed),
                 0,
-                "a capture session outlived its capture() call"
+                "a capture session outlived its capture() call for {hwnd:?}"
             );
         }
+        println!("closed every session across {} windows", windows.len().min(20));
+    }
+
+    /// The visible top-level windows, for the desktop tests. Flux's own
+    /// enumeration is not reachable from here, and this needs no filtering
+    /// beyond "there is something on screen to photograph".
+    fn visible_windows() -> Vec<HWND> {
+        use windows::core::BOOL;
+        use windows::Win32::Foundation::LPARAM;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            EnumWindows, GetWindowTextLengthW, IsWindowVisible,
+        };
+
+        unsafe extern "system" fn push(hwnd: HWND, lparam: LPARAM) -> BOOL {
+            // SAFETY: `lparam` is the Vec this enumeration was started with.
+            let out = unsafe { &mut *(lparam.0 as *mut Vec<HWND>) };
+            // SAFETY: `hwnd` came straight from EnumWindows.
+            unsafe {
+                if IsWindowVisible(hwnd).as_bool()
+                    && !IsIconic(hwnd).as_bool()
+                    && GetWindowTextLengthW(hwnd) > 0
+                {
+                    out.push(hwnd);
+                }
+            }
+            true.into()
+        }
+
+        let mut out: Vec<HWND> = Vec::new();
+        // SAFETY: the callback only writes through the pointer given here,
+        // which outlives the call.
+        let _ = unsafe { EnumWindows(Some(push), LPARAM((&raw mut out) as isize)) };
+        out
     }
 
     /// Opt-in: the whole command, ladder and all, against a real desktop.
