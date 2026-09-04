@@ -113,7 +113,7 @@ const SETTLE_TIMEOUT_MS = 600;
  * typing into a window that is still on screen.
  */
 export const hideAndSettle = (): Promise<void> =>
-  new Promise((resolve) => {
+  new Promise((resolve, reject) => {
     let mine = 0;
     const finish = () => {
       window.removeEventListener(HIDE_SETTLED_EVENT, onSettled);
@@ -134,8 +134,9 @@ export const hideAndSettle = (): Promise<void> =>
     try {
       mine = hide();
     } catch (e) {
-      finish();
-      throw e;
+      window.removeEventListener(HIDE_SETTLED_EVENT, onSettled);
+      clearTimeout(timer);
+      reject(e);
     }
   });
 

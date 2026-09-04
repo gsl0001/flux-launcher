@@ -38,6 +38,7 @@ mod notices;
 mod paste;
 mod search_gen;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use tauri::{
@@ -243,8 +244,19 @@ pub const VIEW_CLIPBOARD: &str = "clipboard";
 /// view change that came from a hotkey or the tray, which is most of them.
 static LAST_VIEW: Mutex<Option<String>> = Mutex::new(None);
 
-/// Serialises `request_view_staged`'s check-then-act; see the note there.
-static SHOWING: Mutex<()> = Mutex::new(());
+/// Serialises `request_view_staged`'s check-then-act; see the note there. A
+/// flag rather than a mutex because the loser must *return*, not wait: this is
+/// taken on the main thread (tray, hotkey) and on the hook worker, and the
+/// holder blocks on main-thread round-trips.
+static SHOWING: AtomicBool = AtomicBool::new(false);
+
+struct ShowingGuard;
+
+impl Drop for ShowingGuard {
+    fn drop(&mut self) {
+        SHOWING.store(false, Ordering::Release);
+    }
+}
 
 fn last_view() -> String {
     LAST_VIEW
@@ -340,11 +352,19 @@ pub(crate) fn request_view_staged<R: tauri::Runtime>(
     // steps, and two requests arriving together — the hotkey and the tray
     // item, on different threads — would both read the window as hidden, and
     // the second would record Flux's own window as the paste target (FR-1).
-    // `SHOWING` makes the read and the show one decision. It is its own lock,
-    // not `LAST_VIEW`: `show_overlay` blocks on main-thread round-trips, and
-    // `set_current_view` takes `LAST_VIEW` *on* the main thread — holding
-    // that one across the show would be the deadlock `lock_hotkeys` warns of.
-    let _showing = SHOWING.lock().unwrap_or_else(|e| e.into_inner());
+    // `SHOWING` makes the read and the show one decision, and the second
+    // request is dropped rather than queued: two arriving together are one
+    // showing, and the winner is already showing it. Nothing blocks here —
+    // `show_overlay` waits on main-thread round-trips, and the main thread
+    // (tray, hotkey) reaches this function too, which is the deadlock
+    // `lock_hotkeys` warns of.
+    if SHOWING
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        return;
+    }
+    let _showing = ShowingGuard;
     remember_view(view);
     let Some(window) = app.get_webview_window("main") else {
         return;
