@@ -5,16 +5,16 @@ mod clipboard;
 mod clipboard_store;
 mod config;
 mod expand;
+mod gpu;
 mod inject;
 mod keyhook;
+mod media;
+mod notes;
 mod packaged;
 mod preview;
 mod recent;
 mod settings_index;
 mod snippets;
-mod gpu;
-mod media;
-mod notes;
 mod stats;
 mod thumbs;
 mod toggles;
@@ -523,7 +523,10 @@ fn set_named_hotkey(
     if *lock_hotkeys(&launcher.0) == Some(shortcut) {
         return Err("The launcher shortcut already uses this combination.".into());
     }
-    if held.iter().any(|(name, combo)| *name != slot && *combo == shortcut) {
+    if held
+        .iter()
+        .any(|(name, combo)| *name != slot && *combo == shortcut)
+    {
         return Err("Another Flux shortcut already uses this combination.".into());
     }
 
@@ -710,7 +713,7 @@ pub fn run() {
             clipboard::clipboard_set_retention,
             clipboard::clipboard_status,
             preview::preview_file,
-            preview::revoke_previews,
+            preview::clear_preview_grants,
             snippets::snippets_list,
             snippets::snippets_get,
             snippets::snippets_upsert,
@@ -954,6 +957,7 @@ pub fn run() {
                 keyhook::set_running(app, false);
                 clipboard::shutdown();
                 window_store::shutdown();
+                diag::flush();
             }
 
             _ => {}
@@ -1186,7 +1190,10 @@ mod tests {
                 assert_ne!(a, b, "two registered shortcuts share a combination");
             }
         }
-        assert!(!fallback().to_string().to_ascii_lowercase().contains("super"));
+        assert!(!fallback()
+            .to_string()
+            .to_ascii_lowercase()
+            .contains("super"));
     }
 
     /// The slot name crosses the bridge into `commands.ts`; a rename on one

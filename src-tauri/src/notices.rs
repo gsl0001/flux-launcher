@@ -67,7 +67,10 @@ pub fn age(elapsed_ms: u64) -> String {
     let minutes = (seconds + 30) / 60;
     if minutes < 60 {
         let minutes = minutes.max(1);
-        return format!("{minutes} minute{} ago", if minutes == 1 { "" } else { "s" });
+        return format!(
+            "{minutes} minute{} ago",
+            if minutes == 1 { "" } else { "s" }
+        );
     }
     let hours = (minutes + 30) / 60;
     format!("{hours} hour{} ago", if hours == 1 { "" } else { "s" })
@@ -75,7 +78,11 @@ pub fn age(elapsed_ms: u64) -> String {
 
 /// The sentence the strip shows for a queued message, given the clock now.
 pub fn aged(queued: &Queued, now_ms: u64) -> String {
-    format!("{} — {}", age(now_ms.saturating_sub(queued.at_ms)), queued.message)
+    format!(
+        "{} — {}",
+        age(now_ms.saturating_sub(queued.at_ms)),
+        queued.message
+    )
 }
 
 /// Raise a failure that has no surface left to report on.

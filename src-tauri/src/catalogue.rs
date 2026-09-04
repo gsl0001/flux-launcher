@@ -172,7 +172,10 @@ pub fn validate_invoke(kind: &str, invoke: &str) -> Result<(), String> {
     if invoke.trim().is_empty() {
         return Err("invoke is empty".into());
     }
-    if let Some(c) = invoke.chars().find(|c| METACHARACTERS.contains(c) || *c == '\t') {
+    if let Some(c) = invoke
+        .chars()
+        .find(|c| METACHARACTERS.contains(c) || *c == '\t')
+    {
         return Err(format!("invoke contains the shell metacharacter {c:?}"));
     }
 
@@ -220,14 +223,12 @@ pub fn validate_invoke(kind: &str, invoke: &str) -> Result<(), String> {
                 Some((file, tab)) => (file, Some(tab)),
                 None => (invoke, None),
             };
-            let stem_ok = file
-                .strip_suffix(".cpl")
-                .is_some_and(|stem| {
-                    !stem.is_empty()
-                        && stem
-                            .chars()
-                            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_'))
-                });
+            let stem_ok = file.strip_suffix(".cpl").is_some_and(|stem| {
+                !stem.is_empty()
+                    && stem
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_'))
+            });
             if !stem_ok {
                 return Err(format!("`{file}` is not a valid .cpl name"));
             }
@@ -485,7 +486,10 @@ mod catalogue_tests {
             cpl_file_name(&entry("cpl-file", "main.cpl")),
             Some("main.cpl")
         );
-        assert_eq!(cpl_file_name(&entry("cpl-canonical", "Microsoft.Sound")), None);
+        assert_eq!(
+            cpl_file_name(&entry("cpl-canonical", "Microsoft.Sound")),
+            None
+        );
     }
 
     #[test]
@@ -503,7 +507,10 @@ mod catalogue_tests {
 
         bad = entry("cpl-file", "main.cpl");
         bad.requires = PREDICATES.iter().map(|p| p.to_string()).collect();
-        assert!(check(&bad).is_ok(), "every closed predicate must be accepted");
+        assert!(
+            check(&bad).is_ok(),
+            "every closed predicate must be accepted"
+        );
     }
 
     #[test]
@@ -575,7 +582,10 @@ aliases = ["usb selective suspend"]
 
         let entry = &compiled.entries[0];
         assert_eq!(entry.glyph, "controlpanel");
-        assert_eq!(entry.path, vec!["Control Panel", "Power Options (advanced)"]);
+        assert_eq!(
+            entry.path,
+            vec!["Control Panel", "Power Options (advanced)"]
+        );
         assert_eq!(entry.keywords, Vec::<String>::new());
         assert_eq!(entry.min_build, 0);
         assert_eq!(entry.max_build, None);

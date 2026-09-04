@@ -117,13 +117,31 @@ function Read-FieldState {
     $bytes = [Text.Encoding]::UTF8.GetBytes($payload)
     $ws.SendAsync([ArraySegment[byte]]::new($bytes), "Text", $true, [Threading.CancellationToken]::None).Wait(5000) | Out-Null
 
+    # Read until the reply to *this* request arrives. Two things make a single
+    # `ReceiveAsync` wrong. The socket carries unsolicited CDP events as well as
+    # replies — a `Runtime.executionContextCreated` from the hydration that just
+    # happened is the likely one, and it has no `id`, so parsing it as the reply
+    # yields a null query and reports a dropped keystroke that never happened.
+    # And a reply longer than the buffer arrives in several frames, of which
+    # only the last has `EndOfMessage`; taking the first as the whole message
+    # hands `ConvertFrom-Json` a truncated object.
     $buffer = [byte[]]::new(65536)
-    $received = $ws.ReceiveAsync([ArraySegment[byte]]::new($buffer), [Threading.CancellationToken]::None)
-    if (-not $received.Wait(5000)) { return $null }
-    $text = [Text.Encoding]::UTF8.GetString($buffer, 0, $received.Result.Count)
-    $reply = $text | ConvertFrom-Json
-    $inner = $reply.result.result.value | ConvertFrom-Json
-    return @{ Query = $inner.query; FirstResult = $inner.firstResult }
+    $deadline = [Diagnostics.Stopwatch]::StartNew()
+    while ($deadline.Elapsed.TotalSeconds -lt 10) {
+      $message = ""
+      do {
+        $received = $ws.ReceiveAsync([ArraySegment[byte]]::new($buffer), [Threading.CancellationToken]::None)
+        if (-not $received.Wait(5000)) { return $null }
+        if ($received.Result.MessageType -eq "Close") { return $null }
+        $message += [Text.Encoding]::UTF8.GetString($buffer, 0, $received.Result.Count)
+      } while (-not $received.Result.EndOfMessage)
+
+      $reply = $message | ConvertFrom-Json
+      if ($reply.id -ne 1) { continue }
+      $inner = $reply.result.result.value | ConvertFrom-Json
+      return @{ Query = $inner.query; FirstResult = $inner.firstResult }
+    }
+    return $null
   } catch {
     return $null
   } finally {

@@ -222,16 +222,18 @@ export const previewFile = (path: string, generation: number): Promise<Preview |
   invoke<Preview | null>("preview_file", { path, generation });
 
 /**
- * Drop every asset-protocol grant this session issued (PA-55).
+ * Empty the backend's grant-dedup ledger (PA-55).
  *
- * Called from `hide.ts`: the grants exist so an `<img>`, an `<iframe>` or a
- * `<video>` can stream one previewed file, and the overlay going down is the
- * moment none of them can still be on screen. Failures are logged rather than
- * thrown — the caller is a dismissal, with nowhere to report to.
+ * Called from `hide.ts`. This revokes nothing: Tauri's forbidden list is
+ * permanent, so a path granted for a preview stays servable until Flux exits,
+ * and pretending otherwise is what used to make a second look at the same file
+ * degrade to its thumbnail. All this does is let the ledger stop growing across
+ * a long session. Failures are logged rather than thrown — the caller is a
+ * dismissal, with nowhere to report to.
  */
-export const revokePreviews = (): Promise<void> =>
-  invoke<void>("revoke_previews").catch((e: unknown) => {
-    console.error("flux: preview grants were not revoked", e);
+export const clearPreviewGrants = (): Promise<void> =>
+  invoke<void>("clear_preview_grants").catch((e: unknown) => {
+    console.error("flux: the preview grant ledger was not cleared", e);
   });
 
 /** Bytes, in both the human form and the exact count QL-10 asks for. */

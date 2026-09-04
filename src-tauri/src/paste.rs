@@ -177,8 +177,14 @@ mod tests {
             inject::elevated_message("notepad.exe"),
             "Windows blocks Flux from typing into notepad.exe because it runs as administrator"
         );
-        assert!(inject::injection_blocked(inject::RID_HIGH, inject::RID_MEDIUM));
-        assert!(!inject::injection_blocked(inject::RID_MEDIUM, inject::RID_HIGH));
+        assert!(inject::injection_blocked(
+            inject::RID_HIGH,
+            inject::RID_MEDIUM
+        ));
+        assert!(!inject::injection_blocked(
+            inject::RID_MEDIUM,
+            inject::RID_HIGH
+        ));
     }
 
     /// The desktop test FR-3 asks for: with Notepad focused, summon Flux, type

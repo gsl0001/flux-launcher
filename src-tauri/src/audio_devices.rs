@@ -302,10 +302,8 @@ pub fn next_render_id(
     favourites: &[String],
     current: Option<&str>,
 ) -> Option<String> {
-    let from_favourites: Vec<&String> = favourites
-        .iter()
-        .filter(|id| active.contains(id))
-        .collect();
+    let from_favourites: Vec<&String> =
+        favourites.iter().filter(|id| active.contains(id)).collect();
     let candidates: Vec<&String> = if from_favourites.is_empty() {
         active.iter().collect()
     } else {
@@ -335,19 +333,17 @@ pub fn next_render_id(
 #[cfg(windows)]
 mod live {
     use super::*;
+    use windows::core::{IUnknown, Interface, GUID, PWSTR};
     use windows::Win32::Devices::FunctionDiscovery::{
         PKEY_DeviceInterface_FriendlyName, PKEY_Device_FriendlyName,
     };
-    use windows::core::{IUnknown, Interface, GUID, PWSTR};
     use windows::Win32::Foundation::PROPERTYKEY;
     use windows::Win32::Media::Audio::{
         eCapture, eCommunications, eConsole, eMultimedia, eRender, EDataFlow, ERole, IMMDevice,
         IMMDeviceEnumerator, MMDeviceEnumerator, DEVICE_STATE_ACTIVE,
     };
     use windows::Win32::System::Com::StructuredStorage::PropVariantClear;
-    use windows::Win32::System::Com::{
-        CoCreateInstance, CoTaskMemFree, CLSCTX_ALL, STGM_READ,
-    };
+    use windows::Win32::System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_ALL, STGM_READ};
     use windows::Win32::System::Variant::VT_LPWSTR;
 
     use crate::actions::ComGuard;
@@ -780,7 +776,8 @@ pub fn cached_endpoints() -> Result<Vec<AudioEndpoint>, String> {
     let endpoints = list_endpoints()?;
     *ENDPOINT_CACHE
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((Instant::now(), endpoints.clone()));
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) =
+        Some((Instant::now(), endpoints.clone()));
     Ok(endpoints)
 }
 
@@ -858,9 +855,7 @@ pub async fn set_default_audio_device(
 /// single-device machine stays silent rather than announcing a change it did
 /// not make (AU-5).
 #[tauri::command]
-pub async fn cycle_output_device(
-    app: tauri::AppHandle,
-) -> Result<Option<SwitchOutcome>, String> {
+pub async fn cycle_output_device(app: tauri::AppHandle) -> Result<Option<SwitchOutcome>, String> {
     if !switching_available() {
         return Ok(Some(SwitchOutcome::unsupported()));
     }
@@ -1063,7 +1058,10 @@ mod tests {
         let read = settings();
         assert!(read.keep_comms_device);
         assert_eq!(read.favourites, vec!["{fav}".to_string()]);
-        assert_eq!(roles_for(read.keep_comms_device), vec![Role::Console, Role::Multimedia]);
+        assert_eq!(
+            roles_for(read.keep_comms_device),
+            vec![Role::Console, Role::Multimedia]
+        );
 
         init(false, Vec::new());
         assert_eq!(roles_for(settings().keep_comms_device), Role::ALL.to_vec());
@@ -1145,10 +1143,7 @@ mod tests {
             join_labels(&[Role::Console, Role::Multimedia]),
             "system sounds and media"
         );
-        assert_eq!(
-            join_labels(&Role::ALL),
-            "system sounds, media and calls"
-        );
+        assert_eq!(join_labels(&Role::ALL), "system sounds, media and calls");
     }
 
     /// Only ever run by hand: `cargo test -- --ignored live_endpoint_listing`.

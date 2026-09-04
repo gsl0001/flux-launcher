@@ -448,12 +448,12 @@ mod win {
         PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
     };
     use windows::Win32::UI::Accessibility::{
-        CUIAutomation, IUIAutomation, IUIAutomationLegacyIAccessiblePattern,
-        UIA_EditControlTypeId, UIA_LegacyIAccessiblePatternId,
+        CUIAutomation, IUIAutomation, IUIAutomationLegacyIAccessiblePattern, UIA_EditControlTypeId,
+        UIA_LegacyIAccessiblePatternId,
     };
     use windows::Win32::UI::Input::KeyboardAndMouse::{
-        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS,
-        KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, VIRTUAL_KEY, VK_BACK, VK_CONTROL, VK_LEFT, VK_V,
+        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP,
+        KEYEVENTF_UNICODE, VIRTUAL_KEY, VK_BACK, VK_CONTROL, VK_LEFT, VK_V,
     };
     use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 
@@ -675,7 +675,8 @@ mod win {
         }
         // A timeout, a dead prober, a panic: every one of them means the same
         // thing under SN-11, which is why they collapse to one `unwrap_or`.
-        rx.recv_timeout(Duration::from_millis(timeout_ms)).unwrap_or(true)
+        rx.recv_timeout(Duration::from_millis(timeout_ms))
+            .unwrap_or(true)
     }
 
     /// MSAA's `STATE_SYSTEM_PROTECTED` — the bit a legacy edit control sets to
@@ -837,7 +838,10 @@ mod tests {
     fn batches_are_at_most_twenty_events_and_keep_their_order() {
         let plan = plan(0, &"x".repeat(45), 0);
         let batches = batches(&plan);
-        assert_eq!(batches.iter().map(|b| b.len()).collect::<Vec<_>>(), vec![20, 20, 5]);
+        assert_eq!(
+            batches.iter().map(|b| b.len()).collect::<Vec<_>>(),
+            vec![20, 20, 5]
+        );
         let mut sender = fake();
         send_plan(&mut sender, &plan).unwrap();
         assert_eq!(sender.seen, plan);
@@ -853,7 +857,10 @@ mod tests {
         assert_eq!(plan.len(), 19 + 2 + 4);
         let batches = batches(&plan);
         // The first call stops one short rather than ending on the high half.
-        assert_eq!(batches.iter().map(|b| b.len()).collect::<Vec<_>>(), vec![19, 6]);
+        assert_eq!(
+            batches.iter().map(|b| b.len()).collect::<Vec<_>>(),
+            vec![19, 6]
+        );
         for batch in &batches {
             assert!(
                 !is_high_surrogate(*batch.last().unwrap()),
@@ -933,7 +940,11 @@ mod tests {
     #[test]
     fn the_deny_list_matches_base_names_case_insensitively() {
         let list = vec!["mstsc.exe".to_string()];
-        assert!(app_excluded("C:\\Windows\\System32\\MSTSC.EXE", &list, false));
+        assert!(app_excluded(
+            "C:\\Windows\\System32\\MSTSC.EXE",
+            &list,
+            false
+        ));
         assert!(app_excluded("mstsc.exe", &list, false));
         assert!(!app_excluded("C:\\Windows\\notepad.exe", &list, false));
     }
@@ -950,7 +961,12 @@ mod tests {
     fn the_defaults_carry_the_password_managers_and_the_remote_sessions() {
         let d = default_exclude();
         assert!(d.iter().any(|e| e == "1password.exe"));
-        for exe in ["mstsc.exe", "vmconnect.exe", "VirtualBoxVM.exe", "vmware.exe"] {
+        for exe in [
+            "mstsc.exe",
+            "vmconnect.exe",
+            "VirtualBoxVM.exe",
+            "vmware.exe",
+        ] {
             assert!(d.iter().any(|e| e == exe), "missing {exe}");
         }
     }

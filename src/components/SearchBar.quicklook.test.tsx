@@ -7,7 +7,7 @@
 // A separate file from `SearchBar.test.tsx` on purpose — that one is about
 // slash mode and the settle, and these are about a different feature's binding.
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createRef, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -254,14 +254,28 @@ describe("QL-1's mouse affordance", () => {
     expect(eyes[0].getAttribute("tabindex")).toBe("-1");
   });
 
+  /** And *stays* on it. The panel follows the selection on a 60 ms debounce
+   *  (QL-2), so a click that opened the panel without moving the highlight used
+   *  to be undone a moment later — the assertion has to run past that window or
+   *  the snap-back passes unnoticed. */
   it("opens the panel for the row it sits on", async () => {
     render(<Harness initialQuery="report" />);
     await rows();
     expect(previewed()).toBe("closed");
-    fireEvent.click(screen.getByLabelText("Preview report-old.pdf"));
-    await waitFor(() =>
-      expect(previewed()).toBe("C:\\Users\\me\\Documents\\report-old.pdf"),
-    );
+
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(screen.getByLabelText("Preview report-old.pdf"));
+      expect(previewed()).toBe("C:\\Users\\me\\Documents\\report-old.pdf");
+      // Well past FOLLOW_MS, so the follow has had its say: it agrees with the
+      // click rather than overruling it.
+      await act(async () => {
+        vi.advanceTimersByTime(100);
+      });
+      expect(previewed()).toBe("C:\\Users\\me\\Documents\\report-old.pdf");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   /** Hidden until the row is hovered or something inside it takes focus — the
