@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-04T08:20Z · branch: feat/production-h1 · last commit: fe533e4_
+_Updated: 2026-09-04T09:40Z · branch: feat/production-h1 · last commit: 89ccab4_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -15,12 +15,23 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
   (53bcbdd); action source registered + golden row (fe533e4)
 
 ## In progress
-- Spec re-reviews running for T1 (agent a7cc4e9), T4 (a35a6cd — also asked to
-  rule on the `chr` vs "change my resolution" alias collision, SI-38), T2 final
-  (a1b090b), T9 (ac1fff6).
-- Code-quality review running for T5.
-- T3 implementer running in a worktree pinned to fe533e4 (windows model, WinEvent
-  hook, focus chain, window source, SI-75 hook, WS-26).
+- T1: SPEC-COMPLIANT; quality review running (agent a5a7510).
+- T4: spec clean except the SI-38 ranking rule (reviewer a35a6cd extending the
+  alias floor to cover title subsequences — `code` → "Connected devices" beat
+  VS Code against the shipped catalogue); quality review running (a8308537).
+- T5: SPEC-COMPLIANT; quality review → CHANGES REQUIRED (GlobalAlloc leak in
+  write_clipboard, listener-thread races, retention clobber, orphan blobs, lock
+  across I/O, flush-on-exit, SAFETY comments, CL-20 CI grep, self-write seq);
+  implementer af819e1 fixing in its worktree.
+- T9: re-review → 4 items (thread keepCommsDevice via SourceDeps, AU-5 balloon
+  deviation in spec, init() from set_config + §8 reorder note, deny.toml deny);
+  implementer a70d143 fixing in its worktree.
+- T2: final re-review passed 4/4 but golden queries must run against the shipped
+  catalogue; implementer ab67cbd doing that on the MAIN tree (its WIP imports
+  node:fs — tsc fails until it lands @types/node or switches to import JSON).
+  After the SI-38 ruling lands, T2 implements the rule in settings.ts and flips
+  the pinned `chr`/`code` tests.
+- T3: implementer a6b4474... no — T3 is agent a2679f3, worktree pinned to fe533e4.
 
 ## Next steps
 1. Close spec re-reviews (fix loops if ISSUES); apply the SI-38 alias ruling.
