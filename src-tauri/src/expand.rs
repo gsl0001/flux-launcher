@@ -80,13 +80,22 @@ fn gate_with(
 }
 
 /// The shipped gate: the same rules, over the real probe.
-fn gate(exe: &str, exclude: &[String], is_allowlist: bool) -> Gate {
-    gate_with(
-        || inject::focused_is_password(inject::UIA_TIMEOUT_MS),
-        exe,
-        exclude,
-        is_allowlist,
-    )
+fn gate(app: &AppHandle, exe: &str, exclude: &[String], is_allowlist: bool) -> Gate {
+    gate_with(|| probe_password(app), exe, exclude, is_allowlist)
+}
+
+/// The real probe, and SN-11's notice when it has stopped answering.
+///
+/// The notice is the only way the user finds out. Every refusal this gate makes
+/// is deliberately silent (SN-10 step 1), so a wedged UIA provider is
+/// indistinguishable from expansion having been turned off — one message on the
+/// third consecutive timeout costs nothing and names the actual cause.
+fn probe_password(app: &AppHandle) -> bool {
+    let probe = inject::probe_focused(inject::UIA_TIMEOUT_MS);
+    if inject::note_probe(probe.timed_out) {
+        crate::notices::raise(app, inject::PROBER_WEDGED);
+    }
+    probe.is_password
 }
 
 /// SN-3's non-fatal notes, on their way to §3.4's queued strip.
@@ -218,7 +227,7 @@ pub fn fire_from_hook(app: &AppHandle, id: &str, trigger_units: usize) {
     let exe = inject::foreground_exe()
         .map(|(exe, _)| exe)
         .unwrap_or_default();
-    if !matches!(gate(&exe, &exclude, is_allowlist), Gate::Allowed) {
+    if !matches!(gate(app, &exe, &exclude, is_allowlist), Gate::Allowed) {
         return;
     }
 
@@ -361,7 +370,7 @@ fn expand_now(
     }
 
     let (exclude, is_allowlist) = exclusion_config(&app);
-    if let Gate::Blocked(reason) = gate(&exe, &exclude, is_allowlist) {
+    if let Gate::Blocked(reason) = gate(&app, &exe, &exclude, is_allowlist) {
         return Ok(ExpandOutcome::Excluded { reason });
     }
 
@@ -493,7 +502,7 @@ mod tests {
     /// The acceptance SN-11 states in words: the probe timing out means "no
     /// expansion", never "carry on".
     ///
-    /// The real `focused_is_password` returns `true` on a timeout, on a COM
+    /// The real `probe_focused` answers `is_password` on a timeout, on a COM
     /// failure, and on a provider that will not answer, so this covers all
     /// three: the gate is handed the answer those produce and must block on it
     /// even when the foreground exe is on nobody's list.
@@ -518,6 +527,52 @@ mod tests {
             gate_with(|| false, "notepad.exe", &["notepad.exe".into()], true),
             Gate::Allowed
         ));
+    }
+
+    /// SN-11's wedge notice, driven through the same seam the shipped gate's
+    /// probe goes through.
+    ///
+    /// `notices::raise` needs an `AppHandle` these tests do not have, so what is
+    /// under test is the decision — `note_probe`'s answer — rather than the
+    /// tray tooltip it produces. That decision is the whole of the behaviour:
+    /// once per wedge, never per keystroke, and re-armed by an answer.
+    #[test]
+    fn a_wedged_prober_is_announced_once_and_an_answer_re_arms_it() {
+        fn probe(timed_out: bool, said: &mut Vec<&'static str>) -> Gate {
+            gate_with(
+                || {
+                    if inject::note_probe(timed_out) {
+                        said.push(inject::PROBER_WEDGED);
+                    }
+                    // The real probe fails closed on a timeout; so does this.
+                    timed_out
+                },
+                "notepad.exe",
+                &[],
+                false,
+            )
+        }
+
+        inject::forget_probe_timeouts();
+        let mut said = Vec::new();
+        for _ in 0..inject::PROBER_STRIKES {
+            assert!(matches!(probe(true, &mut said), Gate::Blocked(_)));
+        }
+        assert_eq!(said.len(), 1);
+        assert!(said[0].contains("accessibility probe"), "{}", said[0]);
+
+        // Still the same wedge, so still one notice.
+        probe(true, &mut said);
+        probe(true, &mut said);
+        assert_eq!(said.len(), 1);
+
+        // An answer clears the count, and the next wedge is worth saying again.
+        assert!(matches!(probe(false, &mut said), Gate::Allowed));
+        for _ in 0..inject::PROBER_STRIKES {
+            probe(true, &mut said);
+        }
+        assert_eq!(said.len(), 2);
+        inject::forget_probe_timeouts();
     }
 
     #[test]

@@ -1,8 +1,4 @@
 // @vitest-environment jsdom
-// ponytail: interim — this file's two press tests time out at 5 s when the
-// suite runs under heavy machine load (they pass in isolation every time).
-// T12 owns the real fix (they should not depend on real timers).
-vi.setConfig({ testTimeout: 20_000 });
 //
 // What a press on a widget card *does*, as opposed to what the card draws.
 //
@@ -75,12 +71,18 @@ const CONFIG = {
  *  "a press on a control is not a press on the card" rule is about. */
 const CARD = "clock";
 
+// `WidgetWindow` reads which card it is from the query string at module scope,
+// so the URL is set before the import. Once, at the top of the file, rather than
+// per test behind a `vi.resetModules()`: every test opens the same card, so a
+// fresh module graph per test bought nothing and cost a re-evaluation of the
+// whole card tree — around half a second each, which is most of what used to
+// put these tests near the 5 s ceiling on a loaded machine.
+window.history.replaceState({}, "", `/?view=widget&card=${CARD}`);
+const { WidgetWindow } = await import("./WidgetWindow");
+
 /**
  * Mounts the window the way its own window would, and hands back the parts a
  * press can land on.
- *
- * `WidgetWindow` reads which card it is from the query string at module scope,
- * so the URL is set before the import rather than after.
  *
  * Everything is scoped to this render's own container rather than to the
  * document. Vitest's globals are off in this project — the suites import
@@ -92,9 +94,6 @@ const CARD = "clock";
  * rather than as an answer from the wrong card.
  */
 async function open() {
-  vi.resetModules();
-  window.history.replaceState({}, "", `/?view=widget&card=${CARD}`);
-  const { WidgetWindow } = await import("./WidgetWindow");
   const { container } = render(<WidgetWindow />);
   // The card mounts before its config lands. Waiting for the config means the
   // handlers under test are running against the same state they would in the
@@ -229,10 +228,21 @@ describe("opening and closing a card", () => {
 describe("remembering where a card was dragged to", () => {
   /** Moves the window the way Rust does, and gives the debounce time to fire. */
   async function moveWindow() {
-    tauri.moved!({ payload: { x: 640, y: 480 } });
-    // The write is debounced to 400ms after the card stops moving. Waited out
-    // rather than faked, because the point is that it does not arrive.
-    await new Promise((done) => setTimeout(done, 600));
+    // The write is debounced to 400 ms after the card stops moving, and the
+    // clock is faked rather than waited out: four tests sleeping 600 ms of wall
+    // time was most of this file's runtime and all of the reason it sat near
+    // the per-test ceiling.
+    //
+    // Faked here rather than in `beforeEach` because `open()`'s `waitFor`s need
+    // a real clock — Testing Library drives a fake one only when it can find
+    // the test framework's globals, and this project runs without them.
+    vi.useFakeTimers();
+    try {
+      tauri.moved!({ payload: { x: 640, y: 480 } });
+      await vi.advanceTimersByTimeAsync(600);
+    } finally {
+      vi.useRealTimers();
+    }
   }
 
   it("saves the spot when the drag started on the grip", async () => {

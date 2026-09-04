@@ -28,7 +28,7 @@
 //! SN-12's "assert the boundary at exactly 512" tests that run on any machine
 //! rather than desktop tests nobody runs.
 
-use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicIsize, AtomicU32, Ordering};
 use std::sync::Mutex;
 
 /// SN-12's boundary, in UTF-16 code units. At or below it Flux types; above it
@@ -50,6 +50,66 @@ pub const UIA_TIMEOUT_MS: u64 = 20;
 /// SN-12: how long the clipboard-paste path waits for the paste to be observed
 /// before restoring what was there.
 pub const PASTE_OBSERVE_MS: u64 = 250;
+
+// ---------------------------------------------------------------------------
+// SN-11 — the probe that stopped answering
+// ---------------------------------------------------------------------------
+
+/// How many probes in a row must time out before Flux says so.
+///
+/// Three rather than one because one timeout is ordinary: a UIA server that was
+/// busy in the 20 ms after a trigger completed is not a wedged one, and a notice
+/// per busy moment would train the user to ignore the notice. Three consecutive
+/// misses is the shape of a provider that has stopped answering at all.
+pub const PROBER_STRIKES: u32 = 3;
+
+/// What the user is told when it has.
+///
+/// Worth saying because every refusal on this path is otherwise silent by
+/// design (SN-10 step 1): a wedged provider makes fail-closed look exactly like
+/// expansion having been switched off, and the user has no way to tell the two
+/// apart from the outside.
+pub const PROBER_WEDGED: &str =
+    "Flux's snippet expansion is paused: the accessibility probe stopped answering";
+
+static PROBER_TIMEOUTS: AtomicU32 = AtomicU32::new(0);
+
+/// Records one probe's outcome and answers whether this is the one to report.
+///
+/// True on the strike that reaches [`PROBER_STRIKES`] and on no other, so a
+/// provider that stays wedged is one notice rather than one per keystroke that
+/// completes a trigger. Any probe that answers clears the count, which is what
+/// re-arms the notice for the next wedge.
+pub fn note_probe(timed_out: bool) -> bool {
+    if !timed_out {
+        PROBER_TIMEOUTS.store(0, Ordering::Relaxed);
+        return false;
+    }
+    // The count stops at the strike that reports: past it there is nothing left
+    // for it to say, and a count that stops cannot wrap.
+    PROBER_TIMEOUTS
+        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |seen| {
+            (seen < PROBER_STRIKES).then_some(seen + 1)
+        })
+        .is_ok_and(|seen| seen + 1 == PROBER_STRIKES)
+}
+
+/// Puts the strike count back to zero, for tests that drive [`note_probe`].
+#[cfg(test)]
+pub fn forget_probe_timeouts() {
+    PROBER_TIMEOUTS.store(0, Ordering::Relaxed);
+}
+
+/// SN-11 step 1's answer, plus the one thing a bare `bool` cannot carry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Probe {
+    /// Fail-closed: true for a password field, and for every failure to find
+    /// out whether it is one.
+    pub is_password: bool,
+    /// The prober did not answer inside the ceiling. The failure that repeats
+    /// when the provider has wedged, as against the ones that do not.
+    pub timed_out: bool,
+}
 
 // ---------------------------------------------------------------------------
 // FR-1 — the prior window
@@ -430,7 +490,7 @@ pub fn send_paste_chord(sender: &mut impl Sender) -> Result<(), String> {
 // ---------------------------------------------------------------------------
 
 #[cfg(windows)]
-pub use win::{focused_is_password, foreground_exe, own_integrity, process_integrity, WinSender};
+pub use win::{foreground_exe, own_integrity, probe_focused, process_integrity, WinSender};
 
 #[cfg(windows)]
 mod win {
@@ -665,18 +725,38 @@ mod win {
     /// The 20 ms ceiling is enforced by asking the prober thread and waiting on
     /// a channel, because a COM call cannot be cancelled: what can be bounded is
     /// how long *this* thread waits for it. A timeout, an error, a panic, a
-    /// prober that never started and a `true` all mean the same thing here — do
-    /// not expand — which is why every arm but the explicit `Ok(false)` returns
-    /// `true`.
-    pub fn focused_is_password(timeout_ms: u64) -> bool {
+    /// prober that never started and a `true` all mean the same thing to the
+    /// gate — do not expand — which is why every arm but the explicit
+    /// `Ok(false)` answers `is_password: true`.
+    ///
+    /// `timed_out` is reported separately because it is the only arm that
+    /// repeats: a prober whose thread never started said so once, in the log,
+    /// while a wedged provider goes on missing the ceiling forever. See
+    /// [`note_probe`].
+    pub fn probe_focused(timeout_ms: u64) -> Probe {
         let (tx, rx) = mpsc::channel::<bool>();
         if prober().send(tx).is_err() {
-            return true;
+            return Probe {
+                is_password: true,
+                timed_out: false,
+            };
         }
-        // A timeout, a dead prober, a panic: every one of them means the same
-        // thing under SN-11, which is why they collapse to one `unwrap_or`.
-        rx.recv_timeout(Duration::from_millis(timeout_ms))
-            .unwrap_or(true)
+        match rx.recv_timeout(Duration::from_millis(timeout_ms)) {
+            Ok(is_password) => Probe {
+                is_password,
+                timed_out: false,
+            },
+            Err(mpsc::RecvTimeoutError::Timeout) => Probe {
+                is_password: true,
+                timed_out: true,
+            },
+            // A dead prober or a panic: fail closed like the rest, but it is
+            // not the provider taking too long, so it is not a strike.
+            Err(mpsc::RecvTimeoutError::Disconnected) => Probe {
+                is_password: true,
+                timed_out: false,
+            },
+        }
     }
 
     /// MSAA's `STATE_SYSTEM_PROTECTED` — the bit a legacy edit control sets to
@@ -723,8 +803,11 @@ mod win {
 }
 
 #[cfg(not(windows))]
-pub fn focused_is_password(_timeout_ms: u64) -> bool {
-    true
+pub fn probe_focused(_timeout_ms: u64) -> Probe {
+    Probe {
+        is_password: true,
+        timed_out: false,
+    }
 }
 
 #[cfg(not(windows))]
