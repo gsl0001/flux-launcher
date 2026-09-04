@@ -67,3 +67,14 @@ disjoint files:
 
 Each task then goes through the same spec-compliance and code-quality review
 loops as waves 1 and 2, followed by a second whole-implementation review.
+
+## Outcome (2026-09-05)
+
+Horizon 1 (0.2.0) is complete on `feat/production-h1`. Nineteen tasks (T1–T19)
+each passed a spec-compliance review and a code-quality review to approval; three
+whole-implementation reviews ran, the last returning READY with no must-change
+items. Coverage: 255 of 255 in-scope requirements implemented or
+deviation-recorded (`2026-09-05-horizon-1-coverage-3.md`). Final tree: 1114
+vitest, 89 bench, 574 cargo, 13 integration rows, every CI job green locally
+(supply-chain tools not installed here). `docs/KNOWN-ISSUES.md` carries every
+recorded deviation and residual; Horizon 2/3 remain blocked on RECONCILIATION §2.
