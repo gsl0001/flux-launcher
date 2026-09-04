@@ -458,10 +458,9 @@ impl Rotating {
 /// hook's crash file.
 pub fn flush() {
     if let Some(sink) = SINK.get() {
-        if let Ok(mut sink) = sink.lock() {
-            if let Some(file) = sink.file.as_mut() {
-                let _ = file.flush();
-            }
+        let mut sink = sink.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(file) = sink.file.as_mut() {
+            let _ = file.flush();
         }
     }
 }
