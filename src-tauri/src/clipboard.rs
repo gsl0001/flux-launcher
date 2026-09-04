@@ -1697,7 +1697,14 @@ fn windows_history() -> Option<bool> {
 }
 
 #[tauri::command(async)]
-pub fn clipboard_list(query: Option<String>, limit: Option<usize>) -> Result<Vec<ClipRow>, String> {
+pub fn clipboard_list(
+    query: Option<String>,
+    limit: Option<usize>,
+    // PA-33: clipboard mode types into the same field as everything else.
+    generation: Option<u64>,
+) -> Result<Vec<ClipRow>, String> {
+    let search = crate::search_gen::Search::begin(generation);
+    search.bail_if_stale()?;
     let query = query.unwrap_or_default();
     let limit = limit.unwrap_or(200).min(1000);
     with_store(|s| store::search(s, &query, limit))

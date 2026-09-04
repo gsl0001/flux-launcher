@@ -541,15 +541,23 @@ pub fn list_windows_for(app: &AppHandle) -> Result<Vec<WindowInfo>, String> {
 }
 
 #[tauri::command(async)]
-pub fn list_windows(app: AppHandle) -> Result<Vec<WindowInfo>, String> {
+pub fn list_windows(
+    app: AppHandle,
+    // PA-33: absent for the store's own sweeps, present for a keystroke.
+    generation: Option<u64>,
+) -> Result<Vec<WindowInfo>, String> {
+    let search = crate::search_gen::Search::begin(generation);
+    // The enumeration walks every top-level window and extracts an icon per
+    // process, so the check goes in front of it.
+    search.bail_if_stale()?;
     list_windows_for(&app)
 }
 
 /// The pre-WS-1 name, kept as a deprecated alias for one release so a stale
 /// frontend build does not hard-fail (WS-1).
 #[tauri::command(async)]
-pub fn get_active_apps(app: AppHandle) -> Result<Vec<WindowInfo>, String> {
-    list_windows_for(&app)
+pub fn get_active_apps(app: AppHandle, generation: Option<u64>) -> Result<Vec<WindowInfo>, String> {
+    list_windows(app, generation)
 }
 
 #[cfg(test)]

@@ -9,7 +9,9 @@ import {
 } from "react";
 import { AnimatePresence, motion, useReducedMotion, type Transition } from "framer-motion";
 
+import * as generation from "../lib/generation";
 import * as perf from "../lib/perf";
+import * as preboot from "../lib/preboot";
 import AppIcon from "./AppIcon";
 import Card from "./Card";
 import {
@@ -243,7 +245,16 @@ export function SearchBar({
 
   // The bar is the overlay's entry point, so every showing lands in it.
   useEffect(() => {
+    // PA-32: replay anything typed before React mounted. `drain` returns "" on
+    // every showing but the first, and retires the buffer either way so it
+    // cannot keep the keyboard.
+    const buffered = preboot.drain();
+    if (buffered) onQueryChange(buffered);
     inputRef.current?.focus();
+    // `onQueryChange` is deliberately not a dependency: this must run once per
+    // showing, and a parent that re-creates the callback would otherwise steal
+    // focus back mid-type.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refreshKey, inputRef]);
 
   const tools: ToolEntry[] = useMemo(
@@ -335,6 +346,10 @@ export function SearchBar({
     // already committed to.
     const keepList = lastQueryRef.current === query;
     lastQueryRef.current = query;
+    // PA-33: tell Rust which epoch is live before any source is asked, so a
+    // command still running for the previous one can abandon it rather than
+    // finish and have its answer thrown away.
+    generation.announce(epoch);
     setList((model) => startEpoch(model, epoch, { keepList }));
 
     if (commandRows) {
@@ -498,6 +513,11 @@ export function SearchBar({
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    // PA-27's timer start, first statement. It arms only for keys that can
+    // change the value, so ↑/↓/Tab/Esc leave no pending sample for the next
+    // real keystroke's paint to close.
+    perf.keystroke(e);
+
     // Every one of these is a commitment: the list freezes and late arrivals
     // append below it from here on (PA-34, SI-74).
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -668,10 +688,7 @@ export function SearchBar({
         spellCheck={false}
         placeholder={addMode ? "Search for an app to pin…" : "Search apps, files and tools…"}
         value={query}
-        onChange={(e) => {
-          perf.keystroke(); // PA-27's timer start, first statement.
-          onQueryChange(e.target.value);
-        }}
+        onChange={(e) => onQueryChange(e.target.value)}
         onKeyDown={onKeyDown}
         // The type-in target is the reason the hotkey was pressed, so it is the
         // largest thing in the resting overlay — at 14px it tied with a filename

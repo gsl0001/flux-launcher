@@ -3,6 +3,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
+use std::sync::{Condvar, Mutex, OnceLock};
 use tauri::{AppHandle, Manager};
 
 use crate::packaged;
@@ -379,13 +380,103 @@ fn start_menu_roots() -> Vec<PathBuf> {
 /// WebView2 raises on the thread that created it, so this used to stall the
 /// message pump: the UI and the tray with it. Every other blocking command in the
 /// tree is `(async)` for the same reason.
+/// PA-32's warm index: the result of the startup scan, and the signal that says
+/// it has landed.
+///
+/// `None` inside the mutex means "still building"; `Some` means the scan
+/// finished, whatever it found. The `Condvar` is what lets startup wait for it
+/// with a deadline rather than polling.
+static WARM: OnceLock<(Mutex<Option<Vec<AppEntry>>>, Condvar)> = OnceLock::new();
+
+fn warm_slot() -> &'static (Mutex<Option<Vec<AppEntry>>>, Condvar) {
+    WARM.get_or_init(|| (Mutex::new(None), Condvar::new()))
+}
+
+/// Starts the app index on a worker, as the first thing `setup` does (PA-32).
+///
+/// The scan is the better part of a second — two Start Menu tree walks with icon
+/// extraction, then a full `shell:AppsFolder` COM enumeration — and doing it on
+/// the first showing is what made the first keystroke land in a field that was
+/// not ready. Doing it here means the index is in memory before the hotkey is
+/// even registered.
+///
+/// A detached thread rather than a task: there is no async runtime at this point
+/// in startup, this runs exactly once, and nothing ever needs to cancel it.
+pub fn warm(app: AppHandle) {
+    std::thread::Builder::new()
+        .name("flux-app-index".into())
+        .spawn(move || {
+            let entries = build_index(&app).unwrap_or_else(|e| {
+                // A failed scan must still release startup: the hotkey waiting
+                // on this would otherwise sit out its whole 1.5 s deadline for
+                // nothing, on every launch.
+                tracing::warn!("flux: the startup app index failed ({e}); starting empty");
+                Vec::new()
+            });
+            let (lock, ready) = warm_slot();
+            *lock.lock().unwrap_or_else(|e| e.into_inner()) = Some(entries);
+            ready.notify_all();
+        })
+        .map(|_| ())
+        .unwrap_or_else(|e| tracing::warn!("flux: could not start the app index worker: {e}"));
+}
+
+/// Blocks until the warm index has landed, or `timeout` expires. True if it
+/// landed (PA-32's "or after 1.5 s, whichever comes first").
+pub fn wait_for_warm(timeout: std::time::Duration) -> bool {
+    let (lock, ready) = warm_slot();
+    let guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+    let (guard, _) = ready
+        .wait_timeout_while(guard, timeout, |entries| entries.is_none())
+        .unwrap_or_else(|e| e.into_inner());
+    guard.is_some()
+}
+
+/// Takes the warm index if it is there, leaving nothing behind.
+///
+/// Consumed once rather than cached for the session, deliberately. The win PA-32
+/// is after is the *first* showing; every later call rescans exactly as it
+/// always did, so an app installed while Flux is running still appears the next
+/// time the user searches. A cache with a staleness window would trade that for
+/// milliseconds nobody is waiting on.
+fn take_warm() -> Option<Vec<AppEntry>> {
+    let (lock, _) = warm_slot();
+    lock.lock().unwrap_or_else(|e| e.into_inner()).take()
+}
+
 #[tauri::command(async)]
-pub fn index_apps(app: AppHandle) -> Result<Vec<AppEntry>, String> {
+pub fn index_apps(app: AppHandle, generation: Option<u64>) -> Result<Vec<AppEntry>, String> {
+    let search = crate::search_gen::Search::begin(generation);
+    // The warm index is already in memory, so a stale check in front of it
+    // would refuse a free answer. Only the rescan below can be abandoned.
+    if let Some(warm) = take_warm() {
+        return Ok(warm);
+    }
+    search.bail_if_stale()?;
+    build_index_cancellable(&app, Some(&search))
+}
+
+/// The scan itself, split from the command so `warm` can run it off the IPC
+/// thread and `index_apps` can fall back to it.
+fn build_index(app: &AppHandle) -> Result<Vec<AppEntry>, String> {
+    build_index_cancellable(app, None)
+}
+
+/// The scan, checking `search` at each yield point PA-33 names — here, one per
+/// Start Menu root and once before the COM enumeration, which are the three
+/// places this function spends its time.
+fn build_index_cancellable(
+    app: &AppHandle,
+    search: Option<&crate::search_gen::Search>,
+) -> Result<Vec<AppEntry>, String> {
     let cache = app.path().app_data_dir().map(|dir| dir.join("icons")).ok();
 
     let mut seen = HashSet::new();
     let mut entries = Vec::new();
     for root in start_menu_roots() {
+        if let Some(search) = search {
+            search.bail_if_stale()?;
+        }
         for entry in scan_dir(&root, cache.as_deref()) {
             if seen.insert(entry.target.to_lowercase()) {
                 entries.push(entry);
@@ -399,6 +490,9 @@ pub fn index_apps(app: AppHandle) -> Result<Vec<AppEntry>, String> {
     //
     // A shell that will not enumerate costs the user their Store apps, not their
     // search, so this logs and leaves the Start Menu index alone.
+    if let Some(search) = search {
+        search.bail_if_stale()?;
+    }
     match packaged::list(cache.as_deref()) {
         Ok(found) => entries.extend(found.into_iter().map(|app| AppEntry {
             name: app.name,

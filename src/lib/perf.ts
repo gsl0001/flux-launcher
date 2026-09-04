@@ -110,11 +110,49 @@ let epoch: { rustUs: number; perfMs: number } | null = null;
 
 let lastInvoke: number | undefined;
 
+/** The parts of a keyboard event that decide whether it can change the value. */
+export interface KeyLike {
+  key: string;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
+}
+
+/**
+ * Whether this key can change the search field's value — and so whether it can
+ * be followed by a result-list paint worth measuring.
+ *
+ * PA-27 starts its timer in `keydown`, which fires for every key including the
+ * ones that only move the selection. Arming on those would leave a pending
+ * sample that the *next* genuine keystroke's paint then closes, reporting a
+ * latency that includes however long the user spent holding ↓ — the ArrowDown
+ * would be measured as if it were a search.
+ *
+ * The rule: a single printable character with no command modifier, the two
+ * deletions, or one of the clipboard and undo shortcuts that rewrite the field.
+ * Everything else — arrows, Tab, Escape, Enter, Home/End, Page keys, function
+ * keys, and a bare modifier — is navigation, not typing.
+ */
+export function changesValue(e: KeyLike): boolean {
+  if (e.key === "Backspace" || e.key === "Delete") return true;
+  if (e.ctrlKey || e.metaKey) {
+    // Paste, cut, undo and redo all rewrite the field; Ctrl+A and Ctrl+C do not.
+    return ["v", "x", "z", "y"].includes(e.key.toLowerCase());
+  }
+  // `key` is one code point exactly when it is a character the field receives.
+  // "ArrowDown", "Tab", "Escape", "Shift" and the rest are all longer.
+  return [...e.key].length === 1;
+}
+
 /**
  * PA-27's timer start: called at the first statement of the search input's
- * change handler.
+ * `keydown` handler.
+ *
+ * Pass the event to arm only for keys that can change the value; call it with
+ * nothing to arm unconditionally, which is what a paste through the context
+ * menu or a programmatic set would need.
  */
-export function keystroke(now: number = performance.now()): void {
+export function keystroke(e?: KeyLike, now: number = performance.now()): void {
+  if (e && !changesValue(e)) return;
   pendingKeystroke = now;
 }
 
