@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-05T02:00:00Z · branch: feat/production-h1 · last commit: 8522418_
+_Updated: 2026-09-05T02:00:00Z · branch: feat/production-h1 · last commit: c20a454_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -32,8 +32,14 @@ T15 perf harness (ad5de86), T16 a11y+keyboard (a7a2e6b), T17 testwin harness +
 CI gates + PA leftovers (a120dd3). Stale worktree branches deleted.
 T14 MERGED (de27bda via 48d6b38: hotkeys.rs classification/Retry, reserved
 list, hold-hotkey.ps1, ST-3 note; 914 vitest / 510 cargo); spec review → rulings
-4444d5b + PA-39 harness fix 8522418 → SPEC-COMPLIANT; quality review running
-(adcd602).
+4444d5b + PA-39 harness fix 8522418 → SPEC-COMPLIANT; quality review → 10 items
+(Critical: retry re-registers a replaced chord; retry slot unkeyed; plugin
+AlreadyRegistered reported Taken; Wait-ForLogLine stale lines; script leaks;
+reserved list unpinned); implementer ab4ccf6 fixing.
+T15 MERGED (c20a454 via 9656328: fixtures, per-source rings, benches, perf CI
+job, perf-report; 941 vitest / 513 cargo). Three SI-84 breaches measured (app
+6.82 / setting 4.59 / snippet 3.80 ms p99 vs 4/4/2) — gate armed, perf job red
+until ruled; spec review running (a602714).
 
 ## Next steps
 1. As each wave-3 task lands: merge (unions; T15/T17 both add ci.yml jobs, T13/
