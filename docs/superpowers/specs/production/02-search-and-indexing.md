@@ -88,8 +88,15 @@ export interface ResultSource<T> {
    * SI-76): a source that reaches out of process must stop, not finish and
    * discard. A source that answers from memory may ignore it. A synchronous,
    * pure, in-memory source must still resolve within SYNC_BUDGET_MS (SI-85).
+   *
+   * `limit` is `POOL_CANDIDATES` (SI-69) — the ranking depth, not the display
+   * cap. A source that queries out of process passes it down (the file helper's
+   * `query_files(q, epoch, limit)`, SI-53), so "each source was asked for at
+   * most 50" is true of the query and not merely of what the pool kept. A
+   * source answering from an in-memory array may ignore it; the pool truncates
+   * either way.
    */
-  load(signal?: AbortSignal): Promise<T[]>;
+  load(signal?: AbortSignal, limit?: number): Promise<T[]>;
   /** One item as a row: its key, kind, title, search fields and per-field
    *  weights, its primary verb and its KB-8 alternates. */
   toResult(item: T): ResultRowSpec;
@@ -109,7 +116,7 @@ export interface ResultSource<T> {
 
 `warm()` and `deadlineMs` are **optional members, not yet implemented**. Until they are, SI-87's warm-before-the-first-hotkey obligation and SI-84's per-source deadline are unmet, and both remain requirements: the source that first needs either — the file index (SI-45–SI-59) and content search (SI-60–SI-63) need both — adds it here and to the pool that calls it. Nothing in the shape above prevents that: a member added to this interface is additive for every existing source, because both are optional.
 
-*Acceptance:* `buildResults` takes `sources: ResultSource[]`; the existing apps/recents/tools/commands paths are expressed as `ResultSource` values with no behaviour change, proven by `ranking.fixture.test.ts` keeping its four pinned expectations and changing only its call shape. A source registered in `src/lib/sources/index.ts` is asked with an `AbortSignal` that is aborted on the next epoch, and a test asserts a superseded epoch's source stops rather than finishing (SI-76).
+*Acceptance:* `buildResults` takes `sources: ResultSource[]`; the existing apps/recents/tools/commands paths are expressed as `ResultSource` values with no behaviour change, proven by `ranking.fixture.test.ts` keeping its four pinned expectations and changing only its call shape. A source registered in `src/lib/sources/index.ts` is asked with an `AbortSignal` that is aborted on the next epoch, and a test asserts a superseded epoch's source stops rather than finishing (SI-76). A test observes the `limit` argument each source is given rather than asserting the constant, which is what makes SI-69's "asked for at most 50" a claim about the query.
 
 ### 1.2 Per-kind contract
 
