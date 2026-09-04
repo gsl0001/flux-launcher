@@ -4,8 +4,11 @@
  * Nothing imports this at module scope. `previewRender.ts` reaches it through a
  * dynamic `import()`, so Vite emits it as its own file and the highlighter's
  * weight lands on the first code preview rather than on every showing of the
- * overlay (PA-30). Budget: ≤ 120 KiB raw / ≤ 45 KiB gzipped for the
- * highlighter, ≤ 40 KiB gzipped for the Markdown renderer beside it.
+ * overlay (PA-30). Budget: ≤ 132 KiB raw / ≤ 45 KiB gzipped for this chunk, and
+ * ≤ 47 KiB gzipped for the Markdown renderer in the chunk beside it — both
+ * amended to the measurement on 2026-09-04 (QL-6, QL-7), which is why adding a
+ * language means re-measuring and amending the spec rather than raising the
+ * constant in `previewBundle.test.ts`.
  *
  * The language list is curated rather than `highlight.js`'s default bundle,
  * which is 190-odd grammars and several hundred kilobytes. These 25 are the

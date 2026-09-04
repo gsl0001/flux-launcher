@@ -2,7 +2,7 @@
  * Quick Look's Markdown renderer — its own lazy chunk (QL-7).
  *
  * Separate from the highlighter next door because the two have separate
- * budgets (≤ 45 KiB gzipped for the highlighter, ≤ 40 KiB for this) and a
+ * budgets (≤ 45 KiB gzipped for the highlighter, ≤ 47 KiB for this) and a
  * Markdown preview should not pull 25 grammars in with it. Neither is imported
  * at module scope anywhere; `previewRender.ts` is the only door in.
  */

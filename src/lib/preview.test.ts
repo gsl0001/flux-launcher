@@ -120,6 +120,9 @@ describe("the metadata card's formatting", () => {
         hidden: false,
         system: false,
         is_dir: false,
+        icon_data_url: null,
+        product_name: null,
+        product_version: null,
       },
       body: { type: "image", url: "http://asset.localhost/x" },
     };

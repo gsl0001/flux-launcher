@@ -877,6 +877,7 @@ export function SearchBar({
                 id={`flux-result-${i}`}
                 role="option"
                 aria-selected={i === active}
+                className="group relative"
               >
                 <button
                   type="button"
@@ -966,6 +967,39 @@ export function SearchBar({
                     </span>
                   )}
                 </button>
+                {/* QL-1's mouse affordance. Space is the keyboard's way in and
+                    it is invisible to a pointer, so a previewable row carries an
+                    eye that appears on hover and on focus. Absolutely positioned
+                    beside the row rather than inside it: the row is a `<button>`,
+                    and a button inside a button is not markup a browser keeps.
+                    Out of the tab order like the row itself — focus stays in the
+                    search field (QL-14). */}
+                {onPreviewChange && previewTargetFor(result) && (
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    aria-label={`Preview ${result.name}`}
+                    data-flux-preview-affordance=""
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => onPreviewChange(previewTargetFor(result))}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-[var(--text-tertiary)] opacity-0 transition-opacity hover:bg-white/10 hover:text-[var(--text-primary)] focus:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100"
+                  >
+                    <svg
+                      aria-hidden="true"
+                      viewBox="0 0 24 24"
+                      width={16}
+                      height={16}
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth={1.7}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z" />
+                      <circle cx="12" cy="12" r="2.75" />
+                    </svg>
+                  </button>
+                )}
               </li>
             ))}
             {/* SI-70: an exact name collapsed the list to one row, and this says

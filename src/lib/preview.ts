@@ -20,6 +20,11 @@ export interface FileMeta {
   hidden: boolean;
   system: boolean;
   is_dir: boolean;
+  /** The shell's 96 px icon as a PNG data URL (QL-10), on the card's previews. */
+  icon_data_url: string | null;
+  /** An `.exe`/`.dll`'s version resource, when it has one (QL-10). */
+  product_name: string | null;
+  product_version: string | null;
 }
 
 /** One child of a previewed folder (QL-9). */
@@ -43,9 +48,17 @@ export type PreviewBody =
       total_bytes: number;
       language_hint: string | null;
     }
-  | { type: "markdown"; body: string; truncated_head: boolean; total_bytes: number }
+  | {
+      type: "markdown";
+      body: string;
+      tail: string | null;
+      truncated_head: boolean;
+      truncated_tail: boolean;
+      omitted_bytes: number;
+      total_bytes: number;
+    }
   | { type: "image"; url: string }
-  | { type: "pdf"; url: string }
+  | { type: "pdf"; url: string; thumbnail_data_url: string | null }
   | { type: "media"; url: string; kind: "video" | "audio" }
   | { type: "folder"; entries: FolderEntry[]; total: number }
   | { type: "thumbnail"; png_data_url: string }
@@ -115,9 +128,31 @@ export function spacePreviews({
   return query.toLowerCase() === rowName.toLowerCase();
 }
 
-/** Quick Look's one command (QL-1). Rejects on a path the backend refuses. */
-export const previewFile = (path: string): Promise<Preview> =>
-  invoke<Preview>("preview_file", { path });
+/**
+ * Quick Look's one command (QL-1).
+ *
+ * `generation` is the selection this read belongs to (QL-3). The backend keeps
+ * the newest it has been asked for and abandons any read a later one overtakes,
+ * answering `null` — so twenty arrow presses cost one completed read rather than
+ * twenty, and the panel drops a `null` the way it already drops a late answer.
+ *
+ * Rejects on a path the backend refuses, which is a bug in the caller.
+ */
+export const previewFile = (path: string, generation: number): Promise<Preview | null> =>
+  invoke<Preview | null>("preview_file", { path, generation });
+
+/**
+ * Drop every asset-protocol grant this session issued (PA-55).
+ *
+ * Called from `hide.ts`: the grants exist so an `<img>`, an `<iframe>` or a
+ * `<video>` can stream one previewed file, and the overlay going down is the
+ * moment none of them can still be on screen. Failures are logged rather than
+ * thrown — the caller is a dismissal, with nowhere to report to.
+ */
+export const revokePreviews = (): Promise<void> =>
+  invoke<void>("revoke_previews").catch((e: unknown) => {
+    console.error("flux: preview grants were not revoked", e);
+  });
 
 /** Bytes, in both the human form and the exact count QL-10 asks for. */
 export function formatBytes(bytes: number): string {

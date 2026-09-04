@@ -429,6 +429,7 @@ pub fn run() {
             clipboard::clipboard_set_retention,
             clipboard::clipboard_status,
             preview::preview_file,
+            preview::revoke_previews,
             snippets::snippets_list,
             snippets::snippets_get,
             snippets::snippets_upsert,
@@ -455,6 +456,9 @@ pub fn run() {
             // The CPU reading is a delta between two refreshes of the same probe,
             // so it has to live for the life of the app rather than per command.
             app.manage(stats::init_state());
+            // PA-55: the asset-protocol grants Quick Look issues per previewed
+            // file, and QL-3's generation counter, both for the life of the app.
+            app.manage(preview::PreviewState::default());
 
             // The saved hotkeys, or the defaults when the config is unreadable —
             // an unreachable settings file must not also cost the user the way

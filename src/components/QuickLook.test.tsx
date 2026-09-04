@@ -5,6 +5,7 @@
 // blank pane (PS-16).
 
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import axe from "axe-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import QuickLook from "./QuickLook";
@@ -25,6 +26,9 @@ const meta = (over: Partial<Preview["meta"]> = {}): Preview["meta"] => ({
   hidden: false,
   system: false,
   is_dir: false,
+  icon_data_url: null,
+  product_name: null,
+  product_version: null,
   ...over,
 });
 
@@ -109,7 +113,10 @@ describe("one renderer per variant", () => {
     show({
       type: "markdown",
       body: "# Title\n\n<script>alert(1)</script>",
+      tail: null,
       truncated_head: false,
+      truncated_tail: false,
+      omitted_bytes: 0,
       total_bytes: 40,
     });
     // Whether or not the lazy chunk has resolved, a `<script>` in the file is
@@ -132,7 +139,10 @@ describe("one renderer per variant", () => {
 
   /** QL-5, QL-15: WebView2's own viewer, sandboxed, with the toolbar off. */
   it("pdf: a sandboxed iframe on the asset URL", async () => {
-    show({ type: "pdf", url: "http://asset.localhost/a.pdf" }, { name: "a.pdf", extension: "pdf" });
+    show(
+      { type: "pdf", url: "http://asset.localhost/a.pdf", thumbnail_data_url: null },
+      { name: "a.pdf", extension: "pdf" },
+    );
     const frame = await screen.findByTitle("a.pdf");
     expect(frame.getAttribute("sandbox")).toBe("allow-same-origin");
     expect(frame.getAttribute("src")).toContain("#toolbar=0");
@@ -148,7 +158,10 @@ describe("one renderer per variant", () => {
     document.addEventListener("load", suppress, true);
     vi.useFakeTimers();
     try {
-      show({ type: "pdf", url: "http://asset.localhost/a.pdf" }, { name: "a.pdf", extension: "pdf" });
+      show(
+      { type: "pdf", url: "http://asset.localhost/a.pdf", thumbnail_data_url: null },
+      { name: "a.pdf", extension: "pdf" },
+    );
       // Twice: the first advance is what lets the read resolve and the iframe
       // mount, so its 1500 ms timer only starts during it.
       // Two passes: the first lets the read resolve and the iframe mount — its
@@ -266,5 +279,240 @@ describe("loading", () => {
     });
     await screen.findByText("the current one");
     expect(screen.queryByText("the stale one")).toBeNull();
+  });
+});
+
+describe("accessibility (QL-14)", () => {
+  /** The dialog is labelled by the file name and described by the summary. */
+  it("points aria-describedby at the visually-hidden summary", async () => {
+    show({ type: "image", url: "http://asset.localhost/a.png" }, { name: "a.png", extension: "png" });
+    await waitFor(() => expect(panel()).toBeTruthy());
+    const describedBy = panel().getAttribute("aria-describedby");
+    expect(describedBy).toBeTruthy();
+    const summary = document.getElementById(describedBy as string);
+    expect(summary?.getAttribute("data-flux-quicklook-summary")).toBe("");
+    await waitFor(() => expect(summary?.textContent).toContain("PNG file"));
+  });
+
+  /**
+   * QL-14's acceptance, mechanised: an axe-core pass over each renderer's
+   * rendered output.
+   *
+   * Scoped to the panel rather than the document, and with the rules that need
+   * a whole page turned off — the panel is a fragment mounted into a bare jsdom
+   * body, so "the page has a main landmark" and "content is inside a landmark"
+   * are complaints about the harness rather than about the renderer.
+   * `color-contrast` goes with them because jsdom has no layout and no canvas
+   * to sample; QL-14's 4.5:1 is checked against the tokens, not here. And
+   * `iframes: false` because jsdom cannot postMessage into QL-5's sandboxed
+   * frame — its contents are WebView2's PDF viewer, not Flux's markup.
+   */
+  const options: axe.RunOptions = {
+    iframes: false,
+    rules: Object.fromEntries(
+      [
+        "region",
+        "page-has-heading-one",
+        "landmark-one-main",
+        "bypass",
+        "color-contrast",
+      ].map((rule) => [rule, { enabled: false }]),
+    ),
+  };
+
+  const cases: Array<[string, PreviewBody, Partial<Preview["meta"]>]> = [
+    [
+      "text",
+      {
+        type: "text",
+        body: "const a = 1;",
+        tail: null,
+        truncated_head: false,
+        truncated_tail: false,
+        omitted_bytes: 0,
+        total_bytes: 12,
+        language_hint: "typescript",
+      },
+      { name: "a.ts", extension: "ts" },
+    ],
+    [
+      "markdown",
+      {
+        type: "markdown",
+        body: "# Title",
+        tail: null,
+        truncated_head: false,
+        truncated_tail: false,
+        omitted_bytes: 0,
+        total_bytes: 7,
+      },
+      { name: "readme.md", extension: "md" },
+    ],
+    [
+      "image",
+      { type: "image", url: "http://asset.localhost/a.png" },
+      { name: "a.png", extension: "png" },
+    ],
+    [
+      "thumbnail",
+      { type: "thumbnail", png_data_url: "data:image/png;base64,AAA" },
+      { name: "deck.pptx", extension: "pptx" },
+    ],
+    [
+      "pdf",
+      { type: "pdf", url: "http://asset.localhost/a.pdf", thumbnail_data_url: null },
+      { name: "a.pdf", extension: "pdf" },
+    ],
+    [
+      "media",
+      { type: "media", url: "http://asset.localhost/a.mp4", kind: "video" },
+      { name: "a.mp4", extension: "mp4" },
+    ],
+    [
+      "folder",
+      {
+        type: "folder",
+        entries: [{ name: "src", is_dir: true, size_bytes: null, modified_ms: null }],
+        total: 1,
+      },
+      { name: "flux", is_dir: true, extension: "" },
+    ],
+    [
+      "unavailable",
+      { type: "unavailable", reason: "No preview for .psd files." },
+      { name: "art.psd", extension: "psd", icon_data_url: "data:image/png;base64,AAA" },
+    ],
+  ];
+
+  for (const [name, body, over] of cases) {
+    it(`has no axe violations rendering ${name}`, async () => {
+      const { container } = show(body, over);
+      await waitFor(() => expect(container.querySelector("[role=dialog]")).toBeTruthy());
+      const results = await axe.run(container, options);
+      expect(
+        results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html).join(" | ")}`),
+      ).toEqual([]);
+    });
+  }
+});
+
+describe("the renderers the spec review added", () => {
+  /** QL-11: an over-cap `.md` gets the head, the divider, and the tail. */
+  it("markdown: head and tail with the omitted-byte divider", async () => {
+    show(
+      {
+        type: "markdown",
+        body: "# The start",
+        tail: "the very end",
+        truncated_head: true,
+        truncated_tail: true,
+        omitted_bytes: 3 * 1024 * 1024,
+        total_bytes: 4 * 1024 * 1024,
+      },
+      { name: "book.md", extension: "md" },
+    );
+    await screen.findByText(/The start/);
+    const divider = panel().querySelector("[data-flux-quicklook-divider]");
+    expect(divider?.textContent).toContain("3.0 MB not shown");
+    await waitFor(() => expect(panel().textContent).toContain("the very end"));
+  });
+
+  /** QL-5: the fallback is a picture of page 1 and an offer, not a refusal. */
+  it("pdf: the fallback shows the shell thumbnail beside the offer", async () => {
+    const suppress = (e: Event) => e.stopImmediatePropagation();
+    document.addEventListener("load", suppress, true);
+    vi.useFakeTimers();
+    try {
+      show(
+        {
+          type: "pdf",
+          url: "http://asset.localhost/a.pdf",
+          thumbnail_data_url: "data:image/png;base64,PAGEONE",
+        },
+        { name: "a.pdf", extension: "pdf" },
+      );
+      await act(async () => {
+        await Promise.resolve();
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2000);
+      });
+      expect(screen.getByAltText("a.pdf").getAttribute("src")).toBe(
+        "data:image/png;base64,PAGEONE",
+      );
+      expect(screen.getByText(/Open a\.pdf in your PDF reader/)).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+      document.removeEventListener("load", suppress, true);
+    }
+  });
+
+  /** QL-10: the card gains the shell icon, the version resource and a copy. */
+  it("metadata: the icon, the product rows, and a copy affordance", async () => {
+    show(
+      { type: "unavailable", reason: "No preview for .exe files." },
+      {
+        name: "flux.exe",
+        extension: "exe",
+        path: "C:\\Program Files\\Flux\\flux.exe",
+        icon_data_url: "data:image/png;base64,ICON",
+        product_name: "Flux",
+        product_version: "0.1.0",
+      },
+    );
+    const card = await waitFor(() => {
+      const node = panel().querySelector("[data-flux-quicklook-meta]");
+      expect(node).toBeTruthy();
+      return node as HTMLElement;
+    });
+    expect(card.querySelector("img")?.getAttribute("src")).toBe("data:image/png;base64,ICON");
+    expect(card.textContent).toContain("Flux");
+    expect(card.textContent).toContain("0.1.0");
+
+    const copy = within(card).getByLabelText(/^Copy path of /);
+    // Out of the tab order like everything else in the panel (QL-14).
+    expect(copy.getAttribute("tabindex")).toBe("-1");
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    await act(async () => {
+      copy.click();
+    });
+    expect(writeText).toHaveBeenCalledWith("C:\\Program Files\\Flux\\flux.exe");
+  });
+
+  /** QL-3's backend half: a `null` answer is a cancelled read, not a failure. */
+  it("paints nothing for a read the backend abandoned", async () => {
+    render(
+      <MotionProvider name="instant">
+        <QuickLook
+          targets={[{ path: "C:\\a\\gone.txt", name: "gone.txt" }]}
+          load={async () => null}
+        />
+      </MotionProvider>,
+    );
+    await waitFor(() => expect(screen.getByRole("dialog")).toBeTruthy());
+    expect(screen.queryByText(/could not preview/i)).toBeNull();
+  });
+
+  /** The generation the panel passes is the one it drops late answers by. */
+  it("passes a rising generation to the command", async () => {
+    const seen: number[] = [];
+    const load = async (path: string, generation: number): Promise<Preview> => {
+      seen.push(generation);
+      return { meta: meta({ path }), body: { type: "unavailable", reason: path } };
+    };
+    const view = render(
+      <MotionProvider name="instant">
+        <QuickLook targets={[{ path: "C:\\a\\one.txt", name: "one.txt" }]} load={load} />
+      </MotionProvider>,
+    );
+    view.rerender(
+      <MotionProvider name="instant">
+        <QuickLook targets={[{ path: "C:\\a\\two.txt", name: "two.txt" }]} load={load} />
+      </MotionProvider>,
+    );
+    await screen.findByText("C:\\a\\two.txt");
+    expect(seen).toHaveLength(2);
+    expect(seen[1]).toBeGreaterThan(seen[0]);
   });
 });
