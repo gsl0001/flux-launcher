@@ -3,14 +3,14 @@ import { motion } from "framer-motion";
 
 import AppIcon from "./AppIcon";
 import { useMotion } from "../lib/MotionProvider";
-import type { ActiveApp } from "../lib/commands";
+import type { WindowInfo } from "../lib/commands";
 
 /** "C:\\Program Files\\…\\msedge.exe" → "msedge" */
 export const exeName = (path: string) =>
   path.split(/[\\/]/).pop()?.replace(/\.exe$/i, "") || path;
 
 interface WindowTileProps {
-  window: ActiveApp;
+  window: WindowInfo;
   /** A data URL, or null while it is still being captured or if it never will be. */
   shot: string | null;
   /** Whether a capture for this window is still in flight. The two `shot: null`
@@ -21,8 +21,8 @@ interface WindowTileProps {
   selected: boolean;
   /** Handed the window rather than closing over it, so the grid can pass the
    *  same two functions to every tile and let `memo` do its job. */
-  onFocus: (target: ActiveApp) => void;
-  onHover: (target: ActiveApp) => void;
+  onFocus: (target: WindowInfo) => void;
+  onHover: (target: WindowInfo) => void;
 }
 
 /**
@@ -40,6 +40,14 @@ interface WindowTileProps {
  * because thumbnails land one at a time — twenty windows would otherwise
  * re-render every tile twenty times over as the grid fills in.
  */
+/** One state token over a tile's thumbnail. Uniform, because two badges of
+ *  different weights read as one badge and one error. */
+const Badge = ({ children }: { children: string }) => (
+  <span className="rounded bg-black/70 px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]">
+    {children}
+  </span>
+);
+
 function Tile({ window, shot, pending, selected, onFocus, onHover }: WindowTileProps) {
   // Called here rather than passed in as a prop: the vocabulary's identity
   // changes when the preset changes, which is exactly when this memoised tile
@@ -68,6 +76,8 @@ function Tile({ window, shot, pending, selected, onFocus, onHover }: WindowTileP
       // "Notepad" are the difference between two windows called "notes.md".
       aria-label={`Switch to ${window.title}, ${exeName(window.exe)}${
         window.minimized ? ", minimized" : ""
+      }${window.restricted ? ", elevated" : ""}${
+        window.on_current_desktop === false ? ", on another desktop" : ""
       }`}
       // `transition-colors` rather than Tailwind's blanket `transition`, which
       // would put a CSS easing on the transform framer is already animating.
@@ -129,11 +139,16 @@ function Tile({ window, shot, pending, selected, onFocus, onHover }: WindowTileP
           />
         )}
 
-        {window.minimized && (
-          <span className="absolute right-1.5 top-1.5 rounded bg-black/70 px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]">
-            Minimized
-          </span>
-        )}
+        {/* The states a picture cannot show (SI-30, SI-34, WS-11/WS-12). An
+            elevated window is listed and switched to like any other — the
+            refusal, when it comes, is named by the red strip — and a window on
+            another virtual desktop is a real window, not a UWP ghost, which is
+            why it is here to be badged at all. */}
+        <span className="absolute right-1.5 top-1.5 flex gap-1">
+          {window.minimized && <Badge>Minimized</Badge>}
+          {window.restricted && <Badge>Elevated</Badge>}
+          {window.on_current_desktop === false && <Badge>Another desktop</Badge>}
+        </span>
       </div>
 
       <div className="flex items-center gap-2 px-2.5 py-2">

@@ -1,4 +1,4 @@
-import { score as matchScore, wordAnchored } from "./fuzzy";
+import { score as matchScore, wordAnchoredMatcher } from "./fuzzy";
 import { boost, type Usage } from "./frecency";
 import {
   KIND_TIEBREAK,
@@ -6,10 +6,18 @@ import {
   WEB_KEY,
   kindPrior,
   type ResultKind,
+  type RowGlyph,
 } from "./kinds";
 import { allCommands, matchCommands, parseSlash, type CustomCommand } from "./customCommands";
 import { commandSource } from "./sources/customCommands";
-import type { Alternates, AnySource, ResultRowSpec } from "./sources/types";
+import type {
+  Alternates,
+  AnySource,
+  Frecency,
+  ResultRowSpec,
+  ScoredRow,
+  WindowRowFacts,
+} from "./sources/types";
 
 export { dirname } from "./paths";
 
@@ -27,8 +35,9 @@ export interface Result {
   title?: string;
   icon: string | null;
   /** Rows that are not apps and have no image draw this instead of a letter
-   *  avatar: `folder` for a recent folder, `command` for a `/command` row. */
-  glyph?: "folder" | "command" | "snippet";
+   *  avatar: `folder` for a recent folder, `command` for a `/command` row, or a
+   *  `setting` row's category glyph (SI-11). */
+  glyph?: RowGlyph;
   /** Set on apps only — the value stored in `config.pins`. */
   pinPath?: string;
   run: () => void | Promise<void>;
@@ -47,6 +56,17 @@ export interface Result {
   /** SI-70: an exact-name match that collapsed the list; how many candidates
    *  the query actually had, for the `1 of 14 — press → for all` footer. */
   collapsedOf?: number;
+  /** SI-10: where this row's usage boost comes from, when it is not its own
+   *  key, and the key a launch from it is recorded under. */
+  frecency?: Frecency;
+  /** SI-25: window rows only — z, group, handle and the collapse's own state. */
+  window?: WindowRowFacts;
+  /** The score of the row's *first* search field alone, before its weight.
+   *
+   *  The pool computes it because only the pool has the query; SI-26 is the one
+   *  rule that needs it, because a promotion has to be earned by the window's
+   *  own title rather than by the app name every sibling shares. */
+  leadFieldScore?: number;
 }
 
 /** How many rows survive into the dropdown (SI-69, PS-6). */
@@ -75,7 +95,27 @@ export function rowFromSpec(spec: ResultRowSpec): Result {
     alternates: spec.alternates,
     keepOpen: spec.meta?.keepOpen,
     hint: spec.meta?.hint,
+    frecency: spec.meta?.frecency,
+    window: spec.meta?.window,
   };
+}
+
+/**
+ * The usage key a row's boost is read from and its launch recorded under.
+ *
+ * Its own key for everything but a window: SI-7 is explicit that no `win:` key
+ * ever reaches `record_launch`, because handles recycle within minutes and the
+ * store would be write-only garbage. `null` means there is nothing to inherit
+ * and nothing to write.
+ */
+export const usageKeyOf = (row: Result): string | null =>
+  row.frecency ? row.frecency.key : row.key;
+
+/** SI-10: the inherited boost, damped and topped up, or the ordinary one. */
+function rowBoost(row: Result, usage: Usage, now: number): number {
+  const key = usageKeyOf(row);
+  const base = key ? boost(usage[key], now) : 0;
+  return base * (row.frecency?.scale ?? 1) + (row.frecency?.bonus ?? 0);
 }
 
 /**
@@ -91,21 +131,34 @@ export function rowFromSpec(spec: ResultRowSpec): Result {
  */
 export function bestFieldScore(needle: string, spec: ResultRowSpec): number | null {
   if (!needle) return 0;
+  // Tokenised once per row rather than once per field: a settings row carries a
+  // title, its aliases and its keywords, so that is up to a dozen fields.
   const eligible =
-    spec.match === "word-anchored"
-      ? (field: string) => wordAnchored(needle, field)
-      : () => true;
+    spec.match === "word-anchored" ? wordAnchoredMatcher(needle) : ALL_FIELDS_ELIGIBLE;
 
   let best: number | null = null;
   spec.searchText.forEach((field, i) => {
     if (!eligible(field)) return;
     const raw = matchScore(needle, field);
     if (raw === null) return;
-    const weighted = raw * (spec.weights?.[i] ?? 1);
+    const weighted = weigh(raw, spec.weights?.[i] ?? 1);
     if (best === null || weighted > best) best = weighted;
   });
   return best;
 }
+
+const ALL_FIELDS_ELIGIBLE = () => true;
+
+/**
+ * A field's score after its weight, monotonically.
+ *
+ * `score()` can return a negative number — a long name whose length penalty
+ * outweighs a thin match — and multiplying a negative by a sub-1 weight makes
+ * it *larger*. That let a 0.7 keyword outrank a 1.0 title on identical text,
+ * which is the exact inversion the weights exist to prevent. Below zero the
+ * weight is skipped: a weight may lower a field's standing, never raise it.
+ */
+export const weigh = (raw: number, weight: number) => (raw <= 0 ? raw : raw * weight);
 
 /**
  * The web-search fallback row.
@@ -195,27 +248,62 @@ export function buildCommandResults({
   return rank(rows, usage, now).slice(0, LIMITS.total);
 }
 
-interface Candidate {
-  row: Result;
-  score: number;
-}
+type Candidate = ScoredRow;
 
 /**
  * Final ordering: match quality, plus a capped usage boost, plus the kind prior
  * (SI-65). Kind breaks a genuine tie and nothing more (SI-67).
+ *
+ * The suppression pass runs *inside* the ranking rather than after it, because
+ * SI-20's margin is stated in the same units — a window row that is within six
+ * points of its own app row takes that row's place.
  */
 function rank(candidates: Candidate[], usage: Usage, now: number): Result[] {
-  return candidates
-    .map((candidate) => ({
-      row: candidate.row,
-      total:
-        candidate.score + boost(usage[candidate.row.key], now) + kindPrior(candidate.row.kind),
-    }))
+  const totals = candidates.map((candidate) => ({
+    row: candidate.row,
+    score: candidate.score,
+    total: candidate.score + rowBoost(candidate.row, usage, now) + kindPrior(candidate.row.kind),
+  }));
+  return suppressLaunchable(totals)
     .sort(
       (a, b) =>
         b.total - a.total || KIND_TIEBREAK[a.row.kind] - KIND_TIEBREAK[b.row.kind],
     )
     .map((entry) => entry.row);
+}
+
+/** SI-20: how far behind its app row a window may be and still take its place. */
+export const SWITCH_MARGIN = 6;
+
+/**
+ * Switch, don't launch (SI-20, SI-21).
+ *
+ * When a query matches both an installed app and one or more of its open
+ * windows, the window wins and the app row is *suppressed* — one Chrome row,
+ * of kind `window`, whose Enter focuses the window you already have rather
+ * than starting a second copy. `Shift+Enter` on that row is how you launch
+ * anyway (SI-28).
+ *
+ * The margin exists for the case where the app name matches well and the
+ * window title does not; at six — a little less than one word-boundary bonus —
+ * an app row survives only when it is matching something its windows genuinely
+ * are not. Suppression is per-app, never global: an app with no open window
+ * keeps its ordinary row at its ordinary rank (SI-21).
+ */
+function suppressLaunchable<T extends { row: Result; score: number }>(entries: T[]): T[] {
+  const bestWindow = new Map<string, number>();
+  for (const entry of entries) {
+    if (entry.row.kind !== "window") continue;
+    const key = entry.row.frecency?.key;
+    if (!key) continue;
+    bestWindow.set(key, Math.max(bestWindow.get(key) ?? -Infinity, entry.score));
+  }
+  if (bestWindow.size === 0) return entries;
+  return entries.filter((entry) => {
+    if (entry.row.kind !== "app") return true;
+    const window = bestWindow.get(entry.row.key);
+    return window === undefined || window < entry.score - SWITCH_MARGIN;
+  });
 }
 
 /**
@@ -251,12 +339,19 @@ export function applyQuota(ranked: Result[], fileFilter = false): Result[] {
  * is handled by not collapsing (SI-71) — two rows both named `Settings` produce
  * the ordinary list, because a collapse that guesses is worse than no collapse.
  */
-export function collapseExact(ranked: Result[], query: string): Result[] | null {
+export function collapseExact(
+  ranked: Result[],
+  query: string,
+  fileFilter = false,
+): Result[] | null {
   const needle = query.trim().toLowerCase();
   if (!needle) return null;
   const exact = ranked.filter((row) => row.name.trim().toLowerCase() === needle);
   if (exact.length !== 1) return null;
-  return [{ ...exact[0], collapsedOf: ranked.length }];
+  // What `→` will actually show, not how deep the pool was: the footer promises
+  // a list, and a promise of 41 rows that opens onto 8 is a lie the user can
+  // see. The expansion runs the same quota and cap, so this counts it.
+  return [{ ...exact[0], collapsedOf: applyQuota(ranked, fileFilter).length }];
 }
 
 export interface BuildResultsInput {
@@ -334,17 +429,27 @@ export async function buildResults({
     return rank(pool, usage, now);
   };
 
-  await Promise.all(
+  // `allSettled`, not `all`: a source that throws is one source's problem. Every
+  // source but the tools reaches out of process — `settingsSource.load` is a
+  // Tauri `invoke` — and one rejecting `invoke` used to take the whole epoch
+  // down, so a settings backend that failed to start meant no apps either.
+  const settled = await Promise.allSettled(
     asked.map(async (source) => {
       const items = await source.load(signal, POOL_CANDIDATES);
       if (signal?.aborted) return;
-      const candidates: Candidate[] = [];
+      let candidates: Candidate[] = [];
       for (const item of items) {
         const spec = source.toResult(item);
         const score = bestFieldScore(needle, spec);
         if (score === null) continue;
-        candidates.push({ row: rowFromSpec(spec), score });
+        candidates.push({
+          row: { ...rowFromSpec(spec), leadFieldScore: matchScore(needle, spec.searchText[0]) ?? 0 },
+          score,
+        });
       }
+      // The one hook a source has on its own scored set (SI-25): the window
+      // collapse compares siblings, which `toResult` cannot see.
+      if (source.refine) candidates = source.refine(candidates);
       // Best-first within the source, then capped: the ranker gets the material
       // it can use and not a million rows it cannot.
       candidates.sort((a, b) => b.score - a.score);
@@ -359,7 +464,19 @@ export async function buildResults({
     }),
   );
 
+  // A superseded epoch is not a failure and has nothing to report: the sources
+  // that rejected did so because they were told to stop, and logging them
+  // would print one error per source on every keystroke.
   if (signal?.aborted) throw new QueryAborted();
+
+  // Named, and named once per failure: a source that is quietly contributing
+  // nothing looks exactly like a source that matched nothing, and the two need
+  // to be told apart from a log.
+  settled.forEach((outcome, i) => {
+    if (outcome.status === "rejected") {
+      console.error("flux: search source failed", asked[i].kind, outcome.reason);
+    }
+  });
 
   const ranked = compose();
 
@@ -388,7 +505,7 @@ function finish(
   { expanded, fileFilter }: { expanded: boolean; fileFilter: boolean },
 ): Result[] {
   if (!expanded) {
-    const collapsed = collapseExact(ranked, query);
+    const collapsed = collapseExact(ranked, query, fileFilter);
     if (collapsed) return collapsed;
   }
   return applyQuota(ranked, fileFilter);

@@ -1,8 +1,8 @@
 mod actions;
 mod apps;
+mod audio_devices;
 mod clipboard;
 mod clipboard_store;
-mod audio_devices;
 mod config;
 mod expand;
 mod inject;
@@ -19,7 +19,16 @@ mod thumbs;
 mod toggles;
 mod usage;
 mod widgets;
+mod window_focus;
+mod window_store;
 mod windows_list;
+// Section 01's platform work, appended rather than filed alphabetically: the
+// list above is being edited by several people at once, and a line added at the
+// end is a line nobody has to merge.
+mod diag;
+mod diagnostics;
+mod netpolicy;
+mod perf;
 
 use std::sync::Mutex;
 
@@ -153,8 +162,17 @@ fn show_overlay<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
     // Targeted at the main window rather than broadcast: the widget windows
     // listen on this channel too and a launcher showing is none of their
     // business.
-    if let Err(e) = window.emit_to("main", VISIBILITY_EVENT, true) {
-        eprintln!("flux: visibility emit failed: {e}");
+    //
+    // The payload was a bare `true` and is now a struct (PA-28): it carries the
+    // microsecond at which the invoke began, so the frontend can stop the
+    // cold-invoke timer against the same clock. `RefreshProvider` accepts either
+    // shape, so a widget window built against the old payload still reads it.
+    let payload = perf::Visibility {
+        visible: true,
+        at_us: perf::take_invoke(),
+    };
+    if let Err(e) = window.emit_to("main", VISIBILITY_EVENT, payload) {
+        tracing::warn!("flux: visibility emit failed: {e}");
     }
 }
 
@@ -212,16 +230,16 @@ pub(crate) fn request_view<R: tauri::Runtime>(app: &tauri::AppHandle<R>, view: &
     // Emitted even when the window is already up: that showing is exactly the
     // case only the frontend can resolve.
     if let Err(e) = window.emit_to("main", OPEN_VIEW_EVENT, view) {
-        eprintln!("flux: open-view emit failed: {e}");
+        tracing::warn!("flux: open-view emit failed: {e}");
     }
     if !window.is_visible().unwrap_or(false) {
         // FR-1: the foreground window is recorded *before* the overlay takes
         // it, because after `show_overlay` the answer is Flux.
         //
-        // TODO(T3): WS-21 — section 03's window store maintains this record
-        // from `EVENT_SYSTEM_FOREGROUND` and owns the PID and exe path FR-1
-        // also asks for. When it lands, delete this line; `inject::prior()`
-        // becomes a read of that one record rather than of this atomic.
+        // Section 03's window store keeps a per-hwnd MRU ledger (WS-2), which
+        // answers "which window was recently in front" and not FR-1's "which
+        // window was in front when *this* showing began" — so this record is
+        // its own, and it is one word rather than a second store.
         inject::record_prior(prior_foreground_hwnd());
         show_overlay(&window);
     }
@@ -272,7 +290,7 @@ fn set_hotkey(
         // live registration — which leaves a hotkey nothing claims. Rare enough
         // to be worth a line when it happens.
         if let Err(e) = shortcuts.unregister(previous) {
-            eprintln!("flux: failed to release {previous} while rebinding the shortcut: {e}");
+            tracing::warn!("flux: failed to release {previous} while rebinding the shortcut: {e}");
         }
     }
 
@@ -288,7 +306,7 @@ fn set_hotkey(
                     // rebind would try to release a registration that no longer
                     // exists.
                     *held = None;
-                    eprintln!(
+                    tracing::warn!(
                         "flux: failed to restore {previous} after a failed rebind; the shortcut is dead until it is rebound: {back}"
                     );
                 }
@@ -311,6 +329,15 @@ fn get_hotkey_status(current: State<'_, HotkeyState>) -> bool {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // First, and in this order. `perf::init` stamps the epoch every later
+    // timestamp is relative to, and `diag::init` installs the subscriber and the
+    // panic hook (PA-48 words this as "the first statement in `run()`") — so a
+    // panic in the builder itself, which is exactly the kind that ships, still
+    // reaches the log and a crash file.
+    perf::init();
+    diag::init();
+    tracing::info!(version = env!("CARGO_PKG_VERSION"), "flux starting");
+
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_autostart::init(
@@ -320,6 +347,11 @@ pub fn run() {
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, shortcut, event| {
+                    // PA-28's timer start, at the first statement of the closure
+                    // as the requirement words it. An atomic store, so the two
+                    // rules on `request_view` — emit and return, never block —
+                    // still hold.
+                    perf::mark_invoke();
                     if event.state() != ShortcutState::Pressed {
                         return;
                     }
@@ -364,7 +396,9 @@ pub fn run() {
             toggles::set_toggle,
             toggles::toggles_diagnostics,
             windows_list::get_active_apps,
-            windows_list::focus_window,
+            windows_list::list_windows,
+            window_focus::focus_window,
+            window_focus::switch_to_window,
             thumbs::capture_window,
             usage::get_usage,
             media::get_now_playing,
@@ -406,6 +440,13 @@ pub fn run() {
             expand::snippets_take_notice,
             settings_index::get_settings_index,
             settings_index::open_setting,
+            perf::perf_epoch,
+            perf::process_stats,
+            diagnostics::copy_diagnostics,
+            diagnostics::open_log_folder,
+            diagnostics::set_log_level,
+            diagnostics::crash_notice,
+            diagnostics::acknowledge_crash,
             set_hotkey,
             get_hotkey_status
         ])
@@ -420,7 +461,7 @@ pub fn run() {
             let cfg = config::config_path(app.handle())
                 .and_then(|path| config::load(&path))
                 .unwrap_or_else(|e| {
-                    eprintln!(
+                    tracing::warn!(
                         "flux: could not read the configured hotkey ({e}); using the defaults"
                     );
                     config::FluxConfig::default()
@@ -437,7 +478,7 @@ pub fn run() {
             // and Settings can rebind to something free.
             let combo = cfg.hotkey.parse::<Shortcut>().unwrap_or_else(|e| {
                 let combo = fallback();
-                eprintln!(
+                tracing::warn!(
                     "flux: the saved shortcut {} is not a valid combo ({e}); using {combo}",
                     cfg.hotkey
                 );
@@ -445,7 +486,7 @@ pub fn run() {
             });
             match app.global_shortcut().register(combo) {
                 Ok(()) => *lock_hotkeys(&app.state::<HotkeyState>().0) = Some(combo),
-                Err(e) => eprintln!("flux: failed to register the shortcut {combo}: {e}"),
+                Err(e) => tracing::warn!("flux: failed to register the shortcut {combo}: {e}"),
             }
 
             // The desktop layer comes up with the app when it is switched on, and
@@ -453,7 +494,7 @@ pub fn run() {
             // must not cost the user their launcher.
             if cfg.widgets {
                 if let Err(e) = widgets::sync(app.handle()) {
-                    eprintln!("flux: could not open the desktop widgets: {e}");
+                    tracing::warn!("flux: could not open the desktop widgets: {e}");
                 }
             }
 
@@ -468,10 +509,15 @@ pub fn run() {
                 cfg.quick_toggles.clone(),
             );
 
+            // The window store's hooks and its sweep (WS-21–WS-23, SI-6). Up
+            // before the first showing, so the window pool is warm rather than
+            // enumerated on the first keystroke.
+            window_store::start(app.handle());
+
             // The clipboard store opens either way; the listener itself is
             // installed only if the user has turned capture on (CL-9).
             if let Err(e) = clipboard::start(app.handle()) {
-                eprintln!("flux: could not start the clipboard history: {e}");
+                tracing::warn!("flux: could not start the clipboard history: {e}");
             }
 
             // SN-8: the snippet set is loaded either way — the overlay path is
@@ -504,8 +550,80 @@ pub fn run() {
 
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running flux");
+        .build(tauri::generate_context!())
+        .expect("error while running flux")
+        // One handler, two jobs: PA-49's webview-crash recovery and the
+        // clipboard's shutdown flush.
+        .run(|app, event| match event {
+            // PA-49. WebView2's render process can die independently of the
+            // host, and the main window goes with it. Tauri surfaces that as
+            // the window being destroyed while nothing asked for it — the
+            // overlay is only ever *hidden*, never closed, so a `Destroyed` for
+            // `main` is always a crash rather than a user action.
+            //
+            // The renderer's own `ProcessFailed` event would say so more
+            // precisely, but reaching it means a COM cast through
+            // `with_webview` into `ICoreWebView2`. That is worth doing and is
+            // not worth blocking this on: the budget and the recovery are the
+            // parts a user feels. The budget is `CrashBudget`, tested
+            // separately; this is only the wiring.
+            tauri::RunEvent::WindowEvent {
+                ref label,
+                event: tauri::WindowEvent::Destroyed,
+                ..
+            } if label == "main" => recreate_main_window(app),
+
+            // The clipboard index is written on a debounce (PA-43), so quitting
+            // inside that window used to lose it — including a delete or a pin
+            // the user had just made, which came back on the next start. `Exit`
+            // is after the last window has gone and before the process ends,
+            // which is the one place that write is guaranteed to happen.
+            tauri::RunEvent::Exit => clipboard::shutdown(),
+
+            _ => {}
+        });
+}
+
+/// Rebuilds the overlay after a webview crash, or gives up and stays in the tray
+/// (PA-49).
+///
+/// Giving up keeps the hotkey registered on purpose: the next attempt is one
+/// keypress away, and a tray-only Flux that still answers Ctrl+Space is a far
+/// better failure than one that has quietly stopped existing.
+fn recreate_main_window(app: &AppHandle) {
+    static BUDGET: Mutex<Option<diagnostics::CrashBudget>> = Mutex::new(None);
+
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    let verdict = {
+        let mut budget = BUDGET.lock().unwrap_or_else(|e| e.into_inner());
+        budget.get_or_insert_with(Default::default).record(now_ms)
+    };
+
+    if verdict == diagnostics::Recreate::GiveUp {
+        tracing::error!("flux: the overlay window keeps crashing; staying in the tray");
+        if let Some(tray) = app.tray_by_id(TRAY_ID) {
+            let _ = tray.set_tooltip(Some(
+                "Flux — the window keeps crashing; see Settings → Diagnostics",
+            ));
+        }
+        return;
+    }
+
+    tracing::warn!("flux: the overlay window went away; rebuilding it");
+    let config = app.config().app.windows.first().cloned();
+    let Some(config) = config else {
+        tracing::error!("flux: no window config to rebuild from");
+        return;
+    };
+    if let Err(e) = tauri::WebviewWindowBuilder::from_config(app, &config)
+        .expect("the window config that built this app should build again")
+        .build()
+    {
+        tracing::error!("flux: could not rebuild the overlay window: {e}");
+    }
 }
 
 #[cfg(test)]

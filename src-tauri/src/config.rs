@@ -6,6 +6,15 @@ use tauri::{AppHandle, Manager};
 
 const CONFIG_FILE: &str = "flux.config.json";
 
+/// The shape this build writes (PA-40).
+///
+/// 1 — everything before the `schema` key existed.
+/// 2 — the accent aliases (`orange`, `purple`) normalised on disk.
+///
+/// Moving this means adding a step to `MIGRATIONS`, a fixture test for that
+/// step, and a `CHANGELOG.md` line (PA-22).
+pub const CURRENT_SCHEMA: u32 = 2;
+
 /// The range the dim slider offers, enforced here as well as there.
 ///
 /// `opacity` is the alpha of the full-screen dim, and the config file is
@@ -22,9 +31,9 @@ const OPACITY_MAX: f32 = 1.0;
 const COLUMNS_MIN: usize = 3;
 const COLUMNS_MAX: usize = 15;
 
-/// The clipboard history's byte budget and the range Settings offers, CL-11.
-/// Taken from the store rather than restated, so the clamp the config applies
-/// on load and the clamp the store applies on write cannot drift apart.
+// The clipboard history's byte budget and the range Settings offers, CL-11.
+// Imported from the store rather than restated here, so the clamp the config
+// applies on load and the clamp the store applies on write cannot drift apart.
 use crate::clipboard_store::{
     DEFAULT_BUDGET_BYTES as CLIPBOARD_BUDGET_DEFAULT, MAX_BUDGET_BYTES as CLIPBOARD_BUDGET_MAX,
     MIN_BUDGET_BYTES as CLIPBOARD_BUDGET_MIN,
@@ -33,6 +42,13 @@ use crate::clipboard_store::{
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(default)]
 pub struct FluxConfig {
+    /// Which shape this file is in (PA-40). A file with no `schema` key is
+    /// schema 1 — every file in the wild before this field existed. `load`
+    /// runs the migration chain up to `CURRENT_SCHEMA` before deserialising,
+    /// so by the time this struct exists the number is always the current one
+    /// *or* higher, and higher means a downgrade that must never be written
+    /// back.
+    pub schema: u32,
     pub onboarded: bool,
     pub hotkey: String,
     pub accent: String,
@@ -219,9 +235,13 @@ pub struct Workspace {
 impl Default for FluxConfig {
     fn default() -> Self {
         Self {
+            schema: CURRENT_SCHEMA,
             onboarded: false,
             hotkey: "Ctrl+Space".into(),
-            accent: "orange".into(),
+            // The canonical name since the palette grew to six. `orange` still
+            // *reads* as this (see `resolveAccent`), and migration 1→2 rewrites
+            // it on disk, so nothing new is ever written saying `orange`.
+            accent: "amber".into(),
             surface: "glass".into(),
             layout: "workbench".into(),
             motion: "subtle".into(),
@@ -287,10 +307,35 @@ pub fn load(path: &Path) -> Result<FluxConfig, String> {
     // fix a typo would come back "corrupt" and be replaced by defaults.
     let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(&bytes);
 
-    match serde_json::from_slice::<FluxConfig>(bytes) {
-        Ok(cfg) => Ok(sanitize(cfg)),
+    match serde_json::from_slice::<serde_json::Value>(bytes) {
+        Ok(value) => {
+            let was = schema_of(&value);
+            let value = migrate(value);
+            // PA-40: the pre-migration file is kept once per schema, before the
+            // first migration writes anything. Timestamp-free and one-per-schema,
+            // so unlike the corruption backup it cannot accumulate.
+            if was < CURRENT_SCHEMA && was < schema_of(&value) {
+                back_up_schema(path, was);
+                if let Ok(json) = serde_json::to_string_pretty(&value) {
+                    if let Err(e) = write_atomic(path, json.as_bytes()) {
+                        // The migration still applies in memory; the file is
+                        // simply migrated again next time. Losing the settings
+                        // over an unwritable disk would be the worse trade.
+                        tracing::warn!("flux: could not write the migrated config: {e}");
+                    }
+                }
+            }
+            match serde_json::from_value::<FluxConfig>(value) {
+                Ok(cfg) => Ok(sanitize(cfg)),
+                Err(e) => {
+                    tracing::warn!("flux: the config does not fit ({e}); using defaults");
+                    back_up_corrupt(path);
+                    Ok(FluxConfig::default())
+                }
+            }
+        }
         Err(e) => {
-            eprintln!(
+            tracing::warn!(
                 "flux: {} is not valid config JSON (it must be UTF-8; a UTF-16 \
                  save from an editor will not parse): {e}",
                 path.display()
@@ -298,6 +343,93 @@ pub fn load(path: &Path) -> Result<FluxConfig, String> {
             back_up_corrupt(path);
             Ok(FluxConfig::default())
         }
+    }
+}
+
+/// The migration chain (PA-40).
+///
+/// Each entry takes a config *at* its index's schema and returns it at the next
+/// one. Pure functions over `serde_json::Value`: no I/O, no clock, no config
+/// struct — so a migration can be unit-tested against a captured real file and
+/// cannot be silently broken by a later field rename.
+///
+/// `MIGRATIONS[0]` is 1→2. Field *addition* needs no migration and must not get
+/// one; `#[serde(default)]` covers it and always will.
+type Migration = fn(serde_json::Value) -> serde_json::Value;
+const MIGRATIONS: &[Migration] = &[migrate_1_to_2];
+
+/// What schema a file claims. A missing or non-numeric key is 1: every file
+/// written before the key existed, plus anything hand-edited into nonsense,
+/// which is safest treated as the oldest shape rather than the newest.
+pub fn schema_of(value: &serde_json::Value) -> u32 {
+    value
+        .get("schema")
+        .and_then(|v| v.as_u64())
+        .and_then(|v| u32::try_from(v).ok())
+        .unwrap_or(1)
+        .max(1)
+}
+
+/// Runs every migration between the file's schema and this build's.
+///
+/// A file from the future is returned untouched — serde's defaults will fill in
+/// whatever this build does not understand, and `set_config` refuses to write it
+/// back (PA-40). Silently overwriting it with a lossy downgrade is the worse
+/// failure.
+pub fn migrate(mut value: serde_json::Value) -> serde_json::Value {
+    let mut at = schema_of(&value);
+    if !value.is_object() || at > CURRENT_SCHEMA {
+        return value;
+    }
+    while at < CURRENT_SCHEMA {
+        value = MIGRATIONS[(at - 1) as usize](value);
+        at += 1;
+        if let Some(obj) = value.as_object_mut() {
+            obj.insert("schema".into(), at.into());
+        }
+    }
+    value
+}
+
+/// 1→2: the accent aliases, normalised on disk.
+///
+/// `orange` shipped as the default name and `purple` as a palette entry, and
+/// both were renamed when the palette grew to six. The read-time aliases in
+/// `resolveAccent` stay forever regardless — a hand-edited file is a supported
+/// input — but every file Flux itself writes should say the current name.
+fn migrate_1_to_2(mut value: serde_json::Value) -> serde_json::Value {
+    let Some(obj) = value.as_object_mut() else {
+        return value;
+    };
+    if let Some(accent) = obj.get("accent").and_then(|v| v.as_str()) {
+        let renamed = match accent {
+            "orange" => Some("amber"),
+            "purple" => Some("violet"),
+            _ => None,
+        };
+        if let Some(renamed) = renamed {
+            obj.insert("accent".into(), renamed.into());
+        }
+    }
+    value
+}
+
+/// PA-40's one-per-schema pre-migration backup.
+///
+/// Never overwritten: the first time a schema is migrated is the only time the
+/// file is in that shape, so the first copy is the one worth keeping.
+fn back_up_schema(path: &Path, from: u32) {
+    let mut name = path.as_os_str().to_owned();
+    name.push(format!(".v{from}.bak"));
+    let backup = PathBuf::from(name);
+    if backup.exists() {
+        return;
+    }
+    if let Err(e) = std::fs::copy(path, &backup) {
+        tracing::warn!(
+            "flux: could not keep a pre-migration copy at {}: {e}",
+            backup.display()
+        );
     }
 }
 
@@ -368,7 +500,7 @@ fn back_up_corrupt(path: &Path) {
     // overwriting the first. Upgrade path: timestamped backups if this ever
     // needs history.
     if backup.exists() {
-        eprintln!(
+        tracing::warn!(
             "flux: keeping existing {}; corrupt config left in place",
             backup.display()
         );
@@ -376,7 +508,7 @@ fn back_up_corrupt(path: &Path) {
     }
 
     if let Err(e) = std::fs::rename(path, &backup) {
-        eprintln!(
+        tracing::warn!(
             "flux: failed to back up corrupt config to {}: {e}",
             backup.display()
         );
@@ -420,10 +552,41 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     })
 }
 
+/// The message Settings shows when the file on disk was written by a newer
+/// build. Held here so the wording PA-40 specifies lives beside the rule.
+pub const NEWER_SCHEMA_MESSAGE: &str =
+    "This settings file was written by a newer version of Flux; changes will not be saved.";
+
+/// Whether the file at `path` was written by a build newer than this one.
+///
+/// Read rather than remembered from `load`, because the two are minutes apart
+/// and a user who upgraded in between should not have this build's memory of an
+/// old file authorise a write over the new one.
+fn is_from_the_future(path: &Path) -> bool {
+    let Ok(bytes) = std::fs::read(path) else {
+        return false;
+    };
+    let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(&bytes);
+    serde_json::from_slice::<serde_json::Value>(bytes)
+        .map(|v| schema_of(&v) > CURRENT_SCHEMA)
+        .unwrap_or(false)
+}
+
 /// Writes via a temp file and renames over the target, so an interrupted write
 /// cannot leave a truncated config behind.
+///
+/// Refuses outright when the file on disk claims a newer schema (PA-40): a user
+/// who ran a newer build and then downgraded keeps their settings, and Settings
+/// says so rather than the downgrade quietly eating them.
 pub fn save(path: &Path, cfg: &FluxConfig) -> Result<(), String> {
-    let json = serde_json::to_string_pretty(cfg).map_err(|e| e.to_string())?;
+    if is_from_the_future(path) {
+        return Err(NEWER_SCHEMA_MESSAGE.to_string());
+    }
+    let mut cfg = cfg.clone();
+    // Whatever the frontend round-tripped, what lands on disk is this build's
+    // shape — it is the only shape this build can actually have written.
+    cfg.schema = CURRENT_SCHEMA;
+    let json = serde_json::to_string_pretty(&cfg).map_err(|e| e.to_string())?;
     write_atomic(path, json.as_bytes())
 }
 
@@ -525,7 +688,7 @@ mod tests {
         let cfg = load(&dir.join("flux.config.json")).unwrap();
 
         assert_eq!(cfg.hotkey, "Ctrl+Space");
-        assert_eq!(cfg.accent, "orange");
+        assert_eq!(cfg.accent, "amber");
         assert_eq!(cfg.surface, "glass");
         assert_eq!(cfg.motion, "subtle");
         assert_eq!(cfg.opacity, 0.85);
@@ -598,7 +761,7 @@ mod tests {
 
         assert!(cfg.onboarded);
         assert_eq!(cfg.hotkey, "Ctrl+Space");
-        assert_eq!(cfg.accent, "orange");
+        assert_eq!(cfg.accent, "amber");
         // The two fields an existing install's file predates.
         assert_eq!(cfg.surface, "glass");
         assert_eq!(cfg.motion, "subtle");
@@ -734,5 +897,199 @@ mod tests {
         assert_eq!(std::fs::read(&backup).unwrap(), b"first corruption");
 
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    // -- schema versioning and migration (PA-40) ---------------------------
+
+    /// A captured real 0.1.0 file: the shape every install in the wild has,
+    /// including the `orange` accent that migration 1->2 exists to rename.
+    const V1_FIXTURE: &str = r#"{
+  "onboarded": true,
+  "hotkey": "Ctrl+Alt+Space",
+  "accent": "orange",
+  "surface": "glass",
+  "layout": "workbench",
+  "motion": "subtle",
+  "autostart": true,
+  "live_window_previews": false,
+  "widgets": true,
+  "widget_pos": { "clock": [100.0, 200.0] },
+  "widget_scale": { "clock": 1.5 },
+  "widget_cards": ["clock", "system"],
+  "widget_theme": "slate",
+  "widget_tools": ["lock", "terminal"],
+  "launch_vertical": false,
+  "launch_columns": 6,
+  "weather_place": "Leeds",
+  "opacity": 0.75,
+  "pins": ["C:\\Users\\somebody\\notes.txt"],
+  "workspaces": [{ "name": "Work", "icon": "code", "apps": ["C:\\code.exe"] }],
+  "commands": []
+}"#;
+
+    /// A file with no `schema` key is schema 1, whatever else it says.
+    #[test]
+    fn a_file_without_a_schema_key_is_version_one() {
+        let value: serde_json::Value = serde_json::from_str(V1_FIXTURE).unwrap();
+        assert_eq!(schema_of(&value), 1);
+        assert_eq!(schema_of(&serde_json::json!({ "schema": 2 })), 2);
+        // Nonsense reads as the oldest shape rather than the newest: migrating
+        // a file that needs it is recoverable, skipping one is not.
+        assert_eq!(schema_of(&serde_json::json!({ "schema": "two" })), 1);
+        assert_eq!(schema_of(&serde_json::json!({ "schema": 0 })), 1);
+    }
+
+    /// Migration 1->2 in isolation: the accent is renamed and nothing else moves.
+    #[test]
+    fn migration_one_to_two_renames_the_accent_aliases() {
+        for (before, after) in [("orange", "amber"), ("purple", "violet")] {
+            let out = migrate_1_to_2(serde_json::json!({ "accent": before, "opacity": 0.7 }));
+            assert_eq!(out["accent"], after);
+            assert_eq!(out["opacity"], 0.7);
+        }
+        // A current name is left alone, and so is one nobody recognises - the
+        // read-time resolver deals with those and this must not guess.
+        for name in ["amber", "violet", "chartreuse"] {
+            let out = migrate_1_to_2(serde_json::json!({ "accent": name }));
+            assert_eq!(out["accent"], name);
+        }
+    }
+
+    /// The chain, end to end: a real v1 file comes out at the current schema
+    /// with every value preserved. PA-40's acceptance, spelled as a test.
+    #[test]
+    fn the_v1_fixture_migrates_and_round_trips() {
+        let dir = temp_dir("migrate-v1");
+        let path = dir.join("flux.config.json");
+        std::fs::write(&path, V1_FIXTURE).unwrap();
+
+        let cfg = load(&path).unwrap();
+
+        assert_eq!(cfg.schema, CURRENT_SCHEMA);
+        assert_eq!(cfg.accent, "amber");
+        assert_eq!(cfg.hotkey, "Ctrl+Alt+Space");
+        assert_eq!(cfg.opacity, 0.75);
+        assert_eq!(cfg.launch_columns, 6);
+        assert_eq!(cfg.weather_place, "Leeds");
+        assert!(cfg.onboarded && cfg.autostart && cfg.widgets);
+        assert_eq!(cfg.widget_tools, vec!["lock", "terminal"]);
+        assert_eq!(cfg.widget_pos.get("clock"), Some(&[100.0, 200.0]));
+        assert_eq!(cfg.workspaces[0].name, "Work");
+        assert_eq!(cfg.pins.len(), 1);
+
+        // Stamped on disk, so the next load is a no-op rather than a re-migration.
+        let on_disk: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(schema_of(&on_disk), CURRENT_SCHEMA);
+        assert_eq!(on_disk["accent"], "amber");
+
+        // And the pre-migration copy PA-40 asks for.
+        let backup = dir.join("flux.config.json.v1.bak");
+        assert_eq!(std::fs::read_to_string(&backup).unwrap(), V1_FIXTURE);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Every schema this build has ever written still loads. The loop is the
+    /// point: adding a schema without adding it here is the failure mode.
+    #[test]
+    fn a_config_from_every_past_schema_loads() {
+        for version in 1..=CURRENT_SCHEMA {
+            let dir = temp_dir(&format!("every-{version}"));
+            let path = dir.join("flux.config.json");
+            let mut value: serde_json::Value = serde_json::from_str(V1_FIXTURE).unwrap();
+            value["schema"] = version.into();
+            std::fs::write(&path, serde_json::to_string(&value).unwrap()).unwrap();
+
+            let cfg = load(&path).expect("every past schema should load");
+            assert_eq!(cfg.schema, CURRENT_SCHEMA, "schema {version}");
+            assert_eq!(cfg.hotkey, "Ctrl+Alt+Space", "schema {version}");
+
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+    }
+
+    /// A migration that has already run does not run again, and does not take a
+    /// second backup.
+    #[test]
+    fn an_already_current_file_is_not_rewritten() {
+        let dir = temp_dir("current");
+        let path = dir.join("flux.config.json");
+        let body = format!(r#"{{"schema": {CURRENT_SCHEMA}, "accent": "amber"}}"#);
+        std::fs::write(&path, &body).unwrap();
+
+        let cfg = load(&path).unwrap();
+        assert_eq!(cfg.accent, "amber");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), body);
+        assert!(!dir.join("flux.config.json.v1.bak").exists());
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// PA-40's downgrade rule: a file from the future loads with defaults for
+    /// what this build does not know, and `save` refuses rather than writing a
+    /// lossy downgrade over it.
+    #[test]
+    fn a_newer_schema_loads_but_is_never_written_back() {
+        let dir = temp_dir("future");
+        let path = dir.join("flux.config.json");
+        let body = r#"{"schema": 99, "hotkey": "Ctrl+Alt+F", "something_new": 5}"#;
+        std::fs::write(&path, body).unwrap();
+
+        let cfg = load(&path).unwrap();
+        assert_eq!(cfg.hotkey, "Ctrl+Alt+F");
+        assert_eq!(cfg.schema, 99);
+
+        let refused = save(&path, &cfg).unwrap_err();
+        assert_eq!(refused, NEWER_SCHEMA_MESSAGE);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), body);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// What this build writes always says this build's schema, whatever the
+    /// struct it was handed happened to be carrying.
+    #[test]
+    fn save_always_stamps_the_current_schema() {
+        let dir = temp_dir("stamp");
+        let path = dir.join("flux.config.json");
+        let cfg = FluxConfig {
+            schema: 1,
+            ..FluxConfig::default()
+        };
+        save(&path, &cfg).unwrap();
+        let on_disk: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(schema_of(&on_disk), CURRENT_SCHEMA);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    // -- semver single-sourcing (PA-22) ------------------------------------
+
+    /// `package.json`, `Cargo.toml` and `tauri.conf.json` must agree. Today all
+    /// three say the same thing and nothing enforced it; this does, and CI runs
+    /// the same check independently so a bad merge fails before a build.
+    #[test]
+    fn the_three_manifests_agree_on_the_version() {
+        let crate_version = env!("CARGO_PKG_VERSION");
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+
+        let tauri: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(root.join("tauri.conf.json")).unwrap())
+                .unwrap();
+        assert_eq!(
+            tauri["version"], crate_version,
+            "tauri.conf.json disagrees with Cargo.toml"
+        );
+
+        let package: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(root.parent().unwrap().join("package.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            package["version"], crate_version,
+            "package.json disagrees with Cargo.toml"
+        );
     }
 }

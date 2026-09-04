@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 
 import AppIcon from "./AppIcon";
 import Card from "./Card";
@@ -6,7 +6,8 @@ import hide from "../lib/hide";
 import { useNotify } from "../lib/notify";
 import useVisiblePoll from "../lib/useVisiblePoll";
 import { useRefresh, useVisibility } from "../lib/RefreshProvider";
-import { captureWindow, focusWindow, type ActiveApp } from "../lib/commands";
+import { captureWindow, switchToWindow, type WindowInfo } from "../lib/commands";
+import { switchMessage } from "../lib/sources/windows";
 import {
   asked,
   markAsked,
@@ -27,12 +28,6 @@ const CONCURRENCY = 3;
 /** How often the tiles on screen are re-captured while "Live window previews"
  *  is on (PA-24, WS-27). */
 const REFRESH_MS = 1000;
-
-/** The interval used while the setting is off: long enough that it never fires
- *  inside a showing. Stills are triggered by what changed, not by a clock, and
- *  this is only what `useVisiblePoll` needs to give us its one pass per
- *  showing. */
-const STILL_MS = 60 * 60 * 1000;
 
 /** Re-exported for the strip's own tests. The floor lives with the timestamps
  *  it guards, in `shotCache`, because the background sweep answers to it too. */
@@ -60,7 +55,7 @@ export { RECAPTURE_FLOOR_MS };
  * floor may still hold it back.
  */
 export function dueForCapture(args: {
-  windows: readonly (Pick<ActiveApp, "hwnd" | "minimized"> & { key: string })[];
+  windows: readonly (Pick<WindowInfo, "hwnd" | "minimized"> & { key: string })[];
   /** Handles whose tile is currently scrolled into view. */
   onScreen: ReadonlySet<number>;
   /** When each window was last asked for a picture, keyed by shot key and
@@ -86,7 +81,7 @@ export function dueForCapture(args: {
 }
 
 interface LiveWindowsProps {
-  windows: ActiveApp[];
+  windows: WindowInfo[];
   /** Re-reads the list; used when a handle turns out to be stale. */
   onRefresh: () => void;
   /** The "Live window previews" setting. Off by default (PA-24). */
@@ -111,9 +106,16 @@ export function LiveWindows({ windows, onRefresh, live = false }: LiveWindowsPro
   const notify = useNotify();
   const visible = useVisibility();
   const refreshKey = useRefresh();
-  // Keyed by identity rather than by handle, for the reason `shotKey` gives:
-  // Windows recycles handles, and a picture must not attach to a stranger.
-  const [shots, setShots] = useState<Map<string, string>>(new Map());
+  // A capture that lands changes nothing this component owns — it goes into
+  // `shotCache`, which is where the tiles read from and which already bounds
+  // itself to sixty pictures. Holding a second copy in state made an unbounded
+  // duplicate of a bounded cache inside a process that never exits, so this is
+  // a bare "something changed, paint again" instead.
+  const [, repaint] = useReducer((n: number) => n + 1, 0);
+  // Read through a ref: Overlay hands an inline arrow, and letting it into
+  // `capturePass`'s deps would re-run the pass effect on every keystroke.
+  const refresh = useRef(onRefresh);
+  refresh.current = onRefresh;
   // Which tiles are scrolled into view. State rather than a ref: a tile
   // arriving on screen must trigger a pass, not merely be eligible for the next.
   const [onScreen, setOnScreen] = useState<ReadonlySet<number>>(new Set());
@@ -168,6 +170,11 @@ export function LiveWindows({ windows, onRefresh, live = false }: LiveWindowsPro
     if (queue.length === 0) return;
 
     capturing.current = true;
+    // `capture_window` rejects for exactly one reason: the handle is not a
+    // window at all, which means this list is stale (PA-26). Collected across
+    // the pass and acted on once, because a closed app can take several tiles
+    // with it and one re-read answers all of them.
+    let stale = false;
     try {
       const worker = async () => {
         for (let hwnd = queue.shift(); hwnd !== undefined; hwnd = queue.shift()) {
@@ -181,11 +188,15 @@ export function LiveWindows({ windows, onRefresh, live = false }: LiveWindowsPro
             const shot = await captureWindow(hwnd, THUMB_WIDTH);
             if (shot && key) {
               rememberShot(key, shot);
-              setShots((prev) => new Map(prev).set(key, shot));
+              // Painted as each shot lands, not once per pass: on a first
+              // showing with an empty cache the strip fills in tile by tile.
+              repaint();
             }
-          } catch (e) {
-            // A closed window mid-capture is ordinary; the icon tile stands.
-            console.error("flux: window capture failed", hwnd, e);
+          } catch {
+            // Ordinary while a window is closing, and the icon tile stands
+            // meanwhile. Not logged: with live previews on this would be once a
+            // second per closing window, which buries the console.
+            stale = true;
           }
         }
       };
@@ -193,11 +204,13 @@ export function LiveWindows({ windows, onRefresh, live = false }: LiveWindowsPro
     } finally {
       capturing.current = false;
     }
+    if (stale) refresh.current();
   }, [keyed, onScreen, live, keys]);
 
-  // One pass when the overlay appears, and, only with the setting on, once a
-  // second after that (PA-24, WS-27).
-  useVisiblePoll(capturePass, live ? REFRESH_MS : STILL_MS);
+  // One pass when the overlay appears, and — only with the setting on — once a
+  // second after that (PA-24, WS-27). A null interval is the still default: one
+  // pass per showing and no clock at all.
+  useVisiblePoll(capturePass, live ? REFRESH_MS : null);
 
   // And a pass whenever an input to the decision changes: a tile scrolled into
   // view, a new window, the front window moving. This is what "on demand"
@@ -240,15 +253,24 @@ export function LiveWindows({ windows, onRefresh, live = false }: LiveWindowsPro
     return () => observer.disconnect();
   }, [tiles]);
 
-  const focus = async (target: ActiveApp) => {
+  const focus = async (target: WindowInfo) => {
     try {
-      await focusWindow(target.hwnd);
+      // WS-5's verified chain, with WS-13's re-resolution by identity.
+      const outcome = await switchToWindow(target.hwnd, target.identity_key);
+      // WS-8: a tile that was clicked and did nothing must say why.
+      const message = switchMessage(target.title, outcome);
+      if (message) {
+        notify(message);
+        return;
+      }
     } catch (e) {
       console.error("flux: could not focus window", target.title, e);
       notify(`${target.title} could not be brought to the front — that window has closed.`);
       onRefresh();
       return;
     }
+    // WS-7: hidden after the switch verified, never before — the overlay's hold
+    // on the foreground is what makes the chain's fourth step work.
     hide();
   };
 
@@ -278,7 +300,7 @@ export function LiveWindows({ windows, onRefresh, live = false }: LiveWindowsPro
             // showing has captured anything (WS-27). A fresh shot replaces it
             // the moment one lands.
             const key = keys.get(w.hwnd);
-            const shot = key ? (shots.get(key) ?? recallShot(key)) : null;
+            const shot = key ? recallShot(key) : null;
             return (
               <li key={w.hwnd} data-hwnd={w.hwnd} className="shrink-0">
                 <button

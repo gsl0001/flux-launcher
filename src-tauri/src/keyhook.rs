@@ -549,7 +549,7 @@ pub fn refresh(app: &tauri::AppHandle) {
             app: Some(app.clone()),
         };
         if let Err(e) = reconcile(&mut installer, enabled, &snippets) {
-            eprintln!("flux: could not bring the snippet hook up: {e}");
+            tracing::warn!("flux: could not bring the snippet hook up: {e}");
         }
     }
     #[cfg(not(windows))]
@@ -672,7 +672,7 @@ mod win {
             let key = match SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook_proc), Some(HINSTANCE::default()), 0) {
                 Ok(h) => h,
                 Err(e) => {
-                    eprintln!("flux: could not install the snippet hook: {e}");
+                    tracing::warn!("flux: could not install the snippet hook: {e}");
                     return;
                 }
             };
@@ -889,7 +889,7 @@ mod win {
                 // only the count: SN-6 forbids logging what was typed.
                 let dropped = RING.dropped();
                 if dropped > seen_dropped {
-                    eprintln!(
+                    tracing::warn!(
                         "flux: the snippet key ring overflowed {} times",
                         dropped - seen_dropped
                     );
@@ -940,7 +940,7 @@ mod win {
                 HOOK_THREAD.store(0, Ordering::SeqCst);
             })
             .map(|_| ())
-            .unwrap_or_else(|e| eprintln!("flux: could not start the snippet hook thread: {e}"));
+            .unwrap_or_else(|e| tracing::warn!("flux: could not start the snippet hook thread: {e}"));
     }
 
     fn current_thread_id() -> u32 {
@@ -960,7 +960,7 @@ mod win {
                 .name("flux-snippet-worker".into())
                 .spawn(move || worker_thread(app))
                 .map(|_| ())
-                .unwrap_or_else(|e| eprintln!("flux: could not start the snippet worker: {e}"));
+                .unwrap_or_else(|e| tracing::warn!("flux: could not start the snippet worker: {e}"));
         } else {
             let thread = HOOK_THREAD.load(Ordering::SeqCst);
             if thread != 0 {
@@ -1230,7 +1230,7 @@ mod tests {
     #[test]
     fn matching_is_case_insensitive_unless_the_snippet_says_otherwise() {
         let s = snip(";sig");
-        assert!(match_trigger(&units(";SIG"), &[s.clone()]).is_some());
+        assert!(match_trigger(&units(";SIG"), std::slice::from_ref(&s)).is_some());
         let mut cs = s;
         cs.case_sensitive = true;
         assert!(match_trigger(&units(";SIG"), &[cs.clone()]).is_none());

@@ -83,7 +83,7 @@ pub fn load(path: &Path) -> Usage {
         Ok(bytes) => bytes,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Usage::new(),
         Err(e) => {
-            eprintln!("flux: could not read {path:?} ({e}); starting with no history");
+            tracing::warn!("flux: could not read {path:?} ({e}); starting with no history");
             return Usage::new();
         }
     };
@@ -97,7 +97,7 @@ pub fn load(path: &Path) -> Usage {
     serde_json::from_str(text)
         .map(migrate)
         .unwrap_or_else(|e| {
-            eprintln!("flux: {path:?} is not valid usage history ({e}); starting fresh");
+            tracing::warn!("flux: {path:?} is not valid usage history ({e}); starting fresh");
             Usage::new()
         })
 }

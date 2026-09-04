@@ -2,21 +2,22 @@
 //! one place that talks to `SendInput` (section 04, FR-2 to FR-5, SN-10 to
 //! SN-12).
 //!
-//! # What is here and what is T3's
+//! # What is here and what is section 03's
 //!
 //! FR-2 says focus return is **section 03's verified switch chain (WS-5) and
-//! not a second implementation**. That chain is being built right now as
-//! `switch_to_window`; what exists in the tree today is the unchecked
-//! `windows_list::focus_window`. So this file has exactly one function that
-//! reaches the foreground — [`return_to_prior`] — it calls `focus_window`
-//! today, and its body carries the `TODO(T3): WS-5` marker naming the single
-//! line that becomes the real chain. Nothing else in Flux's snippet path
-//! touches the foreground, so swapping it is that one line.
+//! not a second implementation**. [`return_to_prior`] is the only function in
+//! Flux's snippet path that reaches the foreground, and it is a thin wrapper
+//! over `window_focus::switch_to_window` — WS-5's chain, WS-6's verification
+//! and its 450 ms ceiling — that maps the typed outcome onto FR-2 step 4's
+//! wording. It re-implements none of it, and it passes `identity_key: None`
+//! on purpose: WS-13 must not re-resolve a paste target, because a paste has
+//! to land in the window the user was actually in and never in a look-alike.
 //!
-//! FR-1 (recording the pre-overlay foreground window) is also section 03's;
-//! [`record_prior`] is the minimal version of it this file needs to be
-//! testable and useful before that lands, and it is written to be *replaced*
-//! by the window store's record rather than to compete with it.
+//! FR-1 (recording the pre-overlay foreground window) has no owner in section
+//! 03's window store, which keeps a per-hwnd MRU ledger rather than a
+//! per-showing record, so [`record_prior`] is it: one HWND, written by the
+//! show path before the overlay takes the foreground and cleared when it is
+//! used.
 //!
 //! # Why the planning is separated from the sending
 //!
@@ -103,11 +104,34 @@ pub fn prior() -> Option<isize> {
 /// never apply to a paste, because a paste has to land in the window the user
 /// was actually in and never in a look-alike.
 pub fn return_to_prior(hwnd: isize) -> Result<(), String> {
-    // TODO(T3): WS-5 — replace this call with section 03's verified
-    // `switch_to_window(hwnd)` chain and map `SwitchOutcome::Focused` to `Ok`,
-    // `Refused`/timeout to `Err("could not switch back to <title>")` (FR-2
-    // step 4). Nothing else in this file reaches the foreground.
-    crate::windows_list::focus_window(hwnd)
+    // FR-2 step 3: WS-5's chain in full, with WS-6's verification and its
+    // 450 ms ceiling. `identity_key` is `None` deliberately — WS-13's
+    // re-resolution by identity must **not** apply to a paste, because a paste
+    // has to land in the window the user was actually in and never in a
+    // look-alike that happens to share its key.
+    //
+    // This is the only call in the snippet path that reaches the foreground.
+    match crate::window_focus::switch_to_window(hwnd, None)? {
+        // FR-2 step 4.
+        crate::window_focus::SwitchOutcome::Focused { .. } => Ok(()),
+        crate::window_focus::SwitchOutcome::Refused { reason } => Err(match reason {
+            // FR-5's case, reached through the switch chain rather than the
+            // integrity comparison: same fact, and WS-9 saw it first.
+            crate::window_focus::RefusedReason::Elevated => {
+                "Windows blocks Flux from switching back to that window because it runs as administrator"
+                    .to_string()
+            }
+            crate::window_focus::RefusedReason::NotResponding => {
+                "the window you were in has stopped responding".to_string()
+            }
+            crate::window_focus::RefusedReason::Unknown => {
+                "could not switch back to the window you were in".to_string()
+            }
+        }),
+        crate::window_focus::SwitchOutcome::TimedOut { .. } => {
+            Err("could not switch back to the window you were in".to_string())
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------

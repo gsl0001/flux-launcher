@@ -1,14 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  EXTRA_PREFIXES,
   KEY_PREFIX,
   KIND_PRIOR,
   KIND_TIEBREAK,
   KNOWN_PREFIXES,
   WEB_KEY,
   commandKey,
-  hasKnownPrefix,
   keyFor,
   type ResultKind,
 } from "./kinds";
@@ -17,6 +15,17 @@ import { toolKey } from "./sources/tools";
 import { settingKey } from "./sources/settings";
 
 const KINDS = Object.keys(KEY_PREFIX) as ResultKind[];
+
+/** The namespaces belonging to no single kind, from their own builders. */
+const EXTRA_PREFIXES = [commandKey(""), WEB_KEY];
+
+/**
+ * Whether `key` sits in a namespace both sides of the bridge know about — the
+ * frontend's mirror of `usage.rs::migrate`'s test, and a test helper rather
+ * than production code because nothing that ships needs to ask.
+ */
+const hasKnownPrefix = (key: string) =>
+  KNOWN_PREFIXES.some((prefix) => (prefix === WEB_KEY ? key === WEB_KEY : key.startsWith(prefix)));
 
 describe("key namespaces (SI-2, SI-3)", () => {
   it("gives every kind a namespace that Rust also knows about", () => {

@@ -747,7 +747,7 @@ pub fn load(path: &Path) -> (SnippetFile, Option<String>) {
         Err(e) => {
             let backup = path.with_extension("json.bak");
             let _ = std::fs::write(&backup, &bytes);
-            eprintln!("flux: snippets.json will not parse ({e}); kept {backup:?}");
+            tracing::warn!("flux: snippets.json will not parse ({e}); kept {backup:?}");
             (
                 SnippetFile::default(),
                 Some(format!(

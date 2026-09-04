@@ -1,4 +1,5 @@
-import type { ResultKind } from "../kinds";
+import type { Result } from "../buildResults";
+import type { ResultKind, RowGlyph } from "../kinds";
 
 /**
  * The one interface a search source implements (SI-4).
@@ -76,17 +77,71 @@ export interface ResultRowSpec {
   meta?: RowMeta;
 }
 
+/**
+ * Where a row's usage boost comes from, when it is not the row's own key.
+ *
+ * A window has no launch history of its own and never accrues one (SI-7): it
+ * inherits its owning app's, damped, plus an MRU bonus from its z-order
+ * (SI-10), and a launch from the row is recorded under the app's key rather
+ * than under a `win:` key that will not exist in ten minutes.
+ */
+export interface Frecency {
+  /** The key whose history this row inherits and records under. `null` means
+   *  there is none — a portable exe, or an elevated process whose path could
+   *  not be read (SI-22) — so nothing is inherited and nothing is written. */
+  key: string | null;
+  /** Multiplies the inherited boost. `WINDOW_INHERIT` is 0.85, which keeps a
+   *  window from outranking its own app row on inherited history alone. */
+  scale?: number;
+  /** Added after the scale: the z-order bonus in SI-10. */
+  bonus?: number;
+}
+
+/**
+ * What the window rules need about a row after it has been scored (SI-25).
+ *
+ * Set only on `window` rows. The pool carries it without interpreting it; the
+ * collapse, the promotion and the expand key are all `sources/windows.ts`.
+ */
+export interface WindowRowFacts {
+  hwnd: number;
+  /** 0 = frontmost. The collapsed row represents the lowest z of its group. */
+  z: number;
+  /** The app several windows collapse under — the resolved `app:` key, falling
+   *  back to the lowercased exe path (SI-27). */
+  group: string;
+  /** Re-resolves a handle that went stale under the user (WS-13). */
+  identityKey: string;
+  minimized: boolean;
+  /** Set on a collapsed row: how many windows it stands for (SI-25). */
+  groupSize?: number;
+  /** Rendered under its collapsed row once the group has been expanded. */
+  indented?: boolean;
+}
+
+/** One scored candidate, which is what a source's `refine` rearranges. */
+export interface ScoredRow {
+  row: Result;
+  score: number;
+}
+
 export interface RowMeta {
   /** Tooltip: the full path the subtitle abbreviates. */
   tooltip?: string;
-  /** Drawn instead of a letter avatar when there is no icon. */
-  glyph?: "folder" | "command" | "snippet";
+  /** Drawn instead of a letter avatar when there is no icon: `folder` for a
+   *  folder row, `command` for a `/command`, or one of the fourteen category
+   *  glyphs a `setting` row carries (SI-11). */
+  glyph?: RowGlyph;
   /** Apps only — the value stored in `config.pins`. */
   pinPath?: string;
   /** The row swaps the view instead of launching, so the overlay stays. */
   keepOpen?: boolean;
   /** A status row, not an action: picking it must do nothing at all. */
   hint?: boolean;
+  /** Where this row's usage boost comes from, when it is not its own key. */
+  frecency?: Frecency;
+  /** Window rows only — what the SI-25 collapse needs after scoring. */
+  window?: WindowRowFacts;
 }
 
 export interface ResultSource<T> {
@@ -113,6 +168,21 @@ export interface ResultSource<T> {
   toResult(item: T): ResultRowSpec;
   /** Below this many characters the source is not asked at all (SI-15, SI-61). */
   minQueryLength?: number;
+
+  /**
+   * This source's own scored rows, rearranged before they join the pool.
+   *
+   * The one hook for a rule that needs the whole scored set rather than one
+   * item: SI-25's multi-window collapse and SI-26's title-distinct promotion
+   * both compare a window against its siblings, which `toResult` — handed one
+   * item at a time and no query — cannot see. Optional, and every existing
+   * source omits it.
+   *
+   * It may drop rows and rewrite them; it may not invent a kind, and ranking,
+   * the kind prior, the quota and the caps still happen afterwards and are
+   * still the pool's.
+   */
+  refine?(scored: ScoredRow[]): ScoredRow[];
 
   /**
    * Called once at tray start; resolves when the source can answer (SI-87).

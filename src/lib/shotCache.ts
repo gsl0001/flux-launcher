@@ -32,13 +32,15 @@
  * PA-24 §3.4 spells that key out, and it is a different cache with a different
  * lifetime.
  *
- * ponytail: WS-1 puts a real `identity_key` on every window — AUMID or
- * lowercased exe path, plus window class, plus a same-key ordinal (WS-41) —
- * computed once in the window store. When `ActiveApp` carries that field, this
- * becomes `${hwnd}|${w.identity_key}`.
+ * WS-28: the key is the handle plus the window's `identity_key` — AUMID or
+ * lowercased exe path, plus the window class — which closes the recycled-handle
+ * hazard this note used to record as an upgrade path. A cache entry written
+ * under one identity is never returned for a different identity at the same
+ * hwnd, and a window whose exe could not be read (SI-34) still keys on its
+ * class rather than collapsing every restricted window onto one entry.
  */
-export function shotKey(w: { hwnd: number; exe: string }): string {
-  return `${w.hwnd}|${w.exe.toLowerCase()}`;
+export function shotKey(w: { hwnd: number; identity_key?: string; exe?: string }): string {
+  return `${w.hwnd}|${(w.identity_key ?? w.exe ?? "").toLowerCase()}`;
 }
 
 const shots = new Map<string, string>();
@@ -51,9 +53,10 @@ const STORE = "shots";
 
 /** Bumped whenever `shotKey`'s shape changes and the stored rows stop being
  *  reachable: 1 was a bare hwnd, 2 added the executable and a title hash, 3
- *  dropped the title hash again (WS-41). Each upgrade drops the store, because
- *  this is a cache and one sweep refills it. */
-const DB_VERSION = 3;
+ *  dropped the title hash again (WS-41), 4 swapped the executable for the
+ *  window's `identity_key` (WS-28). Each upgrade drops the store, because this
+ *  is a cache and one sweep refills it. */
+const DB_VERSION = 4;
 
 /** Null until the open answers, and stays null where IndexedDB is unavailable
  *  or broken — every path below degrades to the in-memory map alone. */
@@ -130,8 +133,10 @@ export function recall(key: string): string | null {
  * asked-at rather than shot-at because a capture that timed out still spent its
  * 250 ms and still opened a session.
  *
- * In memory only. It bounds a burst measured in seconds, and a window that has
- * not been asked since Flux last started should be photographed.
+ * In memory only, and bounded by age rather than by count: an entry older than
+ * the floor can no longer say no to anything, and it is the only kind that is
+ * safe to drop. A window that has not been asked since Flux last started should
+ * be photographed.
  */
 const askedAt = new Map<string, number>();
 
@@ -141,12 +146,18 @@ const askedAt = new Map<string, number>();
 export const RECAPTURE_FLOOR_MS = 2000;
 
 export function markAsked(key: string, when: number): void {
+  // Bounded by age, not by count. A count would silently un-floor the oldest
+  // entries on a desk with more windows than the cap — which is exactly the
+  // desk where a refresh pass is most expensive — and these are numbers, not
+  // JPEGs, so the only reason to drop one is that it can no longer say no.
+  // Insertion order is ascending by time, so the scan stops at the first
+  // entry still inside the floor.
+  for (const [stale, at] of askedAt) {
+    if (when - at < RECAPTURE_FLOOR_MS) break;
+    askedAt.delete(stale);
+  }
   askedAt.delete(key);
   askedAt.set(key, when);
-  if (askedAt.size > CAP) {
-    const oldest = askedAt.keys().next().value;
-    if (oldest !== undefined) askedAt.delete(oldest);
-  }
 }
 
 /** Read straight into `dueForCapture`, which is why it is the whole map: the

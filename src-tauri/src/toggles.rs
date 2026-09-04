@@ -19,11 +19,12 @@
 //! as, when a bad blob disables its toggle — is tested without touching the
 //! machine.
 
-// As in `audio_devices`: the config setters are called once section 04 §8's
-// `FluxConfig` fields land, and `command_title` is the phrasing the frontend
-// action source uses. Declared and tested here because this is where the rule
-// lives.
-#![allow(dead_code)]
+//! What is *not* here: how a toggle is phrased as a row in the ranked pool.
+//! That lived here as `command_title` and, identically, in
+//! `src/lib/sources/actions.ts` as `toggleTitle`. The pool is built in the
+//! frontend, so only the frontend copy was ever called, and two statements of
+//! one rule — one of them unreachable — is a rule that drifts. This file
+//! answers what each toggle *is*; `actions.ts` decides what to call it.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -128,6 +129,9 @@ pub struct ToggleDiagnostic {
 pub const REASON_UNKNOWN_LAYOUT: &str = "the blob layout did not match the expected shape";
 pub const REASON_NOT_HONOURED: &str = "the write was accepted and then not honoured";
 pub const REASON_UNREADABLE: &str = "the setting could not be read";
+/// The worst of the three: the write did not take *and* the original bytes
+/// could not be put back, so the setting may be sitting in a state Flux wrote.
+pub const REASON_REVERT_FAILED: &str = "the write was not honoured and could not be reverted";
 
 static DIAGNOSTICS: Mutex<Vec<ToggleDiagnostic>> = Mutex::new(Vec::new());
 
@@ -149,7 +153,7 @@ pub fn record_diagnostic(toggle: &str, reason: &str, blob_len: usize) {
         windows_build: crate::audio_devices::build_number(),
         blob_len,
     };
-    eprintln!(
+    tracing::warn!(
         "flux: {} is unavailable on build {} — {} (blob was {} bytes)",
         entry.toggle, entry.windows_build, entry.reason, entry.blob_len
     );
@@ -264,6 +268,13 @@ pub enum ToggleOutcome {
 
 /// `RadioState`'s four values, as their WinRT integers so this maps without a
 /// WinRT type in scope.
+///
+/// `RADIO_UNKNOWN` is the one nothing outside the tests names: `radio_reading`
+/// reaches it through its catch-all arm, which is the point — an unrecognised
+/// state and the documented "unknown" state must read the same. Kept so the set
+/// is the whole enum rather than the three-quarters of it that happen to be
+/// matched by name.
+#[allow(dead_code)]
 pub const RADIO_UNKNOWN: i32 = 0;
 pub const RADIO_ON: i32 = 1;
 pub const RADIO_OFF: i32 = 2;
@@ -479,7 +490,14 @@ mod layout {
     pub const PAYLOAD_INDEX: usize = 23;
     /// Observed lengths bracket both known shapes with a little slack; a blob
     /// outside this is a layout Flux has not seen.
-    pub const MIN_LEN: usize = 34;
+    ///
+    /// The floor has to leave room for the *off* form of the shortest blob
+    /// Flux will accept: turning night light off removes `ON_PAYLOAD`, so an
+    /// on-blob at the floor becomes two bytes shorter, and a floor that did not
+    /// account for that would have `night_light_bytes` build a correct off-blob
+    /// and then reject its own output. It only has to stay above
+    /// `PAYLOAD_INDEX`, which is the last offset the parser reads.
+    pub const MIN_LEN: usize = 32;
     pub const MAX_LEN: usize = 48;
 }
 
@@ -608,17 +626,31 @@ pub fn set_blob_state<S: BlobStore>(
         return ToggleOutcome::Ok { id: id.into(), on };
     }
 
-    // Put it back exactly as it was. A failed revert changes nothing about the
-    // answer — the toggle is disabled either way — so its error is swallowed
-    // rather than replacing the message that explains what happened.
-    let _ = store.write(&original);
-    on_failure(
-        REASON_NOT_HONOURED,
-        read_back.map(|b| b.len()).unwrap_or(original.len()),
-    );
-    ToggleOutcome::DisabledForSession {
-        id: id.into(),
-        message: disabled_message(label),
+    // Put it back exactly as it was. The toggle is disabled either way, but
+    // whether the revert *took* changes what the user has to be told: the
+    // ordinary message says the toggle has been turned off, which reads as
+    // "nothing changed" — and that is a lie if the setting is sitting in a
+    // state Flux wrote and could not undo.
+    let observed = read_back.map(|b| b.len()).unwrap_or(original.len());
+    match store.write(&original) {
+        Ok(()) => {
+            on_failure(REASON_NOT_HONOURED, observed);
+            ToggleOutcome::DisabledForSession {
+                id: id.into(),
+                message: disabled_message(label),
+            }
+        }
+        Err(e) => {
+            on_failure(REASON_REVERT_FAILED, observed);
+            ToggleOutcome::DisabledForSession {
+                id: id.into(),
+                message: format!(
+                    "Flux could not change {label} on this build of Windows and could not undo \
+                     the attempt ({e}); the toggle has been turned off, but {label} may have \
+                     been left changed. Check it in Windows Settings."
+                ),
+            }
+        }
     }
 }
 
@@ -696,18 +728,6 @@ pub fn power_rows(schemes: &[(String, String)], active: Option<&str>) -> Vec<Tog
             unavailable_reason: None,
         })
         .collect()
-}
-
-/// How a row is phrased as a command in the ranked pool. "Turn Wi-Fi off" when
-/// it is on; a picker never says "turn off".
-pub fn command_title(info: &ToggleInfo) -> String {
-    match info.group {
-        ToggleGroup::PowerPlan => info.label.clone(),
-        _ => match info.on {
-            Some(true) => format!("Turn {} off", info.label),
-            _ => format!("Turn {} on", info.label),
-        },
-    }
 }
 
 /// What `set_toggle`'s id means.
@@ -820,17 +840,6 @@ mod live {
         Ok(view.into_iter().collect())
     }
 
-    /// The access status, asked once per process-lifetime call. QT-1 requires
-    /// it before the first `SetStateAsync`; asking before a *read* costs
-    /// nothing and is what lets a denied machine render a disabled tile rather
-    /// than a tile that fails when pressed.
-    fn access_status() -> i32 {
-        Radio::RequestAccessAsync()
-            .and_then(|op| block_on(op.into_future()))
-            .map(|status| status.0)
-            .unwrap_or(ACCESS_UNSPECIFIED)
-    }
-
     fn find(kind: RadioKind) -> Option<Radio> {
         radios()
             .ok()?
@@ -879,18 +888,79 @@ mod live {
 
     // -- power plans --------------------------------------------------------
 
+    /// The canonical 8-4-4-4-12 spelling, written out rather than taken from
+    /// `Debug`.
+    ///
+    /// This string is not a log line: it is half of `power_plan:<guid>`, which
+    /// is a `ToggleInfo::id`, an `act:power.plan:` frecency key and a value in
+    /// `FluxConfig.quick_toggles`. All three are persisted, so the format has
+    /// to be a decision this code makes and keeps, not whatever a derived
+    /// `Debug` impl happens to print this version of `windows-rs`.
     fn guid_text(guid: &windows::core::GUID) -> String {
-        format!("{guid:?}")
+        let [d, e, f, g, h, i, j, k] = guid.data4;
+        format!(
+            "{:08x}-{:04x}-{:04x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+            guid.data1, guid.data2, guid.data3, d, e, f, g, h, i, j, k
+        )
     }
 
+    /// Every power scheme on the machine, as `(guid, friendly name)`.
+    ///
+    /// One loop rather than the two that had drifted apart in `power_plan_rows`
+    /// and `set_power_plan`: enumerating is the same walk either way, and the
+    /// two copies were one edit away from disagreeing about what a scheme is.
+    ///
+    /// # Safety
+    ///
+    /// None beyond being on Windows; the buffer handed to `PowerEnumerate` is a
+    /// local `GUID` and the size passed is its own.
+    unsafe fn enumerate_schemes() -> Vec<(windows::core::GUID, String)> {
+        let mut schemes = Vec::new();
+        let mut index = 0u32;
+        loop {
+            let mut guid = windows::core::GUID::zeroed();
+            let mut size = std::mem::size_of::<windows::core::GUID>() as u32;
+            // SAFETY: `PowerEnumerate` writes at most `size` bytes into the
+            // buffer, and `size` is `size_of::<GUID>()` for a buffer that is
+            // exactly one live `GUID` — the cast is a reinterpretation of that
+            // local's address, not a claim about any other allocation. A
+            // non-success status means nothing was written, and the loop stops
+            // without reading `guid`.
+            let status = PowerEnumerate(
+                None,
+                None,
+                None,
+                ACCESS_SCHEME,
+                index,
+                Some(&mut guid as *mut _ as *mut u8),
+                &mut size,
+            );
+            if status != ERROR_SUCCESS {
+                return schemes;
+            }
+            let name = scheme_name(&guid);
+            schemes.push((guid, name));
+            index += 1;
+        }
+    }
+
+    /// # Safety
+    ///
+    /// `guid` must point to a live `GUID` for the call.
     unsafe fn scheme_name(guid: &windows::core::GUID) -> String {
         let mut size = 0u32;
-        // Asked for the size first: the friendly name is localised and there is
-        // no documented ceiling on it.
+        // SAFETY: the documented two-call pattern. The first call is given a
+        // null buffer and writes only `size`; the second is given a buffer of
+        // exactly that many bytes and the same `size`, so it cannot overrun.
+        // The friendly name is localised with no documented ceiling, which is
+        // why it is asked for rather than guessed at.
         if PowerReadFriendlyName(None, Some(guid), None, None, None, &mut size) != ERROR_SUCCESS {
             return String::new();
         }
         let mut buffer = vec![0u8; size as usize];
+        // SAFETY: `buffer` is `size` bytes and lives past the call; a
+        // non-success status leaves it untouched and is returned before it is
+        // read.
         if PowerReadFriendlyName(
             None,
             Some(guid),
@@ -902,92 +972,79 @@ mod live {
         {
             return String::new();
         }
+        // The buffer is UTF-16LE bytes. `as_chunks` gives fixed-size arrays, so
+        // the pair indexes below cannot be out of bounds by construction; its
+        // remainder — a trailing odd byte, which a well-formed string value
+        // cannot have — is dropped rather than guessed at.
         let wide: Vec<u16> = buffer
-            .chunks_exact(2)
-            .map(|c| u16::from_le_bytes([c[0], c[1]]))
-            .take_while(|&c| c != 0)
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|pair| u16::from_le_bytes(*pair))
+            .take_while(|&unit| unit != 0)
             .collect();
         String::from_utf16_lossy(&wide)
     }
 
-    pub fn power_plan_rows() -> Vec<ToggleInfo> {
-        unsafe {
-            let mut schemes = Vec::new();
-            let mut index = 0u32;
-            loop {
-                let mut guid = windows::core::GUID::zeroed();
-                let mut size = std::mem::size_of::<windows::core::GUID>() as u32;
-                let status = PowerEnumerate(
-                    None,
-                    None,
-                    None,
-                    ACCESS_SCHEME,
-                    index,
-                    Some(&mut guid as *mut _ as *mut u8),
-                    &mut size,
-                );
-                if status != ERROR_SUCCESS {
-                    break;
-                }
-                schemes.push((guid_text(&guid), scheme_name(&guid)));
-                index += 1;
-            }
-
-            let mut active_ptr: *mut windows::core::GUID = std::ptr::null_mut();
-            let active = if PowerGetActiveScheme(None, &mut active_ptr) == ERROR_SUCCESS
-                && !active_ptr.is_null()
-            {
-                let text = guid_text(&*active_ptr);
-                // `PowerGetActiveScheme` allocates with LocalAlloc; the caller
-                // frees it.
-                windows::Win32::Foundation::LocalFree(Some(
-                    windows::Win32::Foundation::HLOCAL(active_ptr as *mut _),
-                ));
-                Some(text)
-            } else {
-                None
-            };
-
-            power_rows(&schemes, active.as_deref())
+    /// The active scheme's GUID, or `None`.
+    ///
+    /// # Safety
+    ///
+    /// None beyond being on Windows.
+    unsafe fn active_scheme() -> Option<String> {
+        let mut active_ptr: *mut windows::core::GUID = std::ptr::null_mut();
+        // SAFETY: `PowerGetActiveScheme` allocates a `GUID` with `LocalAlloc`
+        // and writes the pointer into `active_ptr`, which the caller then owns.
+        // It is dereferenced only after the status is checked and the pointer
+        // is confirmed non-null, and freed exactly once, on that same path;
+        // `text` is a copy, so nothing outlives the free.
+        if PowerGetActiveScheme(None, &mut active_ptr) != ERROR_SUCCESS || active_ptr.is_null() {
+            return None;
         }
+        let text = guid_text(&*active_ptr);
+        windows::Win32::Foundation::LocalFree(Some(windows::Win32::Foundation::HLOCAL(
+            active_ptr as *mut _,
+        )));
+        Some(text)
+    }
+
+    pub fn power_plan_rows() -> Vec<ToggleInfo> {
+        // SAFETY: both helpers document that they need nothing of the caller.
+        let (schemes, active) = unsafe {
+            let schemes: Vec<(String, String)> = enumerate_schemes()
+                .into_iter()
+                .map(|(guid, name)| (guid_text(&guid), name))
+                .collect();
+            (schemes, active_scheme())
+        };
+        power_rows(&schemes, active.as_deref())
     }
 
     pub fn set_power_plan(id: &str, guid_text_wanted: &str) -> ToggleOutcome {
-        unsafe {
-            let mut index = 0u32;
-            loop {
-                let mut guid = windows::core::GUID::zeroed();
-                let mut size = std::mem::size_of::<windows::core::GUID>() as u32;
-                if PowerEnumerate(
-                    None,
-                    None,
-                    None,
-                    ACCESS_SCHEME,
-                    index,
-                    Some(&mut guid as *mut _ as *mut u8),
-                    &mut size,
-                ) != ERROR_SUCCESS
-                {
-                    break;
-                }
-                if guid_text(&guid) == guid_text_wanted {
-                    return match PowerSetActiveScheme(None, Some(&guid)) {
-                        ERROR_SUCCESS => ToggleOutcome::Ok {
-                            id: id.into(),
-                            on: true,
-                        },
-                        e => ToggleOutcome::Failed {
-                            id: id.into(),
-                            message: format!("Windows refused the power plan change (error {})", e.0),
-                        },
-                    };
-                }
-                index += 1;
-            }
-        }
-        ToggleOutcome::Failed {
-            id: id.into(),
-            message: "That power plan is no longer on this machine.".into(),
+        // SAFETY: as above — one enumeration, then one call whose argument is a
+        // `GUID` this frame owns.
+        let found = unsafe {
+            enumerate_schemes()
+                .into_iter()
+                .find(|(guid, _)| guid_text(guid) == guid_text_wanted)
+                .map(|(guid, _)| PowerSetActiveScheme(None, Some(&guid)))
+        };
+
+        match found {
+            Some(ERROR_SUCCESS) => ToggleOutcome::Ok {
+                id: id.into(),
+                on: true,
+            },
+            Some(e) => ToggleOutcome::Failed {
+                id: id.into(),
+                message: format!("Windows refused the power plan change (error {})", e.0),
+            },
+            // Enumerated a moment ago on the card, gone by the time it was
+            // pressed — a scheme can be deleted while the overlay is open.
+            None => ToggleOutcome::Failed {
+                id: id.into(),
+                message: "That power plan is no longer on this machine.".into(),
+            },
         }
     }
 
@@ -1000,6 +1057,11 @@ mod live {
 
     impl ThemeSink for RegistryTheme {
         fn write_light(&self, value_name: &str, light: u32) -> Result<(), String> {
+            // SAFETY: `key` is closed on every path out of this block —
+            // success, a failed write, and the early return above it — and the
+            // handle is never used after `RegCloseKey`. `RegSetValueExW` is
+            // handed a slice, so its length is the buffer's own; the `HSTRING`
+            // temporaries outlive the calls that borrow them.
             unsafe {
                 let mut key = HKEY::default();
                 let status = RegCreateKeyExW(
@@ -1034,6 +1096,10 @@ mod live {
 
         fn broadcast(&self, param: &str) -> Result<(), String> {
             let wide: Vec<u16> = param.encode_utf16().chain(std::iter::once(0)).collect();
+            // SAFETY: `LPARAM` carries a pointer into `wide`, which is
+            // NUL-terminated by construction and outlives the call — this is a
+            // synchronous broadcast, so no window can still be reading it after
+            // `SendMessageTimeoutW` returns.
             unsafe {
                 // The return value is deliberately ignored: a hung window is
                 // exactly what SMTO_ABORTIFHUNG is for, and the theme has
@@ -1057,6 +1123,10 @@ mod live {
     /// Reads the theme back out of the registry. `None` when the value is
     /// missing, which is a fresh profile rather than an error.
     pub fn dark_mode_state() -> Option<bool> {
+        // SAFETY: the out-buffer is one `u32` and `size` is `size_of::<u32>()`,
+        // so `RegGetValueW` cannot write past it; `RRF_RT_REG_DWORD` makes it
+        // refuse any value that is not a DWORD rather than coercing one. On a
+        // non-success status nothing was written and `value` is not read.
         unsafe {
             let mut value = 0u32;
             let mut size = std::mem::size_of::<u32>() as u32;
@@ -1086,6 +1156,15 @@ mod live {
 
     impl BlobStore for RegistryBlob {
         fn read(&self) -> Result<Vec<u8>, String> {
+            // SAFETY: the documented size-then-fill pattern. The first call
+            // passes a null buffer and only learns `size`; the second passes a
+            // buffer of exactly `size` bytes with `size` still holding that
+            // number, so it cannot overrun. Windows may write fewer bytes than
+            // it asked for and updates `size` to say so, which is why the
+            // buffer is truncated to the returned length rather than the
+            // requested one — an untruncated tail of zeroes would be a
+            // different blob, and this parser is deliberately strict about
+            // length.
             unsafe {
                 let mut size = 0u32;
                 let status = RegGetValueW(
@@ -1119,6 +1198,9 @@ mod live {
         }
 
         fn write(&self, bytes: &[u8]) -> Result<(), String> {
+            // SAFETY: as `RegistryTheme::write_light` — the key is closed on
+            // every path out, including the failed write, and `bytes` is passed
+            // as a slice so its length is its own.
             unsafe {
                 let mut key = HKEY::default();
                 let status = RegCreateKeyExW(
@@ -1170,6 +1252,8 @@ mod live {
     /// Focus Assist, through the one documented door. It reads; it does not
     /// write (QT-2).
     pub fn focus_assist_state() -> Option<bool> {
+        // SAFETY: `SHQueryUserNotificationState` takes no arguments, writes
+        // nothing through a pointer, and returns the state by value.
         unsafe {
             let state = SHQueryUserNotificationState().ok()?;
             // Anything that is not "notifications are accepted" is some form of
@@ -1177,7 +1261,6 @@ mod live {
             Some(state != QUNS_ACCEPTS_NOTIFICATIONS && state != QUNS_APP)
         }
     }
-
 }
 
 // ---------------------------------------------------------------------------
@@ -1664,7 +1747,7 @@ mod tests {
     fn flipping_a_known_blob_round_trips() {
         let off = blob_off(39);
         let on = night_light_bytes(&off, true).unwrap();
-        assert_eq!(parse_night_light(&on).unwrap().enabled, true);
+        assert!(parse_night_light(&on).unwrap().enabled);
         let back = night_light_bytes(&on, false).unwrap();
         assert_eq!(back, off, "the flip is its own inverse");
     }
@@ -1822,6 +1905,72 @@ mod tests {
     }
 
     #[test]
+    fn a_revert_that_also_fails_says_the_setting_may_have_been_left_changed() {
+        /// Accepts the change and then refuses to take it back — the worst of
+        /// the three, and the one where the ordinary "the toggle has been
+        /// turned off" message would be a lie.
+        struct RefusesToRevert {
+            original: Vec<u8>,
+            bytes: RefCell<Vec<u8>>,
+        }
+        impl BlobStore for RefusesToRevert {
+            fn read(&self) -> Result<Vec<u8>, String> {
+                Ok(self.bytes.borrow().clone())
+            }
+            fn write(&self, bytes: &[u8]) -> Result<(), String> {
+                if bytes == self.original {
+                    return Err("the key is locked".into());
+                }
+                // Accepted, but not honoured: the read-back still says off.
+                Ok(())
+            }
+        }
+
+        let original = blob_off(39);
+        let store = RefusesToRevert {
+            original: original.clone(),
+            bytes: RefCell::new(original.clone()),
+        };
+        let failures = Failures::default();
+
+        let outcome = set_blob_state(
+            &store,
+            "night_light",
+            "Night light",
+            true,
+            &failures.record(),
+        );
+
+        match outcome {
+            ToggleOutcome::DisabledForSession { message, .. } => {
+                assert!(
+                    message.contains("may have been left changed"),
+                    "the user must not be told nothing happened: {message}"
+                );
+                assert!(message.contains("Windows Settings"), "{message}");
+            }
+            other => panic!("expected the toggle to be disabled, got {other:?}"),
+        }
+        assert_eq!(
+            failures.only(),
+            (REASON_REVERT_FAILED.to_string(), original.len()),
+            "a failed revert is its own diagnostic, not the ordinary one"
+        );
+    }
+
+    #[test]
+    fn the_shortest_accepted_blob_can_still_be_turned_off() {
+        // The floor has to leave room for the off form, which is two bytes
+        // shorter. A floor of 34 made `night_light_bytes` build a correct
+        // 32-byte off-blob and then reject its own output.
+        let on = blob_on(layout::MIN_LEN + layout::ON_PAYLOAD.len());
+        assert!(parse_night_light(&on).unwrap().enabled);
+        let off = night_light_bytes(&on, false).expect("the off form must survive the floor");
+        assert_eq!(off.len(), layout::MIN_LEN);
+        assert!(!parse_night_light(&off).unwrap().enabled);
+    }
+
+    #[test]
     fn a_recorded_diagnostic_carries_the_build_and_the_length() {
         clear_diagnostics();
         record_diagnostic("night_light", REASON_UNKNOWN_LAYOUT, 37);
@@ -1918,19 +2067,6 @@ mod tests {
         assert_eq!(rows[0].on, Some(false));
         assert_eq!(rows[1].on, Some(true));
         assert_eq!(rows.iter().filter(|r| r.on == Some(true)).count(), 1);
-    }
-
-    #[test]
-    fn command_titles_are_phrased_by_current_state() {
-        let on = radio_row("wifi", "Wi-Fi", RadioReading::On, ACCESS_ALLOWED);
-        assert_eq!(command_title(&on), "Turn Wi-Fi off");
-        let off = radio_row("wifi", "Wi-Fi", RadioReading::Off, ACCESS_ALLOWED);
-        assert_eq!(command_title(&off), "Turn Wi-Fi on");
-        let unknown = radio_row("wifi", "Wi-Fi", RadioReading::Unknown, ACCESS_ALLOWED);
-        assert_eq!(command_title(&unknown), "Turn Wi-Fi on");
-        // A picker never says "turn off".
-        let plan = &power_rows(&[("{381b}".into(), "Balanced".into())], None)[0];
-        assert_eq!(command_title(plan), "Power plan: Balanced");
     }
 
     #[test]

@@ -1,0 +1,335 @@
+import { describe, expect, it, vi } from "vitest";
+
+import {
+  MAX_PROMOTED_WINDOWS,
+  TITLE_PROMOTE_MARGIN,
+  WINDOW_INHERIT,
+  appNameFor,
+  badges,
+  collapseWindowGroups,
+  displayTitle,
+  groupKeyFor,
+  resolveAppKey,
+  switchMessage,
+  windowKey,
+  windowMruBonus,
+  windowSource,
+} from "./windows";
+import { buildResults, usageKeyOf, type Result } from "../buildResults";
+import { appSource } from "./apps";
+import { appKey } from "../frecency";
+import { windowFixture } from "../__fixtures__/window";
+import type { AppEntry, WindowInfo } from "../commands";
+import type { ScoredRow } from "./types";
+
+const CHROME: AppEntry = {
+  name: "Google Chrome",
+  path: "C:\\Apps\\Chrome.lnk",
+  target: "C:\\Program Files\\Google\\Chrome\\chrome.exe",
+  icon: null,
+  kind: "win32",
+};
+
+const chromeWindow = (over: Partial<WindowInfo> = {}) =>
+  windowFixture({
+    exe: "C:\\Program Files\\Google\\Chrome\\chrome.exe",
+    exe_name: "chrome",
+    class_name: "Chrome_WidgetWin_1",
+    title: "New Tab - Google Chrome",
+    ...over,
+  });
+
+describe("identity and the app join (SI-5, SI-7)", () => {
+  it("keys a window in the win: namespace, on the exe and the handle", () => {
+    expect(windowKey(chromeWindow({ hwnd: 0x5041a }))).toBe(
+      "win:c:\\program files\\google\\chrome\\chrome.exe#0x5041a",
+    );
+  });
+
+  it("joins a win32 window to its shortcut and a packaged one to its aumid", () => {
+    expect(resolveAppKey(chromeWindow(), [CHROME])).toBe(appKey(CHROME.path));
+
+    const store: AppEntry = {
+      name: "Settings",
+      path: "windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel",
+      target: "windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel",
+      icon: null,
+      kind: "packaged",
+    };
+    const uwp = windowFixture({
+      exe: "C:\\Windows\\ImmersiveControlPanel\\SystemSettings.exe",
+      aumid: store.target.toUpperCase(),
+    });
+    expect(resolveAppKey(uwp, [store])).toBe(appKey(store.path));
+  });
+
+  /** SI-22: a window must never depend on the index to appear. */
+  it("stands on its own executable when the app is not in the index", () => {
+    const portable = windowFixture({ exe: "D:\\tools\\ripgrep-gui.exe", exe_name: "ripgrep-gui" });
+    expect(resolveAppKey(portable, [CHROME])).toBeNull();
+    expect(appNameFor(portable, [CHROME])).toBe("ripgrep-gui");
+    expect(groupKeyFor(portable, [CHROME])).toBe("d:\\tools\\ripgrep-gui.exe");
+  });
+});
+
+describe("what a row says (SI-8, SI-30, SI-32, SI-34)", () => {
+  it("strips a trailing app-name suffix the subtitle already carries", () => {
+    expect(displayTitle("Foo - Google Chrome", "Google Chrome")).toBe("Foo");
+    expect(displayTitle("Foo — Google Chrome", "Google Chrome")).toBe("Foo");
+    // Not a separator: the dash belongs to the filename.
+    expect(displayTitle("report-3 - final", "Google Chrome")).toBe("report-3 - final");
+    // Nothing would be left, so nothing is stripped.
+    expect(displayTitle("Google Chrome", "Google Chrome")).toBe("Google Chrome");
+  });
+
+  it("names the monitor only when there is more than one", () => {
+    const w = windowFixture({ monitor_id: "\\\\.\\DISPLAY2" });
+    expect(badges(w, { monitors: 1 })).toEqual([]);
+    expect(badges(w, { monitors: 2 })).toEqual(["Display 2"]);
+  });
+
+  it("badges minimized, elevated and another desktop", () => {
+    expect(badges(windowFixture({ minimized: true }))).toEqual(["Minimized"]);
+    // SI-34: enumerated, ranked and badged, never hidden.
+    expect(badges(windowFixture({ restricted: true, exe: "" }))).toEqual(["Elevated"]);
+    expect(badges(windowFixture({ cloaked: true, on_current_desktop: false }))).toEqual([
+      "Another desktop",
+    ]);
+  });
+
+  it("labels a window whose rect intersects no monitor", () => {
+    expect(badges(windowFixture({ monitor: [0, 0, 0, 0] }))).toContain("Off-screen");
+    // A minimized window is parked off-screen by Windows and is not this.
+    expect(
+      badges(windowFixture({ monitor: [0, 0, 0, 0], minimized: true })),
+    ).not.toContain("Off-screen");
+  });
+});
+
+describe("frecency (SI-7, SI-10)", () => {
+  const source = windowSource([chromeWindow({ z_order: 0 })], { apps: [CHROME] });
+  const row = source.toResult(chromeWindow({ z_order: 0 }));
+
+  it("inherits the owning app's history at 0.85 and adds the z-order bonus", () => {
+    expect(row.meta?.frecency).toEqual({
+      key: appKey(CHROME.path),
+      scale: WINDOW_INHERIT,
+      bonus: 4,
+    });
+    expect([0, 1, 2, 3, 4, 5].map(windowMruBonus)).toEqual([4, 3, 2, 1, 0, 0]);
+  });
+
+  /** SI-7's acceptance, stated as the invariant it is: no `win:` key ever
+   *  reaches `record_launch`, because handles recycle within minutes. */
+  it("records a launch under the app key, never under the window key", () => {
+    const rendered = { key: "win:x#0x1", frecency: row.meta?.frecency } as Result;
+    expect(usageKeyOf(rendered)).toBe(appKey(CHROME.path));
+    expect(usageKeyOf(rendered)?.startsWith("win:")).toBe(false);
+  });
+
+  it("records nothing at all for a window with no app to record under", () => {
+    const orphan = windowSource([], { apps: [] }).toResult(
+      windowFixture({ exe: "", restricted: true }),
+    );
+    expect(usageKeyOf({ key: "win:#0x1", frecency: orphan.meta?.frecency } as Result)).toBeNull();
+  });
+});
+
+describe("the multi-window collapse (SI-25, SI-26, SI-27)", () => {
+  const scored = (
+    n: number,
+    over: (i: number) => Partial<Result> = () => ({}),
+  ): ScoredRow[] =>
+    Array.from({ length: n }, (_, i) => ({
+      score: 10,
+      row: {
+        key: `win:chrome#${i}`,
+        kind: "window",
+        name: `Tab ${i}`,
+        detail: "Google Chrome",
+        icon: null,
+        run: async () => {},
+        leadFieldScore: 10,
+        window: {
+          hwnd: i,
+          z: i,
+          group: "app:chrome",
+          identityKey: "chrome|Chrome_WidgetWin_1",
+          minimized: false,
+        },
+        ...over(i),
+      } as Result,
+    }));
+
+  it("leaves a single window alone", () => {
+    const out = collapseWindowGroups(scored(1));
+    expect(out).toHaveLength(1);
+    expect(out[0].row.window?.groupSize).toBeUndefined();
+  });
+
+  it("collapses three windows to the frontmost, subtitled with the count", () => {
+    const out = collapseWindowGroups(scored(3));
+    expect(out).toHaveLength(1);
+    expect(out[0].row.name).toBe("Tab 0");
+    expect(out[0].row.detail).toBe("Google Chrome · 3 windows");
+    expect(out[0].row.window?.groupSize).toBe(3);
+  });
+
+  it("expands in place, in z-order, once the group is opened", () => {
+    const out = collapseWindowGroups(scored(3), new Set(["app:chrome"]));
+    expect(out.map((entry) => entry.row.name)).toEqual(["Tab 0", "Tab 1", "Tab 2"]);
+    expect(out.every((entry) => entry.row.window?.indented)).toBe(true);
+    // An expanded group is a list of windows, not a group with a count on it.
+    expect(out.some((entry) => entry.row.window?.groupSize !== undefined)).toBe(false);
+  });
+
+  /** SI-26: `gmail` with six Chrome windows gives the Gmail window its own row
+   *  and `Google Chrome · 5 windows` below it. */
+  it("promotes a title-distinct window alongside the collapsed row", () => {
+    const rows = scored(6, (i) =>
+      i === 4
+        ? { name: "Inbox — Gmail", leadFieldScore: 10 + TITLE_PROMOTE_MARGIN }
+        : {},
+    );
+    const out = collapseWindowGroups(rows);
+    expect(out).toHaveLength(2);
+    expect(out[0].row.window?.groupSize).toBe(6);
+    expect(out[1].row.name).toBe("Inbox — Gmail");
+  });
+
+  it("does not promote a window that only ties the collapsed row", () => {
+    const out = collapseWindowGroups(
+      scored(6, (i) => (i === 4 ? { leadFieldScore: 10 + TITLE_PROMOTE_MARGIN - 1 } : {})),
+    );
+    expect(out).toHaveLength(1);
+  });
+
+  /** SI-27: *"If I write teams, I want to get a single result."* */
+  it("promotes at most three windows of one app", () => {
+    const out = collapseWindowGroups(
+      scored(8, (i) => (i > 0 && i <= 5 ? { leadFieldScore: 100 } : {})),
+    );
+    expect(out.filter((entry) => entry.row.window?.groupSize === undefined)).toHaveLength(
+      MAX_PROMOTED_WINDOWS,
+    );
+  });
+
+  it("keeps two different apps in two different groups", () => {
+    const mixed = [
+      ...scored(2),
+      ...scored(2).map((entry, i) => ({
+        ...entry,
+        row: {
+          ...entry.row,
+          key: `win:code#${i}`,
+          name: `Doc ${i}`,
+          detail: "Visual Studio Code",
+          window: { ...entry.row.window!, group: "app:code" },
+        },
+      })),
+    ];
+    const out = collapseWindowGroups(mixed);
+    expect(out.map((entry) => entry.row.detail)).toEqual([
+      "Google Chrome · 2 windows",
+      "Visual Studio Code · 2 windows",
+    ]);
+  });
+});
+
+describe("what Enter does (WS-5, WS-8, SI-28)", () => {
+  it("focuses through the verified chain and says nothing when it worked", async () => {
+    const switchTo = vi.fn().mockResolvedValue({ outcome: "focused", steps: 4 });
+    const source = windowSource([chromeWindow()], { apps: [CHROME], switchTo });
+    await source.toResult(chromeWindow({ hwnd: 42 })).primary();
+    expect(switchTo).toHaveBeenCalledWith(42, expect.any(String));
+  });
+
+  /** WS-8: a switch that did not change the desktop is a failure, and the row's
+   *  `primary` rejects so `SearchBar`'s one notify path reports it. */
+  it("rejects with the named reason when the switch was refused", async () => {
+    const source = windowSource([chromeWindow()], {
+      apps: [CHROME],
+      switchTo: async () => ({ outcome: "refused", reason: "elevated" }),
+    });
+    await expect(source.toResult(chromeWindow()).primary()).rejects.toThrow(
+      /administrator rights/,
+    );
+  });
+
+  it("names every outcome and stays silent only on success", () => {
+    expect(switchMessage("Notepad", { outcome: "focused", steps: 4 })).toBeNull();
+    expect(switchMessage("Notepad", { outcome: "timedOut", steps: 6 })).toMatch(/in time/);
+    expect(
+      switchMessage("Notepad", { outcome: "refused", reason: "notResponding" }),
+    ).toMatch(/not responding/);
+    expect(switchMessage("Notepad", { outcome: "refused", reason: "unknown" })).toMatch(
+      /taskbar/,
+    );
+  });
+
+  /** SI-28. `Ctrl+Enter` is the placement menu, which is Horizon 2, so it is
+   *  absent rather than offered as something that would do nothing. */
+  it("offers Shift+Enter as a new instance of the owning app, and no Ctrl+Enter", async () => {
+    const launchApp = vi.fn();
+    const source = windowSource([chromeWindow()], { apps: [CHROME], launchApp });
+    const row = source.toResult(chromeWindow());
+    expect(row.alternates?.ctrl).toBeUndefined();
+    await row.alternates?.shift?.run();
+    expect(launchApp).toHaveBeenCalledWith(CHROME.path);
+  });
+
+  it("omits the modifier entirely when there is nothing to launch", () => {
+    const source = windowSource([], { apps: [] });
+    const row = source.toResult(windowFixture({ exe: "", restricted: true }));
+    expect(row.alternates?.shift).toBeUndefined();
+  });
+});
+
+describe("switch, don't launch (SI-20, SI-21, SI-23, SI-24)", () => {
+  const pool = (query: string, windows: WindowInfo[], apps = [CHROME]) =>
+    buildResults({
+      query,
+      sources: [appSource(apps, () => {}), windowSource(windows, { apps })],
+      usage: {},
+      now: Date.now(),
+      openPath: () => {},
+    });
+
+  it("returns one Chrome row, of kind window, when Chrome is open", async () => {
+    const rows = await pool("chrome", [chromeWindow()]);
+    // "Chrome-related" by identity rather than by name: the window row is
+    // titled `New Tab`, because SI-8 strips the app-name suffix the subtitle
+    // already carries.
+    const chrome = rows.filter(
+      (row) => row.key === appKey(CHROME.path) || row.frecency?.key === appKey(CHROME.path),
+    );
+    expect(chrome).toHaveLength(1);
+    expect(chrome[0].kind).toBe("window");
+    expect(chrome[0].detail).toBe("Google Chrome");
+  });
+
+  /** SI-21: suppression is per-app, never global. */
+  it("leaves an app with no open window at its ordinary rank", async () => {
+    const firefox: AppEntry = {
+      name: "Firefox",
+      path: "C:\\Apps\\Firefox.lnk",
+      target: "C:\\Program Files\\Mozilla Firefox\\firefox.exe",
+      icon: null,
+      kind: "win32",
+    };
+    const rows = await pool("firefox", [chromeWindow()], [CHROME, firefox]);
+    expect(rows[0]?.name).toBe("Firefox");
+    expect(rows[0]?.kind).toBe("app");
+  });
+
+  /** SI-24: the base name only. */
+  it("never matches a window on a directory in its exe path", async () => {
+    const slack = windowFixture({
+      exe: "C:\\Users\\x\\AppData\\Local\\Programs\\Slack\\slack.exe",
+      exe_name: "slack",
+      title: "Slack",
+    });
+    const rows = await pool("appdata", [slack], []);
+    expect(rows.filter((row) => row.kind === "window")).toHaveLength(0);
+  });
+});

@@ -12,6 +12,15 @@
 //! an unpackaged Tauri app does not have. So every capture is one session that
 //! takes one frame and closes: the border is a flash on the captured window,
 //! not a frame painted around it (PA-24, WS-24, WS-25).
+//!
+//! PA-24 §3.4 also specifies a DWM-thumbnail tier between `PrintWindow` and the
+//! cache, and it is deliberately not implemented. A DWM thumbnail is a
+//! composition primitive rather than a readback: it yields no pixels to inspect
+//! or encode, and it composites *above* the destination window's content, so no
+//! selection ring, label, badge or hover state can be drawn over it. Every
+//! surface Flux draws a preview on draws chrome over it, so there is nothing
+//! for the tier to serve. A stub in the ladder would only be a rung nothing
+//! ever stands on; this note is the rung.
 
 use base64::Engine;
 use image::codecs::jpeg::JpegEncoder;
@@ -77,14 +86,6 @@ const WGC_FIRST_FRAME_MS: u64 = 250;
 /// window costs one or two sleeps, long enough that a slow one is not a spin.
 const WGC_POLL_MS: u64 = 4;
 
-/// Tier 3, `DwmRegisterThumbnail`, is **specified and disabled** (PA-24 §3.4).
-/// A DWM thumbnail composites *above* the destination window's content, so no
-/// selection ring, label or hover chrome can be drawn over it, and it yields no
-/// pixels to inspect — it is a composition primitive, not a readback. It may be
-/// switched on only for a surface that draws nothing over the image, and no
-/// such surface exists in Flux today.
-const DWM_THUMBNAIL_TIER: bool = false;
-
 /// How stale a cached still may be before a fresh capture rewrites it. Without
 /// this the live-preview setting would rewrite every window's file once a
 /// second; a fallback picture does not need to be that fresh.
@@ -143,9 +144,8 @@ trait Backend {
     fn wgc(&self, hwnd: isize, max_width: u32) -> Option<Frame>;
     /// Tier 2: `PrintWindow(PW_RENDERFULLCONTENT)`.
     fn print_window(&self, hwnd: isize, max_width: u32) -> Option<Frame>;
-    /// Tier 3: DWM thumbnail. Never called unless `DWM_THUMBNAIL_TIER`.
-    fn dwm(&self, hwnd: isize, max_width: u32) -> Option<Frame>;
     /// Tier 4: the last good still for this window's identity, as a data URL.
+    /// There is no tier 3 — see the module doc on the DWM thumbnail.
     fn recall(&self, key: &str) -> Option<String>;
     /// Records a live capture as tier 4's answer next time.
     fn remember(&self, key: &str, jpeg: &[u8]);
@@ -172,7 +172,7 @@ pub async fn capture_window(hwnd: isize, max_width: u32) -> Result<Option<String
         // let the tile fall back to the app icon like any other capture that
         // produced nothing.
         .unwrap_or_else(|e| {
-            eprintln!("flux: the capture worker went away: {e}");
+            tracing::warn!("flux: the capture worker went away: {e}");
             Ok(None)
         })
 }
@@ -216,13 +216,6 @@ fn run_ladder(
     } else {
         accept("Windows.Graphics.Capture", hwnd, backend.wgc(hwnd, max_width))
             .or_else(|| accept("PrintWindow", hwnd, backend.print_window(hwnd, max_width)))
-            .or_else(|| {
-                accept(
-                    "DWM thumbnail",
-                    hwnd,
-                    DWM_THUMBNAIL_TIER.then(|| backend.dwm(hwnd, max_width))?,
-                )
-            })
     };
 
     if let Some(jpeg) = fresh {
@@ -234,7 +227,7 @@ fn run_ladder(
         return Some(cached);
     }
 
-    eprintln!("flux: no thumbnail for {hwnd:#x}: every tier came up empty");
+    tracing::warn!("flux: no thumbnail for {hwnd:#x}: every tier came up empty");
     None
 }
 
@@ -242,7 +235,7 @@ fn run_ladder(
 fn accept(tier: &str, hwnd: isize, frame: Option<Frame>) -> Option<Vec<u8>> {
     let frame = frame?;
     if is_blank(&frame.rgb) {
-        eprintln!("flux: {tier} returned one flat colour for {hwnd:#x}");
+        tracing::warn!("flux: {tier} returned one flat colour for {hwnd:#x}");
         return None;
     }
     encode_jpeg(&frame)
@@ -261,7 +254,7 @@ fn encode_jpeg(frame: &Frame) -> Option<Vec<u8>> {
     // icon card, because the frontend can do nothing either way.
     let Some(image) = image::RgbImage::from_raw(frame.width, frame.height, frame.rgb.clone())
     else {
-        eprintln!(
+        tracing::warn!(
             "flux: a {}x{} capture did not match its own dimensions",
             frame.width, frame.height
         );
@@ -269,7 +262,7 @@ fn encode_jpeg(frame: &Frame) -> Option<Vec<u8>> {
     };
     let mut jpeg = Vec::new();
     if let Err(e) = JpegEncoder::new_with_quality(&mut jpeg, JPEG_QUALITY).encode_image(&image) {
-        eprintln!("flux: could not encode a thumbnail: {e}");
+        tracing::warn!("flux: could not encode a thumbnail: {e}");
         return None;
     }
     Some(jpeg)
@@ -342,7 +335,7 @@ fn write_cached(key: &str, jpeg: &[u8]) {
     // as a fallback would decode to garbage in the webview, and there is no
     // version field here to notice it by.
     if let Err(e) = crate::config::write_atomic(&path, jpeg) {
-        eprintln!("flux: could not cache a thumbnail: {e}");
+        tracing::warn!("flux: could not cache a thumbnail: {e}");
     }
 }
 
@@ -360,7 +353,7 @@ impl Backend for Windows {
         match wgc_capture(HWND(hwnd as *mut core::ffi::c_void), max_width) {
             Ok(frame) => frame,
             Err(e) => {
-                eprintln!("flux: WGC refused {hwnd:#x}: {e}");
+                tracing::warn!("flux: WGC refused {hwnd:#x}: {e}");
                 None
             }
         }
@@ -368,14 +361,6 @@ impl Backend for Windows {
 
     fn print_window(&self, hwnd: isize, max_width: u32) -> Option<Frame> {
         print_window_capture(HWND(hwnd as *mut core::ffi::c_void), max_width)
-    }
-
-    fn dwm(&self, _hwnd: isize, _max_width: u32) -> Option<Frame> {
-        // Unreachable while `DWM_THUMBNAIL_TIER` is false, which it is. See that
-        // constant: a DWM thumbnail is a composition primitive and yields no
-        // pixels, so this tier can only ever be wired to a surface that draws
-        // nothing over the image.
-        None
     }
 
     fn recall(&self, key: &str) -> Option<String> {
@@ -400,7 +385,7 @@ fn wgc_supported() -> bool {
         _ => {
             let yes = GraphicsCaptureSession::IsSupported().unwrap_or(false);
             if !yes {
-                eprintln!("flux: Windows.Graphics.Capture is unavailable; thumbnails start at PrintWindow");
+                tracing::warn!("flux: Windows.Graphics.Capture is unavailable; thumbnails start at PrintWindow");
             }
             SUPPORTED.store(if yes { 1 } else { 2 }, Ordering::Relaxed);
             yes
@@ -417,6 +402,11 @@ fn wgc_supported() -> bool {
 /// through and it must be externally synchronised, so one device would put a
 /// mutex across the three concurrent captures the strip issues and serialise
 /// exactly the work that was made concurrent on purpose.
+///
+/// `Clone` is three COM refcount bumps, which is what lets `with_gpu` hand a
+/// capture its own handle instead of holding the thread-local borrowed for the
+/// length of one.
+#[derive(Clone)]
 struct Gpu {
     device: ID3D11Device,
     context: ID3D11DeviceContext,
@@ -494,17 +484,23 @@ fn is_device_lost(e: &windows::core::Error) -> bool {
 /// than with the device, and the ladder should move on rather than keep trying.
 fn with_gpu<T>(f: impl Fn(&Gpu) -> windows::core::Result<T>) -> windows::core::Result<T> {
     for attempt in 0..2 {
-        let outcome = GPU.with(|slot| {
+        // Cloned out of the cell before the capture runs. A capture holds the
+        // device for up to a quarter of a second, and holding a `RefCell`
+        // borrow across all of that turns any future re-entry into `with_gpu`
+        // into a panic rather than a nested lookup. The clone is three COM
+        // refcount bumps.
+        let gpu = GPU.with(|slot| -> windows::core::Result<Gpu> {
             let mut slot = slot.borrow_mut();
             if slot.is_none() {
                 *slot = Some(create_gpu()?);
             }
-            f(slot.as_ref().expect("just created"))
-        });
-        match outcome {
+            Ok(slot.as_ref().expect("just created").clone())
+        })?;
+
+        match f(&gpu) {
             Ok(value) => return Ok(value),
             Err(e) if attempt == 0 && is_device_lost(&e) => {
-                eprintln!("flux: the capture device was lost ({e}); rebuilding it once");
+                tracing::warn!("flux: the capture device was lost ({e}); rebuilding it once");
                 GPU.with(|slot| *slot.borrow_mut() = None);
             }
             Err(e) => return Err(e),
@@ -530,9 +526,11 @@ fn wgc_capture(hwnd: HWND, max_width: u32) -> windows::core::Result<Option<Frame
     }
 
     with_gpu(|gpu| {
-        // Free-threaded, because captures run on the blocking pool and there is
-        // no message pump on those threads for the apartment-bound pool to
-        // deliver frames through.
+        // Free-threaded, because captures run on Tauri's blocking pool, whose
+        // threads are never apartment-initialised — windows-rs leaves them in
+        // the implicit MTA, which has no message pump for the apartment-bound
+        // pool to deliver frames through. Free-threaded is both necessary here
+        // and sufficient: it delivers on whatever thread the compositor uses.
         let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(
             &gpu.winrt,
             DirectXPixelFormat::B8G8R8A8UIntNormalized,
@@ -553,19 +551,12 @@ fn wgc_capture(hwnd: HWND, max_width: u32) -> windows::core::Result<Option<Frame
         });
         session.StartCapture()?;
 
-        // Polled rather than event-driven: a `FrameArrived` handler would need a
-        // channel and a handler object to deliver one frame to a thread that is
-        // doing nothing else but waiting for it.
         let deadline = Instant::now() + Duration::from_millis(WGC_FIRST_FRAME_MS);
-        let frame = loop {
-            if let Ok(frame) = pool.TryGetNextFrame() {
-                break Some(frame);
-            }
-            if Instant::now() >= deadline {
-                break None;
-            }
-            std::thread::sleep(Duration::from_millis(WGC_POLL_MS));
-        };
+        let frame = await_first_frame(
+            || pool.TryGetNextFrame(),
+            deadline,
+            std::thread::sleep,
+        )?;
         let Some(frame) = frame else {
             return Ok(None);
         };
@@ -577,6 +568,41 @@ fn wgc_capture(hwnd: HWND, max_width: u32) -> windows::core::Result<Option<Frame
         let texture: ID3D11Texture2D = unsafe { access.GetInterface()? };
         read_texture(gpu, &texture, frame.ContentSize().ok(), max_width)
     })
+}
+
+/// Waits for a frame pool's first frame, or gives up at `deadline`.
+///
+/// Polled rather than event-driven: a `FrameArrived` handler would need a
+/// channel and a handler object to deliver one frame to a thread that is doing
+/// nothing else but waiting for it.
+///
+/// The distinction this makes is the point. A pool with nothing queued returns
+/// null, which windows-rs reports as an error, so "no frame yet" and "the call
+/// failed" arrive as the same shape — and treating every error as the former
+/// means a device lost mid-poll is answered by spinning for the rest of the
+/// 250 ms and reporting an honest miss, which never reaches `with_gpu`'s one
+/// rebuild. Device loss is therefore returned immediately and everything else
+/// keeps polling.
+///
+/// `next` and `sleep` are injected so those rules can be tested with no GPU and
+/// no real waiting.
+fn await_first_frame<T>(
+    mut next: impl FnMut() -> windows::core::Result<T>,
+    deadline: Instant,
+    sleep: impl Fn(Duration),
+) -> windows::core::Result<Option<T>> {
+    loop {
+        match next() {
+            Ok(frame) => return Ok(Some(frame)),
+            Err(e) if is_device_lost(&e) => return Err(e),
+            // The ordinary answer while the compositor has not produced a frame.
+            Err(_) => {}
+        }
+        if Instant::now() >= deadline {
+            return Ok(None);
+        }
+        sleep(Duration::from_millis(WGC_POLL_MS));
+    }
 }
 
 /// Copies a captured texture into a staging one, maps it, and shrinks it.
@@ -690,7 +716,7 @@ fn print_window_capture(hwnd: HWND, max_width: u32) -> Option<Frame> {
         // A window that has stopped answering messages will never answer
         // WM_PRINT either, and asking would pin this thread until it recovers.
         if IsHungAppWindow(hwnd).as_bool() {
-            eprintln!("flux: PrintWindow skipped {hwnd:?}: the window is not answering");
+            tracing::warn!("flux: PrintWindow skipped {hwnd:?}: the window is not answering");
             return None;
         }
     }
@@ -709,7 +735,7 @@ fn window_size(hwnd: HWND) -> Option<(u32, u32)> {
     let mut rect = RECT::default();
     // SAFETY: `hwnd` was checked live above; the rect is ours and correctly sized.
     if let Err(e) = unsafe { GetWindowRect(hwnd, &mut rect) } {
-        eprintln!("flux: no rect for a live window: {e}");
+        tracing::warn!("flux: no rect for a live window: {e}");
         return None;
     }
     let w = (rect.right - rect.left).max(0) as u32;
@@ -814,7 +840,7 @@ fn grab_pixels(hwnd: HWND, width: u32, height: u32, tw: u32, th: u32) -> Option<
         let _ = PatBlt(gdi.src, 0, 0, width as i32, height as i32, BLACKNESS);
 
         if !PrintWindow(hwnd, gdi.src, RENDER_FULL_CONTENT).as_bool() {
-            eprintln!("flux: PrintWindow refused {hwnd:?}");
+            tracing::warn!("flux: PrintWindow refused {hwnd:?}");
             return None;
         }
 
@@ -877,7 +903,7 @@ fn grab_pixels(hwnd: HWND, width: u32, height: u32, tw: u32, th: u32) -> Option<
         // the rest of the buffer zeroed, which passes every length check and
         // renders as part of a window sitting above a black band.
         if lines != th as i32 {
-            eprintln!("flux: short readback for {hwnd:?}: {lines} of {th} lines");
+            tracing::warn!("flux: short readback for {hwnd:?}: {lines} of {th} lines");
             return None;
         }
         Some(bgra)
@@ -976,6 +1002,8 @@ fn window_exe(hwnd: HWND) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use windows::Win32::Foundation::E_POINTER;
+
     use super::*;
     use std::cell::RefCell;
 
@@ -986,7 +1014,6 @@ mod tests {
     struct Mock {
         wgc: Option<Frame>,
         print_window: Option<Frame>,
-        dwm: Option<Frame>,
         cached: Option<String>,
         calls: RefCell<Vec<&'static str>>,
         remembered: RefCell<Vec<String>>,
@@ -1006,11 +1033,6 @@ mod tests {
             self.calls.borrow_mut().push("print_window");
             let _open = SessionGuard::open(|| {});
             self.print_window.clone()
-        }
-        fn dwm(&self, _hwnd: isize, _max_width: u32) -> Option<Frame> {
-            self.calls.borrow_mut().push("dwm");
-            let _open = SessionGuard::open(|| {});
-            self.dwm.clone()
         }
         fn recall(&self, key: &str) -> Option<String> {
             self.calls.borrow_mut().push("recall");
@@ -1081,11 +1103,10 @@ mod tests {
         assert_eq!(*mock.calls.borrow(), ["wgc", "print_window", "remember"]);
 
         // Both blank, a remembered still: tier 4 wins, and nothing is recorded
-        // over it. The DWM tier is skipped because it is switched off.
+        // over it.
         let mock = Mock {
             wgc: Some(flat()),
             print_window: Some(flat()),
-            dwm: Some(picture()),
             cached: Some("data:image/jpeg;base64,old".into()),
             ..Default::default()
         };
@@ -1106,24 +1127,74 @@ mod tests {
         assert_eq!(*mock.calls.borrow(), ["wgc", "print_window", "recall"]);
     }
 
-    /// The DWM tier is specified and off (PA-24 §3.4). Asserted against the
-    /// constant so that switching it on turns this into a failing test to
-    /// revisit rather than a silent behaviour change.
+    /// The poll's whole job is telling "no frame yet" apart from "this device
+    /// is finished", because windows-rs reports both as an error.
     #[test]
-    fn the_dwm_tier_is_specified_and_disabled() {
-        let _serialised = session_lock();
-        // Through a binding: asserting on the constant directly is an
-        // assertion clippy can see the answer to, and it says so.
-        let enabled: bool = DWM_THUMBNAIL_TIER;
-        assert!(!enabled, "tier 3 is specified and off; see the constant");
-        let mock = Mock {
-            wgc: Some(flat()),
-            print_window: Some(flat()),
-            dwm: Some(picture()),
-            ..Default::default()
-        };
-        assert_eq!(run_ladder(&mock, 1, 400, false, "k"), None);
-        assert!(!mock.calls.borrow().contains(&"dwm"));
+    fn the_frame_poll_keeps_waiting_but_gives_up_on_a_lost_device() {
+        let soon = || Instant::now() + Duration::from_millis(50);
+        let naps = std::cell::Cell::new(0);
+        let nap = |_| naps.set(naps.get() + 1);
+
+        // A frame straight away: no waiting at all.
+        let asked = std::cell::Cell::new(0);
+        let got = await_first_frame(
+            || {
+                asked.set(asked.get() + 1);
+                Ok(7)
+            },
+            soon(),
+            nap,
+        );
+        assert_eq!(got.unwrap(), Some(7));
+        assert_eq!((asked.get(), naps.get()), (1, 0));
+
+        // An empty pool answers with an error; the poll waits through those.
+        naps.set(0);
+        let asked = std::cell::Cell::new(0);
+        let got = await_first_frame(
+            || {
+                asked.set(asked.get() + 1);
+                if asked.get() < 3 {
+                    Err(windows::core::Error::from_hresult(E_POINTER))
+                } else {
+                    Ok(7)
+                }
+            },
+            soon(),
+            nap,
+        );
+        assert_eq!(got.unwrap(), Some(7));
+        assert_eq!((asked.get(), naps.get()), (3, 2));
+
+        // A lost device stops the poll dead and hands the error up, which is
+        // what reaches `with_gpu`'s one rebuild. Spinning here instead would
+        // burn the whole 250 ms and then report an honest miss.
+        naps.set(0);
+        let asked = std::cell::Cell::new(0);
+        let got = await_first_frame(
+            || -> windows::core::Result<i32> {
+                asked.set(asked.get() + 1);
+                Err(windows::core::Error::from_hresult(DXGI_ERROR_DEVICE_REMOVED))
+            },
+            soon(),
+            nap,
+        );
+        assert!(is_device_lost(&got.unwrap_err()));
+        assert_eq!((asked.get(), naps.get()), (1, 0));
+
+        // And a deadline already past is one ask and an honest miss.
+        naps.set(0);
+        let asked = std::cell::Cell::new(0);
+        let got = await_first_frame(
+            || -> windows::core::Result<i32> {
+                asked.set(asked.get() + 1);
+                Err(windows::core::Error::from_hresult(E_POINTER))
+            },
+            Instant::now(),
+            nap,
+        );
+        assert_eq!(got.unwrap(), None);
+        assert_eq!((asked.get(), naps.get()), (1, 0));
     }
 
     /// WS-28: a minimized window is never photographed, at any tier.
@@ -1164,7 +1235,6 @@ mod tests {
     #[test]
     fn the_cache_key_separates_identities() {
         assert_ne!(fnv1a("Chrome_WidgetWin_1"), fnv1a("CabinetWClass"));
-        assert_eq!(fnv1a("same"), fnv1a("same"));
         assert_ne!(
             cache_path("a|c:\\chrome.exe|1"),
             cache_path("a|c:\\code.exe|1")
