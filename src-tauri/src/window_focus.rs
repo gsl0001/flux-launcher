@@ -354,11 +354,6 @@ impl Win32 for Live {
     }
 }
 
-/// What a `switch_resolving` did, and *which window* it did it to.
-///
-/// A window that was closed and reopened, or an Explorer window whose handle
-/// changed, is the same window as far as the user is concerned, so it is
-/// focused silently. No match is the one case that reaches the red strip.
 /// The one sentence a user reads when the window they asked for is not there.
 ///
 /// Shared with `inject.rs`, which reaches the same state by a different route
@@ -368,6 +363,8 @@ impl Win32 for Live {
 /// sentence about their window, not about a number they have never seen.
 pub const WINDOW_GONE: &str = "the window you were in has closed";
 
+/// What a `switch_resolving` did, and *which window* it did it to.
+///
 /// The hwnd is the point: after a WS-13 re-resolution the window that came
 /// forward is the replacement, not the stale handle the caller asked about, and
 /// anything stamping an MRU ledger has to know which.
@@ -410,7 +407,10 @@ pub fn switch_resolving<W: Win32>(
 }
 
 #[tauri::command(async)]
-pub fn switch_to_window(hwnd: isize, identity_key: Option<String>) -> Result<SwitchOutcome, String> {
+pub fn switch_to_window(
+    hwnd: isize,
+    identity_key: Option<String>,
+) -> Result<SwitchOutcome, String> {
     let switched = switch_resolving(Live::new, hwnd, identity_key.as_deref(), |key| {
         crate::windows_list::active_windows()
             .ok()
@@ -499,7 +499,11 @@ mod tests {
         fn restore(&self, _hwnd: isize) {
             // Step 2 when it follows an iconic check, step 7 when it follows a
             // minimize; the log is what tells the two apart.
-            let step = if self.log.borrow().contains(&"minimize") { 7 } else { 2 };
+            let step = if self.log.borrow().contains(&"minimize") {
+                7
+            } else {
+                2
+            };
             self.act("restore", step);
         }
         fn minimize(&self, _hwnd: isize) {
@@ -535,7 +539,10 @@ mod tests {
             ..Fake::new(Some(4))
         };
         assert!(switch(&fake, 0x100).is_err());
-        assert!(fake.log.borrow().is_empty(), "nothing is touched after the guard");
+        assert!(
+            fake.log.borrow().is_empty(),
+            "nothing is touched after the guard"
+        );
     }
 
     #[test]
@@ -647,7 +654,10 @@ mod tests {
         };
         let outcome = switch(&fake, 0x100).unwrap();
         assert_eq!(outcome, SwitchOutcome::TimedOut { steps: 4 });
-        assert!(!fake.log.borrow().contains(&"attach"), "no step past the ceiling");
+        assert!(
+            !fake.log.borrow().contains(&"attach"),
+            "no step past the ceiling"
+        );
     }
 
     /// WS-6, at the far end of the chain: a switch that reaches step 7 with the
@@ -713,7 +723,10 @@ mod tests {
         assert_eq!(*asked.borrow(), vec!["c:\\notepad.exe|Notepad"]);
         // WS-2/SI-10: the MRU stamp goes on the window that came forward, which
         // after a re-resolution is the replacement and not the stale handle.
-        assert_eq!(switched.hwnd, 0x200, "the replacement, not the handle asked for");
+        assert_eq!(
+            switched.hwnd, 0x200,
+            "the replacement, not the handle asked for"
+        );
     }
 
     /// The other side of the same rule: a switch that never had to re-resolve
@@ -911,6 +924,9 @@ mod tests {
             matches!(outcome, SwitchOutcome::Focused { .. }),
             "an ordinary unelevated window switches: {outcome:?}"
         );
-        assert!(elapsed <= SWITCH_BUDGET_MS, "{elapsed}ms exceeds the WS-6 ceiling");
+        assert!(
+            elapsed <= SWITCH_BUDGET_MS,
+            "{elapsed}ms exceeds the WS-6 ceiling"
+        );
     }
 }

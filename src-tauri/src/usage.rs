@@ -46,6 +46,11 @@ pub const KNOWN_PREFIXES: [&str; 10] = [
 ///
 /// `include_str!` rather than a runtime read: a missing or moved file is a
 /// compile error, which is the point.
+///
+/// Test-only, and marked so — its one reader is
+/// `known_prefixes_match_the_frontend`. Shipping it would put the frontend's
+/// JSON in `flux.exe`'s rodata for nothing to read.
+#[cfg(test)]
 const FRONTEND_PREFIXES: &str = include_str!("../../src/lib/keyPrefixes.json");
 
 /// Brings keys written by an older build into the form `appKey()` produces.
@@ -94,12 +99,10 @@ pub fn load(path: &Path) -> Usage {
     // Migrated on every read rather than once: `load` is called inside
     // `record_at`'s read-modify-write, so the repaired map is written back the
     // next time anything is launched, with no separate write path to get wrong.
-    serde_json::from_str(text)
-        .map(migrate)
-        .unwrap_or_else(|e| {
-            tracing::warn!("flux: {path:?} is not valid usage history ({e}); starting fresh");
-            Usage::new()
-        })
+    serde_json::from_str(text).map(migrate).unwrap_or_else(|e| {
+        tracing::warn!("flux: {path:?} is not valid usage history ({e}); starting fresh");
+        Usage::new()
+    })
 }
 
 pub fn save(path: &Path, usage: &Usage) -> Result<(), String> {
@@ -265,13 +268,18 @@ mod tests {
         let mut usage = Usage::new();
         usage.insert(
             "Claude_pzs8sxrjxfjjc!Claude".into(),
-            UsageEntry { count: 4, last_used_ms: 100 },
+            UsageEntry {
+                count: 4,
+                last_used_ms: 100,
+            },
         );
 
         let migrated = migrate(usage);
 
         assert_eq!(migrated.len(), 1);
-        let entry = migrated.get("app:Claude_pzs8sxrjxfjjc!Claude").expect("rewritten");
+        let entry = migrated
+            .get("app:Claude_pzs8sxrjxfjjc!Claude")
+            .expect("rewritten");
         assert_eq!(entry.count, 4);
     }
 
@@ -279,8 +287,20 @@ mod tests {
     #[test]
     fn a_bare_key_merges_into_its_prefixed_twin() {
         let mut usage = Usage::new();
-        usage.insert("X!App".into(), UsageEntry { count: 6, last_used_ms: 100 });
-        usage.insert("app:X!App".into(), UsageEntry { count: 2, last_used_ms: 900 });
+        usage.insert(
+            "X!App".into(),
+            UsageEntry {
+                count: 6,
+                last_used_ms: 100,
+            },
+        );
+        usage.insert(
+            "app:X!App".into(),
+            UsageEntry {
+                count: 2,
+                last_used_ms: 900,
+            },
+        );
 
         let migrated = migrate(usage);
 
@@ -319,7 +339,13 @@ mod tests {
             } else {
                 format!("{prefix}an-id")
             };
-            usage.insert(key, UsageEntry { count: 1, last_used_ms: 7 });
+            usage.insert(
+                key,
+                UsageEntry {
+                    count: 1,
+                    last_used_ms: 7,
+                },
+            );
         }
 
         assert_eq!(
@@ -333,7 +359,13 @@ mod tests {
     fn known_prefixes_and_web_are_left_alone() {
         let mut usage = Usage::new();
         for key in ["app:a", "file:b", "tool:c", "web"] {
-            usage.insert(key.into(), UsageEntry { count: 1, last_used_ms: 1 });
+            usage.insert(
+                key.into(),
+                UsageEntry {
+                    count: 1,
+                    last_used_ms: 1,
+                },
+            );
         }
 
         let migrated = migrate(usage.clone());
@@ -345,7 +377,13 @@ mod tests {
     #[test]
     fn migrating_twice_changes_nothing_more() {
         let mut usage = Usage::new();
-        usage.insert("bare".into(), UsageEntry { count: 1, last_used_ms: 1 });
+        usage.insert(
+            "bare".into(),
+            UsageEntry {
+                count: 1,
+                last_used_ms: 1,
+            },
+        );
 
         let once = migrate(usage);
         let twice = migrate(once.clone());

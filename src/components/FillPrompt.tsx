@@ -28,35 +28,52 @@ export interface PendingFill {
  */
 export function useFillPrompt() {
   const [pending, setPending] = useState<PendingFill | null>(null);
-  // The live value, for the unmount cleanup: a snippet run that is still
-  // waiting when the overlay goes away has to be released, not leaked.
+  // The live question, and the authority on it.
+  //
+  // A ref rather than the state because both rules this hook exists for are
+  // about *when* a promise is settled, and state is not readable at the moment
+  // either one has to act: the unmount cleanup runs after the last render, and
+  // a second `promptFill` can arrive before the first has re-rendered.
+  //
+  // It is written only from callbacks and effects, never during render.
+  // Rendering must be free of side effects — React may render this component
+  // and throw the result away, and a render-phase write would have left the ref
+  // pointing at a question from a render that never happened.
   const live = useRef<PendingFill | null>(null);
-  live.current = pending;
 
   const settle = useCallback((value: string | null) => {
-    setPending((current) => {
-      current?.resolve(value);
-      return null;
-    });
+    // Resolved outside the `setPending` updater: an updater must be pure, and
+    // React calls it twice in StrictMode — which would answer twice a promise
+    // whose whole contract is that it is answered exactly once.
+    const current = live.current;
+    live.current = null;
+    setPending(null);
+    current?.resolve(value);
   }, []);
 
   const promptFill = useCallback(
     (name: string, snippet: Snippet) =>
       new Promise<string | null>((resolve) => {
-        setPending((current) => {
-          // A question arriving while another is open means the first was
-          // abandoned — a second snippet run, or a re-render that restarted
-          // the loop. Cancelling it keeps the "answered exactly once" promise.
-          current?.resolve(null);
-          return { name, snippet, resolve };
-        });
+        const next: PendingFill = { name, snippet, resolve };
+        // A question arriving while another is open means the first was
+        // abandoned — a second snippet run, or a re-render that restarted
+        // the loop. Cancelling it keeps the "answered exactly once" promise.
+        const superseded = live.current;
+        live.current = next;
+        setPending(next);
+        superseded?.resolve(null);
       }),
     [],
   );
 
+  // A snippet run still waiting when the overlay goes away has to be released,
+  // not leaked: `runWithFills` is `await`ing this promise, and a promise that
+  // never settles is a loop that never ends.
   useEffect(
     () => () => {
-      live.current?.resolve(null);
+      const current = live.current;
+      live.current = null;
+      current?.resolve(null);
     },
     [],
   );

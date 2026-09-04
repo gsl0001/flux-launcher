@@ -155,7 +155,10 @@ pub fn record_diagnostic(toggle: &str, reason: &str, blob_len: usize) {
     };
     tracing::warn!(
         "flux: {} is unavailable on build {} — {} (blob was {} bytes)",
-        entry.toggle, entry.windows_build, entry.reason, entry.blob_len
+        entry.toggle,
+        entry.windows_build,
+        entry.reason,
+        entry.blob_len
     );
     let mut guard = DIAGNOSTICS
         .lock()
@@ -565,7 +568,9 @@ pub trait BlobStore {
 
 /// The message QT-2 puts on screen when a build refuses the write.
 pub fn disabled_message(label: &str) -> String {
-    format!("Flux could not change {label} on this build of Windows; the toggle has been turned off.")
+    format!(
+        "Flux could not change {label} on this build of Windows; the toggle has been turned off."
+    )
 }
 
 /// QT-2, entire: validate, write, read back, and on a mismatch put the original
@@ -1050,8 +1055,7 @@ mod live {
 
     // -- dark mode ----------------------------------------------------------
 
-    const PERSONALIZE: &str =
-        r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+    const PERSONALIZE: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
 
     pub struct RegistryTheme;
 
@@ -1190,7 +1194,10 @@ mod live {
                     Some(&mut size),
                 );
                 if status != ERROR_SUCCESS {
-                    return Err(format!("the setting could not be read (error {})", status.0));
+                    return Err(format!(
+                        "the setting could not be read (error {})",
+                        status.0
+                    ));
                 }
                 buffer.truncate(size as usize);
                 Ok(buffer)

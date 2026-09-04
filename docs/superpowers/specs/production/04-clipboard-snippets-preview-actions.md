@@ -700,16 +700,27 @@ a removed hook fails silently.
 procedure and asserts p99 and max against the budget; a CI test asserts the
 grep rule; a test asserts the ring drops oldest rather than blocking when full.
 
-*Implementation note (2026-09-04, accepted deviation):* the worker polls the ring on a
-4 ms interval instead of waiting on the semaphore described above. The trade is
-250 wakes a second of a thread that usually does nothing, against a second
-synchronisation primitive that the *hook procedure* would have to touch — and
-the procedure's budget is the one this requirement exists to protect. 4 ms sits
-well inside §3.4's 60 ms keystroke-to-first-character budget. The bench is
-present as `the_hook_procedure_stays_inside_its_budget`, `#[ignore]`d because a
-loaded CI runner would fail it for being loaded; it times the procedure with
-`QueryPerformanceCounter` over 100,000 synthetic `KBDLLHOOKSTRUCT`s, including
-its `CallNextHookEx`, and asserts p99 ≤ 0.05 ms.
+*Implementation note (2026-09-04):* the semaphore is built as described. It is
+created once with `CreateSemaphoreW` when the hook is installed and never
+closed — a handle that could be closed underneath a hook procedure would be a
+race in the one place that may not have one — the procedure ends with a single
+`ReleaseSemaphore`, and the worker waits on it with `WaitForSingleObject`. The
+wait carries a 4 ms timeout, which is a ceiling rather than a poll: a keystroke
+wakes the worker at once, and the timeout only bounds how stale the things
+nothing signals — the foreground check and the watchdog's clock — are allowed
+to get. If the semaphore cannot be created the worker falls back to a 4 ms
+sleep, which costs latency and nothing else, and 4 ms sits well inside §3.4's
+60 ms keystroke-to-first-character budget either way.
+
+An earlier revision polled instead and kept a `SIGNAL` counter that nothing
+read; both are gone. The `ReleaseSemaphore` is one syscall, allocates nothing,
+takes no lock and calls no COM, so it stays inside the CI grep this requirement
+is enforced by.
+
+The bench is present as `the_hook_procedure_stays_inside_its_budget`,
+`#[ignore]`d because a loaded CI runner would fail it for being loaded; it
+times the procedure with `QueryPerformanceCounter` over 100,000 synthetic
+`KBDLLHOOKSTRUCT`s, including its `CallNextHookEx`, and asserts p99 ≤ 0.05 ms.
 
 **SN-6. The buffer is 64 UTF-16 code units, and it resets aggressively.**
 Reset on any of:
@@ -762,6 +773,25 @@ because a false strike costs the user their snippets for the session after
 three, and no input source that bypasses both low-level hooks is known — if one
 appears (raw-HID or touch paths are the candidates), loosen the threshold before
 the strike count.
+
+*Implementation note (2026-09-04):* three refinements, all of which make the
+watchdog strike **less** readily, because a false positive costs the user their
+snippets for the session and a real silent unhook fails every tick from now on
+and so is caught regardless.
+
+1. The liveness comparison is only consulted when it is evidence. UIPI hides
+   input from a medium-integrity hook whenever the foreground window outranks
+   Flux — an elevated app, or the secure desktop behind a UAC prompt — so
+   `GetLastInputInfo` runs on while our stamp does not and nothing is wrong. A
+   foreground whose integrity cannot be read is treated the same way, that being
+   what the secure desktop looks like from here. It is also skipped whenever the
+   `WH_MOUSE_LL` half failed to install, because our stamp is then fed by the
+   keyboard alone while `GetLastInputInfo` still moves on a bare pointer move.
+2. A strike needs **two consecutive** failing ticks. One tick is not evidence: a
+   machine returning from sleep or a scheduling stall produces one and stops.
+3. The reinstall count decays. A tick that finds the hook alive, on evidence
+   worth believing, puts it back to zero — SN-7's three strikes are three in a
+   row, not three spread across a working day that was otherwise fine.
 
 **SN-8. Expansion is off until enabled, and the hook is not installed until
 then.** `snippets_expand_enabled: bool`, default `false`. The overlay path

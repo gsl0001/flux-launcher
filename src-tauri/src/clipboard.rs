@@ -262,9 +262,7 @@ pub fn source_excluded(exe_path: &str, exclude: &[String]) -> bool {
     if base.is_empty() {
         return false;
     }
-    exclude
-        .iter()
-        .any(|e| e.trim().to_lowercase() == base)
+    exclude.iter().any(|e| e.trim().to_lowercase() == base)
 }
 
 /// What the user's configuration contributes to a capture.
@@ -284,11 +282,7 @@ fn marker_allows(f: &mut dyn ClipboardFacade, format: u32) -> bool {
 
 /// CL-5's order, and nothing but CL-5's order. Steps 1 and 2 are the caller's,
 /// because they happen before the clipboard is opened at all.
-pub fn decide(
-    f: &mut dyn ClipboardFacade,
-    ids: &FormatIds,
-    formats: &[u32],
-) -> Decision {
+pub fn decide(f: &mut dyn ClipboardFacade, ids: &FormatIds, formats: &[u32]) -> Decision {
     // 3 and 4 are presence-only: the format being on the clipboard at all is
     // the exclusion, and reading it would be both pointless and a fetch.
     if formats.contains(&ids.viewer_ignore) {
@@ -400,7 +394,11 @@ pub fn capture_with(
     // silence. Contention is another app's business, not the user's, and the
     // last failure is not followed by a sleep nobody is waiting out.
     let mut opened = false;
-    for delay in OPEN_BACKOFF_MS.iter().map(Some).chain(std::iter::once(None)) {
+    for delay in OPEN_BACKOFF_MS
+        .iter()
+        .map(Some)
+        .chain(std::iter::once(None))
+    {
         if f.open().is_ok() {
             opened = true;
             break;
@@ -462,8 +460,7 @@ pub fn capture_with(
     });
     let raw_files = fetch_unless_past(f, clock, opened_at, &mut stats, plan.files);
     let raw_image = plan.image.and_then(|fmt| {
-        fetch_unless_past(f, clock, opened_at, &mut stats, Some(fmt))
-            .map(|b| (fmt == CF_DIBV5, b))
+        fetch_unless_past(f, clock, opened_at, &mut stats, Some(fmt)).map(|b| (fmt == CF_DIBV5, b))
     });
 
     f.close();
@@ -482,7 +479,12 @@ pub fn capture_with(
     if let Some(bytes) = raw_files {
         let files = parse_hdrop(&bytes);
         if !files.is_empty() {
-            cap.files = Some(files.iter().map(|p| p.to_string_lossy().to_string()).collect());
+            cap.files = Some(
+                files
+                    .iter()
+                    .map(|p| p.to_string_lossy().to_string())
+                    .collect(),
+            );
         }
     }
     if let Some((_v5, bytes)) = raw_image {
@@ -494,10 +496,7 @@ pub fn capture_with(
     }
 
     if cap.is_empty() {
-        return (
-            CaptureResult::Dropped(DropReason::NoStorableFormat),
-            stats,
-        );
+        return (CaptureResult::Dropped(DropReason::NoStorableFormat), stats);
     }
     (CaptureResult::Stored(cap), stats)
 }
@@ -676,10 +675,7 @@ impl<B: ClipboardBlock> Drop for OwnedBlocks<B> {
 
 /// Puts every class of an item back on the clipboard in one batch, and returns
 /// the sequence number the batch produced.
-pub fn write_with<W: ClipboardWriter>(
-    w: &mut W,
-    items: &[(u32, Vec<u8>)],
-) -> Result<u32, String> {
+pub fn write_with<W: ClipboardWriter>(w: &mut W, items: &[(u32, Vec<u8>)]) -> Result<u32, String> {
     let mut owned = OwnedBlocks::new();
     for (format, bytes) in items {
         owned.push(*format, w.alloc(bytes)?);
@@ -885,10 +881,7 @@ impl<H: ListenerHost> ListenerControl<H> {
             // can run, or for the thread to give up.
             let mut phase = self.lock();
             while matches!(*phase, Phase::Starting | Phase::StopBeforeStart) {
-                phase = self
-                    .changed
-                    .wait(phase)
-                    .unwrap_or_else(|e| e.into_inner());
+                phase = self.changed.wait(phase).unwrap_or_else(|e| e.into_inner());
             }
             if let Phase::Running(hwnd) = *phase {
                 *phase = Phase::Stopping;
@@ -897,11 +890,7 @@ impl<H: ListenerHost> ListenerControl<H> {
             }
         }
 
-        let handle = self
-            .join
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take();
+        let handle = self.join.lock().unwrap_or_else(|e| e.into_inner()).take();
         if let Some(handle) = handle {
             let _ = handle.join();
         }
@@ -1139,9 +1128,8 @@ mod win {
                 // a foreign frame is undefined behaviour and aborts the whole
                 // app, which would turn one bad clipboard payload into a lost
                 // launcher. A capture that panics costs that one capture.
-                let caught = std::panic::catch_unwind(|| {
-                    super::on_clipboard_update(hwnd.0 as isize)
-                });
+                let caught =
+                    std::panic::catch_unwind(|| super::on_clipboard_update(hwnd.0 as isize));
                 if caught.is_err() {
                     tracing::warn!("flux: a clipboard capture panicked; the item was dropped");
                 }
@@ -1365,9 +1353,7 @@ mod win {
     /// bounds. `.github/workflows/ci.yml` fails the build if the key's name
     /// appears anywhere in `src-tauri/src` outside this one reader.
     pub fn windows_history_enabled() -> Option<bool> {
-        use windows::Win32::System::Registry::{
-            RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD,
-        };
+        use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
         let key = wide("Software\\Microsoft\\Clipboard");
         let name = wide("EnableClipboardHistory");
         // SAFETY: both wide strings outlive the call. `RRF_RT_REG_DWORD` makes
@@ -1531,7 +1517,10 @@ pub fn shutdown() {
 /// Read-modify-write of one config field, the way `widgets.rs` does it: the
 /// whole file is never written from a value the caller has been holding, so a
 /// clipboard setting cannot silently revert someone's pins.
-fn update_config(app: &AppHandle, edit: impl FnOnce(&mut crate::config::FluxConfig)) -> Result<(), String> {
+fn update_config(
+    app: &AppHandle,
+    edit: impl FnOnce(&mut crate::config::FluxConfig),
+) -> Result<(), String> {
     let path = crate::config::config_path(app)?;
     let mut cfg = crate::config::load(&path)?;
     edit(&mut cfg);
@@ -1835,12 +1824,10 @@ pub fn clipboard_write(id: String, plain_text: Option<bool>) -> Result<(), Strin
     }
 
     let mut items: Vec<(u32, Vec<u8>)> = Vec::new();
-    let text = content.text.clone().or_else(|| {
-        content
-            .files
-            .as_ref()
-            .map(|f| f.join("\r\n"))
-    });
+    let text = content
+        .text
+        .clone()
+        .or_else(|| content.files.as_ref().map(|f| f.join("\r\n")));
     if let Some(t) = &text {
         items.push((CF_UNICODETEXT, encode_utf16z(t)));
     }
@@ -2228,50 +2215,43 @@ mod tests {
                 ),
                 (
                     "CanInclude = 0",
-                    mk()
-                        .with_formats([text.clone(), vec![ID_INCLUDE]].concat())
+                    mk().with_formats([text.clone(), vec![ID_INCLUDE]].concat())
                         .with_marker(ID_INCLUDE, Ok(0)),
                     DropReason::CanIncludeDenied,
                 ),
                 (
                     "CanInclude unreadable",
-                    mk()
-                        .with_formats([text.clone(), vec![ID_INCLUDE]].concat())
+                    mk().with_formats([text.clone(), vec![ID_INCLUDE]].concat())
                         .with_marker(ID_INCLUDE, Err("read failed".into())),
                     DropReason::CanIncludeDenied,
                 ),
                 (
                     "CanInclude is some other value",
-                    mk()
-                        .with_formats([text.clone(), vec![ID_INCLUDE]].concat())
+                    mk().with_formats([text.clone(), vec![ID_INCLUDE]].concat())
                         .with_marker(ID_INCLUDE, Ok(2)),
                     DropReason::CanIncludeDenied,
                 ),
                 (
                     "CanInclude is eight bytes long",
-                    mk()
-                        .with_formats([text.clone(), vec![ID_INCLUDE]].concat())
+                    mk().with_formats([text.clone(), vec![ID_INCLUDE]].concat())
                         .with_marker(ID_INCLUDE, marker_from_bytes(&[1, 0, 0, 0, 1, 0, 0, 0])),
                     DropReason::CanIncludeDenied,
                 ),
                 (
                     "CanInclude is two bytes long",
-                    mk()
-                        .with_formats([text.clone(), vec![ID_INCLUDE]].concat())
+                    mk().with_formats([text.clone(), vec![ID_INCLUDE]].concat())
                         .with_marker(ID_INCLUDE, marker_from_bytes(&[1, 0])),
                     DropReason::CanIncludeDenied,
                 ),
                 (
                     "CanInclude absent but CanUpload = 0",
-                    mk()
-                        .with_formats([text.clone(), vec![ID_UPLOAD]].concat())
+                    mk().with_formats([text.clone(), vec![ID_UPLOAD]].concat())
                         .with_marker(ID_UPLOAD, Ok(0)),
                     DropReason::CanUploadDenied,
                 ),
                 (
                     "CanUpload unreadable",
-                    mk()
-                        .with_formats([text.clone(), vec![ID_UPLOAD]].concat())
+                    mk().with_formats([text.clone(), vec![ID_UPLOAD]].concat())
                         .with_marker(ID_UPLOAD, Err("read failed".into())),
                     DropReason::CanUploadDenied,
                 ),
@@ -2283,8 +2263,11 @@ mod tests {
                 (
                     "every marker at once",
                     mk().with_formats(
-                        [text.clone(), vec![ID_IGNORE, ID_EXCLUDE, ID_INCLUDE, ID_UPLOAD]]
-                            .concat(),
+                        [
+                            text.clone(),
+                            vec![ID_IGNORE, ID_EXCLUDE, ID_INCLUDE, ID_UPLOAD],
+                        ]
+                        .concat(),
                     ),
                     DropReason::ViewerIgnore,
                 ),
@@ -2315,7 +2298,11 @@ mod tests {
                 .with_formats(vec![CF_UNICODETEXT, ID_INCLUDE])
                 .with_marker(ID_INCLUDE, value.clone());
             let ran = run(fake, clock, CaptureConfig::default(), None);
-            assert_eq!(dropped(&ran.result), DropReason::CanIncludeDenied, "{value:?}");
+            assert_eq!(
+                dropped(&ran.result),
+                DropReason::CanIncludeDenied,
+                "{value:?}"
+            );
             assert!(ran.payload_calls.is_empty());
         }
     }
@@ -2325,7 +2312,11 @@ mod tests {
     /// read as its first four bytes and accepted.
     #[test]
     fn a_marker_of_any_length_but_four_is_a_read_failure() {
-        assert_eq!(marker_from_bytes(&[1, 0, 0, 0]), Ok(1), "a real yes still reads");
+        assert_eq!(
+            marker_from_bytes(&[1, 0, 0, 0]),
+            Ok(1),
+            "a real yes still reads"
+        );
         assert_eq!(marker_from_bytes(&[0, 0, 0, 0]), Ok(0));
         for wrong in [
             vec![],
@@ -2474,12 +2465,18 @@ mod tests {
             .with_marker(ID_INCLUDE, Ok(1))
             .with_marker(ID_UPLOAD, Ok(1));
         fake.payloads.insert(ID_HTML, b"<b>x</b>".to_vec());
-        fake.payloads.insert(CF_HDROP, build_hdrop(&["C:\\a.txt".into()]));
+        fake.payloads
+            .insert(CF_HDROP, build_hdrop(&["C:\\a.txt".into()]));
         fake.payloads.insert(CF_DIBV5, vec![0u8; 8]);
 
         let (result, _, payload_calls, _) = {
-            let (result, stats) =
-                capture_with(&mut fake, clock.as_ref(), &ids(), &CaptureConfig::default(), None);
+            let (result, stats) = capture_with(
+                &mut fake,
+                clock.as_ref(),
+                &ids(),
+                &CaptureConfig::default(),
+                None,
+            );
             let p = fake.payload_calls.borrow().clone();
             let m = fake.marker_calls.borrow().len();
             assert!(p.len() <= 4, "one fetch per class at most, got {p:?}");
@@ -2493,7 +2490,10 @@ mod tests {
         };
         assert!(matches!(result, CaptureResult::Stored(_)));
         assert!(!payload_calls.contains(&CF_BITMAP));
-        assert!(!payload_calls.contains(&CF_DIB), "DIBV5 won, so DIB is not fetched");
+        assert!(
+            !payload_calls.contains(&CF_DIB),
+            "DIBV5 won, so DIB is not fetched"
+        );
     }
 
     // CL-4 ------------------------------------------------------------------
@@ -2501,19 +2501,28 @@ mod tests {
     #[test]
     fn a_slow_provider_trips_the_deadline_and_the_item_is_still_stored() {
         let clock = Arc::new(FakeClock::new());
-        let mut fake = FakeClipboard::new(clock.clone())
-            .with_formats(vec![CF_UNICODETEXT, ID_HTML, CF_HDROP]);
+        let mut fake =
+            FakeClipboard::new(clock.clone()).with_formats(vec![CF_UNICODETEXT, ID_HTML, CF_HDROP]);
         fake.payloads.insert(ID_HTML, b"<b>slow</b>".to_vec());
         fake.payloads
             .insert(CF_HDROP, build_hdrop(&["C:\\never.txt".into()]));
         // Each fetch costs 200 ms, so the first lands and the rest are skipped.
         fake.payload_cost_ms = 200;
 
-        let (result, stats) =
-            capture_with(&mut fake, clock.as_ref(), &ids(), &CaptureConfig::default(), None);
+        let (result, stats) = capture_with(
+            &mut fake,
+            clock.as_ref(),
+            &ids(),
+            &CaptureConfig::default(),
+            None,
+        );
         assert!(stats.deadline_hit, "the 50 ms ceiling fired");
         assert!(stats.over_ceiling);
-        assert_eq!(fake.payload_calls.borrow().len(), 1, "later fetches are skipped");
+        assert_eq!(
+            fake.payload_calls.borrow().len(),
+            1,
+            "later fetches are skipped"
+        );
         match result {
             CaptureResult::Stored(cap) => {
                 assert!(cap.text.is_some(), "what arrived first is kept");
@@ -2533,11 +2542,18 @@ mod tests {
     fn the_hold_is_measured_against_the_target_in_both_directions() {
         let quick = {
             let clock = Arc::new(FakeClock::new());
-            let mut fake = FakeClipboard::new(clock.clone())
-                .with_formats(vec![CF_UNICODETEXT, ID_HTML]);
+            let mut fake =
+                FakeClipboard::new(clock.clone()).with_formats(vec![CF_UNICODETEXT, ID_HTML]);
             fake.payloads.insert(ID_HTML, b"<i>x</i>".to_vec());
             fake.payload_cost_ms = 2;
-            capture_with(&mut fake, clock.as_ref(), &ids(), &CaptureConfig::default(), None).1
+            capture_with(
+                &mut fake,
+                clock.as_ref(),
+                &ids(),
+                &CaptureConfig::default(),
+                None,
+            )
+            .1
         };
         assert_eq!(quick.hold_ms, 4, "two classes at 2 ms each");
         assert!(!quick.over_target, "4 ms is inside the 8 ms target");
@@ -2545,11 +2561,18 @@ mod tests {
 
         let slow = {
             let clock = Arc::new(FakeClock::new());
-            let mut fake = FakeClipboard::new(clock.clone())
-                .with_formats(vec![CF_UNICODETEXT, ID_HTML]);
+            let mut fake =
+                FakeClipboard::new(clock.clone()).with_formats(vec![CF_UNICODETEXT, ID_HTML]);
             fake.payloads.insert(ID_HTML, b"<i>x</i>".to_vec());
             fake.payload_cost_ms = 5;
-            capture_with(&mut fake, clock.as_ref(), &ids(), &CaptureConfig::default(), None).1
+            capture_with(
+                &mut fake,
+                clock.as_ref(),
+                &ids(),
+                &CaptureConfig::default(),
+                None,
+            )
+            .1
         };
         assert_eq!(slow.hold_ms, 10);
         assert!(slow.over_target, "10 ms is past the target and is counted");
@@ -2565,8 +2588,13 @@ mod tests {
         let clock = Arc::new(FakeClock::new());
         let mut fake = FakeClipboard::new(clock.clone());
         fake.fail_opens = 99;
-        let (result, _) =
-            capture_with(&mut fake, clock.as_ref(), &ids(), &CaptureConfig::default(), None);
+        let (result, _) = capture_with(
+            &mut fake,
+            clock.as_ref(),
+            &ids(),
+            &CaptureConfig::default(),
+            None,
+        );
         assert_eq!(dropped(&result), DropReason::LockUnavailable);
         assert_eq!(
             *fake.opens.borrow(),
@@ -2587,8 +2615,13 @@ mod tests {
         let clock = Arc::new(FakeClock::new());
         let mut fake = FakeClipboard::new(clock.clone());
         fake.fail_opens = OPEN_BACKOFF_MS.len() as u32;
-        let (result, _) =
-            capture_with(&mut fake, clock.as_ref(), &ids(), &CaptureConfig::default(), None);
+        let (result, _) = capture_with(
+            &mut fake,
+            clock.as_ref(),
+            &ids(),
+            &CaptureConfig::default(),
+            None,
+        );
         assert!(matches!(result, CaptureResult::Stored(_)));
         assert_eq!(*fake.opens.borrow(), OPEN_BACKOFF_MS.len() as u32 + 1);
     }
@@ -2598,8 +2631,13 @@ mod tests {
         let clock = Arc::new(FakeClock::new());
         let mut fake = FakeClipboard::new(clock.clone());
         fake.fail_opens = 2;
-        let (result, _) =
-            capture_with(&mut fake, clock.as_ref(), &ids(), &CaptureConfig::default(), None);
+        let (result, _) = capture_with(
+            &mut fake,
+            clock.as_ref(),
+            &ids(),
+            &CaptureConfig::default(),
+            None,
+        );
         assert!(matches!(result, CaptureResult::Stored(_)));
     }
 
@@ -2648,9 +2686,11 @@ mod tests {
         let png = dib_to_png(dib).expect("a plain DIB should decode");
         let back = image::load_from_memory(&png).unwrap();
         assert_eq!((back.width(), back.height()), (2, 2));
-        assert!(dib_to_png(&[0u8; 4]).is_err(), "a short DIB is an error, not a panic");
+        assert!(
+            dib_to_png(&[0u8; 4]).is_err(),
+            "a short DIB is an error, not a panic"
+        );
     }
-
 
     // CL-6: the range, not a guess ------------------------------------------
 
@@ -2690,7 +2730,11 @@ mod tests {
                 through: 10,
             };
             let ran = run(fake, clock, CaptureConfig::default(), Some(expected));
-            assert_eq!(dropped(&ran.result), DropReason::SelfWrite, "seq {observed}");
+            assert_eq!(
+                dropped(&ran.result),
+                DropReason::SelfWrite,
+                "seq {observed}"
+            );
             assert!(ran.payload_calls.is_empty());
             assert_eq!(ran.format_calls, 0);
         }
@@ -2911,15 +2955,13 @@ mod tests {
                 std::thread::sleep(std::time::Duration::from_millis(self.create_delay_ms));
             }
             let hwnd = self.next_hwnd.fetch_add(1, Ordering::SeqCst) as isize;
-            self.stops
-                .lock()
-                .unwrap()
-                .insert(hwnd, Arc::new((Mutex::new(false), std::sync::Condvar::new())));
+            self.stops.lock().unwrap().insert(
+                hwnd,
+                Arc::new((Mutex::new(false), std::sync::Condvar::new())),
+            );
             self.counts.created.fetch_add(1, Ordering::SeqCst);
             let alive = self.counts.alive.fetch_add(1, Ordering::SeqCst) + 1;
-            self.counts
-                .peak_alive
-                .fetch_max(alive, Ordering::SeqCst);
+            self.counts.peak_alive.fetch_max(alive, Ordering::SeqCst);
             Ok(hwnd)
         }
 
@@ -2969,7 +3011,11 @@ mod tests {
             c.start();
             c.stop();
         }
-        assert_eq!(counts.alive.load(Ordering::SeqCst), 0, "nothing left running");
+        assert_eq!(
+            counts.alive.load(Ordering::SeqCst),
+            0,
+            "nothing left running"
+        );
         assert_eq!(
             counts.created.load(Ordering::SeqCst),
             counts.destroyed.load(Ordering::SeqCst),
@@ -3101,8 +3147,7 @@ mod tests {
         let mut f = win::facade_for(0);
         let ids = FormatIds::resolve(&f);
         let clock = RealClock::new();
-        let (result, stats) =
-            capture_with(&mut f, &clock, &ids, &CaptureConfig::default(), None);
+        let (result, stats) = capture_with(&mut f, &clock, &ids, &CaptureConfig::default(), None);
         match result {
             CaptureResult::Stored(cap) => {
                 assert_eq!(cap.text.as_deref(), Some("flux round trip"))

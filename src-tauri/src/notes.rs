@@ -87,11 +87,15 @@ pub fn load(path: &Path) -> Notes {
     let text = String::from_utf8_lossy(&bytes);
     let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
 
-    serde_json::from_str(text).map(sanitize).unwrap_or_else(|e| {
-        tracing::warn!("flux: {path:?} is not valid notes JSON ({e}); starting with an empty list");
-        back_up(path);
-        Notes::default()
-    })
+    serde_json::from_str(text)
+        .map(sanitize)
+        .unwrap_or_else(|e| {
+            tracing::warn!(
+                "flux: {path:?} is not valid notes JSON ({e}); starting with an empty list"
+            );
+            back_up(path);
+            Notes::default()
+        })
 }
 
 /// Keeps a copy of a file that would not parse, once.
@@ -261,7 +265,10 @@ mod tests {
         let backup = path.with_file_name("notes.json.bak");
         assert!(backup.exists(), "the bytes that would not parse are kept");
         assert_eq!(std::fs::read(&backup).unwrap(), b"{ not json");
-        assert!(path.exists(), "copied, not moved — the card writes here next");
+        assert!(
+            path.exists(),
+            "copied, not moved — the card writes here next"
+        );
         std::fs::remove_dir_all(path.parent().unwrap()).ok();
     }
 

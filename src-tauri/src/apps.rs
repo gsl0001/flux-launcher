@@ -336,7 +336,7 @@ fn stock_folder_png() -> Option<Vec<u8>> {
             return None;
         }
 
-        for px in bgra.chunks_exact_mut(4) {
+        for px in bgra.as_chunks_mut::<4>().0 {
             px.swap(0, 2); // BGRA → RGBA
         }
         let img = image::RgbaImage::from_raw(width, height, bgra)?;

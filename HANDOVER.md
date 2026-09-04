@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-05T08:30Z · branch: feat/production-h1 · last commit: f67fa84_
+_Updated: 2026-09-04T11:00:00Z · branch: feat/production-h1 · last commit: b31870b_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -15,41 +15,31 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
   T5 clipboard (b00b9df), T9 audio/toggles (96ed58f). Tree: 472 vitest / 214 cargo.
 
 ## In progress
-- T10 platform: spec fixes MERGED (47cff70; PA-32 warm start + preboot buffer,
-  PA-33 generation, PA-51 zip bundle, PA-49 per-window budgets, toolchain pins,
-  CHANGELOG.md); re-review → 4 small items, fixed by the controller (c973403,
-  8dff08d); SPEC-COMPLIANT. Quality → 1 critical (scrub_profile slices with
-  lowercase offsets: verified panic + username leak) + 7 (rotation sort order,
-  perf.ts timer snapshot + staleness, buffered sink, tokenised CSP tests, size
-  gates moved into the build job, clippy/fmt gates); fresh implementer a1bef73
-  fixing in a new worktree.
-  NOTE: PA-46 guard test now forbids `eprintln!` in shipping Rust — use tracing.
+- T10 platform: quality fixes MERGED (b31870b; 810 vitest / 452 cargo; clippy -D
+  warnings + fmt gate now in CI, crate-wide `cargo fmt` landed — in-flight
+  worktrees must merge and re-fmt). Quality re-review running (a8f869a).
+  Worktree removed.
 - T3 windows MERGED (b2c27d6 + 4d0d376): WindowInfo, WinEvent store, verified
   focus chain `switch_to_window`, window source, SI-75 wired. Spec review → 10
   items (WS-17 UWP fallback, SI-32 badges dead in prod, SI-28 runProgram, WS-6
   ceiling at step 7, WS-2 amend, WS-21/22 measure-then-decide, WS-13/23 tests,
   WS-1 monitor_id TODO, four deviations to record, SI-33/WS-11 reconciliation);
   implementer a2679f3 fixing (worktree).
-- T7 snippets: spec fixes MERGED (ca0702d); re-review → only the notice drain
-  (`snippets_take_notice` has no caller) remains, forwarded to T6's shared notice
-  channel with the FR-2 hide-first ordering ruling. Quality → 1 critical (Ring
-  is not SPSC: producer writes tail) + 8 (liveness gating on UIPI, mouse-hook
-  failure swallowed, orphaned hook thread, no Exit shutdown, surrogate-split
-  batches, stale stage, dead SIGNAL → semaphore, save rollback); fresh
-  implementer a850c1e fixing in a new worktree. Worktree removed. Note: `WidgetWindow.test.tsx` flaked twice in the
-  full run under load (5 s timeouts) — the pre-existing flake parked on T12.
+- T7: DONE — spec-compliant and quality APPROVED (faf8018). Four non-blocking
+  observations for T12: ring exactly-full slot race (reserve a slot), unbounded
+  `stop_hook_thread` join (store HOOK_THREAD after hook install), `POLL_MS` can
+  rise to ~100 ms, wedged UIA prober is silent (strip after N timeouts).
 - T6 clipboard mode MERGED (773 vitest / 417 cargo on its base): `//` mode,
   clip source, paste via verified focus return with FR-2 hide-first ordering
   applied to snippets too, `VIEW_CLIPBOARD` hotkey view, `notices.rs` shared
-  channel + aged queued strip + snippet drain. Spec review running (acfe271).
-  Worktree removed.
-- T8 Quick Look: spec fixes MERGED (abf095c; runtime asset grants, PA-53 media/
-  frame, QL items); re-review running (a6dc910) with a PA-55 ruling pending on
-  Tauri's permanent `forbid_file`. Worktree removed.
-- T3: SPEC-COMPLIANT (c8b74d9). Quality → 2 critical (store clone per event +
-  lock across icon I/O; every windows-changed emission restarts the epoch and
-  kills the settle freeze) + 10; fresh implementer aa22e33 fixing in a new
-  worktree (the original T3 worktree was removed).
+  channel + aged queued strip + snippet drain. Spec review → 8 items (Space Quick
+  Look on clips, FR-2/CL-18 message with window title, CL-21 `windows_clipboard`
+  id, FR-4 tooltip note, CL-11 Truncated badge, CL-19 disabled ⌃↵ cell, CL-17
+  ordering amendment, SI-14 source-app icon); implementer adaebd5 fixing.
+- T8 Quick Look: spec fixes MERGED (abf095c); re-review → 2 left (PA-55 ruled
+  allow-only: Tauri's forbid_file is permanent and broke re-preview; QL-1 eye click
+  must select its row); fresh implementer a0790f3 fixing. PA-55 rewritten (4dfe17f).
+- T3: DONE — spec-compliant and quality APPROVED (a63b792).
 - T11 product surface MERGED (0adc7ec); spec review → 18 items (dead Save-bundle
   button: missing `path` arg; Advanced rows dropped; no high contrast;
   set_current_view never called; wipe-all only clears clipboard; Maximum entries
@@ -59,12 +49,8 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
 ## Next steps
 1. As each wave-2 task lands: merge → spec review → fix loop → quality review →
    fix loop (same reviewer agents via SendMessage where they exist).
-2. Start T6 (clipboard mode UI + paste, CL-15…CL-24, FR-) once T3 is merged.
-3. T11 Settings/onboarding (also: six T9 FluxConfig fields already in the TS
-   type; `flux://notice` listener; `audio_cycle_hotkey` + `clipboard_hotkey`
-   registration; live-previews toggle; quick-toggle tiles + 2 s visible poll).
-4. T12 README/known issues/final review + the parked minors in the plan.
-5. Delete HANDOVER.md in the final commit.
+2. T12 README/known issues/final review + the parked minors in the plan.
+3. Delete HANDOVER.md in the final commit.
 
 ## Verify
 `npm ci && npm run build && npx tsc --noEmit && npx vitest run` and `cd src-tauri && cargo test`
@@ -80,7 +66,7 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
 - `eprintln!` goes nowhere in release (`windows_subsystem = "windows"`); PA-46.
 - DISK: the drive hit 100% mid-run (worktree target/ dirs). Finished worktrees
   are removed (`git worktree remove --force` + branch delete) as each task is
-  approved; do the same for T3/T10/T7/T8/T6 when they close.
+  approved; do the same for T10/T8/T6/T11 when they close.
 - Worktrees created by the Agent tool branch from `master`, not this branch;
   every wave-1 agent had to reset onto 55cc12d. Tell future agents the base SHA.
 - Merge conflicts so far were all "both added": `Cargo.toml` windows features

@@ -291,7 +291,11 @@ pub fn new_ulid(now_ms: u64) -> String {
     }
     for i in (0..26).rev() {
         let shift = i * 5;
-        let v = if shift >= 128 { 0 } else { (acc >> shift) & 0x1f };
+        let v = if shift >= 128 {
+            0
+        } else {
+            (acc >> shift) & 0x1f
+        };
         out.push(ALPHABET[v as usize] as char);
     }
     out
@@ -351,7 +355,9 @@ pub fn seal(plain: &[u8]) -> Result<Vec<u8>, String> {
         )
         .map_err(|e| format!("could not encrypt the clipboard store: {e}"))?;
         let bytes = std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec();
-        let _ = LocalFree(Some(windows::Win32::Foundation::HLOCAL(out.pbData as *mut _)));
+        let _ = LocalFree(Some(windows::Win32::Foundation::HLOCAL(
+            out.pbData as *mut _,
+        )));
         Ok(bytes)
     }
 }
@@ -393,7 +399,9 @@ pub fn unseal(sealed: &[u8]) -> Result<Vec<u8>, String> {
         )
         .map_err(|e| format!("could not decrypt the clipboard store: {e}"))?;
         let bytes = std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec();
-        let _ = LocalFree(Some(windows::Win32::Foundation::HLOCAL(out.pbData as *mut _)));
+        let _ = LocalFree(Some(windows::Win32::Foundation::HLOCAL(
+            out.pbData as *mut _,
+        )));
         Ok(bytes)
     }
 }
@@ -801,9 +809,7 @@ impl Store {
             use_count: 1,
             pinned: false,
             source_exe: cap.source_exe,
-            source_title: cap
-                .source_title
-                .map(|t| truncate_utf8(&t, 120).0),
+            source_title: cap.source_title.map(|t| truncate_utf8(&t, 120).0),
             content_hash: hash,
             text,
             text_blob,
@@ -884,8 +890,7 @@ impl Store {
             BlobRef::Inline(bytes) => Ok(bytes.clone()),
             BlobRef::File(name) => {
                 let path = self.dir.join(BLOB_DIR).join(name);
-                let sealed = std::fs::read(&path)
-                    .map_err(|_| "content unavailable".to_string())?;
+                let sealed = std::fs::read(&path).map_err(|_| "content unavailable".to_string())?;
                 unseal(&sealed).map_err(|_| "content unavailable".to_string())
             }
         }
@@ -981,7 +986,9 @@ impl Store {
     /// and hourly. Pinned items are exempt — pinning is the user saying keep
     /// this.
     pub fn prune_by_age(&mut self) {
-        let Some(days) = self.max_age_days else { return };
+        let Some(days) = self.max_age_days else {
+            return;
+        };
         let cutoff = now_ms().saturating_sub(days as u64 * 86_400_000);
         let (keep, drop): (Vec<ClipItem>, Vec<ClipItem>) = std::mem::take(&mut self.index.items)
             .into_iter()
@@ -1352,7 +1359,10 @@ impl Flusher {
     }
 
     pub fn nudge(&self) {
-        self.signal.lock().unwrap_or_else(|e| e.into_inner()).pending = true;
+        self.signal
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .pending = true;
         self.wake.notify_all();
     }
 
@@ -1384,11 +1394,9 @@ impl Flusher {
         if !signal.stopping {
             let (next, _) = self
                 .wake
-                .wait_timeout_while(
-                    signal,
-                    std::time::Duration::from_millis(debounce_ms),
-                    |s| !s.stopping,
-                )
+                .wait_timeout_while(signal, std::time::Duration::from_millis(debounce_ms), |s| {
+                    !s.stopping
+                })
                 .unwrap_or_else(|e| e.into_inner());
             signal = next;
         }
@@ -1448,7 +1456,11 @@ mod tests {
         }
         assert_eq!(s.len(), 1);
         assert_eq!(s.items()[0].use_count, 5);
-        assert_eq!(s.items()[0].last_used_ms, 1004, "recency follows the re-copy");
+        assert_eq!(
+            s.items()[0].last_used_ms,
+            1004,
+            "recency follows the re-copy"
+        );
         std::fs::remove_dir_all(dir).ok();
     }
 
@@ -1484,7 +1496,10 @@ mod tests {
         let item = s.get(&id).unwrap();
         assert_eq!(item.text_bytes, MAX_TEXT_BYTES as u64);
         assert!(item.truncated_by_cap, "a size cap fired");
-        assert!(!item.truncated_by_deadline, "the clock had nothing to do with it");
+        assert!(
+            !item.truncated_by_deadline,
+            "the clock had nothing to do with it"
+        );
         let full = content(&mut s, &id).unwrap().text.unwrap();
         assert_eq!(full.len(), MAX_TEXT_BYTES);
         std::fs::remove_dir_all(dir).ok();
@@ -1571,7 +1586,10 @@ mod tests {
             let stem = name.strip_suffix(".bin").expect("a .bin file");
             let (id, ordinal) = stem.rsplit_once('-').expect("an id and an ordinal");
             assert_eq!(id.len(), 26, "the name is the item's own id");
-            assert_eq!(ordinal, "0", "one spilled payload each, so both are the first");
+            assert_eq!(
+                ordinal, "0",
+                "one spilled payload each, so both are the first"
+            );
         }
         // The class is still known — it is in the sealed index, where it is
         // nobody else's business.
@@ -1727,7 +1745,10 @@ mod tests {
         for n in 0..24 {
             s.insert(big(n), 1000 + n as u64).unwrap();
         }
-        assert!(s.counters.evicted > 0, "the budget is being enforced at all");
+        assert!(
+            s.counters.evicted > 0,
+            "the budget is being enforced at all"
+        );
 
         // What headroom actually buys, stated so it does not depend on the item
         // size: an insert that evicts leaves the store under the 90% target
@@ -1805,7 +1826,9 @@ mod tests {
     fn age_pruning_spares_pinned_items() {
         let dir = temp("age");
         let mut s = Store::open(&dir, DEFAULT_BUDGET_BYTES, None);
-        let old = s.insert(text("ancient"), now_ms() - 10 * 86_400_000).unwrap();
+        let old = s
+            .insert(text("ancient"), now_ms() - 10 * 86_400_000)
+            .unwrap();
         let pinned = s
             .insert(text("ancient but kept"), now_ms() - 10 * 86_400_000)
             .unwrap();
@@ -1879,7 +1902,10 @@ mod tests {
         let BlobRef::File(name) = item.text_blob.as_ref().unwrap() else {
             panic!("a payload over the spill threshold should be its own file");
         };
-        assert!(name.starts_with(&id), "blob names are the item id, not the content");
+        assert!(
+            name.starts_with(&id),
+            "blob names are the item id, not the content"
+        );
         let raw = std::fs::read(dir.join(BLOB_DIR).join(name)).unwrap();
         assert!(
             !raw.windows(12).any(|w| w == b"SECRETMARKER"),
@@ -1915,7 +1941,9 @@ mod tests {
     fn a_missing_blob_marks_one_item_rather_than_failing_the_query() {
         let dir = temp("blobgone");
         let mut s = Store::open(&dir, DEFAULT_BUDGET_BYTES, None);
-        let big = s.insert(text(&"q".repeat(BLOB_SPILL_BYTES + 10)), 1).unwrap();
+        let big = s
+            .insert(text(&"q".repeat(BLOB_SPILL_BYTES + 10)), 1)
+            .unwrap();
         let small = s.insert(text("still fine"), 2).unwrap();
 
         let BlobRef::File(name) = s.get(&big).unwrap().text_blob.clone().unwrap() else {
@@ -1949,7 +1977,9 @@ mod tests {
     fn a_blob_that_vanished_while_the_app_was_off_is_noticed_at_open() {
         let dir = temp("gonebetween");
         let mut s = Store::open(&dir, DEFAULT_BUDGET_BYTES, None);
-        let id = s.insert(text(&"v".repeat(BLOB_SPILL_BYTES + 10)), 1).unwrap();
+        let id = s
+            .insert(text(&"v".repeat(BLOB_SPILL_BYTES + 10)), 1)
+            .unwrap();
         s.flush().unwrap();
         let BlobRef::File(name) = s.get(&id).unwrap().text_blob.clone().unwrap() else {
             panic!("expected a spilled blob");
@@ -1997,7 +2027,9 @@ mod tests {
     fn deleting_takes_the_blob_with_it() {
         let dir = temp("delete");
         let mut s = Store::open(&dir, DEFAULT_BUDGET_BYTES, None);
-        let id = s.insert(text(&"w".repeat(BLOB_SPILL_BYTES + 10)), 1).unwrap();
+        let id = s
+            .insert(text(&"w".repeat(BLOB_SPILL_BYTES + 10)), 1)
+            .unwrap();
         let BlobRef::File(name) = s.get(&id).unwrap().text_blob.clone().unwrap() else {
             panic!("expected a spilled blob");
         };
@@ -2012,7 +2044,9 @@ mod tests {
     fn clearing_leaves_no_rows_and_no_blob_files() {
         let dir = temp("clear");
         let mut s = Store::open(&dir, DEFAULT_BUDGET_BYTES, None);
-        let id = s.insert(text(&"e".repeat(BLOB_SPILL_BYTES + 10)), 1).unwrap();
+        let id = s
+            .insert(text(&"e".repeat(BLOB_SPILL_BYTES + 10)), 1)
+            .unwrap();
         s.set_pinned(&id, true).unwrap();
         s.insert(text("small"), 2).unwrap();
         s.clear();
@@ -2041,7 +2075,11 @@ mod tests {
         .unwrap();
         s.insert(text("something else"), 2).unwrap();
 
-        assert_eq!(search(&s, "BROWN", 10).len(), 1, "search is case-insensitive");
+        assert_eq!(
+            search(&s, "BROWN", 10).len(),
+            1,
+            "search is case-insensitive"
+        );
         assert_eq!(search(&s, "code.exe", 10).len(), 1);
         assert_eq!(search(&s, "", 10).len(), 2);
         assert_eq!(search(&s, "", 1).len(), 1, "the limit holds");
@@ -2061,7 +2099,8 @@ mod tests {
     fn turning_capture_off_with_the_checkbox_leaves_nothing() {
         let dir = temp("destroy");
         let mut s = Store::open(&dir, DEFAULT_BUDGET_BYTES, None);
-        s.insert(text(&"r".repeat(BLOB_SPILL_BYTES + 10)), 1).unwrap();
+        s.insert(text(&"r".repeat(BLOB_SPILL_BYTES + 10)), 1)
+            .unwrap();
         s.flush().unwrap();
         s.destroy();
 

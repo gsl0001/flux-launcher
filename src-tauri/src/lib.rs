@@ -5,16 +5,16 @@ mod clipboard;
 mod clipboard_store;
 mod config;
 mod expand;
+mod gpu;
 mod inject;
 mod keyhook;
+mod media;
+mod notes;
 mod packaged;
 mod preview;
 mod recent;
 mod settings_index;
 mod snippets;
-mod gpu;
-mod media;
-mod notes;
 mod stats;
 mod thumbs;
 mod toggles;
@@ -519,7 +519,10 @@ fn set_named_hotkey(
     if *lock_hotkeys(&launcher.0) == Some(shortcut) {
         return Err("The launcher shortcut already uses this combination.".into());
     }
-    if held.iter().any(|(name, combo)| *name != slot && *combo == shortcut) {
+    if held
+        .iter()
+        .any(|(name, combo)| *name != slot && *combo == shortcut)
+    {
         return Err("Another Flux shortcut already uses this combination.".into());
     }
 
@@ -934,10 +937,20 @@ pub fn run() {
             // the user had just made, which came back on the next start. `Exit`
             // is after the last window has gone and before the process ends,
             // which is the one place that write is guaranteed to happen.
+            //
+            // The keyboard hook comes down *first*, and the order is
+            // load-bearing rather than tidy. Its worker thread expands
+            // snippets, and an expansion reads and restores the clipboard
+            // (SN-12's paste path) — so a keystroke arriving while
+            // `clipboard::shutdown` was writing the index would race the one
+            // write this whole branch exists to guarantee. Stopping the hook
+            // first means no expansion can start after this line.
+            //
             // The window store's `SetWinEventHook` set lives in a system-wide
             // table that outlives the thread that installed it, so it is
             // removed here too rather than left to process teardown (WS-21).
             tauri::RunEvent::Exit => {
+                keyhook::set_running(app, false);
                 clipboard::shutdown();
                 window_store::shutdown();
             }
@@ -1172,7 +1185,10 @@ mod tests {
                 assert_ne!(a, b, "two registered shortcuts share a combination");
             }
         }
-        assert!(!fallback().to_string().to_ascii_lowercase().contains("super"));
+        assert!(!fallback()
+            .to_string()
+            .to_ascii_lowercase()
+            .contains("super"));
     }
 
     /// The slot name crosses the bridge into `commands.ts`; a rename on one

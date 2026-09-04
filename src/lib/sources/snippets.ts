@@ -97,16 +97,22 @@ const REAL: SnippetDeps = {
  * the loop is not entered at all and the caller is told what is missing, which
  * is the honest failure for a host that has nowhere to ask.
  */
+/**
+ * How many times `runWithFills` will go round before giving up.
+ *
+ * Bounded rather than `while (true)`: a backend that kept asking for the same
+ * name would otherwise spin forever behind a modal the user cannot dismiss. A
+ * body needing more than this many distinct fills is not a snippet.
+ */
+const MAX_FILL_ROUNDS = 32;
+
 async function runWithFills(
   snippet: Snippet,
   deps: SnippetDeps,
   call: (id: string, fills: Record<string, string>) => Promise<ExpandOutcome>,
 ): Promise<void> {
   const fills: Record<string, string> = {};
-  // Bounded rather than `while (true)`: a backend that kept asking for the same
-  // name would otherwise spin forever behind a modal the user cannot dismiss.
-  // A body needing more than this many distinct fills is not a snippet.
-  for (let round = 0; round <= 32; round++) {
+  for (let round = 0; round < MAX_FILL_ROUNDS; round++) {
     const outcome = await call(snippet.id, fills);
     switch (outcome.outcome) {
       case "expanded":

@@ -367,6 +367,14 @@ pub fn load(path: &Path) -> Result<FluxConfig, String> {
 type Migration = fn(serde_json::Value) -> serde_json::Value;
 const MIGRATIONS: &[Migration] = &[migrate_1_to_2];
 
+/// Bumping `CURRENT_SCHEMA` without adding the step is a compile error rather
+/// than an index panic on the first user's config that is one version behind.
+const _: () = assert!(
+    MIGRATIONS.len() == CURRENT_SCHEMA as usize - 1,
+    "every schema bump needs a migration: MIGRATIONS is indexed by `schema - 1` \
+     and must reach CURRENT_SCHEMA"
+);
+
 /// What schema a file claims. A missing or non-numeric key is 1: every file
 /// written before the key existed, plus anything hand-edited into nonsense,
 /// which is safest treated as the oldest shape rather than the newest.
@@ -427,6 +435,12 @@ fn migrate_1_to_2(mut value: serde_json::Value) -> serde_json::Value {
 ///
 /// Never overwritten: the first time a schema is migrated is the only time the
 /// file is in that shape, so the first copy is the one worth keeping.
+///
+/// `exists()` then `copy()` is a TOCTOU, and deliberately left as one: two Flux
+/// processes migrating the same file at the same moment would both be copying
+/// the identical pre-migration bytes, so the loser overwrites the winner with
+/// what the winner wrote. The atomic alternative buys nothing and costs the
+/// clarity of the two lines above.
 fn back_up_schema(path: &Path, from: u32) {
     let mut name = path.as_os_str().to_owned();
     name.push(format!(".v{from}.bak"));
