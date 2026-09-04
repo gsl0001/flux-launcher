@@ -551,15 +551,20 @@ pub const KB1_ROWS: &[HotkeyRow] = &[
         default: "",
         fallback: "",
     },
+    // Brackets rather than another arrow. The halves fallback exists because
+    // some OEM display-rotation drivers take `Ctrl+Alt+Arrow`, so a fallback
+    // still on the arrow cluster is one modifier away from the same family of
+    // conflicts — and the arrow spelling was also the monitor-move default,
+    // which is the same registration to Windows in a different word order.
     HotkeyRow {
         action: "Place window: left half",
         default: "Ctrl+Alt+Left",
-        fallback: "Ctrl+Shift+Alt+Left",
+        fallback: "Ctrl+Alt+Shift+[",
     },
     HotkeyRow {
         action: "Place window: right half",
         default: "Ctrl+Alt+Right",
-        fallback: "Ctrl+Shift+Alt+Right",
+        fallback: "Ctrl+Alt+Shift+]",
     },
     HotkeyRow {
         action: "Place window: maximize",
@@ -1371,28 +1376,39 @@ mod tests {
         }
     }
 
-    /// The one overlap the table actually contains, named rather than found by
-    /// a reader later: the halves' fallback is the monitor-move default. It is
-    /// recorded here so that a *new* overlap fails this test instead of joining
-    /// it silently.
+    /// KB-1's acceptance in full: defaults and fallbacks are one namespace, so
+    /// no default repeats and no fallback is another row's default.
+    ///
+    /// There is no allow-list. The halves fallback was `Ctrl+Shift+Alt+Left`,
+    /// which is the monitor-move default in a different word order and the same
+    /// registration to Windows; that collision was recorded in a `KNOWN` list
+    /// here rather than fixed, and a list inside the test that enforces a rule
+    /// is a way of turning the rule off. The table was amended instead.
     #[test]
-    fn the_only_fallback_that_shadows_a_default_is_the_recorded_one() {
-        const KNOWN: &[&str] = &["Ctrl+Shift+Alt+Left", "Ctrl+Shift+Alt+Right"];
-        let defaults: Vec<String> = KB1_ROWS
-            .iter()
-            .filter(|r| !r.default.is_empty())
-            .map(|r| canonical(r.default))
-            .collect();
+    fn no_fallback_shadows_a_default_and_no_default_is_repeated() {
+        let mut defaults: std::collections::BTreeMap<String, &str> =
+            std::collections::BTreeMap::new();
         for row in KB1_ROWS {
-            if row.fallback.is_empty() || !defaults.contains(&canonical(row.fallback)) {
+            if row.default.is_empty() {
                 continue;
             }
-            assert!(
-                KNOWN.contains(&row.fallback),
-                "{} falls back to {}, which is another row's default",
-                row.action,
-                row.fallback
-            );
+            if let Some(other) = defaults.insert(canonical(row.default), row.action) {
+                panic!(
+                    "KB-1: {} and {} both default to {}",
+                    other, row.action, row.default
+                );
+            }
+        }
+        for row in KB1_ROWS {
+            if row.fallback.is_empty() {
+                continue;
+            }
+            if let Some(owner) = defaults.get(&canonical(row.fallback)) {
+                panic!(
+                    "KB-1: {} falls back to {}, which is {}'s default",
+                    row.action, row.fallback, owner
+                );
+            }
         }
     }
 

@@ -313,6 +313,11 @@ function CommandSheet({
     // and scrolls instead of hiding its head above scrollTop 0.
     <div className="flex min-h-full w-full flex-col items-center justify-center">
       <div className="flex w-full max-w-[620px] flex-col gap-3">
+      {/* OB-8 is owed by the act of turning capture on and is paid on the next
+          showing, "in either overlay layout" — so it is here as well as in the
+          workbench. Above the field, because it is the first thing the user is
+          meant to see. */}
+      <ClipboardNote />
       <motion.div variants={section} custom={0} className="relative z-30">
         <SearchBar
           apps={apps}

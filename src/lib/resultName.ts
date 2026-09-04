@@ -35,13 +35,16 @@ export function accessibleName(row: Result, previewable = false): string {
   // Then the state suffixes, in the order AX-7 lists them, so two rows in the
   // same state are always described the same way round.
   if (row.window?.minimized) parts.push("minimized");
-  // AX-7 lists these two between "minimized" and the group count. Both are
-  // facts the row conveys with a chip in its subtitle, which a screen reader
-  // reads as part of `detail` if at all — and never as the state it is.
-  if (row.window?.restricted) parts.push("elevated");
-  if (row.window?.offScreen) parts.push("off-screen");
+  // The count comes before the two window states, which is AX-7's order and its
+  // reason: a count is a fact about the row and `elevated` / `off-screen` are
+  // facts about a window, so hearing the count first is what tells a listener
+  // whether the rest of the sentence is about one window or several.
   if (row.window?.groupSize !== undefined) parts.push(`${row.window.groupSize} windows`);
   if (row.collapsedOf !== undefined) parts.push(`1 of ${row.collapsedOf}`);
+  // Both are facts the row conveys with a chip in its subtitle, which a screen
+  // reader reads as part of `detail` if at all — and never as the state it is.
+  if (row.window?.restricted) parts.push("elevated");
+  if (row.window?.offScreen) parts.push("off-screen");
   if (row.stale) parts.push("stale");
   // Last, because it is the only suffix that describes what a *key* will do
   // rather than what the row is — and Space's binding is conditional (KB-9), so

@@ -643,20 +643,21 @@ describe("Diagnostics", () => {
 /**
  * ST-16 / PR-7 — the bundle export, which is the requirement that was broken.
  *
- * `save_diagnostics_bundle(app, path, perf)` takes a path, and the button
- * called it without one, so it failed at runtime every time. These assert the
- * **argument shape** against a fixture of the Rust signature's keys rather than
- * a blanket mock: a mock that accepts anything would have passed before the fix
- * as happily as after it.
+ * `save_diagnostics_bundle(path, report)` takes the path the user picked and
+ * the report the preview showed; the button once called it with neither, so it
+ * failed at runtime every time and then wrote a report nobody had read. These
+ * assert the **argument shape** against a fixture of the Rust signature's keys
+ * rather than a blanket mock: a mock that accepts anything would have passed
+ * before the fix as happily as after it.
  */
 describe("the diagnostics bundle", () => {
   /**
-   * The keys `save_diagnostics_bundle` takes, minus `app`, which Tauri injects.
+   * The keys `save_diagnostics_bundle` takes.
    *
    * Spelled here as a fixture so the assertion is against the signature rather
    * than against whatever the call site happens to send.
    */
-  const BUNDLE_ARGS = ["path", "perf"] as const;
+  const BUNDLE_ARGS = ["path", "report"] as const;
 
   it("picks a path, previews the contents, and only then writes", async () => {
     render(<Diagnostics config={config()} update={vi.fn(async () => true)} />);
@@ -683,7 +684,8 @@ describe("the diagnostics bundle", () => {
     expect(Object.keys(args).sort()).toEqual([...BUNDLE_ARGS].sort());
     expect(typeof args.path).toBe("string");
     expect(args.path).toBe(BUNDLE_PATH);
-    expect(args.perf).toBeTruthy();
+    // ST-16: the bytes the preview showed are the bytes the writer is handed.
+    expect(args.report).toBe(answers.copy_diagnostics);
   });
 
   it("writes nothing when the picker is cancelled", async () => {

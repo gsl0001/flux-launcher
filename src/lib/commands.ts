@@ -1080,13 +1080,17 @@ export const setCurrentView = (view: string) => invoke<void>("set_current_view",
  * PA-51's bundle: the diagnostics written to a file rather than the clipboard.
  * Resolves with the full path it wrote. **It is written, never sent** (PR-7).
  *
+ * `report` is the text ST-16's preview put on screen. The backend no longer
+ * assembles its own copy: a second reading of the clock, the counters and the
+ * log tail would write a document the user never saw.
+ *
  * Called through the same `invoke` as everything else, so a build whose backend
  * does not carry the command rejects with Tauri's own "not allowed"/"not found"
  * string — which the Diagnostics page shows verbatim beside the button rather
  * than pretending the bundle was saved.
  */
-export const saveDiagnosticsBundle = (path: string, perf: PerfReport) =>
-  invoke<string>("save_diagnostics_bundle", { path, perf });
+export const saveDiagnosticsBundle = (path: string, report: string) =>
+  invoke<string>("save_diagnostics_bundle", { path, report });
 
 /**
  * ST-16's "a path the user picks", as its own call.

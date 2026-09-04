@@ -17,11 +17,12 @@ import { copyDiagnostics, pickBundlePath, saveDiagnosticsBundle } from "../../li
  *   2. the contents are shown in a scrollable preview **before** writing;
  *   3. only then is the file written, and never uploaded (PR-7).
  *
- * The preview is `copy_diagnostics` — the same report the bundle's
- * `diagnostics.md` member holds, produced by the same call — so what is on
- * screen and what lands in the zip cannot diverge; the zip additionally carries
- * the log files and recent crash files, which the note under the preview says
- * rather than pretending the report is the whole archive.
+ * The preview is `copy_diagnostics`, and the string it returned is handed back
+ * to the writer as the bundle's `diagnostics.md` — so what is on screen and
+ * what lands in the zip are one document rather than two readings of the same
+ * machine. The zip additionally carries the log files and recent crash files,
+ * which the note under the preview says rather than pretending the report is
+ * the whole archive.
  *
  * One component rather than two copies for the reason the requirement gives:
  * the same action is offered in two places, and two implementations of "show it
@@ -67,7 +68,9 @@ export function BundleExport({ label, onOutcome }: BundleExportProps) {
     if (!pending) return;
     setBusy(true);
     try {
-      const written = await saveDiagnosticsBundle(pending.path, perfReport());
+      // The previewed text, not a fresh reading: ST-16's consent is to the
+      // bytes on screen, so they are what travels to the writer.
+      const written = await saveDiagnosticsBundle(pending.path, pending.report);
       onOutcome(`Diagnostics written to ${written}`);
       setPending(null);
     } catch (e) {

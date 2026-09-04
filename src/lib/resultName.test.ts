@@ -108,8 +108,9 @@ describe("AX-7, the accessible name", () => {
     expect(name).not.toContain("off-screen");
   });
 
-  /** AX-7 lists them in this order, so two rows in the same state read alike. */
-  it("orders elevated and off-screen after minimized and before the count", () => {
+  /** AX-7 lists them in this order, so two rows in the same state read alike:
+   *  minimized, then the group count, then the two window states. */
+  it("orders elevated and off-screen after the count", () => {
     const name = accessibleName(
       row({
         kind: "window",
@@ -125,9 +126,9 @@ describe("AX-7, the accessible name", () => {
         },
       }),
     );
-    expect(name.indexOf("minimized")).toBeLessThan(name.indexOf("elevated"));
+    expect(name.indexOf("minimized")).toBeLessThan(name.indexOf("2 windows"));
+    expect(name.indexOf("2 windows")).toBeLessThan(name.indexOf("elevated"));
     expect(name.indexOf("elevated")).toBeLessThan(name.indexOf("off-screen"));
-    expect(name.indexOf("off-screen")).toBeLessThan(name.indexOf("2 windows"));
   });
 
   it("says a row is stale", () => {
@@ -145,14 +146,28 @@ describe("AX-7, the accessible name", () => {
     const name = accessibleName(
       row({
         kind: "window",
+        name: "Inbox",
+        detail: "Mail",
         stale: true,
-        window: { hwnd: 1, z: 0, group: "g", identityKey: "k", minimized: true, groupSize: 2 },
+        window: {
+          hwnd: 1,
+          z: 0,
+          group: "g",
+          identityKey: "k",
+          minimized: true,
+          groupSize: 2,
+          restricted: true,
+          offScreen: true,
+        },
       }),
       true,
     );
-    expect(name.indexOf("minimized")).toBeLessThan(name.indexOf("2 windows"));
-    expect(name.indexOf("2 windows")).toBeLessThan(name.indexOf("stale"));
-    expect(name.indexOf("stale")).toBeLessThan(name.indexOf("previewable"));
+    // All six suffixes at once, spelled as the whole name rather than as
+    // indexes: AX-7's acceptance is the order, and an assertion on the sentence
+    // cannot pass while the sentence is wrong.
+    expect(name).toBe(
+      "Inbox, window, Mail, minimized, 2 windows, elevated, off-screen, stale, previewable",
+    );
   });
 });
 
