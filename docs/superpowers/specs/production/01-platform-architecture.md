@@ -716,12 +716,18 @@ flat-colour rule wins:
    retained verbatim including its `IsIconic` and `IsHungAppWindow` guards. It
    still works for plain GDI and WPF windows and costs nothing to keep.
 3. **DWM thumbnail** (`DwmRegisterThumbnail` / `DwmUpdateThumbnailProperties`) —
-   **specified but disabled by default.** The report's trap table is the reason:
-   a DWM thumbnail renders *above* the destination window's content, so no
-   selection border, label or hover chrome can be drawn over it, and inside a
-   webview it is worse. It may be enabled only for a surface that draws no chrome
-   over the image at all. No such surface exists today, so this tier is behind an
-   off-by-default flag and no shipping UI uses it.
+   **specified in prose, deliberately not implemented.** The report's trap table
+   is the reason: a DWM thumbnail renders *above* the destination window's
+   content, so no selection border, label or hover chrome can be drawn over it,
+   and inside a webview it is worse. It is also not a readback — it yields no
+   pixels to inspect against the flat-colour rule or to encode — so it could
+   never be a rung of this ladder in the first place; it could only ever be a
+   different way of drawing a preview, on a surface that draws no chrome over
+   the image at all. No such surface exists in Flux, so `thumbs.rs` carries this
+   reasoning as a comment and no code: a disabled stub would be a rung nothing
+   ever stands on, and a flag that no build has ever set is a claim the tests
+   cannot check. The ladder in code is therefore WGC, then `PrintWindow`, then
+   tier 4 below.
 4. **Cached last-good shot** from `%LocalAppData%\Flux\cache\thumbs\<hwnd-key>.jpg`,
    keyed by window class + executable path + title hash so it survives an HWND
    change across a restart of the target app.
