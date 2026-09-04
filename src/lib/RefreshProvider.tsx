@@ -10,7 +10,18 @@ import {
 } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
+import * as perf from "./perf";
 import { HIDE_SETTLED_EVENT, VISIBILITY_EVENT } from "./hide";
+
+/**
+ * What Rust puts on `flux:visibility`.
+ *
+ * It was a bare `true` and is now a struct carrying the microsecond the invoke
+ * began (PA-28). Both shapes are accepted for as long as anything can still
+ * send the old one — a widget window from a build mid-upgrade, or a hand-rolled
+ * emit in a test.
+ */
+type VisibilityPayload = boolean | { visible: boolean; at_us?: number };
 
 /**
  * Where the rest of the app learns whether the overlay is on screen.
@@ -138,7 +149,11 @@ export function RefreshProvider({ children }: { children: ReactNode }) {
     // `true`; every hide is announced by `lib/hide.ts`.
     let unlisten: (() => void) | undefined;
     getCurrentWindow()
-      .listen<boolean>(VISIBILITY_EVENT, ({ payload }) => apply(payload))
+      .listen<VisibilityPayload>(VISIBILITY_EVENT, ({ payload }) => {
+        const visible = typeof payload === "boolean" ? payload : payload.visible;
+        if (visible && typeof payload !== "boolean") perf.invoked(payload.at_us);
+        apply(visible);
+      })
       .then((fn) => {
         if (live) unlisten = fn;
         else fn();
@@ -195,6 +210,11 @@ export function RefreshProvider({ children }: { children: ReactNode }) {
     };
     probe.current = ask;
     ask();
+
+    // PA-28's one-time clock handshake. Fire and forget: a failure leaves the
+    // cold-invoke number unmeasured, which is a gap in Diagnostics rather than
+    // anything the user can feel.
+    void perf.handshake();
 
     return () => {
       live = false;

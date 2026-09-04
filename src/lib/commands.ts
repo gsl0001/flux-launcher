@@ -1,5 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 
+import type { PerfReport } from "./perf";
+
 import type { CustomCommand } from "./customCommands";
 import type { Usage } from "./frecency";
 
@@ -15,6 +17,10 @@ export interface Workspace {
 }
 
 export interface FluxConfig {
+  /** Which shape the file on disk is in (PA-40). Rust migrates on load, so what
+   *  arrives here is always the current schema — or a higher one, which means
+   *  the user ran a newer build and `setConfig` will refuse to save. */
+  schema: number;
   onboarded: boolean;
   hotkey: string;
   accent: string;
@@ -708,3 +714,46 @@ export interface ToggleDiagnostic {
 
 export const togglesDiagnostics = () =>
   invoke<ToggleDiagnostic[]>("toggles_diagnostics");
+
+// -- Diagnostics (PA-31, PA-49, PA-50, PA-51) -------------------------------
+
+/** PA-29's memory reading and the rest of what Settings → Diagnostics shows.
+ *  Private working set, summed over `flux.exe` and its `msedgewebview2.exe`
+ *  children — attributing only the host would report about a third of it. */
+export interface ProcessStats {
+  host_bytes: number;
+  webview_bytes: number;
+  total_bytes: number;
+  process_count: number;
+  log_bytes: number;
+  uptime_ms: number;
+  version: string;
+}
+
+export const processStats = () => invoke<ProcessStats>("process_stats");
+
+/** PA-51's Markdown block, ready for the clipboard. The perf numbers are passed
+ *  *in* because their ring buffers live here — see `lib/perf.ts`. */
+export const copyDiagnostics = (perf: PerfReport) =>
+  invoke<string>("copy_diagnostics", { perf });
+
+/** PA-51's "Open log folder". */
+export const openLogFolder = () => invoke<void>("open_log_folder");
+
+/** PA-46's live log-level change: "info", "debug", "trace", or any
+ *  `EnvFilter` directive. Takes effect without a restart. */
+export const setLogLevel = (level: string) =>
+  invoke<void>("set_log_level", { level });
+
+/** PA-50: whether there is a crash the user has not been told about. */
+export interface CrashNotice {
+  at_ms: number;
+  unacknowledged: boolean;
+  count: number;
+}
+
+export const crashNotice = () => invoke<CrashNotice>("crash_notice");
+
+/** Dismissal, so reopening Settings is quiet. */
+export const acknowledgeCrash = (atMs: number) =>
+  invoke<void>("acknowledge_crash", { atMs });
