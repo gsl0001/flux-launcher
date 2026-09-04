@@ -530,9 +530,16 @@ mod tests {
             .any(|r| r.root == root && r.rel.starts_with(&prefix))
     }
 
-    /// The two things under a real root that are on disk, are not Flux stores,
+    /// The one thing under a real root that is on disk, is not a Flux store,
     /// and never will be. Named here with the reason rather than passed over in
     /// the walk, because a skip nobody can read is an allow-list.
+    ///
+    /// A second skip — top-level `*.exe` at the local root — existed while
+    /// Tauri's NSIS target installed per-user into `%LocalAppData%\<product>`,
+    /// the same folder §6.2 defines as the local data root. PA-12 landed
+    /// (`bundle.targets` is `["msi"]`, installing per-machine to
+    /// `%ProgramFiles%\Flux\`), so the two never share a folder and the skip
+    /// went with the condition that created it.
     fn not_a_store(root: Root, rel: &str) -> bool {
         match root {
             // WebView2's own user-data folder. Tauri points the webview at the
@@ -540,10 +547,7 @@ mod tests {
             // land beside Flux's stores; they are the runtime's to write and to
             // clear, Flux never reads them, and PR-3's wipe leaves them alone.
             Root::Roaming => rel == "EBWebView",
-            // The per-user NSIS install target is `%LocalAppData%\<product>`,
-            // which is this same folder: the shipped binaries sit beside the
-            // stores. An installed program is not data.
-            Root::Local => !rel.contains('/') && rel.ends_with(".exe"),
+            Root::Local => false,
         }
     }
 

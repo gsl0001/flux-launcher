@@ -18,9 +18,36 @@ whenever they move (PA-22):
 in a way migration cannot fix. `1.0.0` is the first release with the signed MSI,
 the helper and `uiAccess` — that is what "production" means here.
 
-## [Unreleased]
+## [0.2.0] - 2026-09-04
 
-Horizon 1. Nothing in this section has shipped.
+Horizon 1 of the production specification: everything that needs no new
+privileges and no new distribution requirements. The elevated file indexer,
+keyboard window placement and the signed `uiAccess` build are Horizon 2;
+selection actions and OCR are Horizon 3. Deviations and residuals are recorded
+in `docs/KNOWN-ISSUES.md`.
+
+### Removed
+
+- **Mission Control.** The separate Exposé-style view was built, shipped and
+  removed at the product owner's request. Window switching lives in the
+  overlay's result list and the active-apps strip instead, which is where a
+  launcher's answer to "go to the thing I already have open" belongs. The
+  removal is recorded as a non-goal so it is not re-proposed.
+- **The second global hotkey slot.** `Hotkeys { launcher, mission }` and its
+  `Slot` enum went with Mission Control: the launcher's registration is a
+  single `Option<Shortcut>` again, so there is no unused slot for a rebind to
+  fail into. KB-1's other shortcuts are a separate map keyed by slot, because
+  losing one of those costs a feature while losing the launcher costs the way
+  into the app.
+- **The NSIS installer.** `bundle.targets` is `["msi"]` (PA-12). NSIS is an
+  antivirus false-positive magnet, and its per-user `%LocalAppData%\<product>`
+  default is the same folder as Flux's local data root and is not a location
+  `uiAccess` can be installed to. Uninstall an NSIS-installed Flux before
+  installing the MSI.
+- **Closing a window from the overlay.** Both bindings that offered it were
+  removed: a destructive action on a foreign window, reached from a fuzzy row,
+  is not a launcher's to offer. `Ctrl+Enter` on a window row is placement
+  instead.
 
 ### Changed
 
@@ -43,6 +70,35 @@ Horizon 1. Nothing in this section has shipped.
   2026 is every browser and every Electron app (PA-23). Live previews stay off
   by default: Windows paints a yellow border around anything a capture session
   is open on, and an unpackaged app cannot suppress it (PA-24).
+- **One ranked pool, with sources behind one interface.** Apps, windows,
+  settings, recent files, snippets, actions, tools and custom commands are
+  merged and ranked together rather than assembled per panel. At most eight
+  rows show; `file` is capped at three, windows are bounded per app, and the
+  rest are uncapped (SI-68). Adding a source never lengthens the list, it only
+  changes what the first row is.
+- **Results stop reordering under the cursor.** Once the selection has
+  committed (an arrow key, `Home`, `End`, `PageUp`, `PageDown`, `Tab`, `→`, or
+  a pointer hover), an in-flight query's answer cannot rearrange the rows under
+  it (PA-34, SI-72…SI-76). Each keystroke opens a generation and abandons the
+  previous one.
+- **Setting rows match word-anchored** (SI-38). Every query token must be a
+  prefix of a whole word of the row's title, alias or keyword, consumed left to
+  right. Measured against the shipped catalogue, ordinary subsequence matching
+  let ~325 rows of short generic English out-score real apps: `chr` returned
+  *Advanced display* above *Google Chrome*, and `code` returned *Connected
+  devices* above *Visual Studio Code*. Every other kind is unchanged.
+- **One foreground path for the whole product.** The paste path no longer has
+  its own `AttachThreadInput` loop and 400 ms ceiling; it calls the same
+  verified switch chain window switching uses, with WS-6's verification and a
+  450 ms ceiling (FR-2, WS-5). What stays paste-specific is hiding the overlay
+  first, the settle before `Ctrl+V`, and the clipboard save and restore.
+- **The launcher's shortcut is registered after the app index is warm**, or
+  after 1.5 seconds, whichever is first, with the tray reading
+  `Flux — starting…` until then (PA-32).
+- **Ten Settings pages** replace the single page: General, Search, Windows,
+  Clipboard, Snippets, Commands, Appearance, Privacy, Diagnostics and About.
+  Onboarding grew to six steps, gained the clipboard question, and can be
+  re-run from Diagnostics.
 
 ### Added
 
@@ -69,10 +125,45 @@ Horizon 1. Nothing in this section has shipped.
   child processes rather than just `flux.exe` (PA-27…PA-31).
 - **Clipboard history**, off until you turn it on, encrypted at rest, with
   password managers excluded by default (CL-8…CL-13).
-- **A settings catalogue**: Windows' own Settings pages are searchable from the
-  overlay (SI-36…SI-44).
+- **Clipboard mode.** `//` in the search field, or `Ctrl+Alt+V`, opens the
+  history. Clips never join the general pool; when nothing else matched, one
+  "search clipboard history" row offers the mode (CL-15…CL-24). `Enter` pastes
+  into the window that had focus before Flux, `Ctrl+Enter` pastes as plain
+  text, `Shift+Enter` copies without pasting, `Delete` removes one entry, and
+  entries can be pinned. A failure raised after the overlay is down reaches the
+  user through the tray tooltip and a queued strip on the next showing
+  (FR-1…FR-5).
+- **Snippets and text expansion** (SN-1…SN-12). A store, an Espanso YAML
+  importer, and placeholders: `{clipboard}`, `{date}`, `{time}`, `{uuid}`,
+  `{cursor}` and named fills prompted inline one at a time. The overlay path is
+  the primary one and works with expansion disabled; typing a trigger expands
+  in place only once the flag is on and a snippet with a trigger exists. Short
+  bodies are typed with `SendInput`, long ones pasted with the previous
+  clipboard restored, and expansion is refused into password fields, excluded
+  applications and elevated windows.
+- **Quick Look** (QL-1…QL-15). `Space` on a row opens a side panel wherever the
+  key cannot be part of the query (KB-9), with renderers for images, shell
+  thumbnails, PDF, video and audio, folder listings, highlighted plain text and
+  Markdown, each under a stated byte and pixel cap. Files reach the asset
+  protocol one grant at a time at preview time; the configured scope still
+  holds the icon cache only (PA-55).
+- **A settings catalogue**: Windows' own Settings pages and Control Panel
+  applets are searchable from the overlay, with user additions of their own
+  (SI-36…SI-44).
 - **Audio device switching** and quick toggles from the overlay (AU-2…AU-5,
-  QT-1, QT-2).
+  QT-1, QT-2). Wi-Fi, Bluetooth, power plan and dark mode ship on documented
+  APIs; night light and Focus Assist sit behind
+  `quick_toggles_experimental` because the only way to set either is an
+  undocumented registry blob.
+- **A Privacy page that lists what is on disk.** Every store Flux writes is
+  shown with its live path and size, generated from the same table as the
+  specification, and "Delete everything Flux has stored" removes all of them
+  and leaves a freshly written default config (PR-1…PR-3). A test walks the
+  real data roots and fails on anything no row claims.
+- **A row action menu** on `Tab`, with per-kind verbs and accessible names for
+  every row state (KB-6, AX-7).
+- **Custom `/` commands**, written on their own Settings page and ranked in the
+  pool like everything else.
 
 ### Fixed
 
@@ -98,3 +189,18 @@ Horizon 1. Nothing in this section has shipped.
 - `cargo deny`, `cargo audit` and `npm audit` run on every pull request and
   block on any High or Critical advisory (PA-61). The Rust toolchain and the
   Node version are pinned, and builds use `--locked`.
+- **The clipboard store is sealed with DPAPI at user scope**, and content an
+  application marks as excluded is dropped before its payload is fetched, so
+  nothing is written for it at all (CL-5, PA-43). Password managers are
+  excluded by default, and Flux never touches Windows' own clipboard history
+  setting; a CI grep asserts that registry value is only ever read (CL-20).
+- **The keyboard hook is gated, justified and watchdogged.** It is installed
+  only with expansion enabled and a triggered snippet present, the buffer is
+  bounded at 64 units and never persisted or logged, the procedure's contents
+  are held to a grepped region CI enforces (SN-5), and every low-level hook API
+  in the tree carries an approved `// av-exempt:` justification (PA-19).
+- **CI gates the release, not just the tests.** `cargo clippy --all-targets -D
+  warnings` and `cargo fmt --check` block the build; so do an MSI over the
+  12 MB ceiling or an installed footprint over 40 MB (PA-30), a settings
+  catalogue that does not match what its source compiles to, and the three
+  version manifests disagreeing (PA-22).

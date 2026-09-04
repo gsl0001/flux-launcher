@@ -1,0 +1,238 @@
+# Known issues, 0.2.0
+
+Every deviation from `docs/superpowers/specs/production/` this build ships
+with, and every residual the specification records rather than hides. Sourced
+from the specs' implementation notes and `RECONCILIATION.md`. Each entry names
+the requirement, the issue in one sentence, and the status or workaround in
+one.
+
+## Deviations from the specification
+
+**FR-4, AU-5, PA-49 — no tray balloon.** Three requirements ask for a tray
+balloon (a paste that failed after the overlay went down, the audio device a
+cycle switched to, and the webview giving up after repeated crashes) and none
+of them fires one. Instead the message goes into the tray icon's tooltip and is
+emitted as a `flux://notice` event that the overlay's red strip shows on the
+next showing: Tauri 2.11.5's `TrayIcon` exposes no notification API, and the
+Win32 `Shell_NotifyIconW`/`NIF_INFO` route needs a `NOTIFYICONDATA` the
+`tray-icon` crate keeps private, so a balloon would mean a second tray icon
+flickering in and out on every message. Installing `tauri-plugin-notification`
+is the recorded upgrade path and closes all three at once.
+
+**PA-55 — an asset grant is never withdrawn.** Quick Look grants each previewed
+file to the asset protocol at preview time, and the grant lasts until Flux
+exits, because `tauri` 2.11.5's `forbid_file` is permanent and takes precedence
+over any later `allow_file`, so using it as a revocation primitive made every
+file un-previewable after the first hide. The residual is stated rather than
+closed: grants are allow-only, uncapped, and the ledger is never cleared. It is
+not the load-bearing control, because a renderer that can call `preview_file`
+can re-obtain any grant regardless; the narrow static scope (the icon cache
+only) is what keeps a never-previewed file unservable, and a preview → hide →
+preview regression test guards it.
+
+**PA-24 — the yellow capture border cannot be removed.** Windows.Graphics.Capture
+draws a yellow border around a captured window unless the process has package
+identity and the `graphicsCaptureWithoutBorder` capability, which direct MSI
+distribution cannot obtain. Live window previews are therefore off by default
+and Flux takes on-demand stills instead, with the border wording in the
+Settings switch that turns them on.
+
+**PA-12 — one installer, and no portable build.** The release produces an MSI
+and nothing else: the NSIS target was removed in 0.2.0 because it is an
+antivirus false-positive magnet and its per-user `%LocalAppData%\<product>`
+default is the same folder as Flux's local data root, which would also break
+the `uiAccess` install location Horizon 2 needs. A machine still carrying
+`flux.exe` from an earlier NSIS install fails PR-2's data-root walk by name
+until that stale install is removed; uninstall it before installing the MSI.
+
+**PA-19 — two low-level hooks, not one.** The requirement sanctions one
+`WH_KEYBOARD_LL` hook for snippet expansion; the build installs a second,
+click-only `WH_MOUSE_LL` whose procedure sets one atomic and calls
+`CallNextHookEx`, which is SN-6's mouse reset. It reads no coordinates, no
+window and no button identity, it is installed and removed with the keyboard
+hook by the same SN-8 gate, and both carry the `// av-exempt:` marker CI greps
+for.
+
+**SN-6 — the foreground reset is a poll, not a hook.** Resetting the trigger
+buffer on a foreground change uses a `GetForegroundWindow` poll on the worker
+rather than a third global hook (`SetWinEventHook`), because both produce the
+reset and a third hook is a third thing to justify under PA-19 for no
+behaviour the poll does not give.
+
+**SN-5 §3.4 — a 4 ms fallback poll.** The hook worker normally waits on a
+semaphore signalled by the hook procedure; if `CreateSemaphoreW` fails it falls
+back to a 4 ms sleep loop, which costs latency and nothing else and sits inside
+§3.4's budget. The semaphore wait itself also carries a 4 ms timeout, which is
+a ceiling on how stale the foreground check and the watchdog clock may get, not
+a poll.
+
+**SN-8 — the expansion gate is the flag and a usable snippet.** The hook is
+installed only when `snippets_expand_enabled` is on **and** at least one
+enabled snippet carries a trigger. The second half is not in the requirement's
+letter; it is there because a global keyboard hook that cannot possibly fire is
+exactly what PA-19 asks Flux not to install.
+
+**SN-11 — an empty allow-list means nowhere.** With
+`snippets_exclude_is_allowlist` on and no entries, nothing expands anywhere.
+The other reading turns the strictest setting into the loosest one by deleting
+a row, which is the wrong direction for a rule whose job is keeping snippets
+out of password managers. A config that cannot be read is treated the same way.
+
+**SN-12 — save-for-restore covers text only.** The long-body clipboard paste
+strategy saves and restores `CF_UNICODETEXT` and no other clipboard class. A
+clipboard holding something it cannot save reports so and the strategy
+downgrades to typing, which touches no clipboard at all, so the user's
+clipboard is never destroyed and only the fast path is given up.
+
+**SN-3 — no `chrono`, no `uuid`.** `{date}` and `{time}` are a hand-written
+`strftime` subset over `GetLocalTime`, and `{uuid}` is a v4 laid over `sha2`,
+which was already in the tree for CL-13's dedupe key. An unrecognised directive
+is left literal, the same rule as an unrecognised placeholder.
+
+**SI-16 — the trigger collapse rides on `exact?`.** A trigger typed in full
+reaches SI-70's single-result collapse through a row-declared `exact?: string[]`
+rather than through the search fields; it cannot make a row score better,
+only let an exact hit stand alone, and two rows claiming one string still do
+not collapse.
+
+**SI-17 — no "edit in Flux Settings" on a snippet row.** `Shift+Enter` on a
+snippet row is absent rather than stubbed, and the trigger is shown in the row
+subtitle after the body preview rather than in a monospace badge. An alternate
+verb that does nothing is worse than none.
+
+**QL-6, QL-7 — both preview budgets were raised to the measurement.** The
+highlighter budget went from 120 KiB raw to 132 KiB (measured 128.5 KiB raw /
+43.0 KiB gzipped) and the Markdown budget from 40 KiB gzipped to 47 KiB
+(measured 45.6 KiB), because every route under the old numbers meant dropping
+listed languages or dropping `linkify`/`markdown-it`. QL-7 was also corrected
+to measure its own chunk rather than the highlighter's.
+
+**PA-53 — the CSP admits the asset origin for frames and media.** `frame-src`
+is `http://asset.localhost` rather than `'none'`, and a `media-src` was added,
+so QL-5's PDF path and QL-4's video and audio can render at all. The
+compensating control is that the PDF iframe carries `sandbox="allow-same-origin"`
+and nothing else, and the host is one fixed local origin; removing the sandbox
+attribute reverts the row to `'none'` and takes the PDF path with it.
+
+**QT-2 — the night light fixtures are synthetic, so its acceptance is not
+met.** `night_light_off_35.synthetic.bin` and `night_light_on_41.synthetic.bin`
+are constructed to the layout `toggles::layout` declares, not captured from a
+running machine, so they prove the unknown-layout path refuses rather than
+guesses but cannot prove the layout constants are right. Genuine captures of
+`HKCU\…\CloudStore\…bluelightreductionstate\Data` from two Windows builds are
+outstanding, and until they exist night light and Focus Assist stay behind
+`quick_toggles_experimental` (default off).
+
+**§3.4 — 2,000 snippets is pagination, not a limit.** The editor paginates at
+2,000; the store's real ceiling is 01 §6.2's 5 MB, enforced in bytes at save
+time, and a 2,001st snippet is saved normally. An oversized store is refused
+with a typed error rather than trimmed, leaving what is on disk untouched.
+
+**FR-2, KB-7, KB-9, KB-8, SI-38, PS-7 and the rest of `RECONCILIATION.md` §1.**
+Forty-six cross-section contradictions were resolved in favour of the owning
+section and the losing text was corrected in place rather than deleted. They
+are not open issues; they are recorded there so a reader who remembers the old
+wording finds out what happened to it.
+
+## Residuals this build ships with
+
+**Elevated windows cannot be switched to.** They are enumerated, ranked and
+badged `Elevated`, and the switch attempts the first four steps of the chain
+and then returns `Refused { Elevated }` with a named message. UIPI is the
+reason, and the fix is the signed `uiAccess` build installed to
+`%ProgramFiles%` (PA-13, PA-15), which is Horizon 2 / v0.3.
+
+**Snippets cannot be typed into an elevated window either.** FR-5 detects the
+integrity-level mismatch first and says "Windows blocks Flux from typing into
+&lt;exe&gt; because it runs as administrator" rather than returning a generic
+`SendInput` error. Same fix, same horizon.
+
+**There is no Flux file index.** File search uses the Windows Search index and
+the recent-files list. Settings → Search → Index health says so in as many
+words: the MFT-reading index needs the elevated helper and is not in this
+build. Helper tiers, the helper's log path and the machine index row are
+present in the code and the data inventory as the commitment they are, named
+for Horizon 2, and nothing in 0.2 depends on them.
+
+**Six inventory rows describe stores this build does not write.** Layout
+profiles, Quick Look previews, the Windows Search fallback cache, semantic
+vectors, the machine file index and the helper's logs stay in the
+specification's table as commitments; the shipped Privacy page carries a row
+the moment the store exists and not before, because a row measuring a path
+nothing writes to reports zero for ever and reads as a broken measurement.
+
+**PR-2's real-root walk is vacuous on a clean machine.** A data root that does
+not exist is not a failure, so on fresh CI the walk finds nothing. The opposite
+direction is a second test over a fixture, which asserts the walk can still
+find an unclaimed store.
+
+**One contrast corner is short of AA.** Glass at dim 0.5 over a pure white
+wallpaper composites the panel to rgb(64 64 67), where the tertiary text tier
+lands at 4.11:1, which is large-text AA. Dim 0.5 is the slider's minimum, so it
+is the worst case rather than a typical one. Lifting tertiary, or giving glass
+the dim floor `minimal` already has, is the fix; WCAG 2.2 AA is a 1.0 gate.
+
+**A hung window can park a preview tile.** Captures run a few at a time and the
+capture call has no deadline, so a process that has stopped answering leaves
+its worker waiting and a tile or two stays on its placeholder for the rest of
+the showing. Racing each capture against a timeout is the fix.
+
+**Protected content captures as a flat frame.** DRM content and some
+exclusive-fullscreen games hand back a blank frame; Flux discards a capture
+that comes back one flat colour and falls back to the app's icon and title
+rather than showing a black rectangle. Minimized windows are never captured and
+are badged `Minimized`.
+
+**Advertised shortcuts are missed.** The Start Menu half of the app index reads
+`.lnk` files itself, and a shortcut carrying its target only as a shell item
+list rather than a path resolves to nothing and is skipped. MSI advertised
+shortcuts are the usual case. Walking the ItemIDList is the fix; packaged and
+Store apps come from `shell:AppsFolder` and are unaffected.
+
+**Hotkey contention is visible, not solved.** Whoever registers a combination
+first wins, so a default another process already holds simply does not fire.
+Settings says so under the row rather than leaving the field looking healthy,
+rebinding takes effect with no restart, and the tray icon is always a way in.
+
+## Open questions for the product owner (Horizon 2 and 3)
+
+These are `RECONCILIATION.md` §2's remaining questions. They are decisions, not
+defects, and each gates work that has not started.
+
+**The code-signing certificate's legal entity name (PA-16, 01 OQ 1).** It is
+the permanent publisher identity in the UAC and SmartScreen dialogs and cannot
+be changed later without resetting reputation. No recommendation on record; it
+gates the first signed build.
+
+**The update origin (01 OQ 2, 05 Q2).** It is compiled in and pinned, so it has
+to be a domain still under the project's control in five years, and the answer
+also decides GitHub Releases versus object storage. 05 recommends GitHub
+Releases so that Flux operates no server at all. Needed by 0.2.
+
+**Whether the MSI registers `FluxIndexer` unconditionally or the helper is
+offered (01 OQ 4, 05 OB-3).** 01 §1.6 has the MSI registering and starting the
+service during install in the one UAC prompt the product ever shows; 05's OB-3
+has it requested on first use of the Flux index with declining a first-class
+outcome. Both are coherent, the fallback ladder makes either workable, and
+whichever is chosen, 01 §1.6 and 05 OB-3 must be amended in the same change.
+
+**Sealed blob versus SQLite/WAL for the clipboard store (§3.3, engineering).**
+PA-43 specifies one DPAPI-sealed blob rewritten atomically; CL-10 specifies a
+WAL database plus per-item blobs, and a live WAL database cannot be a single
+sealed blob. The shared privacy invariant (DPAPI user scope, no plaintext
+searchable index on disk) is preserved either way; the answer is recorded in
+PA-43.
+
+**The declined-copy tombstone (§3.1, product owner, low stakes).** CL-5 drops
+excluded content before any payload is fetched and stores nothing, so a user
+seeing a gap in their history cannot tell "declined" from "failed". The masked
+tombstone row was removed from 05 on the ownership rule; adopting it back means
+amending CL-5 to write a source-and-time-only row on the drop path.
+
+Also open, and recorded there rather than repeated here: whether the `beta`
+channel is public at 1.0, which semantic-search model ships and how, whether
+placement chords default on, whether `restore` un-maximizes a window Flux never
+placed, whether layout restore ever defaults on, whether to offer turning
+`Win+V` off, whether `selection_clipboard_fallback` is discoverable, whether
+1.0 ships a landing page, OV versus EV signing, and whether winget/Scoop/
+Chocolatey packaging is official or community.
