@@ -215,7 +215,9 @@ pub fn fire_from_hook(app: &AppHandle, id: &str, trigger_units: usize) {
         return;
     };
     let (exclude, is_allowlist) = exclusion_config(app);
-    let exe = inject::foreground_exe().map(|(exe, _)| exe).unwrap_or_default();
+    let exe = inject::foreground_exe()
+        .map(|(exe, _)| exe)
+        .unwrap_or_default();
     if !matches!(gate(&exe, &exclude, is_allowlist), Gate::Allowed) {
         return;
     }
@@ -238,7 +240,12 @@ pub fn fire_from_hook(app: &AppHandle, id: &str, trigger_units: usize) {
     #[cfg(windows)]
     {
         let mut sender = inject::WinSender;
-        match deliver(&mut sender, &resolved, trigger_units, clipboard_is_saveable()) {
+        match deliver(
+            &mut sender,
+            &resolved,
+            trigger_units,
+            clipboard_is_saveable(),
+        ) {
             Ok(()) => {
                 snippets::record_use(app, id);
                 queue_warnings(&resolved);

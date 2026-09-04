@@ -776,7 +776,11 @@ pub fn recent_crashes(days: u64) -> Vec<PathBuf> {
     let mut files: Vec<(u64, PathBuf)> = entries
         .flatten()
         .map(|e| e.path())
-        .filter_map(|p| crash_millis(&p).filter(|ms| *ms >= cutoff).map(|ms| (ms, p)))
+        .filter_map(|p| {
+            crash_millis(&p)
+                .filter(|ms| *ms >= cutoff)
+                .map(|ms| (ms, p))
+        })
         .collect();
     files.sort_by_key(|(millis, _)| std::cmp::Reverse(*millis));
     files.into_iter().map(|(_, path)| path).collect()
@@ -1050,7 +1054,11 @@ mod tests {
         names.sort();
         assert_eq!(
             names,
-            ["flux-1970-01-02.2.jsonl", "flux-1970-01-02.jsonl", "notes.jsonl"]
+            [
+                "flux-1970-01-02.2.jsonl",
+                "flux-1970-01-02.jsonl",
+                "notes.jsonl"
+            ]
         );
     }
 

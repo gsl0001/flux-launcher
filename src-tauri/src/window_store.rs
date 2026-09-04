@@ -366,7 +366,8 @@ impl LocationCoalescer {
             }
         }
         if self.last.len() >= LOCATION_CAP {
-            self.last.retain(|_, at| now.saturating_sub(*at) < interval * 10);
+            self.last
+                .retain(|_, at| now.saturating_sub(*at) < interval * 10);
         }
         self.last.insert(hwnd, now);
         true
@@ -607,8 +608,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, GetMessageW, TranslateMessage, CHILDID_SELF, EVENT_OBJECT_CLOAKED,
     EVENT_OBJECT_CREATE, EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, EVENT_OBJECT_LOCATIONCHANGE,
     EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_FOREGROUND,
-    EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, MSG, OBJID_WINDOW,
-    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
+    EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, MSG, OBJID_WINDOW, WINEVENT_OUTOFCONTEXT,
+    WINEVENT_SKIPOWNPROCESS,
 };
 
 /// One hook per contiguous event range (WS-21).
@@ -707,7 +708,10 @@ mod tests {
             c.mark();
         }
         assert!(c.take(100), "the first interval emits");
-        assert!(!c.take(150), "nothing marked since, and the interval is not up");
+        assert!(
+            !c.take(150),
+            "nothing marked since, and the interval is not up"
+        );
 
         for _ in 0..500 {
             c.mark();
@@ -754,9 +758,15 @@ mod tests {
         let mut locations = LocationCoalescer::new();
         assert!(locations.accept(0x1, 0, COALESCE_MS));
         assert!(locations.accept(0x2, 0, COALESCE_MS), "a different window");
-        assert!(!locations.accept(0x1, 99, COALESCE_MS), "inside the interval");
+        assert!(
+            !locations.accept(0x1, 99, COALESCE_MS),
+            "inside the interval"
+        );
         assert!(locations.accept(0x1, 100, COALESCE_MS), "and once it is up");
-        assert!(!locations.accept(0, 500, COALESCE_MS), "there is no window zero");
+        assert!(
+            !locations.accept(0, 500, COALESCE_MS),
+            "there is no window zero"
+        );
     }
 
     /// WS-2's acceptance: focus A, wait, focus B, and a third read with no
@@ -813,7 +823,11 @@ mod tests {
         store.replace_all(vec![window(0xa), window(0xb), window(0xc)]);
         assert_eq!(store.snapshot().len(), 3);
         assert_eq!(
-            store.snapshot().iter().map(|w| w.z_order).collect::<Vec<_>>(),
+            store
+                .snapshot()
+                .iter()
+                .map(|w| w.z_order)
+                .collect::<Vec<_>>(),
             vec![0, 1, 2],
             "z_order is the position, stamped at snapshot rather than stored"
         );

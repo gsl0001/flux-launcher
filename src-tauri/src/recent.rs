@@ -1,8 +1,8 @@
 use crate::apps;
 use serde::Serialize;
-use tauri::{AppHandle, Manager};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
+use tauri::{AppHandle, Manager};
 
 /// Explorer keeps far more than this; the launcher only ever shows a short list.
 ///
@@ -89,7 +89,11 @@ pub fn recent_from_dir(dir: &Path, limit: usize, icon_cache: Option<&Path>) -> V
     out
 }
 
-fn parse_recent(lnk_path: &Path, last_used_ms: u64, icon_cache: Option<&Path>) -> Option<RecentFile> {
+fn parse_recent(
+    lnk_path: &Path,
+    last_used_ms: u64,
+    icon_cache: Option<&Path>,
+) -> Option<RecentFile> {
     let target = apps::resolve_lnk_target(lnk_path)?;
 
     // A deleted file leaves its `.lnk` behind, so a target that will not stat is
@@ -274,9 +278,15 @@ mod tests {
             vec!["newer.txt", "a folder", "older.txt"],
             "the folder is kept, not skipped, and newest comes first"
         );
-        let folder_row = entries.iter().find(|r| r.name == "a folder").expect("folder present");
+        let folder_row = entries
+            .iter()
+            .find(|r| r.name == "a folder")
+            .expect("folder present");
         assert_eq!(folder_row.kind, RecentKind::Folder);
-        let file_row = entries.iter().find(|r| r.name == "newer.txt").expect("file present");
+        let file_row = entries
+            .iter()
+            .find(|r| r.name == "newer.txt")
+            .expect("file present");
         assert_eq!(file_row.kind, RecentKind::File);
 
         std::fs::remove_dir_all(&dir).unwrap();

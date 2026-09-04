@@ -182,9 +182,7 @@ mod probe {
         BluetoothFindFirstRadio, BluetoothFindRadioClose, BLUETOOTH_FIND_RADIO_PARAMS,
     };
     use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
-    use windows::Win32::UI::WindowsAndMessaging::{
-        GetSystemMetrics, SM_DIGITIZER, SM_TABLETPC,
-    };
+    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_DIGITIZER, SM_TABLETPC};
 
     /// `NID_INTEGRATED_TOUCH` / `NID_EXTERNAL_TOUCH` and their pen counterparts,
     /// as returned by `GetSystemMetrics(SM_DIGITIZER)`.
@@ -350,7 +348,10 @@ static LOADED: OnceLock<Loaded> = OnceLock::new();
 
 fn overlay_path(app: &tauri::AppHandle) -> Option<std::path::PathBuf> {
     use tauri::Manager;
-    app.path().app_config_dir().ok().map(|d| d.join(OVERLAY_FILE))
+    app.path()
+        .app_config_dir()
+        .ok()
+        .map(|d| d.join(OVERLAY_FILE))
 }
 
 /// Reads the shipped catalogue: the bundled resource when it resolves *and*
@@ -392,7 +393,9 @@ fn load_shipped(app: &tauri::AppHandle) -> Vec<Entry> {
                  using the copy built into this binary"
             );
         }
-        Err(why) => tracing::warn!("flux: {why}; using the settings catalogue built into this binary"),
+        Err(why) => {
+            tracing::warn!("flux: {why}; using the settings catalogue built into this binary")
+        }
     }
 
     parse(EMBEDDED, "the built-in settings catalogue")
@@ -621,7 +624,9 @@ pub fn run_control(args: &[&str], watch: std::time::Duration) -> ControlOutcome 
             .spawn()
         {
             Ok(child) => child,
-            Err(e) => return ControlOutcome::Failed(format!("control.exe {}: {e}", args.join(" "))),
+            Err(e) => {
+                return ControlOutcome::Failed(format!("control.exe {}: {e}", args.join(" ")))
+            }
         };
 
         let until = std::time::Instant::now() + watch;
@@ -758,11 +763,18 @@ mod tests {
 
         let mut has = caps(WIN11_24H2);
         has.battery = true;
-        let ids: Vec<_> = available(&all, &has, None).into_iter().map(|e| e.id).collect();
+        let ids: Vec<_> = available(&all, &has, None)
+            .into_iter()
+            .map(|e| e.id)
+            .collect();
         assert_eq!(ids, ["batterysaver", "about"]);
 
         has.pen = true;
-        assert_eq!(available(&all, &has, None).len(), 2, "touch is still missing");
+        assert_eq!(
+            available(&all, &has, None).len(),
+            2,
+            "touch is still missing"
+        );
         has.touch = true;
         assert_eq!(available(&all, &has, None).len(), 3);
     }
@@ -888,7 +900,10 @@ mod tests {
             .filter(|uri| !present.contains(**uri))
             .collect();
 
-        assert!(missing.is_empty(), "documented but not catalogued: {missing:?}");
+        assert!(
+            missing.is_empty(),
+            "documented but not catalogued: {missing:?}"
+        );
         assert_eq!(
             documented.len(),
             218,
@@ -920,7 +935,11 @@ mod tests {
     #[test]
     fn every_glyph_is_one_the_frontend_can_draw() {
         let kinds_ts = include_str!("../../src/lib/kinds.ts");
-        assert_eq!(catalogue::GROUPS.len(), 14, "SI-11 fixes the set at fourteen");
+        assert_eq!(
+            catalogue::GROUPS.len(),
+            14,
+            "SI-11 fixes the set at fourteen"
+        );
 
         for (group, glyph) in catalogue::GROUPS {
             assert!(
@@ -1003,7 +1022,9 @@ mod tests {
             "the Windows 11 additions are present at 26100"
         );
         assert!(
-            !win10.iter().any(|e| e.id == "ms-settings.easeofaccess-hearingaids"),
+            !win10
+                .iter()
+                .any(|e| e.id == "ms-settings.easeofaccess-hearingaids"),
             "a 24H2 page must not be offered on Windows 10"
         );
         assert!(
@@ -1118,8 +1139,14 @@ mod tests {
                 retired: true,
             }
         );
-        assert_eq!(seen.lock().unwrap().as_slice(), [vec!["main.cpl".to_string()]]);
-        assert!(lock(&dead).contains("mouse"), "SI-43: retired for the session");
+        assert_eq!(
+            seen.lock().unwrap().as_slice(),
+            [vec!["main.cpl".to_string()]]
+        );
+        assert!(
+            lock(&dead).contains("mouse"),
+            "SI-43: retired for the session"
+        );
     }
 
     #[test]
@@ -1149,7 +1176,10 @@ mod tests {
                 open_with(&cpl("mouse"), &launcher, &dead).is_ok(),
                 "{outcome:?} is not a failure"
             );
-            assert!(lock(&dead).is_empty(), "{outcome:?} must not retire the row");
+            assert!(
+                lock(&dead).is_empty(),
+                "{outcome:?} must not retire the row"
+            );
         }
     }
 

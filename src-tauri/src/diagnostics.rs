@@ -178,7 +178,10 @@ pub fn copy_diagnostics(app: AppHandle, perf: Option<PerfSummary>) -> Result<Str
     out.push_str(&format!("- windows: {}\n", windows_version()));
     out.push_str(&format!("- webview2 runtime: {}\n", webview2_version()));
     out.push_str(&format!("- uptime: {} s\n", stats.uptime_ms / 1000));
-    out.push_str(&format!("- hotkey: {}\n", hotkey_line(&app, cfg.as_ref().ok())));
+    out.push_str(&format!(
+        "- hotkey: {}\n",
+        hotkey_line(&app, cfg.as_ref().ok())
+    ));
     out.push_str(&format!("- {}\n", degradation_tier()));
     out.push_str("- network: no telemetry; updates and the weather widget are the only outbound calls, both user-controlled\n\n");
 
@@ -477,7 +480,8 @@ fn write_bundle(path: &std::path::Path, report: &str) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    let file = std::fs::File::create(path).map_err(|e| format!("could not create {path:?}: {e}"))?;
+    let file =
+        std::fs::File::create(path).map_err(|e| format!("could not create {path:?}: {e}"))?;
     let mut zip = zip::ZipWriter::new(file);
     let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
 

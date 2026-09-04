@@ -340,10 +340,7 @@ pub fn strftime(fmt: &str, w: &Wall) -> String {
             Some('A') => out.push_str(DAYS[(w.weekday % 7) as usize]),
             Some('a') => out.push_str(&DAYS[(w.weekday % 7) as usize][..3]),
             Some('F') => out.push_str(&format!("{:04}-{:02}-{:02}", w.year, w.month, w.day)),
-            Some('T') => out.push_str(&format!(
-                "{:02}:{:02}:{:02}",
-                w.hour, w.minute, w.second
-            )),
+            Some('T') => out.push_str(&format!("{:02}:{:02}:{:02}", w.hour, w.minute, w.second)),
             Some('%') => out.push('%'),
             // The typo case. `%Q` comes out as `%Q`.
             Some(other) => {
@@ -796,7 +793,9 @@ pub fn migrate_from_roaming(from: &Path, to: &Path) -> bool {
 pub fn load(path: &Path) -> (SnippetFile, Option<String>) {
     let bytes = match std::fs::read(path) {
         Ok(bytes) => bytes,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return (SnippetFile::default(), None),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return (SnippetFile::default(), None)
+        }
         Err(e) => {
             return (
                 SnippetFile::default(),
@@ -853,7 +852,8 @@ fn sanitize(mut file: SnippetFile) -> (SnippetFile, usize) {
 /// once they go and look. So the strip says it happened.
 fn cleared_trigger_message(cleared: usize) -> String {
     if cleared == 1 {
-        "One snippet's shortcut was not valid, so it was cleared; the snippet is still in the list.".into()
+        "One snippet's shortcut was not valid, so it was cleared; the snippet is still in the list."
+            .into()
     } else {
         format!("{cleared} snippets had shortcuts that were not valid, so they were cleared; the snippets are still in the list.")
     }
@@ -1047,7 +1047,9 @@ pub fn snippets_import(app: AppHandle, text: String) -> Result<ImportReport, Str
                     let name = other.display_name().to_string();
                     report.notes.push(ImportNote {
                         trigger: s.trigger.clone(),
-                        note: format!("replaced the body of \"{name}\", which had the same trigger"),
+                        note: format!(
+                            "replaced the body of \"{name}\", which had the same trigger"
+                        ),
                     });
                     if let Some(existing) = f.snippets.iter_mut().find(|e| e.id == id) {
                         existing.body = s.body;
@@ -1269,7 +1271,10 @@ mod tests {
     #[test]
     fn strftime_covers_the_documented_subset() {
         let w = wall();
-        assert_eq!(strftime("%A %a %B %b %j%%", &w), "Friday Fri September Sep %j%");
+        assert_eq!(
+            strftime("%A %a %B %b %j%%", &w),
+            "Friday Fri September Sep %j%"
+        );
         assert_eq!(strftime("%F %T %y", &w), "2026-09-04 13:05:09 26");
         assert_eq!(strftime("100%", &w), "100%");
     }
@@ -1420,7 +1425,11 @@ matches:
     fn the_roaming_store_is_moved_once_and_left_behind() {
         let dir = temp_dir("migrate");
         let old = dir.join("roaming").join(SNIPPETS_FILE);
-        let new = dir.join("local").join("Flux").join("store").join(SNIPPETS_FILE);
+        let new = dir
+            .join("local")
+            .join("Flux")
+            .join("store")
+            .join(SNIPPETS_FILE);
         std::fs::create_dir_all(old.parent().unwrap()).unwrap();
 
         let mut file = SnippetFile::default();

@@ -307,7 +307,11 @@ mod tests {
         // PA-52 again, from the other side: the webview may talk to Tauri's own
         // IPC origins and to nothing else. `devCsp` adds the Vite server and its
         // HMR socket; this is the shipped policy, which must not.
-        assert_sources(csp, "connect-src", &["'self'", "ipc:", "http://ipc.localhost"]);
+        assert_sources(
+            csp,
+            "connect-src",
+            &["'self'", "ipc:", "http://ipc.localhost"],
+        );
 
         // The one concession is `'unsafe-inline'` for styles, which Tailwind's
         // runtime injection and framer-motion both need.

@@ -366,9 +366,7 @@ pub fn switch_resolving<W: Win32>(
     };
     // A window that was closed and reopened, or an Explorer window whose handle
     // changed, is the same window as far as the user is concerned.
-    let replacement = identity_key
-        .filter(|key| !key.is_empty())
-        .and_then(resolve);
+    let replacement = identity_key.filter(|key| !key.is_empty()).and_then(resolve);
     match replacement {
         None => Err(gone),
         Some(hwnd) => switch(&make(), hwnd),
@@ -376,7 +374,10 @@ pub fn switch_resolving<W: Win32>(
 }
 
 #[tauri::command(async)]
-pub fn switch_to_window(hwnd: isize, identity_key: Option<String>) -> Result<SwitchOutcome, String> {
+pub fn switch_to_window(
+    hwnd: isize,
+    identity_key: Option<String>,
+) -> Result<SwitchOutcome, String> {
     let outcome = switch_resolving(Live::new, hwnd, identity_key.as_deref(), |key| {
         crate::windows_list::active_windows()
             .ok()
@@ -462,7 +463,11 @@ mod tests {
         fn restore(&self, _hwnd: isize) {
             // Step 2 when it follows an iconic check, step 7 when it follows a
             // minimize; the log is what tells the two apart.
-            let step = if self.log.borrow().contains(&"minimize") { 7 } else { 2 };
+            let step = if self.log.borrow().contains(&"minimize") {
+                7
+            } else {
+                2
+            };
             self.act("restore", step);
         }
         fn minimize(&self, _hwnd: isize) {
@@ -498,7 +503,10 @@ mod tests {
             ..Fake::new(Some(4))
         };
         assert!(switch(&fake, 0x100).is_err());
-        assert!(fake.log.borrow().is_empty(), "nothing is touched after the guard");
+        assert!(
+            fake.log.borrow().is_empty(),
+            "nothing is touched after the guard"
+        );
     }
 
     #[test]
@@ -610,7 +618,10 @@ mod tests {
         };
         let outcome = switch(&fake, 0x100).unwrap();
         assert_eq!(outcome, SwitchOutcome::TimedOut { steps: 4 });
-        assert!(!fake.log.borrow().contains(&"attach"), "no step past the ceiling");
+        assert!(
+            !fake.log.borrow().contains(&"attach"),
+            "no step past the ceiling"
+        );
     }
 
     /// WS-6, at the far end of the chain: a switch that reaches step 7 with the
@@ -813,6 +824,9 @@ mod tests {
             matches!(outcome, SwitchOutcome::Focused { .. }),
             "an ordinary unelevated window switches: {outcome:?}"
         );
-        assert!(elapsed <= SWITCH_BUDGET_MS, "{elapsed}ms exceeds the WS-6 ceiling");
+        assert!(
+            elapsed <= SWITCH_BUDGET_MS,
+            "{elapsed}ms exceeds the WS-6 ceiling"
+        );
     }
 }

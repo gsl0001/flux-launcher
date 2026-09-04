@@ -131,10 +131,17 @@ pub enum PreviewBody {
     },
     /// Streamed by an `<img>` over the asset protocol — never inlined, so an
     /// SVG cannot execute (QL-4, QL-15).
-    Image { url: String },
+    Image {
+        url: String,
+    },
     /// WebView2's own viewer in an iframe (QL-5).
-    Pdf { url: String },
-    Media { url: String, kind: MediaKind },
+    Pdf {
+        url: String,
+    },
+    Media {
+        url: String,
+        kind: MediaKind,
+    },
     Folder {
         entries: Vec<FolderEntry>,
         /// The true child count, which the footer states ("200 of 4,312").
@@ -142,10 +149,14 @@ pub enum PreviewBody {
     },
     /// The Windows thumbnail cache's answer for an Office document or an image
     /// the webview cannot decode (QL-8).
-    Thumbnail { png_data_url: String },
+    Thumbnail {
+        png_data_url: String,
+    },
     /// The terminal case: the metadata card, with the reason it is all there
     /// is (QL-10, PS-16). Never an empty panel and never a spinner.
-    Unavailable { reason: String },
+    Unavailable {
+        reason: String,
+    },
 }
 
 /// What `preview_file` answers with. Metadata is on the envelope rather than in
@@ -170,8 +181,8 @@ fn class_for_extension(ext: &str) -> Option<Class> {
         "mp4" | "m4v" | "webm" | "mov" => Class::Video,
         "mp3" | "m4a" | "wav" | "flac" | "ogg" | "opus" => Class::Audio,
         // Containers WebView2 will not play, and documents Flux never renders.
-        "mkv" | "avi" | "wmv" | "flv" | "ts" | "docx" | "xlsx" | "pptx" | "doc" | "xls"
-        | "ppt" | "odt" | "one" | "msg" | "zip" | "7z" | "rar" | "tar" | "gz" => Class::Opaque,
+        "mkv" | "avi" | "wmv" | "flv" | "ts" | "docx" | "xlsx" | "pptx" | "doc" | "xls" | "ppt"
+        | "odt" | "one" | "msg" | "zip" | "7z" | "rar" | "tar" | "gz" => Class::Opaque,
         // Everything the highlighter has a language for is text, and so is the
         // list below it of text files that get no highlighting.
         _ if language_hint(ext).is_some() || TEXT_EXTRA.contains(&ext) => Class::Text,
@@ -181,9 +192,37 @@ fn class_for_extension(ext: &str) -> Option<Class> {
 
 /// Text extensions with no highlighter of their own.
 const TEXT_EXTRA: &[&str] = &[
-    "txt", "log", "csv", "tsv", "text", "cfg", "conf", "env", "lock", "gitignore", "editorconfig",
-    "properties", "srt", "vtt", "tex", "r", "lua", "pl", "m", "asm", "bat", "cmd", "vb", "vbs",
-    "gradle", "make", "mk", "dockerfile", "gitattributes", "npmrc", "nvmrc",
+    "txt",
+    "log",
+    "csv",
+    "tsv",
+    "text",
+    "cfg",
+    "conf",
+    "env",
+    "lock",
+    "gitignore",
+    "editorconfig",
+    "properties",
+    "srt",
+    "vtt",
+    "tex",
+    "r",
+    "lua",
+    "pl",
+    "m",
+    "asm",
+    "bat",
+    "cmd",
+    "vb",
+    "vbs",
+    "gradle",
+    "make",
+    "mk",
+    "dockerfile",
+    "gitattributes",
+    "npmrc",
+    "nvmrc",
 ];
 
 /// The curated highlight.js language set (QL-6) — 25 languages, keyed by the
@@ -335,7 +374,12 @@ pub fn decode(bytes: &[u8]) -> String {
 }
 
 fn decode_utf16(bytes: &[u8], unit: fn([u8; 2]) -> u16) -> String {
-    let units: Vec<u16> = bytes.as_chunks::<2>().0.iter().map(|pair| unit(*pair)).collect();
+    let units: Vec<u16> = bytes
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| unit(*pair))
+        .collect();
     String::from_utf16_lossy(&units)
 }
 
@@ -668,13 +712,11 @@ fn render(path: &Path, meta: &FileMeta, class: Class) -> PreviewBody {
         | Class::Unknown
         | Class::Pdf
         | Class::Video
-        | Class::Audio => {
-            match shell_thumbnail(path) {
-                Some(png_data_url) => PreviewBody::Thumbnail { png_data_url },
-                None if meta.extension.is_empty() => no_preview("this file"),
-                None => no_preview(&format!(".{} files", meta.extension)),
-            }
-        }
+        | Class::Audio => match shell_thumbnail(path) {
+            Some(png_data_url) => PreviewBody::Thumbnail { png_data_url },
+            None if meta.extension.is_empty() => no_preview("this file"),
+            None => no_preview(&format!(".{} files", meta.extension)),
+        },
     }
 }
 
@@ -782,10 +824,7 @@ mod tests {
         assert_eq!(classify("png", b"", false), Class::Image);
         assert_eq!(classify("md", b"# hi", false), Class::Markdown);
         // A .txt that is really a PNG.
-        assert_eq!(
-            classify("txt", b"\x89PNG\r\n\x1a\n", false),
-            Class::Image
-        );
+        assert_eq!(classify("txt", b"\x89PNG\r\n\x1a\n", false), Class::Image);
         // Extensionless UTF-16LE.
         assert_eq!(classify("", &[0xFF, 0xFE, b'h', 0], false), Class::Text);
         // Unknown binary.
@@ -865,7 +904,9 @@ mod tests {
         let entries: Vec<&str> = scope.iter().filter_map(|v| v.as_str()).collect();
         assert!(entries.contains(&"$HOME/**"), "scope was {entries:?}");
         assert!(
-            entries.iter().all(|e| e.starts_with("$HOME") || e.starts_with("$APPDATA")),
+            entries
+                .iter()
+                .all(|e| e.starts_with("$HOME") || e.starts_with("$APPDATA")),
             "the scope grew a root the backend does not know about: {entries:?}",
         );
         if let Some(home) = dirs::home_dir() {

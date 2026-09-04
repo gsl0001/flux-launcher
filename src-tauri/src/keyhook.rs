@@ -388,7 +388,9 @@ fn ends_with(buffer: &[u16], trigger: &[u16], case_sensitive: bool) -> bool {
         let (a, b) = (*a, *b);
         a == b
             || match (char::from_u32(a as u32), char::from_u32(b as u32)) {
-                (Some(x), Some(y)) => x.eq_ignore_ascii_case(&y) || x.to_lowercase().eq(y.to_lowercase()),
+                (Some(x), Some(y)) => {
+                    x.eq_ignore_ascii_case(&y) || x.to_lowercase().eq(y.to_lowercase())
+                }
                 _ => false,
             }
     })
@@ -510,10 +512,7 @@ pub fn watchdog(installed: bool, reinstalls_so_far: u32) -> Watch {
 /// global keyboard hook that cannot possibly fire is a global keyboard hook for
 /// nothing.
 pub fn should_install(expand_enabled: bool, snippets: &[Snippet]) -> bool {
-    expand_enabled
-        && snippets
-            .iter()
-            .any(|s| s.enabled && !s.trigger.is_empty())
+    expand_enabled && snippets.iter().any(|s| s.enabled && !s.trigger.is_empty())
 }
 
 /// Installing and removing the hook, abstracted so SN-8's acceptance — "with
@@ -635,7 +634,6 @@ pub fn note_reinstall() -> Watch {
 #[cfg(windows)]
 pub use win::WinInstaller;
 
-
 #[cfg(windows)]
 mod win {
     use super::*;
@@ -645,16 +643,15 @@ mod win {
     use windows::Win32::Foundation::{HINSTANCE, LPARAM, LRESULT, WPARAM};
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         GetKeyboardLayout, ToUnicodeEx, HKL, VK_BACK, VK_CAPITAL, VK_CONTROL, VK_LCONTROL,
-        VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU, VK_RCONTROL, VK_RMENU, VK_RSHIFT, VK_RWIN,
-        VK_SHIFT,
-    };
-    use windows::Win32::UI::WindowsAndMessaging::{
-        CallNextHookEx, DispatchMessageW, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId,
-        PostThreadMessageW, SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, HHOOK,
-        KBDLLHOOKSTRUCT, MSG, MSLLHOOKSTRUCT, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_LBUTTONDOWN,
-        WM_MBUTTONDOWN, WM_QUIT, WM_RBUTTONDOWN, WM_XBUTTONDOWN,
+        VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU, VK_RCONTROL, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SHIFT,
     };
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CallNextHookEx, DispatchMessageW, GetForegroundWindow, GetMessageW,
+        GetWindowThreadProcessId, PostThreadMessageW, SetWindowsHookExW, TranslateMessage,
+        UnhookWindowsHookEx, HHOOK, KBDLLHOOKSTRUCT, MSG, MSLLHOOKSTRUCT, WH_KEYBOARD_LL,
+        WH_MOUSE_LL, WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_QUIT, WM_RBUTTONDOWN, WM_XBUTTONDOWN,
+    };
 
     /// The installed hooks, as raw handles so the procedures can reach them
     /// without a lock. `0` is "not installed".
@@ -707,7 +704,10 @@ mod win {
             // because `GetLastInputInfo` moves on a bare pointer move too: a
             // liveness test fed only clicks would call a live pair of hooks
             // dead the moment the user drifted the mouse for five seconds.
-            LAST_SEEN_TICK.store((*(lparam.0 as *const MSLLHOOKSTRUCT)).time, Ordering::Relaxed);
+            LAST_SEEN_TICK.store(
+                (*(lparam.0 as *const MSLLHOOKSTRUCT)).time,
+                Ordering::Relaxed,
+            );
             if matches!(
                 wparam.0 as u32,
                 WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_XBUTTONDOWN
@@ -733,7 +733,12 @@ mod win {
         // SAFETY: both hooks are installed from this thread, both handles are
         // published before the pump starts and unhooked before it returns.
         unsafe {
-            let key = match SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook_proc), Some(HINSTANCE::default()), 0) {
+            let key = match SetWindowsHookExW(
+                WH_KEYBOARD_LL,
+                Some(hook_proc),
+                Some(HINSTANCE::default()),
+                0,
+            ) {
                 Ok(h) => h,
                 Err(e) => {
                     tracing::warn!("flux: could not install the snippet hook: {e}");
@@ -801,11 +806,23 @@ mod win {
             // The generic modifier slots mirror their sided halves, which is
             // what `ToUnicodeEx` reads.
             self.state[VK_SHIFT.0 as usize] =
-                if down(&self.state, VK_LSHIFT.0) || down(&self.state, VK_RSHIFT.0) { 0x80 } else { 0 };
+                if down(&self.state, VK_LSHIFT.0) || down(&self.state, VK_RSHIFT.0) {
+                    0x80
+                } else {
+                    0
+                };
             self.state[VK_CONTROL.0 as usize] =
-                if down(&self.state, VK_LCONTROL.0) || down(&self.state, VK_RCONTROL.0) { 0x80 } else { 0 };
+                if down(&self.state, VK_LCONTROL.0) || down(&self.state, VK_RCONTROL.0) {
+                    0x80
+                } else {
+                    0
+                };
             self.state[VK_MENU.0 as usize] =
-                if down(&self.state, VK_LMENU.0) || down(&self.state, VK_RMENU.0) { 0x80 } else { 0 };
+                if down(&self.state, VK_LMENU.0) || down(&self.state, VK_RMENU.0) {
+                    0x80
+                } else {
+                    0
+                };
             if is_up {
                 return None;
             }
@@ -835,14 +852,7 @@ mod win {
             // bit 2 of the flags asks it not to disturb the kernel's dead-key
             // state, which is not ours to disturb from another thread.
             let n = unsafe {
-                ToUnicodeEx(
-                    raw.vk,
-                    raw.scan,
-                    &self.state,
-                    &mut buf,
-                    0b100,
-                    Some(layout),
-                )
+                ToUnicodeEx(raw.vk, raw.scan, &self.state, &mut buf, 0b100, Some(layout))
             };
             if n <= 0 {
                 // 0 = no translation, negative = a dead key. Neither is a
@@ -1023,7 +1033,9 @@ mod win {
                 HOOK_THREAD.store(0, Ordering::SeqCst);
             })
             .map(|_| ())
-            .unwrap_or_else(|e| tracing::warn!("flux: could not start the snippet hook thread: {e}"));
+            .unwrap_or_else(|e| {
+                tracing::warn!("flux: could not start the snippet hook thread: {e}")
+            });
     }
 
     /// Ends the hook thread and waits briefly for it to let go of the hooks.
@@ -1085,7 +1097,9 @@ mod win {
                 .name("flux-snippet-worker".into())
                 .spawn(move || worker_thread(app))
                 .map(|_| ())
-                .unwrap_or_else(|e| tracing::warn!("flux: could not start the snippet worker: {e}"));
+                .unwrap_or_else(|e| {
+                    tracing::warn!("flux: could not start the snippet worker: {e}")
+                });
         } else {
             let thread = HOOK_THREAD.load(Ordering::SeqCst);
             if thread != 0 {
@@ -1140,8 +1154,18 @@ mod win {
         #[test]
         fn a_key_up_translates_to_nothing_and_ctrl_c_is_a_chord() {
             let mut t = Translator::new();
-            let dn = |vk: u16| RawKey { vk: vk as u32, scan: 0, flags: 0, time: 0 };
-            let up = |vk: u16| RawKey { vk: vk as u32, scan: 0, flags: LLKHF_UP, time: 0 };
+            let dn = |vk: u16| RawKey {
+                vk: vk as u32,
+                scan: 0,
+                flags: 0,
+                time: 0,
+            };
+            let up = |vk: u16| RawKey {
+                vk: vk as u32,
+                scan: 0,
+                flags: LLKHF_UP,
+                time: 0,
+            };
 
             assert_eq!(t.translate(up(VK_LCONTROL.0)), None);
             assert_eq!(t.translate(dn(VK_LCONTROL.0)), Some(Key::Chord));
@@ -1241,7 +1265,10 @@ mod win {
             }
             // What the worker would see one tick later: our stamp frozen while
             // the system's ran on.
-            LAST_SEEN_TICK.store(system_last_input_tick().wrapping_sub(60_000), Ordering::Relaxed);
+            LAST_SEEN_TICK.store(
+                system_last_input_tick().wrapping_sub(60_000),
+                Ordering::Relaxed,
+            );
             assert!(hook_lost(
                 system_last_input_tick(),
                 LAST_SEEN_TICK.load(Ordering::Relaxed),
@@ -1255,7 +1282,10 @@ mod win {
             std::thread::sleep(Duration::from_millis(200));
 
             assert_ne!(KEY_HOOK.load(Ordering::SeqCst), 0);
-            assert_eq!(crate::snippets::take_strip().as_deref(), Some(REINSTALL_MESSAGE));
+            assert_eq!(
+                crate::snippets::take_strip().as_deref(),
+                Some(REINSTALL_MESSAGE)
+            );
 
             let thread = HOOK_THREAD.load(Ordering::SeqCst);
             // SAFETY: a live thread id from this process.
@@ -1377,13 +1407,20 @@ mod tests {
             let mut b = TriggerBuffer::new();
             type_str(&mut b, ";sig", 1_000);
             assert_eq!(feed(&mut b, key, 1_000), Fed::Reset(expected));
-            assert!(b.is_empty(), "{expected:?} left {} units", b.as_slice().len());
+            assert!(
+                b.is_empty(),
+                "{expected:?} left {} units",
+                b.as_slice().len()
+            );
         }
 
         // Idle: ten seconds of nothing.
         let mut b = TriggerBuffer::new();
         type_str(&mut b, ";sig", 1_000);
-        assert_eq!(feed(&mut b, Key::NonPrinting, 1_000 + IDLE_RESET_MS), Fed::Reset(Reset::Idle));
+        assert_eq!(
+            feed(&mut b, Key::NonPrinting, 1_000 + IDLE_RESET_MS),
+            Fed::Reset(Reset::Idle)
+        );
         assert!(b.is_empty());
 
         // Click and focus change arrive out of band and are taken once each.
@@ -1406,7 +1443,10 @@ mod tests {
     fn the_idle_gap_does_not_swallow_the_keystroke_that_observed_it() {
         let mut b = TriggerBuffer::new();
         type_str(&mut b, "abc", 1_000);
-        assert_eq!(feed(&mut b, Key::Char('z'), 1_000 + IDLE_RESET_MS), Fed::Match);
+        assert_eq!(
+            feed(&mut b, Key::Char('z'), 1_000 + IDLE_RESET_MS),
+            Fed::Match
+        );
         assert_eq!(b.as_slice(), units("z"));
     }
 
