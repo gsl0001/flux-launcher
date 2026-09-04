@@ -1447,6 +1447,14 @@ now a rule.
 *Acceptance:* a CI check diffs the capability files against a checked-in
 snapshot and requires an explicit approval label on any PR that changes them.
 
+*Implementation note (2026-09-04).* The snapshot is
+`src-tauri/capabilities.snapshot.json`, a SHA-256 per capability file, and
+the label is `capabilities-reviewed`. It sits *beside* `capabilities/`
+rather than inside it because `tauri-build` parses every `.json` in that
+directory as a capability. The hashes are taken with carriage returns
+removed, so a Windows checkout and a Linux one agree.
+
+
 **PA-55.** The asset protocol scope stays narrow. It is currently
 `["$APPDATA/icons/*", "$APPDATA/icons/**"]`; when the icon cache moves to
 `%LocalAppData%` (§6.2) the scope moves with it and is not widened. Thumbnails
@@ -1654,6 +1662,20 @@ the commit timestamp, must produce **byte-identical unsigned** `flux.exe`,
 compares SHA-256 of the three unsigned artifacts. Any embedded absolute path or
 build timestamp that breaks this is a bug to fix (`--remap-path-prefix` for
 Rust, deterministic asset hashing for Vite), not a reason to relax the rule.
+
+*Implementation note (2026-09-04).* The gate is CI's `reproducible` job and
+it covers `flux.exe` and `flux-testwin.exe`. Two flags beyond
+`SOURCE_DATE_EPOCH` and `--remap-path-prefix` turned out to be required, and
+were found by measuring rather than by reading: `-Clink-arg=/Brepro`,
+because the MSVC linker writes a wall-clock timestamp into the PE header,
+and `-Cdebuginfo=0`, because the PDB signature is a fresh GUID per link. With
+those, two builds of the same commit are byte-identical.
+
+Two of the three artefacts are outside the gate and stay recorded rather
+than quietly dropped: there is no `flux-indexer.exe` in 0.2, and there is no
+MSI to double-build, so WiX's own determinism is untested and lands with
+signing. Both are in `docs/KNOWN-ISSUES.md`.
+
 
 ---
 

@@ -1632,7 +1632,9 @@ mod tests {
         assert!(
             // PA-55: "when the icon cache moves to %LocalAppData% the scope
             // moves with it and is not widened". PA-42 moved it.
-            entries.iter().all(|e| e.starts_with("$LOCALDATA/Flux/icons")),
+            entries
+                .iter()
+                .all(|e| e.starts_with("$LOCALDATA/Flux/icons")),
             "the scope is the icon cache and nothing else: {entries:?}",
         );
         for wide in ["$HOME", "$HOME/**", "$DOCUMENT", "$DOWNLOAD", "$PROFILE"] {

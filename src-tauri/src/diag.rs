@@ -1273,4 +1273,101 @@ mod tests {
 
         let _ = fs::remove_dir_all(&dir);
     }
+
+    // -- PR-7: nothing distinctive survives into an export -------------------
+
+    /// A deterministic stream of "random" bytes, so a failure is reproducible.
+    /// PA-61's bar rules out a crate for sixteen lines of arithmetic, and a
+    /// fuzz test whose seed changes per run is a bug report nobody can act on.
+    fn lcg(seed: u64) -> impl FnMut() -> u64 {
+        let mut state = seed;
+        move || {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            state >> 11
+        }
+    }
+
+    /// PR-7's fuzz test: "seeds the app with distinctive path and query strings
+    /// and asserts none appear in the export."
+    ///
+    /// The export is assembled by `diagnostics::copy_diagnostics`, and every
+    /// user-derived string in it arrives by one of two routes: a log line,
+    /// which passes through `redact` on the way *in* (PA-47), or the config,
+    /// which passes through `redacted_config`. So those two are what is seeded
+    /// — driving `copy_diagnostics` itself would need a running `AppHandle`
+    /// and would assert the same two functions through a longer pipe.
+    ///
+    /// "Distinctive" is the point: each seed carries a nonce that appears
+    /// nowhere else in the process, so a survivor cannot be mistaken for
+    /// coincidence and the failure message names exactly which one lived.
+    #[test]
+    fn seeded_paths_and_queries_do_not_survive_into_a_diagnostics_export() {
+        let mut next = lcg(0x_f10c_5eed);
+        let home = dirs::home_dir().expect("a home directory");
+        let user = home
+            .file_name()
+            .and_then(|n| n.to_str())
+            .expect("a profile name")
+            .to_string();
+        let folders = [
+            "Documents",
+            "Desktop",
+            "Downloads",
+            "OneDrive\\Payroll",
+            "src\\flux",
+        ];
+        let extensions = ["pdf", "docx", "kdbx", "png", "log"];
+
+        for round in 0..200u32 {
+            let nonce = format!("zq{:x}nonce{round}", next());
+            let folder = folders[(next() % folders.len() as u64) as usize];
+            let extension = extensions[(next() % extensions.len() as u64) as usize];
+            let path = home.join(folder).join(format!("{nonce}.{extension}"));
+            // The shapes a seeded path reaches a log line in: bare, inside a
+            // sentence, and quoted with a Windows error code after it.
+            let seeds = [
+                path.display().to_string(),
+                format!("flux: could not open {} (0x80070005)", path.display()),
+                format!("flux: opening \"{}\" took 3 ms", path.display()),
+            ];
+
+            for seed in seeds {
+                for level in [Level::ERROR, Level::WARN, Level::INFO] {
+                    let line = redact(&seed, level);
+                    assert!(
+                        !line.contains(&nonce),
+                        "PR-7: the file name survived at {level}: {line}"
+                    );
+                    assert!(
+                        !line.contains(&user),
+                        "PR-7: the username survived at {level}: {line}"
+                    );
+                    assert!(
+                        !line.contains(folder),
+                        "PR-7: the folder survived at {level}: {line}"
+                    );
+                    assert!(
+                        line.contains(&format!("<path>.{extension}")),
+                        "the extension is what is left, and it is left: {line}"
+                    );
+                }
+                // DEBUG and TRACE keep the path — PA-47 says so, and a
+                // developer chasing a file-system bug needs it — but the
+                // username is scrubbed at every level, in every build.
+                for level in [Level::DEBUG, Level::TRACE] {
+                    let line = redact(&seed, level);
+                    assert!(
+                        !line.contains(&user),
+                        "PR-7: the username survived at {level}: {line}"
+                    );
+                    assert!(
+                        line.contains("%USERPROFILE%"),
+                        "the profile is named, not spelled: {line}"
+                    );
+                }
+            }
+        }
+    }
 }

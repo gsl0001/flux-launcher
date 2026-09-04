@@ -1,0 +1,8 @@
+{
+  "_note": "PA-54. The reviewed contents of every capability file in src-tauri/capabilities/, hashed with SHA-256 after carriage returns are removed, so the hash does not change with the checkout. This file sits beside that directory rather than inside it: tauri-build parses every .json under capabilities/ as a capability and would reject a file of hashes. CI fails on any difference; a pull request that changes a capability passes only when it carries the `capabilities-reviewed` label, which is the explicit approval PA-54 asks for. Regenerate a row with `node -e \"const c=require('crypto'),f=require('fs');console.log(c.createHash('sha256').update(f.readFileSync(process.argv[1],'utf8').split(String.fromCharCode(13)).join('')).digest('hex'))\" <file>`, and say in the pull request what permission was added and why the window needs it.",
+  "_reviewed": "2026-09-04",
+  "files": {
+    "default.json": "a0f96f8a08d426ade915398f5203e1797367f29006fb9d3c6c5314febacc08d7",
+    "widgets.json": "327500c48efb347a3414a690da16625fede3509bfb8dca48cc233a55045b7ccc"
+  }
+}
