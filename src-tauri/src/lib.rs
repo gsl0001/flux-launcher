@@ -1,5 +1,7 @@
 mod actions;
 mod apps;
+mod clipboard;
+mod clipboard_store;
 mod config;
 mod packaged;
 mod recent;
@@ -338,6 +340,16 @@ pub fn run() {
             widgets::set_widget_theme,
             widgets::sync_widgets,
             widgets::open_widget_settings,
+            clipboard::clipboard_list,
+            clipboard::clipboard_get,
+            clipboard::clipboard_pin,
+            clipboard::clipboard_delete,
+            clipboard::clipboard_clear,
+            clipboard::clipboard_write,
+            clipboard::clipboard_set_capture,
+            clipboard::clipboard_set_exclusions,
+            clipboard::clipboard_set_retention,
+            clipboard::clipboard_status,
             set_hotkey,
             get_hotkey_status
         ])
@@ -387,6 +399,12 @@ pub fn run() {
                 if let Err(e) = widgets::sync(app.handle()) {
                     eprintln!("flux: could not open the desktop widgets: {e}");
                 }
+            }
+
+            // The clipboard store opens either way; the listener itself is
+            // installed only if the user has turned capture on (CL-9).
+            if let Err(e) = clipboard::start(app.handle()) {
+                eprintln!("flux: could not start the clipboard history: {e}");
             }
 
             let open = MenuItem::with_id(app, "open", "Open", true, None::<&str>)?;

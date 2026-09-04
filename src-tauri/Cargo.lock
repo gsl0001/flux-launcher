@@ -1142,6 +1142,7 @@ dependencies = [
  "lnk",
  "serde",
  "serde_json",
+ "sha2",
  "sysinfo",
  "systemicons",
  "tauri",

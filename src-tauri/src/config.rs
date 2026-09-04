@@ -22,6 +22,14 @@ const OPACITY_MAX: f32 = 1.0;
 const COLUMNS_MIN: usize = 3;
 const COLUMNS_MAX: usize = 15;
 
+/// The clipboard history's byte budget and the range Settings offers, CL-11.
+/// Taken from the store rather than restated, so the clamp the config applies
+/// on load and the clamp the store applies on write cannot drift apart.
+use crate::clipboard_store::{
+    DEFAULT_BUDGET_BYTES as CLIPBOARD_BUDGET_DEFAULT, MAX_BUDGET_BYTES as CLIPBOARD_BUDGET_MAX,
+    MIN_BUDGET_BYTES as CLIPBOARD_BUDGET_MIN,
+};
+
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(default)]
 pub struct FluxConfig {
@@ -85,6 +93,44 @@ pub struct FluxConfig {
     /// `customCommands.ts` and need no storage, so this file holds only what
     /// somebody actually wrote.
     pub commands: Vec<CustomCommand>,
+
+    // Clipboard history — section 04, CL-8 through CL-12 --------------------
+    /// Whether Flux keeps a clipboard history at all. **Off until the user
+    /// says otherwise** (CL-9 / OB-7): the listener is not installed while this
+    /// is false, so a fresh profile records nothing.
+    pub clipboard_enabled: bool,
+    /// The byte budget the history is kept under (CL-12). Clamped to
+    /// 128 MiB..=8 GiB on load as well as in the UI.
+    pub clipboard_budget_bytes: u64,
+    /// An optional age limit, applied on startup and hourly. `None` — the
+    /// default — is "until I delete it".
+    pub clipboard_max_age_days: Option<u32>,
+    /// Exe base names whose copies are never recorded (CL-8). Case-insensitive,
+    /// no paths, no globs.
+    pub clipboard_exclude: Vec<String>,
+    /// The global shortcut that opens the clipboard view directly — section
+    /// 05's KB-1 row.
+    pub clipboard_hotkey: String,
+}
+
+/// The password managers CL-8 ships excluded by default. Not a security
+/// boundary — the markers in CL-5 are — but the list costs nothing and covers
+/// the apps whose whole job is holding the thing that must never be recorded.
+pub fn default_clipboard_exclude() -> Vec<String> {
+    [
+        "bitwarden.exe",
+        "1password.exe",
+        "keepass.exe",
+        "keepassxc.exe",
+        "dashlane.exe",
+        "lastpass.exe",
+        "enpass.exe",
+        "nordpass.exe",
+        "protonpass.exe",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect()
 }
 
 /// One `/command` the user wrote.
@@ -147,6 +193,11 @@ impl Default for FluxConfig {
             pins: Vec::new(),
             commands: Vec::new(),
             workspaces: Vec::new(),
+            clipboard_enabled: false,
+            clipboard_budget_bytes: CLIPBOARD_BUDGET_DEFAULT,
+            clipboard_max_age_days: None,
+            clipboard_exclude: default_clipboard_exclude(),
+            clipboard_hotkey: "Ctrl+Alt+V".into(),
         }
     }
 }
@@ -196,6 +247,19 @@ fn sanitize(mut cfg: FluxConfig) -> FluxConfig {
     };
     // A hand-edited 0 here would divide the strip's width by nothing.
     cfg.launch_columns = cfg.launch_columns.clamp(COLUMNS_MIN, COLUMNS_MAX);
+    // A hand-edited 0 budget would mean the history evicts everything it is
+    // handed; the clamp is the same one the store applies (CL-11).
+    cfg.clipboard_budget_bytes = cfg
+        .clipboard_budget_bytes
+        .clamp(CLIPBOARD_BUDGET_MIN, CLIPBOARD_BUDGET_MAX);
+    // Base names only: a path or a glob here would silently match nothing, and
+    // the user would think a password manager was excluded when it was not.
+    cfg.clipboard_exclude = cfg
+        .clipboard_exclude
+        .into_iter()
+        .map(|e| e.trim().to_lowercase())
+        .filter(|e| !e.is_empty() && !e.contains(['\\', '/', '*', '?']))
+        .collect();
     cfg
 }
 
@@ -339,6 +403,9 @@ mod tests {
                 icon: "code".into(),
                 apps: vec!["C:\\code.exe".into()],
             }],
+            // The clipboard settings are not what this fixture is about, and a
+            // field added there should not mean editing every test here.
+            ..FluxConfig::default()
         }
     }
 
