@@ -414,6 +414,54 @@ export interface BuildResultsInput {
   onPartial?: (rows: Result[]) => void;
 }
 
+/** What `withDeadline` resolves to when the source did not answer in time. */
+const PAST_DEADLINE = Symbol("past deadline");
+
+/**
+ * SI-84's per-source deadline.
+ *
+ * `Promise.race` subscribes to `work`, so a rejection that arrives after the
+ * deadline is still handled and does not surface as an unhandled rejection.
+ * A source with no deadline is returned unchanged rather than wrapped: a source
+ * that answers from memory has nothing to time out of, and a timer per source
+ * per keystroke is a cost the pool should not pay for nothing.
+ */
+function withDeadline<T>(
+  work: Promise<T>,
+  deadlineMs?: number,
+): Promise<T | typeof PAST_DEADLINE> {
+  if (deadlineMs === undefined) return work;
+  let timer: ReturnType<typeof setTimeout>;
+  return Promise.race([
+    work,
+    new Promise<typeof PAST_DEADLINE>((resolve) => {
+      timer = setTimeout(() => resolve(PAST_DEADLINE), deadlineMs);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * SI-87's warm-before-the-first-hotkey, over every source that declares one.
+ *
+ * Called from `RefreshProvider` when a showing is announced, so the round trips
+ * a source needs — the action source's two COM calls (SI-19), the file index
+ * when it lands — happen while the overlay is drawing rather than under the
+ * first keystroke. `allSettled`, because one source that will not warm is that
+ * source's problem: the pool asks it anyway and it answers with what it has.
+ */
+export async function warmSources(sources: AnySource[]): Promise<void> {
+  await Promise.allSettled(
+    sources.map(async (source) => {
+      if (!source.warm) return;
+      try {
+        await source.warm();
+      } catch (e) {
+        console.error("flux: could not warm a search source", source.kind, e);
+      }
+    }),
+  );
+}
+
 /** Thrown, not returned, so a superseded epoch cannot be mistaken for "nothing
  *  matched" and render an empty list or a web fallback. */
 export class QueryAborted extends Error {
@@ -472,7 +520,14 @@ export async function buildResults({
   // down, so a settings backend that failed to start meant no apps either.
   const settled = await Promise.allSettled(
     asked.map(async (source) => {
-      const items = await source.load(signal, POOL_CANDIDATES);
+      const items = await withDeadline(
+        source.load(signal, POOL_CANDIDATES),
+        source.deadlineMs,
+      );
+      // SI-84: past its deadline, the source is painted without. Its own answer
+      // is not cancelled — the abort signal is what does that — it is simply
+      // not waited for, so one slow source cannot hold back eight good rows.
+      if (items === PAST_DEADLINE) return;
       if (signal?.aborted) return;
       let candidates: Candidate[] = [];
       for (const item of items) {

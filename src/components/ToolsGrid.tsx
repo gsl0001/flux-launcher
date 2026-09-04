@@ -87,7 +87,17 @@ export function ToolsGrid({
             whileTap={{ ...tapPress, transition: tapTransition }}
             transition={hoverTransition}
             type="button"
-            aria-label={tool.action ? `Open ${tool.label}` : "Open Flux settings"}
+            // The two view-swapping tiles name the view they open. Both used to
+            // read "Open Flux settings", because both carry `action: null` —
+            // so a screen-reader user pressing Clipboard was told they were
+            // opening Settings (CL-21).
+            aria-label={
+              tool.action
+                ? `Open ${tool.label}`
+                : tool.key === "clipboard"
+                  ? "Open Flux clipboard history"
+                  : "Open Flux settings"
+            }
             // The label truncates in a three-column grid — "Calculator" already
             // sits close to the edge at label size.
             title={tool.label}

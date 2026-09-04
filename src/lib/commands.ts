@@ -1155,6 +1155,18 @@ export const wipeAllData = () => invoke<WipeReport>("wipe_all_data");
 export interface NetworkPolicy {
   updater_origin: string;
   hosts: string[];
+  /** PR-8's kinds of outbound request, from `netpolicy::OUTBOUND`. Read rather
+   *  than restated, so the page cannot claim a policy the build does not have. */
+  outbound: OutboundKind[];
+}
+
+/** One row of PR-8's list. */
+export interface OutboundKind {
+  id: string;
+  what: string;
+  when: string;
+  hosts: string[];
+  user_initiated: boolean;
 }
 
 export const networkPolicy = () => invoke<NetworkPolicy>("network_policy");
@@ -1248,6 +1260,19 @@ export const snippetsDelete = (id: string) =>
 
 /** SN-4: the stored shape, as a string for the user to save. */
 export const snippetsExport = () => invoke<string>("snippets_export");
+
+/**
+ * ST-12's export, in two halves for the reason `pick_bundle_path` is separate
+ * from `save_diagnostics_bundle`: `null` is a cancelled picker, which is an
+ * answer and not a failure, and the write is Rust's so the frontend never
+ * builds a blob URL it has to revoke.
+ */
+export const pickSnippetsExportPath = () =>
+  invoke<string | null>("pick_snippets_export_path");
+
+/** Writes the store's own serialisation to `path`, and returns it. */
+export const writeSnippetsExport = (path: string) =>
+  invoke<string>("write_snippets_export", { path });
 
 /** SN-4: accepts a Flux export or an Espanso `.yml`, and reports the mapping. */
 export const snippetsImport = (text: string) =>

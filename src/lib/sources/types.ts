@@ -234,21 +234,28 @@ export interface ResultSource<T> {
   refine?(scored: ScoredRow[]): ScoredRow[];
 
   /**
-   * Called once at tray start; resolves when the source can answer (SI-87).
+   * Called before the first query of a showing; resolves when the source can
+   * answer (SI-87).
    *
-   * Optional and **honoured by no caller yet**: until the pool invokes it,
-   * SI-87's warm-before-the-first-hotkey obligation is unmet and remains a
-   * requirement. The source that first needs it — the file index (SI-45–SI-59)
-   * and content search (SI-60–SI-63) need both this and `deadlineMs` — adds the
-   * call site along with its own implementation.
+   * `warmSources` in `buildResults.ts` is the caller, and `RefreshProvider`
+   * invokes it the moment the overlay is announced visible. A source that does
+   * not implement it is skipped, so this stays additive.
+   *
+   * A source whose work is a round trip — the action source's two COM calls
+   * (SI-19), and the file index when it lands — does that work here and serves
+   * `load` from what it found. Nothing that reaches out of process belongs on
+   * the keystroke path (SI-85).
    */
   warm?(): Promise<void>;
   /**
-   * Deadline after which late rows for a given epoch are discarded (SI-84).
+   * Deadline after which this source is left out of the epoch (SI-84).
    *
-   * Optional and **honoured by no caller yet**, on the same terms as `warm`:
-   * the pool currently waits for every source it asked. A member added to this
-   * interface is additive for every existing source, because both are optional.
+   * Honoured by `buildResults`: when the deadline passes before `load`
+   * resolves, the pool composes and paints without this source rather than
+   * holding every other row behind it. The source's own answer is not
+   * cancelled — the abort signal is what does that — it is simply not waited
+   * for. A source that omits this is waited for, which is right for one that
+   * answers from memory.
    */
   deadlineMs?: number;
 }

@@ -7,6 +7,7 @@ import {
   LIMITS,
   POOL_CANDIDATES,
   QueryAborted,
+  warmSources,
   weigh,
   type Result,
 } from "./buildResults";
@@ -1011,5 +1012,102 @@ describe("the collapse footer counts what → will show (SI-70)", () => {
       ),
     });
     expect(expandedRows).toHaveLength(row.collapsedOf!);
+  });
+});
+
+/**
+ * SI-84 and SI-87, on the pool side. `deadlineMs` and `warm()` were declared on
+ * `ResultSource` and honoured by no caller, which made both of them
+ * documentation rather than behaviour.
+ */
+describe("the pool's deadlines and warm-up", () => {
+  /** A source that answers after `afterMs` with one row that always matches. */
+  const slow = (afterMs: number, deadlineMs?: number): AnySource => ({
+    kind: "file",
+    deadlineMs,
+    load: () =>
+      new Promise((resolve) => {
+        setTimeout(() => resolve(["late.txt"]), afterMs);
+      }),
+    toResult: (item) => ({
+      key: `file:${item as string}`,
+      kind: "file",
+      title: item as string,
+      searchText: [item as string],
+      primary: async () => {},
+    }),
+  });
+
+  it("paints without a source that missed its deadline (SI-84)", async () => {
+    vi.useFakeTimers();
+    try {
+      const rows = build({
+        query: "late",
+        apps: [app("late helper", "C:\\late.exe")],
+        extra: [slow(500, 50)],
+      });
+      await vi.advanceTimersByTimeAsync(600);
+      expect((await rows).map((r) => r.name)).toEqual(["late helper"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("waits for a source that answers inside its deadline", async () => {
+    vi.useFakeTimers();
+    try {
+      const rows = build({ query: "late", extra: [slow(10, 200)] });
+      await vi.advanceTimersByTimeAsync(300);
+      expect((await rows).map((r) => r.name)).toEqual(["late.txt"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("waits for a source that declares no deadline at all", async () => {
+    vi.useFakeTimers();
+    try {
+      const rows = build({ query: "late", extra: [slow(5_000)] });
+      await vi.advanceTimersByTimeAsync(6_000);
+      expect((await rows).map((r) => r.name)).toEqual(["late.txt"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("warms every source that declares one, and survives one that throws", async () => {
+    const warmed: string[] = [];
+    const warming = (kind: ResultKind, fail = false): AnySource => ({
+      kind,
+      warm: async () => {
+        warmed.push(kind);
+        if (fail) throw new Error("no sound card");
+      },
+      load: async () => [],
+      toResult: () => ({
+        key: "x",
+        kind,
+        title: "x",
+        searchText: ["x"],
+        primary: async () => {},
+      }),
+    });
+    const noWarm: AnySource = {
+      kind: "tool",
+      load: async () => [],
+      toResult: () => ({
+        key: "y",
+        kind: "tool",
+        title: "y",
+        searchText: ["y"],
+        primary: async () => {},
+      }),
+    };
+
+    const complained = vi.spyOn(console, "error").mockImplementation(() => {});
+    await warmSources([warming("action", true), noWarm, warming("app")]);
+    expect(warmed).toEqual(["action", "app"]);
+    expect(complained).toHaveBeenCalled();
+    complained.mockRestore();
   });
 });
