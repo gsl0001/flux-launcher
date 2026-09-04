@@ -1,5 +1,5 @@
 # Handover — Flux production Horizon 1 build
-_Updated: 2026-09-04T20:20Z · branch: feat/production-h1 · last commit: f46b89d_
+_Updated: 2026-09-04T21:00Z · branch: feat/production-h1 · last commit: aa2123b_
 
 ## Goal
 Build Horizon 1 of the Flux 1.0 production spec (`docs/superpowers/specs/production/`):
@@ -29,8 +29,15 @@ product owner's open questions (RECONCILIATION.md §2) and are out of scope.
   implementer a2679f3 fixing (worktree).
 - T6 clipboard mode + paste + hotkey: implementer started in a worktree pinned
   to 4d0d376.
-- T7 snippets MERGED (345 cargo / 551 vitest on its base); spec review running
-  (aa72484). T8 Quick Look (aeba323) still implementing.
+- T7 snippets MERGED (f46b89d); spec review → 10 items (SN-8 set_config doesn't
+  uninstall the hook, SN-7 liveness via GetLastInputInfo, PA-43 exemption to
+  record, PA-40 store path + 5 MB cap, SI-16 trigger collapse, SN-9 promptFill
+  wiring, SN-3 warnings, SN-5 bench + SN-11 injectable gate, SN-10/FR-1 staging,
+  deviations); implementer a62e52a fixing (worktree).
+- T6 clipboard mode (a977678) additionally owns FR-2's CLIPBOARD_FOCUS_HANDOVER_MS
+  call-site migration and FR-4's post-hide notice channel (tooltip + aged queued
+  strip + single notice listener); T7 adopts it after merge.
+- T8 Quick Look (aeba323) still implementing.
 
 ## Next steps
 1. As each wave-2 task lands: merge → spec review → fix loop → quality review →
