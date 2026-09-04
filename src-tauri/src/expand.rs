@@ -87,15 +87,22 @@ fn gate(app: &AppHandle, exe: &str, exclude: &[String], is_allowlist: bool) -> G
 /// The real probe, and SN-11's notice when it has stopped answering.
 ///
 /// The notice is the only way the user finds out. Every refusal this gate makes
-/// is deliberately silent (SN-10 step 1), so a wedged UIA provider is
+/// is deliberately silent (SN-10 step 1), so a prober that has wedged or died is
 /// indistinguishable from expansion having been turned off — one message on the
-/// third consecutive timeout costs nothing and names the actual cause.
+/// third consecutive failure costs nothing and names the actual cause.
+///
+/// Taken back down again on the first answer after that, because the tray
+/// tooltip `raise` sets stays up until something replaces it: a probe that
+/// recovered would otherwise leave a permanent complaint about a condition that
+/// has passed.
 fn probe_password(app: &AppHandle) -> bool {
     let probe = inject::probe_focused(inject::UIA_TIMEOUT_MS);
-    if inject::note_probe(probe.timed_out) {
-        crate::notices::raise(app, inject::PROBER_WEDGED);
+    match inject::note_probe(probe) {
+        inject::Report::Wedged => crate::notices::raise(app, inject::PROBER_WEDGED),
+        inject::Report::Recovered => crate::notices::clear_tooltip(app),
+        inject::Report::Nothing => {}
     }
-    probe.is_password
+    probe.is_password()
 }
 
 /// SN-3's non-fatal notes, on their way to §3.4's queued strip.
@@ -529,50 +536,115 @@ mod tests {
         ));
     }
 
-    /// SN-11's wedge notice, driven through the same seam the shipped gate's
-    /// probe goes through.
-    ///
-    /// `notices::raise` needs an `AppHandle` these tests do not have, so what is
-    /// under test is the decision — `note_probe`'s answer — rather than the
-    /// tray tooltip it produces. That decision is the whole of the behaviour:
-    /// once per wedge, never per keystroke, and re-armed by an answer.
+    /// The strike count is process-wide, so the tests that drive it take turns.
+    static ONE_PROBER_TEST_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn alone_with_the_prober() -> std::sync::MutexGuard<'static, ()> {
+        let guard = ONE_PROBER_TEST_AT_A_TIME
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        inject::forget_probe_timeouts();
+        guard
+    }
+
+    /// Stands in for `notices::clear_tooltip`, which needs an `AppHandle`.
+    const CLEARED: &str = "<tooltip cleared>";
+
+    /// One trip through the shipped gate's probe seam, with the two `notices`
+    /// calls recorded rather than made — they need an `AppHandle` these tests do
+    /// not have, and the decision behind them is the behaviour under test.
+    fn probed(answer: inject::Probe, said: &mut Vec<&'static str>) -> Gate {
+        gate_with(
+            || {
+                match inject::note_probe(answer) {
+                    inject::Report::Wedged => said.push(inject::PROBER_WEDGED),
+                    inject::Report::Recovered => said.push(CLEARED),
+                    inject::Report::Nothing => {}
+                }
+                answer.is_password()
+            },
+            "notepad.exe",
+            &[],
+            false,
+        )
+    }
+
+    /// SN-11's wedge notice: once per wedge, never per keystroke, re-armed by an
+    /// answer, and the tooltip taken down on the answer that re-arms it.
     #[test]
     fn a_wedged_prober_is_announced_once_and_an_answer_re_arms_it() {
-        fn probe(timed_out: bool, said: &mut Vec<&'static str>) -> Gate {
-            gate_with(
-                || {
-                    if inject::note_probe(timed_out) {
-                        said.push(inject::PROBER_WEDGED);
-                    }
-                    // The real probe fails closed on a timeout; so does this.
-                    timed_out
-                },
-                "notepad.exe",
-                &[],
-                false,
-            )
-        }
-
-        inject::forget_probe_timeouts();
+        let _turn = alone_with_the_prober();
         let mut said = Vec::new();
         for _ in 0..inject::PROBER_STRIKES {
-            assert!(matches!(probe(true, &mut said), Gate::Blocked(_)));
+            assert!(matches!(
+                probed(inject::Probe::TimedOut, &mut said),
+                Gate::Blocked(_)
+            ));
         }
-        assert_eq!(said.len(), 1);
-        assert!(said[0].contains("accessibility probe"), "{}", said[0]);
+        assert_eq!(said, vec![inject::PROBER_WEDGED]);
+        assert!(
+            said[0].contains("could not check the focused field"),
+            "{}",
+            said[0]
+        );
 
         // Still the same wedge, so still one notice.
-        probe(true, &mut said);
-        probe(true, &mut said);
+        probed(inject::Probe::TimedOut, &mut said);
+        probed(inject::Probe::TimedOut, &mut said);
         assert_eq!(said.len(), 1);
 
-        // An answer clears the count, and the next wedge is worth saying again.
-        assert!(matches!(probe(false, &mut said), Gate::Allowed));
+        // An answer takes the tooltip down and clears the count.
+        assert!(matches!(
+            probed(inject::Probe::Answered(false), &mut said),
+            Gate::Allowed
+        ));
+        assert_eq!(said, vec![inject::PROBER_WEDGED, CLEARED]);
+
+        // And it takes three fresh strikes to say it again, not one.
+        probed(inject::Probe::TimedOut, &mut said);
+        probed(inject::Probe::TimedOut, &mut said);
+        assert_eq!(said.len(), 2, "announced again before the third strike");
+        probed(inject::Probe::TimedOut, &mut said);
+        assert_eq!(
+            said,
+            vec![inject::PROBER_WEDGED, CLEARED, inject::PROBER_WEDGED]
+        );
+
+        // A second answer with no notice standing has nothing to take down.
+        probed(inject::Probe::Answered(false), &mut said);
+        probed(inject::Probe::Answered(false), &mut said);
+        assert_eq!(said.len(), 4);
+    }
+
+    /// The prober that is not slow but gone: a thread that never started, or one
+    /// that panicked and took the channel with it.
+    ///
+    /// It fails closed and it repeats, exactly as a timeout does, so it counts
+    /// toward the same strikes and reaches the same notice. Counting it as an
+    /// answer instead made the one failure that never recovers on its own the
+    /// one the user was never told about, and an intermittent one — a send that
+    /// failed between two timeouts — reset the count that was about to report.
+    #[test]
+    fn a_dead_prober_strikes_and_reaches_the_notice() {
+        let _turn = alone_with_the_prober();
+        let mut said = Vec::new();
         for _ in 0..inject::PROBER_STRIKES {
-            probe(true, &mut said);
+            assert!(matches!(
+                probed(inject::Probe::Dead, &mut said),
+                Gate::Blocked(_)
+            ));
         }
-        assert_eq!(said.len(), 2);
+        assert_eq!(said, vec![inject::PROBER_WEDGED]);
+
+        // The two failures are one count, not two: a dead probe among the
+        // timeouts carries the strike rather than resetting it.
         inject::forget_probe_timeouts();
+        let mut mixed = Vec::new();
+        probed(inject::Probe::TimedOut, &mut mixed);
+        probed(inject::Probe::Dead, &mut mixed);
+        assert!(mixed.is_empty());
+        probed(inject::Probe::TimedOut, &mut mixed);
+        assert_eq!(mixed, vec![inject::PROBER_WEDGED]);
     }
 
     #[test]

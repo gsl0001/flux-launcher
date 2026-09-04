@@ -101,6 +101,20 @@ pub fn raise<R: Runtime>(app: &tauri::AppHandle<R>, message: impl Into<String>) 
     });
 }
 
+/// Put the tray tooltip back to nothing.
+///
+/// The tooltip half of [`raise`] is durable by design — it stays until
+/// something replaces it — which is right for a failure that happened once and
+/// wrong for one that has since stopped happening: a wedged probe that started
+/// answering again would otherwise go on telling the user it had not. Only the
+/// tooltip: a queued message is about something the user did and is still owed
+/// on the next showing, whether or not the condition has passed since.
+pub fn clear_tooltip<R: Runtime>(app: &tauri::AppHandle<R>) {
+    if let Some(tray) = app.tray_by_id(crate::TRAY_ID) {
+        let _ = tray.set_tooltip(None::<&str>);
+    }
+}
+
 /// Take the queued message, if there is one, and clear the queue.
 pub fn take() -> Option<Queued> {
     queue().take()
