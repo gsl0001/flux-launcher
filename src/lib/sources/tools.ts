@@ -1,5 +1,5 @@
 import { keyFor } from "../kinds";
-import type { ResultSource } from "./types";
+import type { ResultSource, RowFields } from "./types";
 
 /**
  * A built-in tool row, as the component that owns its `run` closure describes
@@ -19,17 +19,21 @@ export interface ToolEntry {
  *  every call site — the same reason `appKey` exists. */
 export const toolKey = (label: string) => keyFor("tool", label);
 
+/** SI-84's cheap match fields: a tool is found by its name. */
+const toolFields = (tool: ToolEntry): RowFields => ({ searchText: [tool.name] });
+
 /** The built-in tools as a `ResultSource` (SI-4). */
 export function toolSource(tools: ToolEntry[]): ResultSource<ToolEntry> {
   return {
     kind: "tool",
     load: async () => tools,
+    fields: toolFields,
     toResult: (tool) => ({
       key: tool.key,
       kind: "tool",
       title: tool.name,
       subtitle: tool.detail,
-      searchText: [tool.name],
+      ...toolFields(tool),
       primary: async () => {
         await tool.run();
       },

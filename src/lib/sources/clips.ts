@@ -1,7 +1,7 @@
 import { LIMITS, bestFieldScore, rowFromSpec, type Result } from "../buildResults";
 import { keyFor, type ClipGlyph } from "../kinds";
 import type { ClipRow } from "../commands";
-import type { ResultRowSpec, ResultSource, ScoredRow } from "./types";
+import type { ResultRowSpec, ResultSource, RowFields, ScoredRow } from "./types";
 
 export type { ClipRowFacts } from "./types";
 
@@ -153,6 +153,28 @@ export function clipGlyph(row: ClipRow): ClipGlyph {
 /** A copied link: the whole payload is one `http(s)` URL. */
 const isUrl = (preview: string) => /^https?:\/\/\S+$/iu.test(preview.trim());
 
+/**
+ * SI-84's cheap match fields for a clip, cached per row.
+ *
+ * Module-level and closed over nothing but the row, which is the contract
+ * `ResultSource.fields` states; the cache is here rather than in the pool
+ * because `clipTitle` collapses whitespace and counts code points, and it is
+ * the same answer for the same row on every keystroke of a 2,000-entry
+ * history.
+ */
+const clipFieldCache = new WeakMap<ClipRow, RowFields>();
+
+function clipFields(row: ClipRow): RowFields {
+  let fields = clipFieldCache.get(row);
+  if (fields === undefined) {
+    // The preview and the file paths both, at equal weight: a file item is most
+    // often found by typing part of its name.
+    fields = { searchText: [clipTitle(row), ...(row.files ?? [])] };
+    clipFieldCache.set(row, fields);
+  }
+  return fields;
+}
+
 export function clipSource(query: string, effects: ClipEffects): ResultSource<ClipRow> & {
   /** The rows this source last loaded, by key — what `refine` orders on. */
   facts: Map<string, ClipRow>;
@@ -178,10 +200,13 @@ export function clipSource(query: string, effects: ClipEffects): ResultSource<Cl
       return rows;
     },
 
+    fields: clipFields,
+
     toResult(row): ResultRowSpec {
       const blocked = refusal(row);
       const hasText = row.kinds.includes("text") || (row.files?.length ?? 0) > 0;
-      const title = clipTitle(row);
+      const fields = clipFields(row);
+      const title = fields.searchText[0];
       return {
         key: keyFor("clip", row.id),
         kind: "clip",
@@ -194,9 +219,7 @@ export function clipSource(query: string, effects: ClipEffects): ResultSource<Cl
         // than the dimensions already on the line below. Quick Look shows it
         // full size instead (CL-17), which is where it is worth the space.
         icon: effects.appIcon?.(row.source_exe) ?? undefined,
-        // The preview and the file paths both, at equal weight: a file item is
-        // most often found by typing part of its name.
-        searchText: [title, ...(row.files ?? [])],
+        searchText: fields.searchText,
         primary: async () => {
           if (blocked) throw new Error(blocked);
           await effects.paste(row, false);
@@ -305,10 +328,12 @@ export async function buildClipResults({
 
   let scored: ScoredRow[] = [];
   for (const item of items) {
-    const spec = source.toResult(item);
-    const score = bestFieldScore(needle, spec);
-    if (score === null) continue;
-    scored.push({ row: rowFromSpec(spec), score });
+    // Matched from the cheap fields and shaped into a row only if it survived,
+    // for the pool's reason (SI-84): the resting list is 2,000 entries and
+    // shows eight of them.
+    const hit = bestFieldScore(needle, clipFields(item));
+    if (hit === null) continue;
+    scored.push({ row: rowFromSpec(source.toResult(item)), score: hit.score });
   }
   // Score first, then the mode's own ordering — `refine` is a no-op for a
   // non-empty query, so this is "best match first" there and "most recent

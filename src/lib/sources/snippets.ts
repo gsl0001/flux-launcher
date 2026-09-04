@@ -9,7 +9,7 @@ import {
 } from "../commands";
 import { hideAndSettle } from "../hide";
 import { keyFor } from "../kinds";
-import type { ResultSource } from "./types";
+import type { ResultSource, RowFields } from "./types";
 
 /**
  * The `snippet` kind's source (SI-16, SI-17).
@@ -205,6 +205,29 @@ async function expandIntoPrior(snippet: Snippet, deps: SnippetDeps): Promise<voi
  * `deps` is optional so the shipped registration is one line and the tests get
  * a pool with no bridge in it.
  */
+/**
+ * SI-84's cheap match fields, cached per snippet.
+ *
+ * SI-16: both fields at full weight, best-of. A snippet with no trigger
+ * contributes one field rather than an empty one, which would match every query
+ * at zero cost.
+ */
+const snippetFieldCache = new WeakMap<Snippet, RowFields>();
+
+function snippetFields(snippet: Snippet): RowFields {
+  let fields = snippetFieldCache.get(snippet);
+  if (fields === undefined) {
+    fields = snippet.trigger
+      ? {
+          searchText: [snippetTitle(snippet), snippet.trigger],
+          weights: [NAME_WEIGHT, TRIGGER_WEIGHT],
+        }
+      : { searchText: [snippetTitle(snippet)], weights: [NAME_WEIGHT] };
+    snippetFieldCache.set(snippet, fields);
+  }
+  return fields;
+}
+
 export function snippetSource(
   snippets?: Snippet[],
   deps: Partial<SnippetDeps> = {},
@@ -219,18 +242,14 @@ export function snippetSource(
     // every keystroke (SI-85).
     load: async () => snippets ?? (await resolved.list()),
 
+    fields: snippetFields,
+
     toResult: (snippet) => ({
       key: snippetKey(snippet.id),
       kind: "snippet",
       title: snippetTitle(snippet),
       subtitle: snippetSubtitle(snippet),
-      // SI-16: both fields at full weight, best-of. A snippet with no trigger
-      // contributes one field rather than an empty one, which would match every
-      // query at zero cost.
-      searchText: snippet.trigger
-        ? [snippetTitle(snippet), snippet.trigger]
-        : [snippetTitle(snippet)],
-      weights: snippet.trigger ? [NAME_WEIGHT, TRIGGER_WEIGHT] : [NAME_WEIGHT],
+      ...snippetFields(snippet),
       // SI-16 into SI-70: typing the trigger in full is as precise as typing
       // the name in full, so it collapses the list the same way.
       exact: snippet.trigger ? [snippet.trigger] : undefined,

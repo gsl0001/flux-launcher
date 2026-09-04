@@ -2,7 +2,16 @@ import type { AppEntry } from "../commands";
 import { appKey } from "../frecency";
 import { dirname } from "../paths";
 import { openInstallFolder, shellVerbs, type ShellVerbs } from "./shell";
-import type { ResultSource } from "./types";
+import type { ResultSource, RowFields } from "./types";
+
+/**
+ * SI-84's cheap match fields for an app: its name, and nothing else.
+ *
+ * Module-level and closed over nothing but the entry, which is what lets the
+ * pool cache what it derives from one and narrow a growing query against the
+ * previous keystroke's survivors.
+ */
+const appFields = (app: AppEntry): RowFields => ({ searchText: [app.name] });
 
 /**
  * The Start Menu / packaged app index as a `ResultSource` (SI-4).
@@ -19,6 +28,7 @@ export function appSource(
   return {
     kind: "app",
     load: async () => apps,
+    fields: appFields,
     toResult: (app) => ({
       key: appKey(app.path),
       kind: "app",
@@ -26,7 +36,7 @@ export function appSource(
       // A packaged app's target is just its AUMID again, so it says nothing.
       subtitle: app.kind === "packaged" ? "Store app" : dirname(app.target),
       icon: app.icon ?? undefined,
-      searchText: [app.name],
+      ...appFields(app),
       primary: async () => {
         await launchApp(app.path);
       },

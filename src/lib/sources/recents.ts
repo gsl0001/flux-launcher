@@ -8,7 +8,11 @@ import {
   shellVerbs,
   type ShellVerbs,
 } from "./shell";
-import type { Alternates, ResultSource } from "./types";
+import type { Alternates, ResultSource, RowFields } from "./types";
+
+/** SI-84's cheap match fields: a recent is found by its file name, never by
+ *  its full path (SI-24). */
+const recentFields = (recent: RecentFile): RowFields => ({ searchText: [recent.name] });
 
 /**
  * The recents ledger as a `ResultSource` (SI-4, SI-12).
@@ -25,6 +29,7 @@ export function recentSource(
   return {
     kind: "file",
     load: async () => recents,
+    fields: recentFields,
     toResult: (recent) => ({
       key: keyFor("file", recent.path),
       kind: "file",
@@ -33,7 +38,7 @@ export function recentSource(
       // The scan already cached the type icon; dropping it here was why every
       // file in the dropdown wore a letter avatar.
       icon: recent.icon ?? undefined,
-      searchText: [recent.name],
+      ...recentFields(recent),
       primary: async () => {
         await openPath(recent.path);
       },

@@ -18,7 +18,7 @@ import {
   type ToggleInfo,
 } from "../commands";
 import { keyFor } from "../kinds";
-import type { ResultRowSpec, ResultSource } from "./types";
+import type { ResultRowSpec, ResultSource, RowFields } from "./types";
 
 /** One row's worth of live state, before it is dressed as a result. */
 export type ActionItem =
@@ -125,6 +125,12 @@ export function toggleSearchText(toggle: ToggleInfo): string[] {
 
 const ENDPOINT_WEIGHTS = [1, 0.6, 0.5, 0.4];
 const TOGGLE_WEIGHTS = [1, 0.5];
+
+/** SI-84's cheap match fields, closed over nothing but the item. */
+const actionFields = (item: ActionItem): RowFields =>
+  item.sort === "endpoint"
+    ? { searchText: endpointSearchText(item.endpoint), weights: ENDPOINT_WEIGHTS }
+    : { searchText: toggleSearchText(item.toggle), weights: TOGGLE_WEIGHTS };
 
 /**
  * AU-3's second command family, as `Ctrl+Enter` on an output row.
@@ -288,6 +294,8 @@ export function createActionSource(
       return snapshot?.items ?? [];
     },
 
+    fields: actionFields,
+
     toResult(item): ResultRowSpec {
       if (item.sort === "endpoint") {
         const { endpoint } = item;
@@ -297,8 +305,7 @@ export function createActionSource(
           title: endpointTitle(endpoint),
           subtitle: endpointSubtitle(endpoint),
           icon: endpoint.direction === "render" ? "speaker" : "microphone",
-          searchText: endpointSearchText(endpoint),
-          weights: ENDPOINT_WEIGHTS,
+          ...actionFields(item),
           primary: async () => {
             await deps.setDefaultAudioDevice(endpoint.id);
           },
@@ -315,8 +322,7 @@ export function createActionSource(
         title: toggleTitle(toggle),
         subtitle: toggleSubtitle(toggle),
         icon: toggle.group === "power_plan" ? "battery" : "toggle",
-        searchText: toggleSearchText(toggle),
-        weights: TOGGLE_WEIGHTS,
+        ...actionFields(item),
         primary: async () => {
           // A picker is selected, not flipped: `on` is ignored backend-side for
           // a power plan, and sending `false` would read as "unset the scheme",
