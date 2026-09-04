@@ -2,14 +2,19 @@
  * OB-8's one-time note.
  *
  * "When capture is turned on, the first thing the user sees on the next overlay
- * showing that includes a clipboard row is a one-time inline note: 'Flux is
- * keeping your clipboard. Ctrl+Alt+V opens it; Settings → Privacy deletes it.'
- * Shown once, dismissible, never again."
+ * showing is a one-time inline note: 'Flux is keeping your clipboard.
+ * Ctrl+Alt+V opens it; Settings → Privacy deletes it.' Shown once, dismissible,
+ * never again, in either overlay layout."
  *
  * Two flags rather than one, because the requirement has two halves that come
  * apart in time: capture is switched on *here*, and the note is owed *later*,
- * on a showing that has a clipboard row in it — which may be the next one or
- * may be days away. `armed` records the debt; `shown` retires it.
+ * on the next showing — which may be days away. `armed` records the debt;
+ * `shown` retires it.
+ *
+ * The debt is not conditional on a clipboard row being on screen. CL-16 keeps
+ * clips out of the general pool, so a clipboard row only appears once the user
+ * has already found `Ctrl+Alt+V` — gating the note on one would tell everybody
+ * except the user who needs telling.
  *
  * `localStorage`, like OB-11's What's New flag, and for the same reason: it is
  * a fact about this installation's UI rather than a setting, it must survive a
@@ -46,7 +51,7 @@ export const armClipboardNote = (): void => {
   write(ARMED_KEY);
 };
 
-/** Whether the note should be drawn on a showing that has a clipboard row. */
+/** Whether the note should be drawn on this showing, in either layout. */
 export const clipboardNoteOwed = (): boolean => read(ARMED_KEY) && !read(SHOWN_KEY);
 
 /** Dismissed, or shown once. Never again, and the flag survives a restart. */

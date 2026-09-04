@@ -23,7 +23,8 @@ use tauri::{AppHandle, Manager};
 pub enum Root {
     /// `%AppData%\com.flux.launcher` — the config and what is keyed to it.
     Roaming,
-    /// `%LocalAppData%\Flux` — caches, stores, logs and crashes.
+    /// `%LocalAppData%\Flux` — thumbnails, stores, logs and crashes. Not the
+    /// icon cache: that one is roaming, see its row.
     Local,
 }
 
@@ -33,9 +34,10 @@ pub enum Root {
 pub enum Shape {
     File,
     Dir,
-    /// Every sibling whose file name starts with the row's `rel`. The config
-    /// backups are `flux.config.json.bak` and `flux.config.json.v<n>.bak`, so
-    /// the set is open-ended by design (PA-40).
+    /// Every sibling whose file name starts with the row's `rel`, except one
+    /// another row names exactly. The config backups are
+    /// `flux.config.json.bak` and `flux.config.json.v<n>.bak`, so the set is
+    /// open-ended by design (PA-40).
     Prefix,
 }
 
@@ -71,7 +73,12 @@ pub const INVENTORY: &[InventoryRow] = &[
         id: "config_backups",
         what: "Config backups",
         root: Root::Roaming,
-        rel: "flux.config.json.",
+        // `flux.config.` rather than `flux.config.json.`: PA-40's per-schema
+        // copies and the corruption slot are both named from the config, and
+        // so is anything a user or an earlier build left beside it. A sibling
+        // of the config that is a copy of the config belongs to this row —
+        // `flux.config.json` itself excepted, which has its own.
+        rel: "flux.config.",
         shape: Shape::Prefix,
         wipe: true,
     },
@@ -86,9 +93,36 @@ pub const INVENTORY: &[InventoryRow] = &[
     InventoryRow {
         id: "icons",
         what: "App icon cache",
+        // Roaming, not local: `apps.rs`, `recent.rs`, `packaged.rs` and
+        // `windows_list.rs` all resolve it as `app_data_dir()\icons`. PA-42's
+        // move to the local root has not happened, and this row measures where
+        // the cache is rather than where it is going.
         root: Root::Roaming,
         rel: "icons",
         shape: Shape::Dir,
+        wipe: true,
+    },
+    InventoryRow {
+        id: "notes",
+        what: "Widget notes and tasks",
+        root: Root::Roaming,
+        // A prefix, because `notes.rs` keeps two copies beside the file it
+        // writes — `notes.json.bak` for bytes that would not parse and
+        // `notes.json.last` for a list that was emptied. They hold the user's
+        // own words as much as the file does, so they are measured and wiped
+        // with it rather than sitting on disk unclaimed.
+        rel: "notes.json",
+        shape: Shape::Prefix,
+        wipe: true,
+    },
+    InventoryRow {
+        id: "settings_index_user",
+        what: "Your own settings-catalogue entries",
+        root: Root::Roaming,
+        // `settings_index.rs` resolves it through `app_config_dir()`, which on
+        // Windows is the same roaming folder `app_data_dir()` returns.
+        rel: "settings-index.user.json",
+        shape: Shape::File,
         wipe: true,
     },
     InventoryRow {
@@ -182,8 +216,17 @@ fn dir_bytes(path: &Path) -> u64 {
     total
 }
 
+/// Whether some row under `root` names `name` exactly, so a `Prefix` row that
+/// also matches it must leave it alone — one file, one row, or the page counts
+/// the config twice and the wipe deletes it as a backup of itself.
+fn named_exactly(root: Root, name: &str) -> bool {
+    INVENTORY
+        .iter()
+        .any(|r| r.root == root && r.shape != Shape::Prefix && r.rel == name)
+}
+
 /// Files beside `path` whose name starts with its own (the `Prefix` shape).
-fn prefix_siblings(path: &Path) -> Vec<PathBuf> {
+fn prefix_siblings(root: Root, path: &Path) -> Vec<PathBuf> {
     let (Some(dir), Some(stem)) = (path.parent(), path.file_name()) else {
         return Vec::new();
     };
@@ -193,7 +236,10 @@ fn prefix_siblings(path: &Path) -> Vec<PathBuf> {
     };
     entries
         .flatten()
-        .filter(|e| e.file_name().to_string_lossy().starts_with(&stem))
+        .filter(|e| {
+            let name = e.file_name().to_string_lossy().to_string();
+            name.starts_with(&stem) && !named_exactly(root, &name)
+        })
         .map(|e| e.path())
         .collect()
 }
@@ -212,7 +258,7 @@ fn measure(row: &InventoryRow, path: &Path) -> (u64, bool) {
             }
         }
         Shape::Prefix => {
-            let found = prefix_siblings(path);
+            let found = prefix_siblings(row.root, path);
             let bytes = found
                 .iter()
                 .filter_map(|p| std::fs::metadata(p).ok())
@@ -288,7 +334,7 @@ pub fn wipe_all_data(app: AppHandle) -> Result<WipeReport, String> {
             continue;
         };
         let targets: Vec<PathBuf> = match row.shape {
-            Shape::Prefix => prefix_siblings(&path),
+            Shape::Prefix => prefix_siblings(row.root, &path),
             _ => vec![path],
         };
         for target in targets {
@@ -367,9 +413,8 @@ pub struct NetworkPolicy {
 mod tests {
     use super::*;
 
-    /// PR-2's acceptance, over a synthetic data root: anything on disk that the
-    /// table does not claim fails. Run against a temporary tree rather than the
-    /// developer's own profile so it means the same thing on CI.
+    /// PR-2's acceptance, over the roots this build actually writes to:
+    /// anything on disk that the table does not claim fails.
     fn claim(root: Root, rel: &str) -> Option<&'static InventoryRow> {
         INVENTORY
             .iter()
@@ -393,6 +438,23 @@ mod tests {
             .any(|r| r.root == root && r.rel.starts_with(&prefix))
     }
 
+    /// The two things under a real root that are on disk, are not Flux stores,
+    /// and never will be. Named here with the reason rather than passed over in
+    /// the walk, because a skip nobody can read is an allow-list.
+    fn not_a_store(root: Root, rel: &str) -> bool {
+        match root {
+            // WebView2's own user-data folder. Tauri points the webview at the
+            // app data directory, so the runtime's cache and its lock files
+            // land beside Flux's stores; they are the runtime's to write and to
+            // clear, Flux never reads them, and PR-3's wipe leaves them alone.
+            Root::Roaming => rel == "EBWebView",
+            // The per-user NSIS install target is `%LocalAppData%\<product>`,
+            // which is this same folder: the shipped binaries sit beside the
+            // stores. An installed program is not data.
+            Root::Local => !rel.contains('/') && rel.ends_with(".exe"),
+        }
+    }
+
     fn walk(root: Root, base: &Path, rel: &str, offences: &mut Vec<String>) {
         let Ok(entries) = std::fs::read_dir(base) else {
             return;
@@ -404,7 +466,7 @@ mod tests {
             } else {
                 format!("{rel}/{name}")
             };
-            if claim(root, &child).is_some() {
+            if claim(root, &child).is_some() || not_a_store(root, &child) {
                 continue;
             }
             if is_container(root, &child) {
@@ -422,34 +484,58 @@ mod tests {
         std::fs::write(path, b"x").unwrap();
     }
 
+    /// The roaming root, as this build's own manifest defines it.
+    ///
+    /// `app_data_dir()` needs an `AppHandle` and a unit test has none, so the
+    /// identifier is read from `tauri.conf.json` — the same file Tauri resolves
+    /// it from at run time — rather than spelled a second time here, where it
+    /// could drift from the folder the app actually writes to.
+    fn roaming_root() -> Option<PathBuf> {
+        let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json"))
+            .expect("tauri.conf.json should parse");
+        let id = conf.get("identifier")?.as_str()?;
+        dirs::data_dir().map(|d| d.join(id))
+    }
+
+    /// PR-2's acceptance: **the data roots this build actually writes to**,
+    /// walked, with every entry checked against the table.
+    ///
+    /// Not a fixture tree. A test that fabricates its own tree and walks it
+    /// asserts that the fixture agrees with the table, which cannot catch a
+    /// store nobody remembered to add to either — the requirement says so in as
+    /// many words. A root that does not exist yet is not a failure: a fresh
+    /// machine has written nothing, and the table is still true of it.
     #[test]
     fn every_path_on_disk_has_a_row() {
+        let mut offences = Vec::new();
+        for (root, base) in [
+            (Root::Roaming, roaming_root()),
+            (Root::Local, crate::diag::local_root()),
+        ] {
+            let Some(base) = base else { continue };
+            if !base.is_dir() {
+                continue;
+            }
+            walk(root, &base, "", &mut offences);
+        }
+        assert!(
+            offences.is_empty(),
+            "these are on disk and no inventory row claims them: {offences:?}"
+        );
+    }
+
+    /// The other direction, which the walk above can only demonstrate on a
+    /// machine that is already broken: a store with no row has to be found.
+    #[test]
+    fn a_store_with_no_row_fails_the_walk() {
         let dir = std::env::temp_dir().join(format!("flux-inv-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let roaming = dir.join("roaming");
-        let local = dir.join("local");
 
-        touch(&roaming.join("flux.config.json"));
-        touch(&roaming.join("flux.config.json.bak"));
-        touch(&roaming.join("flux.config.json.v1.bak"));
-        touch(&roaming.join("usage.json"));
-        touch(&roaming.join("icons").join("a.png"));
-        touch(&local.join("cache").join("thumbs").join("a.jpg"));
-        touch(&local.join("store").join("clipboard").join("clip.db"));
-        touch(&local.join("store").join("snippets.json"));
-        touch(&local.join("logs").join("flux-2026-09-04.jsonl"));
-        touch(&local.join("crashes").join("a.txt"));
+        touch(&dir.join("store").join("snippets.json"));
+        touch(&dir.join("store").join("semantic.sqlite"));
 
         let mut offences = Vec::new();
-        walk(Root::Roaming, &roaming, "", &mut offences);
-        walk(Root::Local, &local, "", &mut offences);
-        assert!(offences.is_empty(), "unclaimed paths: {offences:?}");
-
-        // And the other direction: a store added without a row is the failure
-        // PR-2 names, so the walk has to notice one.
-        touch(&local.join("store").join("semantic.sqlite"));
-        let mut offences = Vec::new();
-        walk(Root::Local, &local, "", &mut offences);
+        walk(Root::Local, &dir, "", &mut offences);
         assert_eq!(offences, vec!["Local: store/semantic.sqlite".to_string()]);
 
         let _ = std::fs::remove_dir_all(&dir);

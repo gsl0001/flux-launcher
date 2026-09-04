@@ -81,6 +81,16 @@ export const DATA_INVENTORY: Readonly<Record<string, InventoryProse>> = {
     retention: "200 MB, 90 days",
     deleteBy: "Delete the folder — it refills itself",
   },
+  notes: {
+    encrypted: "No — you wrote them",
+    retention: "Until deleted",
+    deleteBy: "Clear the card, or delete the file",
+  },
+  settings_index_user: {
+    encrypted: "No — you wrote them",
+    retention: "Until deleted",
+    deleteBy: "Delete the file — the shipped catalogue is unaffected",
+  },
   thumbs: {
     encrypted: "No",
     retention: "500 MB, 30 days",

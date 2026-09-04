@@ -444,9 +444,8 @@ fn json_of<T: Serialize>(value: Result<T, String>) -> String {
 /// the test that checks it read one list.
 ///
 /// "The same content plus the full current log file and any crash files from the
-/// last 7 days." `diagnostics.md` is that same content — byte-identical to what
-/// Copy diagnostics puts on the clipboard, which is also what ST-16's preview
-/// shows before the write.
+/// last 7 days." `diagnostics.md` is the text ST-16's preview showed, byte for
+/// byte: the caller reads the report once and hands the same string to both.
 pub const BUNDLE_REPORT: &str = "diagnostics.md";
 pub const BUNDLE_LOG_DIR: &str = "logs";
 pub const BUNDLE_CRASH_DIR: &str = "crashes";
@@ -457,17 +456,18 @@ pub const BUNDLE_CRASH_DIR: &str = "crashes";
 /// URL, and no code that could grow one without failing `netpolicy.rs`. The user
 /// picks the path; Flux writes a file there and stops.
 ///
+/// `report` is ST-16's previewed text, passed in rather than produced here.
+/// This function used to call `copy_diagnostics` itself, which read the clock,
+/// the counters and the log tail a second time — so the report the user
+/// consented to and the report that landed in the zip were two different
+/// documents. The consent is to *what is written*, so the bytes travel.
+///
 /// Everything inside is redacted before it arrives: the report by
 /// `copy_diagnostics`, the log lines by PA-47's layer on the way *in*, the crash
 /// files by the panic hook. Nothing is re-redacted here, because a second
 /// implementation of the redaction rules is a second one to keep correct.
 #[tauri::command]
-pub fn save_diagnostics_bundle(
-    app: AppHandle,
-    path: String,
-    perf: Option<PerfSummary>,
-) -> Result<String, String> {
-    let report = copy_diagnostics(app, perf)?;
+pub fn save_diagnostics_bundle(path: String, report: String) -> Result<String, String> {
     write_bundle(std::path::Path::new(&path), &report)?;
     Ok(path)
 }
@@ -745,12 +745,42 @@ mod tests {
             assert!(declared, "undeclared member in the bundle: {name}");
         }
 
-        // ST-16: the preview and the written file are byte-identical, which is
-        // only true if the bundle carries the report unchanged.
+        // ST-16: the preview and the archive's `diagnostics.md` member are
+        // byte-identical, which is only true if the bundle carries the report
+        // unchanged.
         let mut entry = zip.by_name(BUNDLE_REPORT).expect("the report member");
         let mut body = String::new();
         std::io::Read::read_to_string(&mut entry, &mut body).expect("the report should read back");
         assert_eq!(body, report);
+
+        drop(entry);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// ST-16: the bundle's `diagnostics.md` is the text the command was handed.
+    ///
+    /// Through the command rather than through `write_bundle`, because the gap
+    /// this closes was in the command: it produced its own report and the
+    /// preview's was discarded. The fixture is a string `copy_diagnostics`
+    /// could never return, so a command that went back to reading the machine
+    /// fails here rather than passing on a coincidence.
+    #[test]
+    fn the_written_report_is_the_text_the_command_was_handed() {
+        let dir = std::env::temp_dir().join(format!("flux-bundle-preview-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("flux-diagnostics.zip");
+
+        let previewed = "## What the user read\n\nexactly these bytes, and no others\n";
+        let written = save_diagnostics_bundle(path.to_string_lossy().to_string(), previewed.into())
+            .expect("the bundle should be written");
+        assert_eq!(written, path.to_string_lossy());
+
+        let file = std::fs::File::open(&path).expect("the bundle should open");
+        let mut zip = zip::ZipArchive::new(file).expect("the bundle should be a valid zip");
+        let mut entry = zip.by_name(BUNDLE_REPORT).expect("the report member");
+        let mut body = Vec::new();
+        std::io::Read::read_to_end(&mut entry, &mut body).expect("the report should read back");
+        assert_eq!(body, previewed.as_bytes());
 
         drop(entry);
         let _ = std::fs::remove_dir_all(&dir);
