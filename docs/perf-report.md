@@ -28,6 +28,7 @@ published claim that is not a field below.
 | PA-29 | Working set, UI process tree | not measured | 150.0 MB | 0 | verify-release |
 | SI-50 | Working set, indexing helper | not measured | 110.0 MB | 0 | verify-release |
 | SI-50 | File index on disk | not measured | no ceiling | 0 | verify-release |
+| WS-59 | Idle CPU, hooks installed, overlay hidden | not measured | 0.500 % | 0 | verify-release |
 | PA-30 | Installer size | not measured | 12.0 MB | 0 | ci-build |
 | PA-30 | Installed footprint | not measured | 40.0 MB | 0 | ci-build |
 
@@ -67,6 +68,7 @@ that rule carries a single round's numbers instead.
 - **PA-29** Working set, UI process tree — measured by `verify-release`.
 - **SI-50** Working set, indexing helper — measured by `verify-release`.
 - **SI-50** File index on disk — measured by `verify-release`.
+- **WS-59** Idle CPU, hooks installed, overlay hidden — measured by `verify-release`.
 - **PA-30** Installer size — measured by `ci-build`.
 - **PA-30** Installed footprint — measured by `ci-build`.
 

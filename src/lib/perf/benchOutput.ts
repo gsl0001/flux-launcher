@@ -149,6 +149,21 @@ export function writeBenchFields(fields: Partial<Record<PerfFieldName, Measureme
   write(report);
 }
 
+/**
+ * The run's RL-1 caveats: what a number here is, where it is not the number
+ * the requirement names.
+ *
+ * `verify-release.ps1` is the only author with any, and it used to write them
+ * by hand-serialising the tracked report - which is how the one file with four
+ * authors got a second writer with its own idea of the schema. Merged by text,
+ * because two runs of the release script must not stack the same sentence up.
+ */
+export function writeBenchNotes(notes: readonly string[]): void {
+  const report = readBenchReport();
+  report.not_measured = [...new Set([...(report.not_measured ?? []), ...notes])];
+  write(report);
+}
+
 export function writeBenchSources(sources: SourceMeasurement[]): void {
   const report = readBenchReport();
   report.sources = sources.map(stamped);

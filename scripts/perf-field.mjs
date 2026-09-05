@@ -17,9 +17,26 @@
 // provenance rules to disagree — which is what put an unsorted report and a
 // sorted one in the same repository.
 import { PERF_FIELDS } from "../src/lib/perf/report.ts";
-import { LOCAL_REPORT, writeBenchFields } from "../src/lib/perf/benchOutput.ts";
+import { LOCAL_REPORT, writeBenchFields, writeBenchNotes } from "../src/lib/perf/benchOutput.ts";
 
-const [name, raw, samples = "1"] = process.argv.slice(2);
+const argv = process.argv.slice(2);
+
+// `--note <text>` writes one RL-1 caveat instead of a field. It is here rather
+// than in a script of its own because it writes the same file through the same
+// writer, and the reason this mode exists at all is that the alternative was a
+// second hand-rolled serialiser in PowerShell.
+if (argv[0] === "--note") {
+  const text = argv.slice(1).join(" ").trim();
+  if (!text) {
+    console.error("::error::perf-field: --note was given no text");
+    process.exit(1);
+  }
+  writeBenchNotes([text]);
+  console.log(`${LOCAL_REPORT}: noted ${text}`);
+  process.exit(0);
+}
+
+const [name, raw, samples = "1"] = argv;
 const field = PERF_FIELDS.find((f) => f.name === name);
 if (!field) {
   console.error(

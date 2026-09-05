@@ -50,7 +50,7 @@ export type MeasuredBy = "vitest-bench" | "rust-bench" | "verify-release" | "ci-
 export interface PerfField {
   name: PerfFieldName;
   label: string;
-  unit: "ms" | "bytes";
+  unit: "ms" | "bytes" | "%";
   /** Absent where the requirement sets no ceiling: the field is then a
    *  measurement that is reported and never gated (RL-1). */
   budget?: number;
@@ -185,7 +185,12 @@ const FIELDS = [
     budget: 2000,
     requirement: "PA-31",
     measuredBy: "verify-release",
-    absent: "needs a cold start; scripts/verify-release.ps1 measures it",
+    // This said "scripts/verify-release.ps1 measures it". It does not, and never
+    // has: the script times cold invokes and samples memory and idle CPU, and
+    // nothing in it watches for a tray icon. The note is corrected rather than
+    // the harness attributed elsewhere, because `verify-release` is still where
+    // it belongs when somebody writes it. Recorded in docs/KNOWN-ISSUES.md.
+    absent: "needs a cold start, and no harness measures it yet",
   },
   {
     name: "idle_memory_ui_tree_bytes",
@@ -212,6 +217,28 @@ const FIELDS = [
     requirement: "SI-50",
     measuredBy: "verify-release",
     absent: "no file index",
+  },
+  {
+    /**
+     * WS-59 (d) and 8.2's row: 0.5 % of one core over 60 s, hooks installed,
+     * overlay hidden.
+     *
+     * It was on RL-1's unmeasured list with the reason that a figure from a
+     * developer machine would be worse than the blank because it would be
+     * quoted. That reason is answered by where the number is written and not by
+     * leaving it out: `runner` names the machine on the report's face, RL-1
+     * already forbids publishing what a fixed runner did not measure, and the
+     * blank was itself being quoted - as "no idle CPU problem" rather than as
+     * "nobody looked". The sample is the whole `flux.exe` tree over one core,
+     * for the same reason PA-29 sums the tree.
+     */
+    name: "idle_cpu_percent",
+    label: "Idle CPU, hooks installed, overlay hidden",
+    unit: "%",
+    budget: 0.5,
+    requirement: "WS-59",
+    measuredBy: "verify-release",
+    absent: "needs a quiet desk; scripts/verify-release.ps1 samples it",
   },
   {
     name: "installer_bytes",
@@ -415,6 +442,9 @@ function regressionFactor(field?: PerfField): number {
  */
 export const REGRESSION_FLOOR_MS = 0.25;
 
+/** WS-59's equivalent, a hundredth of the 0.5 % budget. See `rose`. */
+export const REGRESSION_FLOOR_PERCENT = 0.005;
+
 const rose = (
   baseline: number,
   candidate: number,
@@ -427,6 +457,12 @@ const rose = (
   // real reading taken after it.
   if (baseline <= 0) return false;
   if (unit === "ms" && baseline < REGRESSION_FLOOR_MS) return false;
+  // The same argument as the millisecond floor, on WS-59's scale: an idle tree
+  // that went from 0.004 % to 0.009 % of a core doubled and moved nothing a
+  // person could notice, and a gate that fails on that teaches people to ignore
+  // it. A hundredth of the 0.5 % budget is where the counter's own
+  // quantisation is most of the reading.
+  if (unit === "%" && baseline < REGRESSION_FLOOR_PERCENT) return false;
   return candidate >= baseline * factor;
 };
 
@@ -516,6 +552,10 @@ export function regressions(
 
 export function format(value: number, unit: PerfField["unit"]): string {
   if (unit === "bytes") return `${(value / (1024 * 1024)).toFixed(1)} MB`;
+  // Three places, not two: WS-59's ceiling is 0.5 %, so a reading rounded to
+  // 0.01 would print "0.00 %" for anything an order of magnitude inside it, and
+  // a reader could not tell that from a field nobody measured.
+  if (unit === "%") return `${value.toFixed(3)} %`;
   return `${value.toFixed(2)} ms`;
 }
 

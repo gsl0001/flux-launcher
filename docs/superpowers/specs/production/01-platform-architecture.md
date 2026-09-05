@@ -416,6 +416,20 @@ scripted install on a clean VM places `flux.exe` and `flux-indexer.exe` in
 `C:\Program Files\Flux\`, registers the `FluxIndexer` service, and creates no
 files under `%LocalAppData%\Programs` or `%LocalAppData%\Flux\`.
 
+*Implementation note (2026-09-05): the acceptance was observed, from the
+package rather than from an install.* The first MSI this project has ever built
+(see PA-30's note of the same date) carries `ALLUSERS = 1` and an `INSTALLDIR`
+of `ProgramFiles64Folder\Flux`, and its `Directory` table mentions no
+`LocalAppDataFolder` at all, so nothing it writes can land under
+`%LocalAppData%\Programs` or `%LocalAppData%\Flux\`. Exactly one artifact is
+emitted and there is no `nsis` directory. `scripts/msi-layout.ps1` reads this
+out of the package; a per-machine install itself needs an elevation prompt that
+an unattended session cannot answer, so the install half of the acceptance is
+still owed and is a manual-matrix row (M-12★).
+
+The MSI also installs `flux-testwin.exe`, which is a defect against 03 §9.2 and
+is recorded there and in `docs/KNOWN-ISSUES.md`.
+
 *Implementation note (2026-09-04, closed) — PA-12 landed in 0.2.0.*
 `src-tauri/tauri.conf.json` carried `bundle.targets: "all"`, so the NSIS
 installer this decision removes was still produced. Its per-user default
@@ -920,6 +934,30 @@ footprint is the sum of file sizes under `%ProgramFiles%\Flux\` after install.
 *Acceptance:* CI fails on either ceiling. The frontend bundle is additionally
 tracked (`dist/` total, gzip and raw) and reported per-PR as a delta, without a
 hard gate, so growth is visible before it is a problem.
+
+*Implementation note (2026-09-05): both ceilings executed for the first time.*
+Until this date no MSI had ever been produced, so both weigh-in steps had only
+ever taken their inert branch and PA-30 was a gate that had never run. The cause
+was one line: the crate has two `[[bin]]` targets and no `default-run`, so
+`tauri build` failed at "failed to find main binary" before the bundler started,
+while every CI job named `--bin flux` and never noticed. With `default-run =
+"flux"` the build completes and emits exactly one artifact, which is also the
+first observation of PA-12's acceptance.
+
+Measured on `DESKTOP-FI74M0N` at 139b6b3, 0.2.0: the MSI is **6,283,264 bytes**
+against the 12 MB ceiling, and the installed footprint is **17,802,721 bytes**
+against 40 MB. Both steps print those numbers rather than the "no bundle"
+message, and both exit 1 when the ceiling is forced under the artefact, so
+neither branch is inert any more.
+
+The footprint step was measuring the wrong set of files, which only a real
+bundle could reveal. It weighed `target/release` and named what it believed
+shipped: it excluded `flux-testwin.exe`, which `tauri build` does bundle (see 03
+§9.2's note of the same date), and counted `resources/icon.ico`, which is not
+installed as a file. The two errors partly cancelled, at 17,532,267 against a
+true 17,802,721. It now reads the MSI's own `File` table through
+`scripts/msi-payload.ps1`, so the gate asks the bundle rather than keeping a
+list of names beside a bundler that keeps its own.
 
 **PA-31. Reporting.** Settings → Diagnostics shows, live: keystroke-to-paint p50
 and p99 over the current session, last cold-invoke time, process-start time, UI
@@ -1879,6 +1917,37 @@ the commit timestamp, must produce **byte-identical unsigned** `flux.exe`,
 compares SHA-256 of the three unsigned artifacts. Any embedded absolute path or
 build timestamp that breaks this is a bug to fix (`--remap-path-prefix` for
 Rust, deterministic asset hashing for Vite), not a reason to relax the rule.
+
+*Implementation note (2026-09-05, second): the gate does not hold, and passes
+by luck when it passes.* Exercised on a desk for the first time at 139b6b3:
+**five clean links of one commit produced three distinct binaries** (three of
+one hash, one each of two others). Every link ran `cargo clean --release -p
+flux` then `cargo build --release --locked --bin flux` with no `RUSTFLAGS`,
+which is exactly what the job below runs, on the pinned 1.98 toolchain.
+
+What it is not, established by measurement rather than by argument. It is not
+the embedded build SHA: every link was at one commit, and a link at a *different*
+commit differs in exactly the 78 bytes that SHA and the PE content hash account
+for. It is not `build.rs`: every file in `OUT_DIR` (the tauri codegen, the
+capability manifests, `resource.rc` and the `resource.lib` that `rc.exe` and
+`lib.exe` produce) is byte-identical across the passes that differ. It is not
+the frontend bundle, which is byte-identical too, and it is not `/Brepro`
+failing: the four bytes that move at offset 0x109 are the content hash following
+the content. Two links that do *not* clean the package are reliably identical,
+so the difference appears only when the crate is compiled from scratch.
+
+The differing bytes are RIP-relative displacements shifted by eight with the
+image size unchanged, which is a data object placed differently rather than a
+value written differently. `flux-testwin.exe`, linked from the same crate on the
+same passes, is byte-identical every time, so the toolchain is capable of
+determinism and something specific to this binary's inputs is not.
+
+The consequence for this requirement is stated plainly: **PA-62's acceptance is
+not met**, and CI's `reproducible` job is a coin weighted about three to two
+rather than a guarantee. A green run of it is not evidence the build is
+reproducible. Recorded in `docs/KNOWN-ISSUES.md`; the root cause is not yet
+found and the job is deliberately left in place, because a flaky gate that
+sometimes catches a real regression is worth more than a deleted one.
 
 *Implementation note (2026-09-05).* The gate is CI's `reproducible` job and it
 covers `flux.exe`. Two settings beyond `SOURCE_DATE_EPOCH` turned out to be
