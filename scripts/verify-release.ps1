@@ -279,6 +279,7 @@ function Get-TreeBytes([int]$rootPid) {
     $commit = [long]0
     $private = [long]0
     $count = 0
+    $unsampled = New-Object System.Collections.Generic.List[string]
     while ($queue.Count -gt 0) {
         $pid2 = $queue.Dequeue()
         if ($seen.ContainsKey($pid2)) { continue }
@@ -286,7 +287,19 @@ function Get-TreeBytes([int]$rootPid) {
         try {
             $p = Get-Process -Id $pid2 -ErrorAction Stop
             $commit += [long]$p.PrivateMemorySize64
-            if ($resident.ContainsKey($pid2)) { $private += $resident[$pid2] }
+            if ($resident.ContainsKey($pid2)) {
+                $private += $resident[$pid2]
+            } else {
+                # A live process with no counter sample. This used to add its
+                # commit and none of its resident bytes, which lowers the gated
+                # number by however much that process was holding - the gate
+                # failing open, and silently. Named here and failed below.
+                #
+                # Collected rather than printed: everything a PowerShell
+                # function writes is part of what it returns, and a stray string
+                # in here would arrive as the first element of `$tree`.
+                $unsampled.Add("pid $pid2 ($($p.ProcessName))") | Out-Null
+            }
             $count++
         } catch {
             # A child that exited between the enumeration and the read is not an
@@ -297,7 +310,7 @@ function Get-TreeBytes([int]$rootPid) {
             $queue.Enqueue([int]$child.ProcessId)
         }
     }
-    return @{ bytes = $private; commit = $commit; processes = $count }
+    return @{ bytes = $private; commit = $commit; processes = $count; unsampled = $unsampled }
 }
 
 "idling $idleSeconds s before the PA-29 sample"
@@ -305,6 +318,17 @@ Start-Sleep -Seconds $idleSeconds
 $tree = Get-TreeBytes $proc.Id
 "PA-29 idle resident memory, UI tree: $($tree.bytes) bytes over $($tree.processes) processes"
 "PA-29 private commit, same tree: $($tree.commit) bytes (reported, not gated)"
+
+# A process the counter set did not carry contributed its commit and none of
+# its resident bytes, so the gated number came out lower than the tree really
+# is. That is the gate failing open, and the number it produces is worth less
+# than no number, because it is filed as a pass. The run fails instead.
+$pa29Unsampled = $tree.unsampled.Count -gt 0
+if ($pa29Unsampled) {
+    "PA-29 UNSAMPLED: {0} of {1} processes in the tree had no resident sample, so the figure above is short by whatever they were holding." -f `
+        $tree.unsampled.Count, $tree.processes
+    foreach ($entry in $tree.unsampled) { "  $entry" }
+}
 
 # The gate. 150 MB is PA-29's ceiling and 200 MB its hard fail; a run that is
 # over the ceiling is a run that must not be quietly filed as a pass, so it is
@@ -431,7 +455,13 @@ function Set-Note($text) {
 
 Set-Field 'cold_invoke_p50' $coldP50 $samples.Count
 Set-Field 'cold_invoke_p99' $coldP99 $samples.Count
-Set-Field 'idle_memory_ui_tree_bytes' $tree.bytes $tree.processes
+# RL-1: a field this run could not measure is absent, never a number that is
+# known to be short. A tree with an unsampled process is exactly that.
+if ($pa29Unsampled) {
+    Set-Note "PA-29's working set was not recorded: $($tree.unsampled.Count) of $($tree.processes) processes in the tree had no resident counter sample."
+} else {
+    Set-Field 'idle_memory_ui_tree_bytes' $tree.bytes $tree.processes
+}
 Set-Field 'idle_cpu_percent' $idleCpu $cpuSampleCount
 
 Set-Note "PA-28's numbers here are the scripted outside view (hotkey sent to overlay visible and foreground), which bounds the in-app instrumentation from above."
@@ -474,6 +504,12 @@ if (Test-Path $matrix) {
 }
 
 Restore-FluxProfile
+
+if ($pa29Unsampled) {
+    ""
+    "verify-release: PA-29's tree was measured with $($tree.unsampled.Count) process(es) missing from the resident counters, so the number it produced is not the tree. This run is a failure."
+    exit 1
+}
 
 if ($pa29Breached) {
     ""
