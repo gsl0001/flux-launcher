@@ -743,16 +743,45 @@ const WIDGET_CARDS: Array<{ id: string; label: string; hint: string }> = [
   { id: "tools", label: "Tools", hint: "Lock, clipboard, snip and the terminal." },
 ];
 
+/**
+ * PA-29's owner ruling: how many cards may be on at once.
+ *
+ * The widget layer costs about 11.4 MB resident per card, so the whole menu
+ * switched on reads around 240 MB against PA-29's 200 MB hard fail. Six is
+ * about 183 MB, which is inside it with room for the rest of the tree.
+ *
+ * `sanitize` in `src-tauri/src/config.rs` holds the same number, because this
+ * picker is not the only way into the file.
+ */
+export const MAX_WIDGET_CARDS = 6;
+
+/** What a refused switch says, in the words a person reads. */
+const CARD_CAP_REASON = "Six cards at once keeps Flux under its memory budget";
+
+/** The id `aria-describedby` points at, so the reason is announced once. */
+const CARD_CAP_REASON_ID = "flux-widget-card-cap";
+
 /** The switch itself, which three different rows in this file now draw. */
 function Switch({
   checked,
   label,
   disabled = false,
+  blocked = false,
+  describedBy,
   onToggle,
 }: {
   checked: boolean;
   label: string;
   disabled?: boolean;
+  /**
+   * On, but for a reason the user can act on rather than a busy moment.
+   *
+   * `aria-disabled` rather than the `disabled` attribute: a disabled button is
+   * out of the tab order, and a control nobody can reach is a control whose
+   * `aria-describedby` is never read — which is the whole point of the state.
+   */
+  blocked?: boolean;
+  describedBy?: string;
   onToggle: () => void;
 }) {
   return (
@@ -762,10 +791,15 @@ function Switch({
       aria-checked={checked}
       aria-label={label}
       disabled={disabled}
-      onClick={onToggle}
+      aria-disabled={blocked || undefined}
+      aria-describedby={describedBy}
+      onClick={() => {
+        if (blocked) return;
+        onToggle();
+      }}
       className={`relative h-6 w-11 shrink-0 rounded-full border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
         checked ? "border-[var(--accent)] bg-[var(--accent-soft)]" : "border-white/15 bg-white/5"
-      } ${disabled ? "opacity-50" : ""}`}
+      } ${disabled || blocked ? "opacity-50" : ""}`}
     >
       <span
         aria-hidden="true"
@@ -873,6 +907,7 @@ function WeatherPlace({ config, update }: SectionProps) {
 function DesktopWidgets({ config, update }: SectionProps) {
   const notify = useNotify();
   const [busy, setBusy] = useState(false);
+  const atCap = config.widget_cards.length >= MAX_WIDGET_CARDS;
 
   const toggleLayer = async () => {
     if (busy) return;
@@ -897,6 +932,10 @@ function DesktopWidgets({ config, update }: SectionProps) {
 
   const toggleCard = async (id: string) => {
     const on = config.widget_cards.includes(id);
+    // The switch is already refused at the cap; this is the same rule stated
+    // where the write happens, so a caller that arrives another way cannot
+    // walk past it.
+    if (!on && config.widget_cards.length >= MAX_WIDGET_CARDS) return;
     await update({
       widget_cards: on
         ? config.widget_cards.filter((card) => card !== id)
@@ -932,19 +971,35 @@ function DesktopWidgets({ config, update }: SectionProps) {
           want before you switch it on is the natural order, and a list that
           appears only after the switch hides the reason to use the switch. */}
       <div className="flex flex-col gap-3 border-t border-white/10 pt-4">
-        {WIDGET_CARDS.map((card) => (
-          <div key={card.id} className="flex items-center justify-between gap-4">
-            <div>
-              <p className="text-sm text-[var(--text-primary)]">{card.label}</p>
-              <p className="text-xs text-[var(--text-secondary)]">{card.hint}</p>
+        {WIDGET_CARDS.map((card) => {
+          const on = config.widget_cards.includes(card.id);
+          // Only the cards that are off are refused: the cap is on turning one
+          // more on, never on changing your mind about the six you have.
+          const blocked = !on && atCap;
+          return (
+            <div key={card.id} className="flex items-center justify-between gap-4">
+              <div>
+                <p className="text-sm text-[var(--text-primary)]">{card.label}</p>
+                <p className="text-xs text-[var(--text-secondary)]">{card.hint}</p>
+              </div>
+              <Switch
+                checked={on}
+                label={card.label}
+                blocked={blocked}
+                describedBy={blocked ? CARD_CAP_REASON_ID : undefined}
+                onToggle={() => void toggleCard(card.id)}
+              />
             </div>
-            <Switch
-              checked={config.widget_cards.includes(card.id)}
-              label={card.label}
-              onToggle={() => void toggleCard(card.id)}
-            />
-          </div>
-        ))}
+          );
+        })}
+        {/* PA-29's cap, said once for every switch it refuses: nine of these
+            cards read about 240 MB against a 200 MB hard fail, and a switch
+            that simply does not move teaches the user their mouse is broken. */}
+        {atCap && (
+          <p id={CARD_CAP_REASON_ID} className="text-xs text-amber-200/85">
+            {CARD_CAP_REASON}. Switch one off to make room for another.
+          </p>
+        )}
       </div>
 
       {config.widget_cards.includes("weather") && (

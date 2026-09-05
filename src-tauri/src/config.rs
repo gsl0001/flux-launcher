@@ -564,6 +564,18 @@ fn sanitize(mut cfg: FluxConfig) -> FluxConfig {
     cfg.clipboard_max_items = cfg
         .clipboard_max_items
         .clamp(CLIPBOARD_MIN_ITEMS, crate::clipboard_store::MAX_ITEMS);
+    // PA-29's owner ruling. Settings refuses the seventh switch, and this is
+    // the other way in: a hand-edited file naming all nine cards would put the
+    // tree at about 240 MB against a 200 MB hard fail, and a config cannot be
+    // allowed to spend memory the release gate would fail the build over.
+    if cfg.widget_cards.len() > MAX_WIDGET_CARDS {
+        tracing::warn!(
+            "flux: config asks for {} widget cards; keeping the first {} (PA-29's memory budget)",
+            cfg.widget_cards.len(),
+            MAX_WIDGET_CARDS
+        );
+        cfg.widget_cards.truncate(MAX_WIDGET_CARDS);
+    }
     // An unknown key is dropped rather than kept: `sources` is read by kind
     // name, and a key nothing asks about is a setting that appears to do
     // something and does not.
@@ -571,6 +583,14 @@ fn sanitize(mut cfg: FluxConfig) -> FluxConfig {
         .retain(|k, _| SOURCE_KINDS.contains(&k.as_str()));
     cfg
 }
+
+/// How many widget cards may be drawn at once (PA-29).
+///
+/// The widget layer costs about 11.4 MB resident per card, so all nine read
+/// around 240 MB against PA-29's 200 MB hard fail; six is about 183 MB. The
+/// same number is in `src/components/settings/General.tsx`, which is where a
+/// person meets it.
+pub const MAX_WIDGET_CARDS: usize = 6;
 
 /// ST-4 §4.4's floor for the entry cap.
 pub const CLIPBOARD_MIN_ITEMS: usize = 100;
@@ -919,6 +939,60 @@ mod tests {
             !dir.join("flux.config.json.bak").exists(),
             "an out-of-range value is clamped, not treated as corruption"
         );
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// PA-29's owner ruling: at most six cards on at once. Settings stops at
+    /// six, and a hand-edited file is the other way in — so the file is
+    /// truncated on load rather than trusted.
+    #[test]
+    fn hand_edited_widget_cards_are_capped() {
+        let dir = temp_dir("widget-cards");
+        let path = dir.join("flux.config.json");
+        std::fs::write(
+            &path,
+            r#"{"widget_cards": ["clock","weather","system","launch","recent","audio","tasks","workspace","tools"]}"#,
+        )
+        .unwrap();
+
+        let cfg = load(&path).unwrap();
+
+        assert_eq!(
+            cfg.widget_cards,
+            vec![
+                "clock".to_string(),
+                "weather".to_string(),
+                "system".to_string(),
+                "launch".to_string(),
+                "recent".to_string(),
+                "audio".to_string()
+            ],
+            "the first six survive, in the order they were written"
+        );
+        assert!(
+            !dir.join("flux.config.json.bak").exists(),
+            "too many cards is a value to trim, not corruption"
+        );
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The cap is a ceiling, not a setting: what Flux ships with is well inside
+    /// it and must come back untouched.
+    #[test]
+    fn the_two_default_cards_are_not_touched_by_the_cap() {
+        let dir = temp_dir("widget-cards-default");
+        let path = dir.join("flux.config.json");
+        std::fs::write(&path, r#"{"widget_cards": ["clock","system"]}"#).unwrap();
+
+        let cfg = load(&path).unwrap();
+
+        assert_eq!(
+            cfg.widget_cards,
+            vec!["clock".to_string(), "system".to_string()]
+        );
+        assert_eq!(FluxConfig::default().widget_cards.len(), 2);
 
         std::fs::remove_dir_all(&dir).unwrap();
     }
