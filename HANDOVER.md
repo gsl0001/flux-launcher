@@ -1,5 +1,5 @@
 # Handover — Flux Horizon 1, wave 4 (finish fully)
-_Updated: 2026-09-05T12:00:00Z · branch: feat/production-h1 · last commit: adebb59_
+_Updated: 2026-09-05T12:00:00Z · branch: feat/production-h1 · last commit: 84692c5_
 
 ## Goal
 The owner said "keep going, finish horizon 1 fully" after the third
@@ -32,7 +32,14 @@ Running now:
   data + renderer limits, lazy widget windows, single host window if needed.
 - PA-62 reproducibility fix (ae94ce9): codegen-units=1 / incremental / LTO /
   dist determinism experiments, two-then-four identical builds.
-- W4-T2 remainder (manual matrix rows, AX-9 24 px, AX-6, AX-11, ST-1 768 px).
+- W4-T2 remainder MERGED (84692c5): matrix rows 3/4/5/8/9 PASS, 1 and 13
+  BLOCKED (UAC consent; no Intel GPU), 14 partial; AX-9 36→6 sightings (six
+  controls fixed, six exempt); AX-6 three real defects fixed (forced-colors
+  block lost to accent selectors, --dim inline, buttons erasing selection);
+  AX-11 Settings rail now scrolls at 768 px; ST-1 PASS. Record in
+  `docs/release/verification-2026-09-05.md`, evidence 1.9 MB.
+  NOTE: removing a worktree that junctioned node_modules into the main checkout
+  deleted node_modules here; `npm ci` restored it.
 Spec/KNOWN-ISSUES text from T3/T4/T5 is in their task outputs and goes to the
 reconciliation task (W4-T6) after these land.
 
