@@ -947,6 +947,8 @@ reachable maximum at about **183 MB**, under §8.2's 200 MB hard fail; the
 seventh and later cards draw greyed with the reason beside them, because a
 control that silently does nothing is worse than one that says why.
 
+*Implementation note, 2026-09-05, the two memory fields.* PA-29's memory is two report fields. `idle_memory_ui_tree_bytes` is resident private bytes over the UI process tree after the idle wait, budgeted at 150 MB and written only by `scripts/verify-release.ps1`, whose PA-29 step now fails rather than gating on a tree in which any process had no resident sample. `live_memory_ui_tree_commit_bytes` is private commit over the same tree, read live by Settings → Diagnostics; it carries no ceiling, because commit is about twice resident on a WebView2 tree and PA-29's budget is written for the resident number. PA-29's acceptance names no API field.
+
 The ceiling, as opposed to the hard fail, is still exceeded from the fourth card
 on. That is **an open deviation against §8.2 for opt-in configurations**,
 recorded here and in `docs/KNOWN-ISSUES.md` rather than closed by moving the

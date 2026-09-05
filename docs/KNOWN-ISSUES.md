@@ -191,6 +191,8 @@ deliberately not promoted.
 | `flux.exe` reproducibility | PA-62 | byte-identical | 1 binary from 8 clean links, `codegen-units = 1` | met, see §6.5 |
 | MSI reproducibility | PA-62 | byte-identical | fresh WiX GUID per build; two MSIs differ in 5,788,497 of 6,283,264 B | breach by construction, see §6.5 |
 
+The release script's PA-29 step reads resident private bytes per process from the performance counters and fails the run, rather than gating on a short number, if any live tree process had no resident sample (2026-09-05). Settings → Diagnostics shows private commit for the same tree as a separate, unbudgeted field.
+
 **The idle CPU figure is inside its budget by five per cent of it**, which is
 close enough that the caveat matters more than the number. It is the whole
 `flux.exe` tree's share of one core on a desk that was not otherwise quiet:

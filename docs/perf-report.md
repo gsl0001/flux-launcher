@@ -25,7 +25,8 @@ published claim that is not a field below.
 | PA-28 | Cold invoke, p50 | not measured | 60.00 ms | 0 | verify-release |
 | PA-28 | Cold invoke, p99 | not measured | 120.00 ms | 0 | verify-release |
 | PA-31 | Process start to tray icon and hotkey | not measured | 2000.00 ms | 0 | verify-release |
-| PA-29 | Working set, UI process tree | not measured | 150.0 MB | 0 | verify-release |
+| PA-29 | Working set, UI process tree, idle | not measured | 150.0 MB | 0 | verify-release |
+| PA-29 | Private commit, UI process tree, live | not measured | no ceiling | 0 | diagnostics-panel |
 | SI-50 | Working set, indexing helper | not measured | 110.0 MB | 0 | verify-release |
 | SI-50 | File index on disk | not measured | no ceiling | 0 | verify-release |
 | WS-59 | Idle CPU, hooks installed, overlay hidden | not measured | 0.500 % | 0 | verify-release |
@@ -65,7 +66,8 @@ that rule carries a single round's numbers instead.
 - **PA-28** Cold invoke, p50 — measured by `verify-release`.
 - **PA-28** Cold invoke, p99 — measured by `verify-release`.
 - **PA-31** Process start to tray icon and hotkey — measured by `verify-release`.
-- **PA-29** Working set, UI process tree — measured by `verify-release`.
+- **PA-29** Working set, UI process tree, idle — measured by `verify-release`.
+- **PA-29** Private commit, UI process tree, live — measured by `diagnostics-panel`.
 - **SI-50** Working set, indexing helper — measured by `verify-release`.
 - **SI-50** File index on disk — measured by `verify-release`.
 - **WS-59** Idle CPU, hooks installed, overlay hidden — measured by `verify-release`.
