@@ -130,3 +130,20 @@ landing on the ceiling rather than under it while costing the independent
 placement `widgets.rs` exists for. PA-62's binary is reproducible without being
 path-independent, because `trim-paths` is unstable on the pinned toolchain, and
 the MSI is unreproducible because WiX mints a fresh component GUID per build.
+
+## Outcome, wave 4 (2026-09-05)
+
+The owner asked for Horizon 1 to be finished fully rather than left READY with
+recorded deviations. Wave 4 audited the 54 deviations, closed every one that
+this machine could close, and ran everything only a live desktop or a real
+release build can run: all 29 desktop tests, eight manual-matrix rows, the
+accessibility passes against the running app, the first MSI build, PA-62
+reproducibility (fixed: codegen-units = 1), PA-29 memory (re-measured in the
+right unit, gated, six-card cap). The fourth whole-implementation review
+returned READY with no must-change items. Coverage: 258 of 258 in-scope
+requirements implemented or deviation-recorded, zero missing
+(`2026-09-05-horizon-1-coverage-4.md`). Final tree: 1133 vitest, 593 cargo,
+15 integration rows, every CI job green locally including the new `bundle`
+job. What remains open is listed in `docs/KNOWN-ISSUES.md` by blocker: other
+hardware, a hosted runner's first run, a signing certificate, or one of the
+RECONCILIATION §2 owner decisions.
