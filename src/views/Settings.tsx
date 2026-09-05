@@ -140,7 +140,14 @@ export function Settings({ config, onUpdate, onBack, onRerunOnboarding }: Settin
         <nav
           aria-label="Settings sections"
           data-flux-surface=""
-          className="flex w-44 shrink-0 self-start flex-col gap-1 rounded-2xl border p-2"
+          // `max-h-full` with its own scroll is AX-11's half: at 200 % text on
+          // a 1366×768 screen the ten entries are taller than the row, and
+          // `self-start` let them run off the bottom of a page whose body does
+          // not scroll — Diagnostics and About were reachable by Tab, which
+          // scrolls focus into view, and by nothing a mouse could do. The rail
+          // still sizes to its content whenever it fits, so the corners the
+          // comment above is about stay on screen.
+          className="flux-scroll flex max-h-full w-44 shrink-0 self-start flex-col gap-1 overflow-y-auto rounded-2xl border p-2"
           style={{
             background: "var(--panel-bg)",
             borderColor: "var(--panel-border)",

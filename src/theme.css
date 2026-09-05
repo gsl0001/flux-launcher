@@ -331,7 +331,17 @@
  * roles at default values. Either way nothing here names a hue.
  */
 @media (forced-colors: active) {
-  :root {
+  /* The three selectors are one rule, and the two attribute ones are why it
+     works. App writes `data-accent` and `data-surface` on `<html>`, and
+     `:root[data-accent="amber"]` outranks a bare `:root` however far down the
+     file it sits — so measured against the running app under forced colours
+     the accent stayed `#f59e0b` and `--panel-blur` stayed at glass's 8px,
+     which is the one thing this block exists to prevent. Matching their
+     specificity and coming after them settles it. The `always` block below
+     never had the problem: it is already an attribute selector. */
+  :root,
+  :root[data-accent],
+  :root[data-surface] {
     --panel-bg: Canvas;
     --panel-border: CanvasText;
     /* The whole point: no translucent surface survives, because a system
@@ -340,7 +350,11 @@
     --popover: Canvas;
     --void: Canvas;
     --dim-rgb: 0 0 0;
-    --dim: 1;
+    /* `!important` because App writes `--dim` inline on `<html>` from the
+       opacity setting, and an inline declaration outranks any selector. Under
+       high contrast the backdrop must be the system colour and not the system
+       colour with 15% of a wallpaper showing through it. */
+    --dim: 1 !important;
     --rule: CanvasText;
     --text-primary: CanvasText;
     --text-secondary: CanvasText;
@@ -383,6 +397,22 @@
     background: Canvas;
     border-color: CanvasText;
   }
+
+  /* The selected one of a set, which the rule above would otherwise erase.
+     Every chosen state in Settings is a tinted background over the same
+     border — the rail's current page, the accent, surface, motion and
+     high-contrast option groups, a switch that is on — and painting every
+     button `Canvas` flattened all of them, so the running app under high
+     contrast showed ten rail entries and four motion presets with nothing to
+     say which was in force. `Highlight`/`HighlightText` is the system's own
+     answer, and it survives being read with the hue taken out (AX-10). */
+  [aria-pressed="true"],
+  [aria-current="page"],
+  [aria-selected="true"],
+  [aria-checked="true"] {
+    background: Highlight;
+    color: HighlightText;
+  }
 }
 
 :root[data-high-contrast="always"] {
@@ -392,7 +422,9 @@
   --popover: Canvas;
   --void: Canvas;
   --dim-rgb: 0 0 0;
-  --dim: 1;
+  /* Same reason as the forced-colours block: the inline `--dim` App writes
+     on `<html>` outranks this selector without it. */
+  --dim: 1 !important;
   --rule: CanvasText;
   --text-primary: CanvasText;
   --text-secondary: CanvasText;
@@ -429,6 +461,15 @@
   backdrop-filter: none;
   background: Canvas;
   border-color: CanvasText;
+}
+
+/* Same job as the forced-colours rule above it. */
+:root[data-high-contrast="always"] [aria-pressed="true"],
+:root[data-high-contrast="always"] [aria-current="page"],
+:root[data-high-contrast="always"] [aria-selected="true"],
+:root[data-high-contrast="always"] [aria-checked="true"] {
+  background: Highlight;
+  color: HighlightText;
 }
 
 /* Destructive affordances, as a recipe rather than utilities, because one of
