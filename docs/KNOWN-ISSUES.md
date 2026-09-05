@@ -363,7 +363,7 @@ be published as the project's numbers; they are recorded here, and
 | Cold invoke p50 / p99 | PA-28 | 60 / 120 ms | not measured, 0 of 50 invocations | unmeasured |
 | Process start to tray icon | PA-31 | 2 s | not measured, no harness exists | unmeasured |
 | MSI reproducibility | PA-62 | byte-identical | fresh WiX GUID per build; two MSIs differ in 5,788,497 of 6,283,264 B, one commit apart | breach, by construction |
-| `flux.exe` reproducibility | PA-62 | byte-identical | 3 distinct binaries from 5 clean links | breach |
+| `flux.exe` reproducibility | PA-62 | byte-identical | 1 binary from 8 clean links, `codegen-units = 1` | met |
 
 Four of these need their reading explained rather than just quoted.
 
@@ -419,8 +419,57 @@ structurally unobtainable and one has no harness. The gate exits 1, correctly,
 but the release harness's invocation is not usable as a pass/fail signal until
 a field can say "no build in this horizon produces me" and be excused.
 
+**PA-62 — `flux.exe` is reproducible; it was the codegen units.** *Closed
+2026-09-05 at adebb59. The open entry it replaces is kept below, because the
+measurement in it is what made the cause findable.*
+
+The release default is sixteen codegen units. rustc splits this crate — 42k
+lines — across all of them and codegens them in parallel, and the object files
+it hands the linker were not the same twice. Everything the open entry had
+eliminated stays eliminated; what it had not looked at was the compiler's own
+output, because `flux-testwin.exe` being identical every time reads as "the
+toolchain is deterministic" and is really "the toolchain is deterministic on 622
+lines, which fit in one unit".
+
+Two links that did not clean the package were always identical for the same
+reason: the object files survived and only `link.exe` ran again, which `/Brepro`
+already makes deterministic given identical inputs. The inputs varied, not the
+link.
+
+Measured with `scripts/repro-check.ps1`, which links as many times as asked
+rather than twice, because two passes agreeing was the old gate's whole problem:
+
+| profile | clean links | distinct binaries | bytes differing |
+| --- | --- | --- | --- |
+| default (16 units) | 8 | 3, split 5/2/1 | 4,478 and 11,700, image size unchanged |
+| `codegen-units = 1` | 8 | 1 | — |
+
+`[profile.release]` now carries `codegen-units = 1` and `incremental = false`,
+the latter already implied by release and written down for the reason `debug = 0`
+is. The frontend was re-checked in passing and is not implicated: two `npm run
+build` runs produce a byte-identical `dist/` tree of 22 files.
+
+The trade is recorded rather than buried. A steady-state clean link goes from
+about 95s to about 210s, and the CI job's timeout went from 60 minutes to 90 for
+it. The binary shrinks by 1,809,920 B, from 17,201,152 to 15,391,232, which
+gives PA-30's footprint row back more than the change costs anywhere else. LTO
+was tried by neither `fat` nor `thin`: one unit was sufficient, and enabling a
+second setting for no measured gain would have cost more build time and made the
+next person guess which one was load-bearing.
+
+**Two residuals are unchanged.** The binary is reproducible without being
+path-independent: `--remap-path-prefix` is what would provide that, it cannot be
+written in `.cargo/config.toml` (there is no `$PWD` there), and `trim-paths`,
+which can, is still unstable in the pinned 1.98 cargo. Both builds run in the
+same workspace and embed the same absolute path, so this does not affect the
+comparison; it comes back when `trim-paths` stabilises. And the MSI is still
+reproducible in nothing, for the reason the entry below it gives.
+
+---
+
 **PA-62 — `flux.exe` is not reliably reproducible, and the gate passes by luck
-when it passes.** Measured on `DESKTOP-FI74M0N` on 2026-09-05 at 139b6b3, on the
+when it passes.** *Closed by the entry above; kept for its measurement.*
+Measured on `DESKTOP-FI74M0N` on 2026-09-05 at 139b6b3, on the
 pinned 1.98 toolchain: five clean links of one commit produced **three distinct
 binaries**, three sharing one hash and one each of two others. Every pass ran
 `cargo clean --release -p flux` then `cargo build --release --locked --bin
@@ -447,7 +496,8 @@ and something specific to this binary's inputs is not.
 not evidence that the build is reproducible. The job is deliberately left in
 place: a flaky gate that sometimes catches a real regression is worth more than
 a deleted one, and it is the thing that will confirm a fix. The root cause is
-open.
+open. *(It was the codegen units, and leaving the gate in place is what
+confirmed the fix. See the entry above.)*
 
 **PA-62 — the gate covers the binary, not the installer, and the MSI is
 reproducible in nothing.** Two `npm run tauri build` runs were compared for the
