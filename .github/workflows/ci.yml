@@ -849,11 +849,22 @@ jobs:
   # thing making the build reproducible, and is not, is worse than no export:
   # it invites the real setting to be removed as redundant.
   #
-  # The two settings that make it work are load-bearing and were found by
+  # The three settings that make it work are load-bearing and were found by
   # measuring rather than by reading: `/Brepro` (the MSVC linker writes a
-  # wall-clock timestamp into the PE header otherwise) and `debug = 0` (the PDB
+  # wall-clock timestamp into the PE header otherwise), `debug = 0` (the PDB
   # signature is a fresh GUID per link, and the debug directory in the image
-  # points at it). Neither is set here. They live in `src-tauri/.cargo/
+  # points at it), and `codegen-units = 1`.
+  #
+  # The third is the one this job used to pass and fail on at random. With the
+  # default sixteen units rustc codegens a 42k-line crate in parallel and the
+  # object files it hands the linker are not the same twice: eight clean links
+  # at adebb59 produced three distinct binaries. `flux-testwin`, small enough to
+  # be one unit, was identical every time, which is what pointed at the units
+  # rather than at the linker. Eight clean links with one unit produced one
+  # binary. `scripts/repro-check.ps1` is that measurement on a desk, and takes a
+  # pass count, because two links agreeing was the old gate's whole problem.
+  #
+  # None of the three is set here. They live in `src-tauri/.cargo/
   # config.toml` and `[profile.release]`, so `cargo tauri build` links exactly
   # the binary this job hashes — a flag only the gate passed would have made the
   # gate prove a binary nobody ships. This job must therefore leave `RUSTFLAGS`
@@ -880,8 +891,11 @@ jobs:
   reproducible:
     runs-on: windows-latest
     # Two release links of the crate with a cold dependency cache in front of
-    # them; well over that means something is stuck rather than slow.
-    timeout-minutes: 60
+    # them; well over that means something is stuck rather than slow. Raised
+    # from 60 with `codegen-units = 1`, which more than doubles a clean link of
+    # the crate — about 95s to about 210s on the desk this was measured on, and
+    # a hosted runner is slower than that desk.
+    timeout-minutes: 90
 
     steps:
       - uses: actions/checkout@v4
@@ -938,8 +952,10 @@ jobs:
           b=$(sha256sum target/release/flux.exe | cut -d' ' -f1)
           echo "flux.exe: $a / $b"
           if [ "$a" != "$b" ]; then
-            echo "::error::PA-62: flux.exe is not reproducible. An embedded"\
-          " absolute path or build timestamp is a bug to fix, not a reason to"\
-          " relax the rule."
+            echo "::error::PA-62: flux.exe is not reproducible. Check first that"\
+          " [profile.release] still has codegen-units = 1 and incremental ="\
+          " false: sixteen units is what made this job fail at random before."\
+          " An embedded absolute path or build timestamp is a bug to fix, not a"\
+          " reason to relax the rule."
             exit 1
           fi
