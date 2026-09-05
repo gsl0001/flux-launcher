@@ -45,10 +45,20 @@ for ($i = 1; $i -le $Passes; $i++) {
     Push-Location $tauri
     try {
         $sw = [Diagnostics.Stopwatch]::StartNew()
-        & cargo clean --release -p flux
-        if ($LASTEXITCODE -ne 0) { throw "cargo clean failed on pass $i" }
-        & cargo build --release --locked --bin flux
-        if ($LASTEXITCODE -ne 0) { throw "cargo build failed on pass $i" }
+        # cargo writes its progress to stderr, and Windows PowerShell turns a
+        # native command's stderr into error records when the stream is
+        # redirected, which under `Stop` aborts the run on "Removed 42 files".
+        # The exit code is the only failure signal worth reading here.
+        $prior = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            & cargo clean --release -p flux
+            if ($LASTEXITCODE -ne 0) { throw "cargo clean failed on pass $i" }
+            & cargo build --release --locked --bin flux
+            if ($LASTEXITCODE -ne 0) { throw "cargo build failed on pass $i" }
+        } finally {
+            $ErrorActionPreference = $prior
+        }
         $sw.Stop()
     } finally {
         Pop-Location
@@ -89,7 +99,8 @@ foreach ($r in $results | Select-Object -Skip 1) {
     if ($r.Sha256 -eq $first.Sha256) { continue }
     Write-Host ''
     Write-Host ("--- pass {0} vs pass {1} ---" -f $first.Pass, $r.Pass)
-    $diff = & cmd /c fc /b "`"$($first.Path)`"" "`"$($r.Path)`"" 2>&1
+    $ErrorActionPreference = 'Continue'
+    $diff = & cmd.exe /c "fc.exe /b `"$($first.Path)`" `"$($r.Path)`""
     $lines = @($diff | Where-Object { $_ -match '^[0-9A-F]{8}:' })
     Write-Host ("{0} differing bytes" -f $lines.Count)
     $lines | Select-Object -First 20 | ForEach-Object { Write-Host "  $_" }
