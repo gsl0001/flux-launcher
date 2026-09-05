@@ -1,5 +1,5 @@
 # Handover — Flux Horizon 1, wave 4 (finish fully)
-_Updated: 2026-09-05T12:00:00Z · branch: feat/production-h1 · last commit: 65b45c1_
+_Updated: 2026-09-05T12:00:00Z · branch: feat/production-h1 · last commit: 8c2d663_
 
 ## Goal
 The owner said "keep going, finish horizon 1 fully" after the third
@@ -34,8 +34,10 @@ Running now:
   all nine cards 240.1 MB (> 200 hard fail; recorded decision: one host window
   per monitor would land ~150 MB but risks the widget layer, not taken for 0.2).
   Seven WebView2 browser-argument sets measured: none reduce renderer count.
-- PA-62 reproducibility fix (ae94ce9): codegen-units=1 / incremental / LTO /
-  dist determinism experiments, two-then-four identical builds.
+- PA-62 reproducibility MERGED (8c2d663): root cause was 16 parallel codegen
+  units; `codegen-units = 1` gives 8/8 identical clean links, binary 1.8 MB
+  smaller, clean link 95 s → 210 s; `scripts/repro-check.ps1` links N times;
+  remaining residual is path-independence (trim-paths unstable on 1.98).
 - W4-T2 remainder MERGED (84692c5): matrix rows 3/4/5/8/9 PASS, 1 and 13
   BLOCKED (UAC consent; no Intel GPU), 14 partial; AX-9 36→6 sightings (six
   controls fixed, six exempt); AX-6 three real defects fixed (forced-colors
@@ -48,7 +50,8 @@ Spec/KNOWN-ISSUES text from T3/T4/T5 is in their task outputs and goes to the
 reconciliation task (W4-T6) after these land.
 
 ## Next steps
-1. Merge the three running branches; verify; review each (spec + quality).
+1. Review of the memory + reproducibility work (running); reconciliation W4-T6
+   (running, owns KNOWN-ISSUES + specs, applies T3/T4/T5 pending text).
 2. W4-T6 reconciliation: apply all pending spec text; KNOWN-ISSUES rewrite.
 3. Fourth whole-implementation review (resume ad7e1e3) → coverage-4.
 4. PR to master; delete this file in the final commit.
