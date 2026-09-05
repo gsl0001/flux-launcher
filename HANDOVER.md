@@ -1,5 +1,5 @@
 # Handover — Flux Horizon 1, wave 4 (finish fully)
-_Updated: 2026-09-05T12:00:00Z · branch: feat/production-h1 · last commit: d56e7f3_
+_Updated: 2026-09-05T12:00:00Z · branch: feat/production-h1 · last commit: 69105d8_
 
 ## Goal
 The owner said "keep going, finish horizon 1 fully" after the third
@@ -61,8 +61,17 @@ reconciliation task (W4-T6) after these land.
    green). Code fixer MERGED (d56e7f3: six-card cap with aria-disabled reason +
    sanitize truncation, two PA-29 memory fields, Get-TreeBytes fails closed,
    trap before the pinned write, two comments; perf report regenerated; 1133
-   vitest / 592 cargo / 15 rows). Reviewer confirmation (a6f6f89) and the
-   FOURTH whole-implementation review (ad7e1e3, coverage-4) both running.
+   vitest / 592 cargo / 15 rows). PA-29/PA-62 review APPROVED. FOURTH whole-
+   implementation review → NOT READY narrowly on doc truth + two gates:
+   coverage 258/258 (202 impl / 56 deviation / 0 missing; table
+   `docs/superpowers/plans/2026-09-05-horizon-1-coverage-4.md`; pass 3's
+   03 tally was hand-balanced wrong, denominator is 258 in every pass);
+   must-change: PA-30 weigh-in inert in CI (no job builds a bundle) while
+   KNOWN-ISSUES says it ran; integration floor 14 vs 15 rows; PA-32 chord
+   harness never fired (SendKeys). Folded in: SI-95 sub-floor sources entry,
+   PA-48 PDB filing, PA-31 label, desk measurements vs report, stale 0.1.0 MSI.
+   T20 (a6220ea) running: CI `bundle` job, floor 15 + drift test, SendInput
+   scan-code chord, the doc items.
 2. On READY + APPROVED: PR to master; delete this file in the final commit.
 
 ## Verify
