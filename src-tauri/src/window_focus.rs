@@ -892,12 +892,28 @@ mod tests {
 
     /// Spawns a real window and switches to it. Needs an interactive desktop,
     /// like `lists_the_real_desktop`: `cargo test -- --ignored`.
+    ///
+    /// The window is **not** matched on the spawned child's pid. Windows 11's
+    /// `System32\notepad.exe` is a stub that hands off to the packaged Notepad
+    /// and exits, so the window belongs to a different process: matching on
+    /// `child.id()` finds nothing and the row failed for that reason rather
+    /// than for anything about switching (measured 2026-09-05: stub pid 19668,
+    /// window pid 32128). It is matched on the executable instead, and only
+    /// among windows that were not already open, so a Notepad the tester had
+    /// on screen is neither switched to nor closed.
     #[test]
     #[ignore]
     fn switches_to_a_real_notepad_window() {
+        let before: std::collections::HashSet<isize> = crate::windows_list::active_windows()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|w| w.hwnd)
+            .collect();
+
         let mut child = std::process::Command::new("notepad.exe")
             .spawn()
             .expect("notepad should start");
+
         // Notepad takes a moment to put its window up; the sweep below is the
         // same shape the reconciliation sweep uses.
         let mut found = None;
@@ -906,20 +922,29 @@ mod tests {
             if let Some(w) = crate::windows_list::active_windows()
                 .unwrap_or_default()
                 .into_iter()
-                .find(|w| w.pid == child.id())
+                .find(|w| !before.contains(&w.hwnd) && is_notepad(&w.exe))
             {
                 found = Some(w);
                 break;
             }
         }
-        let window = found.expect("notepad's window should be enumerated");
-
-        let started = std::time::Instant::now();
-        let outcome = switch(&Live::new(), window.hwnd).expect("the window is live");
-        let elapsed = started.elapsed().as_millis() as u64;
-
+        // The stub has usually exited on its own by now; reaping it is still
+        // correct if it has not.
         let _ = child.kill();
         let _ = child.wait();
+
+        let switched = found.as_ref().map(|w| {
+            let started = std::time::Instant::now();
+            let outcome = switch(&Live::new(), w.hwnd);
+            (outcome, started.elapsed().as_millis() as u64)
+        });
+
+        // Close what this test opened *before* asserting anything, so a failure
+        // does not leave a Notepad sitting on the tester's desktop.
+        close_new_notepads(&before);
+
+        let (outcome, elapsed) = switched.expect("notepad's window should be enumerated");
+        let outcome = outcome.expect("the window is live");
         assert!(
             matches!(outcome, SwitchOutcome::Focused { .. }),
             "an ordinary unelevated window switches: {outcome:?}"
@@ -928,6 +953,28 @@ mod tests {
             elapsed <= SWITCH_BUDGET_MS,
             "{elapsed}ms exceeds the WS-6 ceiling"
         );
+    }
+
+    /// Whether an executable path is Notepad's, packaged or not. The packaged
+    /// build is `…\WindowsApps\…\Notepad\Notepad.exe`; the classic one is
+    /// `C:\Windows\System32\notepad.exe`.
+    #[cfg(test)]
+    fn is_notepad(exe: &str) -> bool {
+        crate::windows_list::exe_base_name(exe).eq_ignore_ascii_case("notepad")
+    }
+
+    /// Ends every Notepad whose window was not open before the test started.
+    fn close_new_notepads(before: &std::collections::HashSet<isize>) {
+        for w in crate::windows_list::active_windows().unwrap_or_default() {
+            if before.contains(&w.hwnd) || !is_notepad(&w.exe) {
+                continue;
+            }
+            let _ = std::process::Command::new("taskkill")
+                .args(["/PID", &w.pid.to_string(), "/F"])
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status();
+        }
     }
 
     /// WS-58's switching rows, driven by WS-57's harness.

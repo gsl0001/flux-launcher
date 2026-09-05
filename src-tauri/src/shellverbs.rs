@@ -353,17 +353,37 @@ mod tests {
     }
 
     /// Only ever run by hand: each of these puts a window on the screen.
+    ///
+    /// The file the third verb opens has to **exist**. `open_with_owned`
+    /// checks before it asks the shell, so pointing it at a path nothing had
+    /// created failed with "is no longer there" every time, and the row was
+    /// reporting its own missing fixture rather than anything about the verb
+    /// (found 2026-09-05). It is created here and removed again afterwards.
+    ///
+    /// The terminal, the Explorer window and the "Open with" dialog are closed
+    /// on the way out for the same reason: a row that leaves three windows on
+    /// the desktop has changed the machine it ran on. They are up for a second
+    /// first, which is long enough to watch them appear.
     #[test]
     #[ignore]
     fn live_verbs_open_something() {
+        let before = crate::window_store::tests::live_windows::visible();
         let dir = std::env::temp_dir();
         open_terminal_at(dir.to_string_lossy().into_owned()).unwrap();
         reveal_in_explorer(dir.to_string_lossy().into_owned()).unwrap();
+
+        let file = dir.join("flux-live.txt");
+        std::fs::write(&file, "flux live verb test").expect("the temp file is writable");
         // No owner: a `WebviewWindow` is a running app, and this is not one.
-        open_with_owned(
-            None,
-            dir.join("flux-live.txt").to_string_lossy().into_owned(),
-        )
-        .unwrap();
+        let opened = open_with_owned(None, file.to_string_lossy().into_owned());
+
+        // The shell opens these asynchronously, so the sweep has to wait for
+        // them before it can close them.
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        crate::window_store::tests::live_windows::close_new(&before);
+        // Removed whichever way the verb went, so a failing run leaves no
+        // fixture behind for the next one to find.
+        let _ = std::fs::remove_file(&file);
+        opened.unwrap();
     }
 }
