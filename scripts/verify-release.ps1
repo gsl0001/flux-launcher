@@ -64,7 +64,26 @@ function Report($label, $hwnd) {
     "$label : visible=$vis foreground=$fg"
 }
 
-$exe = 'C:\spy\contol-hud\src-tauri\target\release\flux.exe'
+# The build under test, resolved rather than written down.
+#
+# This was an absolute path into one checkout, so a worktree, a clone or a
+# second agent's tree measured *that* checkout's binary while reporting the
+# numbers as this one's. It is the same hazard PA-62's job guards against by
+# cleaning before both builds - a reading attributed to a build that did not
+# produce it - except silent, because a stale exe still launches and still
+# answers a hotkey.
+#
+# Resolved from this script's own location instead, with `FLUX_EXE` for the one
+# case the repository layout cannot supply: an installed copy under
+# `%ProgramFiles%\Flux\`, which is what PA-12's install test drives.
+$repoRoot = Split-Path $PSScriptRoot -Parent
+$exe = if ($env:FLUX_EXE) { $env:FLUX_EXE } else {
+    Join-Path $repoRoot 'src-tauri\target\release\flux.exe'
+}
+if (-not (Test-Path $exe)) {
+    throw "no release build at $exe. Run 'npm run tauri build', or set FLUX_EXE to the binary to verify."
+}
+"verifying $exe"
 $proc = Start-Process $exe -PassThru
 Start-Sleep -Seconds 6
 "started pid=$($proc.Id) alive=$(-not $proc.HasExited)"
@@ -215,60 +234,127 @@ Start-Sleep -Seconds $idleSeconds
 $tree = Get-TreeBytes $proc.Id
 "PA-29 idle working set, UI tree: $($tree.bytes) bytes over $($tree.processes) processes"
 
-# Merged into perf-report.json, never written over it: the vitest benches and
-# the Rust bench put their own fields in the same file, and a writer that
-# replaced it would produce a report that looked complete.
-$repoRoot = Split-Path $PSScriptRoot -Parent
-$reportPath = Join-Path $repoRoot 'perf-report.json'
-# The build the numbers describe, read rather than written down: a literal here
-# goes stale silently and attributes every field to the wrong build.
-$fluxVersion = (Get-Content (Join-Path $repoRoot 'package.json') -Raw | ConvertFrom-Json).version
-if (Test-Path $reportPath) {
-    $report = Get-Content $reportPath -Raw | ConvertFrom-Json
-} else {
-    $report = [pscustomobject]@{
-        schema = 1
-        runner = if ($env:FLUX_PERF_RUNNER) { $env:FLUX_PERF_RUNNER } else { $env:COMPUTERNAME }
-        version = $fluxVersion
-        fields = [pscustomobject]@{}
+# WS-59 (d) / 8.2: idle CPU with the hooks installed, over one core, with the
+# overlay hidden. The budget is 0.5 % and the window is 60 s.
+#
+# Sampled here rather than in a script of its own because the idle this needs
+# is the idle PA-29 just waited out: a second run would have to spend another
+# ten minutes reaching the same state. `% Processor Time` from the performance
+# counters is per-core-summed, so it is divided by the core count to become the
+# share of one core the budget is written in.
+#
+# Every process in the tree counts, for the same reason PA-29 sums it: the
+# WebView2 children are Flux's cost whatever their image name says. The counter
+# path is by instance name, and several `msedgewebview2` instances get the
+# `#1`, `#2` suffixes, so the instances are resolved from the live PIDs through
+# the `ID Process` counter rather than guessed from the names.
+$cpuWindow = if ($env:FLUX_PERF_CPU_SECONDS) { [int]$env:FLUX_PERF_CPU_SECONDS } else { 60 }
+$cores = [int]$env:NUMBER_OF_PROCESSORS
+if ($cores -lt 1) { $cores = 1 }
+
+function Get-TreePids([int]$rootPid) {
+    $all = Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId
+    $seen = New-Object System.Collections.Generic.List[int]
+    $queue = New-Object System.Collections.Generic.Queue[int]
+    $queue.Enqueue($rootPid)
+    while ($queue.Count -gt 0) {
+        $next = $queue.Dequeue()
+        if ($seen.Contains($next)) { continue }
+        $seen.Add($next)
+        foreach ($child in $all | Where-Object { $_.ParentProcessId -eq $next }) {
+            $queue.Enqueue([int]$child.ProcessId)
+        }
     }
-}
-if (-not $report.PSObject.Properties['fields']) {
-    $report | Add-Member -NotePropertyName fields -NotePropertyValue ([pscustomobject]@{})
+    return $seen
 }
 
-function Set-Field($name, $value, $samples) {
-    if ($null -eq $value) { return }
-    $entry = [pscustomobject]@{ value = [double]$value; samples = [int]$samples }
-    if ($report.fields.PSObject.Properties[$name]) {
-        $report.fields.$name = $entry
-    } else {
-        $report.fields | Add-Member -NotePropertyName $name -NotePropertyValue $entry
+# PID to counter instance, via `ID Process`. Two processes with one image name
+# share a counter name and are told apart only by this, so a lookup by name
+# would charge Flux for somebody else's Edge.
+function Get-InstanceForPid([int]$target) {
+    try {
+        $ids = (Get-Counter '\Process(*)\ID Process' -ErrorAction Stop).CounterSamples
+    } catch { return $null }
+    foreach ($sample in $ids) {
+        if ([int]$sample.CookedValue -eq $target) {
+            return ($sample.Path -replace '.*\\process\(', '') -replace '\).*', ''
+        }
     }
+    return $null
+}
+
+"sampling idle CPU over $cpuWindow s across $cores cores (WS-59)"
+$treePids = Get-TreePids $proc.Id
+$paths = @()
+foreach ($treePid in $treePids) {
+    $instance = Get-InstanceForPid $treePid
+    if ($instance) { $paths += "\Process($instance)\% Processor Time" }
+}
+
+$idleCpu = $null
+$cpuSampleCount = 0
+if ($paths.Count -eq 0) {
+    "WS-59: no counter instance resolved for the flux.exe tree; idle CPU is not measured."
+} else {
+    try {
+        # One sample per second across the window, then the mean: a single
+        # two-point reading is one scheduling quantum wide and reports whatever
+        # happened to run in it.
+        $counter = Get-Counter -Counter $paths -SampleInterval 1 -MaxSamples $cpuWindow -ErrorAction Stop
+        $perSample = foreach ($set in $counter.CounterSamples | Group-Object Timestamp) {
+            ($set.Group | Measure-Object -Property CookedValue -Sum).Sum / $cores
+        }
+        $cpuSampleCount = @($perSample).Count
+        $idleCpu = ($perSample | Measure-Object -Average).Average
+        "WS-59 idle CPU: {0:N4} % of one core over {1} samples (budget 0.5 %)" -f $idleCpu, $cpuSampleCount
+    } catch {
+        "WS-59: Get-Counter failed ($($_.Exception.Message)); idle CPU is not measured."
+    }
+}
+
+# The numbers go into `perf-report.local.json` through `scripts/perf-field.mjs`,
+# which is the writer `benchOutput.ts` documents this script as using.
+#
+# It used to hand-serialise the *tracked* `perf-report.json` here instead, and
+# that was wrong twice over. It wrote the committed file, so a release run left
+# the one report a reviewer reads modified without `perf:promote` ever being
+# invoked - the exact thing the local file exists to prevent - and it bypassed
+# `perf:promote`'s SI-95 regression check on the way past. And it was a second
+# serialiser for a file with four authors: it emitted PowerShell's
+# `ConvertTo-Json` key order against `benchOutput`'s sorted order, so the
+# tracked file's bytes churned wholesale on a run that moved no number, and it
+# stamped no per-field `at` or `commit`, so PA-28's figure arrived in the report
+# with no way to tell which build produced it.
+#
+# `perf:promote` remains the one step that turns any of this into a tracked
+# number, and it is deliberately not run from here: RL-1 forbids publishing a
+# figure a fixed runner did not produce, and this script runs on a desk.
+$fieldWriter = Join-Path $PSScriptRoot 'perf-field.mjs'
+
+function Set-Field($name, $value, $samples) {
+    if ($null -eq $value) {
+        "$name : not measured, so nothing is written (RL-1)"
+        return
+    }
+    & node --experimental-strip-types $fieldWriter $name ([double]$value) ([int]$samples)
+    if ($LASTEXITCODE -ne 0) { throw "perf-field rejected $name" }
+}
+
+function Set-Note($text) {
+    & node --experimental-strip-types $fieldWriter --note $text
+    if ($LASTEXITCODE -ne 0) { throw 'perf-field rejected a note' }
 }
 
 Set-Field 'cold_invoke_p50' $coldP50 $samples.Count
 Set-Field 'cold_invoke_p99' $coldP99 $samples.Count
 Set-Field 'idle_memory_ui_tree_bytes' $tree.bytes $tree.processes
+Set-Field 'idle_cpu_percent' $idleCpu $cpuSampleCount
 
-$notes = @(
-  "PA-28's numbers here are the scripted outside view (hotkey sent to overlay visible and foreground), which bounds the in-app instrumentation from above.",
-  "PA-29 sampled after $idleSeconds s idle; the requirement asks for 600 s."
-)
-if ($report.PSObject.Properties['not_measured']) {
-    $report.not_measured = $notes
-} else {
-    $report | Add-Member -NotePropertyName not_measured -NotePropertyValue $notes
-}
-$stamp = (Get-Date).ToUniversalTime().ToString('o')
-if ($report.PSObject.Properties['generated_at']) {
-    $report.generated_at = $stamp
-} else {
-    $report | Add-Member -NotePropertyName generated_at -NotePropertyValue $stamp
-}
+Set-Note "PA-28's numbers here are the scripted outside view (hotkey sent to overlay visible and foreground), which bounds the in-app instrumentation from above."
+Set-Note "PA-29 sampled after $idleSeconds s idle; the requirement asks for 600 s."
+Set-Note "WS-59's idle CPU is the flux.exe tree's share of one core over $cpuWindow s with the overlay hidden; anything else running on the desk is inside the reading."
 
-$report | ConvertTo-Json -Depth 8 | Set-Content -Encoding utf8 $reportPath
-"wrote $reportPath"
+"wrote perf-report.local.json; 'npm run perf:promote' publishes it, on a machine RL-1 allows"
 
 # --- WS-60: the manual matrix, printed as a checklist ---
 #

@@ -66,7 +66,7 @@ import type { UseConfig } from "../../lib/useConfig";
  *
  * The `undefined`s are the fields measured by a harness that is not a running
  * app: PA-30's two sizes, SI-50's helper and index, PA-31's process-start time,
- * WS-20's enumeration and PA-29's timing of its own reading. The card
+ * WS-59's idle CPU, WS-20's enumeration and PA-29's timing of its own reading. The card
  * draws each of them with the reason it is absent rather than with a zero.
  *
  * The working set is the live tree rather than PA-29's idle sample. The field's
@@ -89,6 +89,12 @@ function measuredNow(
     cold_invoke_p50: perf.cold_invoke_p50,
     cold_invoke_p99: perf.cold_invoke_p99,
     process_start_ms: undefined,
+    // WS-59's budget is 0.5 % of a core over sixty *idle* seconds, and the panel
+    // is open, which is not idle. A live CPU figure under an idle ceiling would
+    // be the one mistake `panelNote` exists to stop, and unlike PA-29's working
+    // set there is no reading of the same quantity to note: sampling it here
+    // would measure the settings page.
+    idle_cpu_percent: undefined,
     idle_memory_ui_tree_bytes: stats?.total_bytes,
     helper_working_set_bytes: undefined,
     index_size_bytes: undefined,
