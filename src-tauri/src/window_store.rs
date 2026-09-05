@@ -1238,6 +1238,73 @@ pub(crate) mod tests {
         }
     }
 
+    /// Undoing what a live row put on the screen.
+    ///
+    /// Shared with `settings_index` and `shellverbs`, whose desktop rows open
+    /// real windows they do not own: a Control Panel applet, an Explorer
+    /// window, a terminal. A test that leaves those behind has changed the
+    /// machine it ran on, so each takes a `visible()` reading first and calls
+    /// `close_new` when it is done.
+    #[cfg(windows)]
+    pub(crate) mod live_windows {
+        use std::collections::HashSet;
+        use std::ffi::c_void;
+        use windows::core::BOOL;
+        use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            EnumWindows, GetWindowTextLengthW, IsWindowVisible, SendMessageTimeoutW,
+            SMTO_ABORTIFHUNG, WM_CLOSE,
+        };
+
+        unsafe extern "system" fn push(hwnd: HWND, lparam: LPARAM) -> BOOL {
+            // SAFETY: `lparam` is the Vec this enumeration was started with.
+            let out = unsafe { &mut *(lparam.0 as *mut Vec<isize>) };
+            // SAFETY: `hwnd` came straight from EnumWindows.
+            unsafe {
+                if IsWindowVisible(hwnd).as_bool() && GetWindowTextLengthW(hwnd) > 0 {
+                    out.push(hwnd.0 as isize);
+                }
+            }
+            true.into()
+        }
+
+        /// The visible, titled top-level windows, as raw handles.
+        pub(crate) fn visible() -> HashSet<isize> {
+            let mut out: Vec<isize> = Vec::new();
+            // SAFETY: the callback only writes through the pointer given here,
+            // which outlives the call.
+            let _ = unsafe { EnumWindows(Some(push), LPARAM((&raw mut out) as isize)) };
+            out.into_iter().collect()
+        }
+
+        /// Asks every window that was not in `before` to close.
+        ///
+        /// `WM_CLOSE` rather than terminating the process: these windows belong
+        /// to someone else, and one that declines to close is not a test's to
+        /// force. `SMTO_ABORTIFHUNG` is what keeps a wedged applet from hanging
+        /// the run.
+        pub(crate) fn close_new(before: &HashSet<isize>) {
+            for hwnd in visible() {
+                if before.contains(&hwnd) {
+                    continue;
+                }
+                // SAFETY: a handle `EnumWindows` produced a moment ago; a
+                // window that has since gone makes this a no-op.
+                unsafe {
+                    SendMessageTimeoutW(
+                        HWND(hwnd as *mut c_void),
+                        WM_CLOSE,
+                        WPARAM(0),
+                        LPARAM(0),
+                        SMTO_ABORTIFHUNG,
+                        3_000,
+                        None,
+                    );
+                }
+            }
+        }
+    }
+
     /// WS-58's gate. Shared with the rows in `windows_list` and
     /// `window_focus`, so there is one spelling of "this needs a desktop".
     pub(crate) fn integration_gate() -> bool {

@@ -590,8 +590,16 @@ pub fn open_with(
     };
 
     let detail = match outcome {
-        ControlOutcome::Spawned | ControlOutcome::Exited(0) => return Ok(()),
-        ControlOutcome::Exited(code) => format!("control.exe exited with {code}"),
+        // An exit code is **not** evidence the applet failed to surface.
+        // Measured on 2026-09-05 against Windows 11 build 26200: `control.exe`
+        // returns 1 for every one of the forty `cpl-file` entries, including
+        // the ones whose window is demonstrably on the screen (Power Options,
+        // Mouse Properties, Sound), and a bare `control.exe` returns 1 too.
+        // SI-43 was written when a non-zero exit meant a missing applet; on
+        // this build, honouring it retires all forty working rows the first
+        // time each is used. A launcher that never started is the one failure
+        // still worth acting on, so that is the only one that retires a row.
+        ControlOutcome::Spawned | ControlOutcome::Exited(_) => return Ok(()),
         ControlOutcome::Failed(detail) => detail,
     };
 
@@ -1149,22 +1157,23 @@ mod tests {
         );
     }
 
+    /// The inverse of what SI-43 originally asked for, and the reason is in
+    /// `open_with`: Windows 11 build 26200's `control.exe` exits 1 whether or
+    /// not the applet opened, so retiring on the exit code would take away
+    /// every Control Panel row the first time it was used.
     #[test]
-    fn a_non_zero_exit_within_the_watch_window_also_retires_the_entry() {
+    fn a_non_zero_exit_within_the_watch_window_does_not_retire_the_entry() {
         let (launcher, _) = recording(ControlOutcome::Exited(1));
         let dead = Mutex::new(HashSet::new());
 
-        let err = open_with(&cpl("mouse"), &launcher, &dead).unwrap_err();
-
-        assert_eq!(
-            err,
-            LaunchError::Failed {
-                id: "mouse".into(),
-                detail: "control.exe exited with 1".into(),
-                retired: true,
-            }
+        assert!(
+            open_with(&cpl("mouse"), &launcher, &dead).is_ok(),
+            "a non-zero exit is not evidence the applet failed to surface"
         );
-        assert!(lock(&dead).contains("mouse"));
+        assert!(
+            lock(&dead).is_empty(),
+            "SI-43: the row stays offered for the rest of the session"
+        );
     }
 
     #[test]
@@ -1185,7 +1194,11 @@ mod tests {
 
     #[test]
     fn a_canonical_entry_is_asked_for_by_name_and_retires_the_same_way() {
-        let (launcher, seen) = recording(ControlOutcome::Exited(2));
+        // `Failed` and not `Exited(2)`: since SI-43's note, a launcher that ran
+        // is a success whatever it exited with, and one that never started is
+        // the only thing that retires a row. What this row is about is the
+        // `/name` argument vector and that the retiring path is shared.
+        let (launcher, seen) = recording(ControlOutcome::Failed("control.exe: not found".into()));
         let dead = Mutex::new(HashSet::new());
         let mut entry = cpl("sound");
         entry.kind = "cpl-canonical".into();
@@ -1229,7 +1242,8 @@ mod tests {
     #[test]
     fn a_retired_entry_is_dropped_from_the_offered_catalogue() {
         let all = vec![cpl("mouse"), cpl("sound"), entry("about")];
-        let (launcher, _) = recording(ControlOutcome::Exited(1));
+        // As above: a launcher that never started is what retires a row now.
+        let (launcher, _) = recording(ControlOutcome::Failed("control.exe: not found".into()));
         let dead = Mutex::new(HashSet::new());
 
         assert!(open_with(&all[0], &launcher, &dead).is_err());
@@ -1244,21 +1258,44 @@ mod tests {
         assert_eq!(offered, ["sound", "about"]);
     }
 
-    /// SI-93's live check. Ignored: it opens every Control Panel applet on the
-    /// machine it runs on. Asserts the exit code, not merely that a process
-    /// started — a `control.exe` that starts and then reports a missing applet
-    /// is exactly the failure SI-43 is about.
+    /// SI-93's live check, and the measurement that revised SI-43.
+    ///
+    /// Ignored: it opens every Control Panel applet on the machine it runs on.
+    ///
+    /// It used to assert `Exited(0)`. It cannot: on Windows 11 build 26200
+    /// `control.exe` exits 1 for all forty `cpl-file` entries, including the
+    /// ones whose window is plainly on the screen, and a bare `control.exe`
+    /// with no applet exits 1 as well (measured 2026-09-05). An exit code that
+    /// is 1 whether or not the applet opened carries no information, so what
+    /// is asserted is the part that still does, that the launcher starts, and
+    /// the codes are printed rather than gated, so the next person to run this on
+    /// a different build can see what that build does.
+    ///
+    /// Every window it opens is closed again, so a run leaves the desktop as
+    /// it found it.
     #[test]
-    #[ignore]
-    fn every_cpl_file_entry_exits_zero_on_this_machine() {
+    #[ignore = "desktop: opens every Control Panel applet on this machine"]
+    fn every_cpl_file_entry_launches_on_this_machine() {
+        use crate::window_store::tests::live_windows;
+
         let watch = std::time::Duration::from_secs(20);
+        let mut seen = Vec::new();
         for entry in shipped().entries.iter().filter(|e| e.kind == "cpl-file") {
-            assert_eq!(
-                run_control(&[&entry.invoke], watch),
-                ControlOutcome::Exited(0),
-                "{}",
+            let before = live_windows::visible();
+            let outcome = run_control(&[&entry.invoke], watch);
+            assert!(
+                !matches!(outcome, ControlOutcome::Failed(_)),
+                "{}: {outcome:?}",
                 entry.id
             );
+            // The applet's window arrives after `control.exe` has already gone,
+            // so the sweep has to wait for it before it can close it.
+            std::thread::sleep(std::time::Duration::from_millis(1200));
+            live_windows::close_new(&before);
+            seen.push((entry.id.clone(), outcome));
+        }
+        for (id, outcome) in &seen {
+            println!("{id}: {outcome:?}");
         }
     }
 }
