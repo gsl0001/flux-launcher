@@ -362,7 +362,7 @@ be published as the project's numbers; they are recorded here, and
 | Idle CPU, hooks installed | WS-59 | 0.5 % of one core | 0.4749 % over 60 one-second samples | inside, 95 % of budget |
 | Cold invoke p50 / p99 | PA-28 | 60 / 120 ms | not measured, 0 of 50 invocations | unmeasured |
 | Process start to tray icon | PA-31 | 2 s | not measured, no harness exists | unmeasured |
-| MSI reproducibility | PA-62 | byte-identical | 5,788,497 of 6,283,264 bytes differ | breach, by construction |
+| MSI reproducibility | PA-62 | byte-identical | fresh WiX GUID per build; two MSIs differ in 5,788,497 of 6,283,264 B, one commit apart | breach, by construction |
 | `flux.exe` reproducibility | PA-62 | byte-identical | 3 distinct binaries from 5 clean links | breach |
 
 Four of these need their reading explained rather than just quoted.
@@ -450,17 +450,27 @@ a deleted one, and it is the thing that will confirm a fix. The root cause is
 open.
 
 **PA-62 — the gate covers the binary, not the installer, and the MSI is
-reproducible in nothing.** Two `npm run tauri build` runs of one commit were
-compared for the first time on 2026-09-05. The MSI differs in 5,788,497 of its
-6,283,264 bytes. Two reasons, both by construction. WiX mints a fresh GUID per
-build, visible in the package as the component key `PathFile_Id<32 hex>`, which
-was `d90b8080b1645d28f5df37f425f3780` and `750c386425044f5a5415bea6ecb4ccf` on
-the two runs; and the payload is a compressed cabinet whose largest member is
-the `flux.exe` above, so it inherits that binary's instability and re-compresses
-it wholesale. The other two members, `flux-testwin.exe` and
-`settings-index.json`, are byte-identical across both MSIs, so the cabinet is
-not itself adding noise. This is the residual PA-62 predicted would land with
-signing, now with numbers against it rather than as a forecast.
+reproducible in nothing.** Two `npm run tauri build` runs were compared for the
+first time on 2026-09-05, and the two MSIs differ in 5,788,497 of their 6,283,264
+bytes.
+
+That figure is an upper bound rather than a clean measurement, and the reason is
+recorded so nobody quotes it as one: the two builds were one commit apart, and
+`build.rs` embeds the short commit SHA, so part of the difference is the payload
+legitimately differing. What the comparison does establish does not depend on
+that. **WiX mints a fresh GUID per build**, visible in the package as the
+component key `PathFile_Id<32 hex>`, which was `d90b8080b1645d28f5df37f425f3780`
+on one run and `750c386425044f5a5415bea6ecb4ccf` on the other. That alone makes
+two MSIs of one commit differ by construction. And the payload is a compressed
+cabinet whose largest member is the `flux.exe` above, which is itself
+unreproducible at a *fixed* commit, so the installer inherits that instability
+and re-compresses it wholesale.
+
+The cabinet is not adding noise of its own: `flux-testwin.exe` and
+`settings-index.json` are byte-identical inside both MSIs. So the MSI is
+unreproducible for exactly two reasons, the GUID and the binary, and fixing the
+binary would leave the GUID. This is the residual PA-62 predicted would land
+with signing, now with a mechanism named rather than as a forecast.
 
 CI's `reproducible` job builds `flux.exe` twice from the same commit and
 compares SHA-256. It used to export `SOURCE_DATE_EPOCH` as well; nothing in
