@@ -489,6 +489,18 @@ against a 60 ceiling, and `measures_what_a_five_second_drag_costs` reports
 **0.072 ms mean / 0.15 ms worst per update, 0.07 % of one core** over the same
 5 s.
 
+*Implementation note, run on 2026-09-05 on a Windows 11 26200 desktop: PASS.*
+`measures_what_a_five_second_drag_costs` was run from its `#[ignore]` on a real
+desktop with 8 windows open and reported **0.169 ms mean / 0.448 ms worst per
+update, 0.169 % of one core** over the 5 s, against WS-22's 2 % budget, inside
+it by a factor of twelve. The figure is higher than the 0.07 % recorded above
+because this run was taken on the **debug** profile, which is the conservative
+direction: a release build does the same work faster, so a debug run inside the
+budget puts a shipped one inside it too. The same run measured the design the
+store replaced, re-enumerating per emission, at **32.10 ms mean, 32.10 % of
+one core**, which is what WS-21's "a store mutation is a `window_for(hwnd)`
+read, not a re-enumeration" buys.
+
 **WS-23.** A **reconciliation sweep** runs every 5 s while the overlay is
 visible and every 60 s while it is hidden: a full `EnumWindows` pass that adds
 anything the hooks missed and drops anything whose `IsWindow` now fails. Hooks
