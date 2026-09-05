@@ -124,38 +124,61 @@ jobs:
       # PA-30's second ceiling: the installed footprint, 40 MB, "the sum of file
       # sizes under `%ProgramFiles%\Flux\` after install".
       #
-      # There is no install to measure until the MSI exists, so the stand-in is
-      # the release bundle's own payload directory — the same files, before they
-      # are packed. It is the closest honest proxy, and it moves for the same
-      # reasons the real number will, so a regression shows up here first.
-      # Indexes and caches are excluded by construction: they are written at
-      # runtime under `%LocalAppData%`, not shipped.
+      # Weighed out of the MSI's own payload, which is the set of files the
+      # install writes, rather than out of `target/release`. Until the first MSI
+      # was ever built this step could only guess at that set, and both halves of
+      # the guess were wrong once the bundle existed to check them against:
+      #
+      #   * it excluded `flux-testwin.exe` on the stated grounds that WS-57's
+      #     harness "is never bundled". It is. `tauri build` bundles every
+      #     `[[bin]]` in the manifest, so the harness is inside the MSI and does
+      #     land in `%ProgramFiles%\Flux\`, and the exclusion charged the
+      #     ceiling 291 KB less than a machine actually receives. That the
+      #     harness ships at all is a separate defect, recorded against 03 §9.2
+      #     in `docs/KNOWN-ISSUES.md`; this step's job is to weigh what is there,
+      #     not to agree with the manifest about what ought to be.
+      #
+      #   * it counted everything under `target/release/resources`, which holds
+      #     `icon.ico` too. `bundle.resources` names only `settings-index.json`,
+      #     so the icon goes into the executable and the installer's chrome and
+      #     is not a file on disk afterwards.
+      #
+      # Reading the payload out of the bundle's own file table cannot drift from
+      # the install the way a hand-kept list of names did. Indexes and caches are excluded by
+      # construction, as before: they are written at runtime under
+      # `%LocalAppData%`, not shipped.
       - name: Weigh the installed footprint (PA-30)
         shell: bash
         run: |
-          dir=src-tauri/target/release
-          if [ ! -d "$dir" ]; then
-            echo "No release build: this job builds the debug profile."
+          shopt -s nullglob
+          msis=(src-tauri/target/release/bundle/msi/*.msi)
+          if [ ${#msis[@]} -eq 0 ]; then
+            echo "No MSI: this job builds the debug profile and produces no bundle."
             echo "PA-30's footprint gate is inert and arms itself as soon as a release"
-            echo "build in this job produces src-tauri/target/release."
+            echo "build in this job produces src-tauri/target/release/bundle/msi/*.msi."
             exit 0
           fi
-          # Only what actually ships: the executable and the resources beside it.
-          # `target/release` also holds build intermediates that never leave the
-          # machine, and weighing those would report a number four times the truth.
-          #
-          # `flux-testwin.exe` is excluded by name for the same reason: WS-57's
-          # harness is an unconditional `[[bin]]` (cargo cannot gate a binary on
-          # a test profile), so a release build emits it, and it is never
-          # bundled. Weighing it would charge PA-30's 40 MB ceiling for bytes no
-          # installed machine receives.
-          bytes=$(find "$dir" -maxdepth 1 -type f \
-                    \( \( -name '*.exe' ! -name 'flux-testwin.exe' \) -o -name '*.dll' \) \
-                    -printf '%s\n' 2>/dev/null | awk '{s+=$1} END {print s+0}')
-          res=$(find "$dir/resources" -type f -printf '%s\n' 2>/dev/null | awk '{s+=$1} END {print s+0}')
-          total=$(( ${bytes:-0} + ${res:-0} ))
+          # `scripts/msi-payload.ps1` reads the MSI's own `File` table through
+          # the Windows Installer API: no unpacking, no install, no elevation,
+          # and the name and size of every file the install writes. See the
+          # script for why neither `msiexec /a` nor 7-Zip is used.
+          total=$(powershell -NoProfile -ExecutionPolicy Bypass \
+                    -File scripts/msi-payload.ps1 -Msi "${msis[0]}" -TotalOnly | tr -d '\r')
+          powershell -NoProfile -ExecutionPolicy Bypass \
+            -File scripts/msi-payload.ps1 -Msi "${msis[0]}"
           limit=$((40 * 1024 * 1024))
           echo "installed footprint: $total bytes (ceiling $limit)"
+          # A blank or a zero is a reader that failed, not a footprint that was
+          # empty, and RL-1 says an unmeasured budget is never a pass.
+          case "$total" in
+            ''|*[!0-9]*)
+              echo "::error::PA-30: the MSI's file table did not read as a number, so the installed footprint was not measured."
+              exit 1 ;;
+          esac
+          if [ "$total" -le 0 ]; then
+            echo "::error::PA-30: the MSI's file table summed to zero, so the footprint was not measured."
+            exit 1
+          fi
           node --experimental-strip-types scripts/perf-field.mjs installed_footprint_bytes "$total"
           if [ "$total" -gt "$limit" ]; then
             echo "::error::PA-30: the installed footprint is over the 40 MB ceiling."
