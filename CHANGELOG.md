@@ -18,7 +18,7 @@ whenever they move (PA-22):
 in a way migration cannot fix. `1.0.0` is the first release with the signed MSI,
 the helper and `uiAccess` — that is what "production" means here.
 
-## [0.2.0] - 2026-09-04
+## [0.2.0] - 2026-09-05
 
 Horizon 1 of the production specification: everything that needs no new
 privileges and no new distribution requirements. The elevated file indexer,
@@ -28,6 +28,33 @@ in `docs/KNOWN-ISSUES.md`.
 
 ### Added
 
+
+- **Real notifications.** A failure raised after the overlay is down, a webview
+  that keeps crashing, a hotkey pressed under an exclusive full-screen game, and
+  the audio cycle all raise a Windows notification titled "Flux" rather than only
+  writing a tray tooltip (FR-4, PA-38, PA-49, AU-5). Nothing is granted to the
+  webview: every notification is raised in Rust, so the plugin's commands stay
+  denied (PA-54).
+- **Launch elevated**, `Shift+Enter` on an app that is not running: the shell's
+  `runas` verb on the target, so the UAC prompt is the consent and declining it
+  is an answer rather than an error (KB-8).
+- **Search in a private window**, `Shift+Enter` on the web-search fallback. Flux
+  reads your default browser out of its `UserChoice` ProgId and uses that
+  family's switch — `--inprivate`, `--incognito`, `-private-window`,
+  `--private`. A browser with no switch still searches, and says which window it
+  got (KB-8).
+- **`Shift+Enter` on a snippet opens Settings → Snippets on that snippet**,
+  selected, scrolled to and focused (SI-17, ST-9). That closes the last of KB-8's
+  three open cells; the one that remains is placement, which is Horizon 2.
+- **The MSI actually builds.** The crate has two binaries and named no
+  `default-run`, so `tauri build` failed before the bundler started and both of
+  PA-30's weigh-in steps had only ever taken their inert branch. The first MSI
+  this project has produced is 6,283,264 bytes against the 12 MB ceiling, for an
+  installed footprint of 17,802,721 bytes against 40 MB (PA-12, PA-30).
+- **A hung-window harness flag.** `flux-testwin --hang-after <ms>` creates a
+  window on its own thread that stops pumping at the deadline, so a test can
+  make a genuinely not-responding window and keep driving the harness. The
+  integration job is fourteen rows (WS-57, WS-58).
 
 - **A log file.** Diagnostics go to
   `%LocalAppData%\Flux\logs\flux-YYYY-MM-DD.jsonl`, rotating by day and by size,
@@ -184,6 +211,33 @@ in `docs/KNOWN-ISSUES.md`.
 ### Fixed
 
 
+- **35 of 171 Start Menu shortcuts came back.** The app index kept only the
+  shortcuts carrying a plain filesystem path, which silently dropped a third of
+  the Start Menu — Task Manager, Command Prompt, both PowerShell ISEs, System
+  Configuration, System Information, Services, Task Scheduler, WSL, Narrator,
+  Magnify and On-Screen Keyboard among them. It now reads a shortcut's IDList
+  through the shell, and an MSI advertised shortcut through the installer
+  (SI-22).
+- **Control Panel rows are no longer retired the first time you open one.**
+  `control.exe` exits 1 for all forty applets on Windows 11 26200 even when the
+  applet is on the screen, so the exit code SI-43 was built on carries no
+  information. Only a launcher that never started retires a row now (SI-43).
+- **High contrast.** Three surfaces drew their own colours through the Windows
+  high-contrast themes and one lost its focus ring; all four are fixed, and the
+  sweep is now a measurement rather than a review by eye (AX-12, AX-14).
+- **The Settings rail scrolls** when the window is short, instead of putting
+  the last pages out of reach.
+- **Every interactive target is at least 24 px** on its short side, enumerated
+  across the whole surface rather than sampled (AX-13).
+- **A capture that never answers no longer wedges the ladder.** Each live
+  thumbnail tier carries a 750 ms ceiling; a `PrintWindow` into a window that is
+  not pumping messages is left to finish on its own thread while the ladder
+  moves on, and the miss is counted (PA-24).
+- **Idle memory has a gate rather than an anecdote.** The release script pins
+  the configuration it measures — the shipped default widget layer — and gates
+  on resident private working set: 137.4 MB against the 150 MB ceiling. Nine
+  cards reads 240.1 MB and is a recorded residual (PA-29).
+
 - **The first keystroke after the hotkey is never dropped** (PA-32). The overlay
   appears the instant the hotkey fires, which can be before the app has finished
   starting — so anything typed in that gap used to land nowhere. Two changes fix
@@ -197,6 +251,19 @@ in `docs/KNOWN-ISSUES.md`.
 
 ### Security
 
+
+- **The build is reproducible.** Eight clean links of one commit produced three
+  distinct binaries; the cause was the release profile's sixteen codegen units,
+  which rustc does not partition deterministically for a crate this size. With
+  `codegen-units = 1` eight clean links produce one binary, and CI's
+  `reproducible` job is a gate rather than a coin. Path-independence is still
+  owed: `trim-paths` is unstable on the pinned toolchain (PA-62).
+- **CI asserts no private virtual-desktop interface** enters the tree — source,
+  manifest or lockfile — while permitting the three documented
+  `IVirtualDesktopManager` methods the badge is built on (SI-33).
+- **The keyboard hook's bench checks both clauses** of its budget, p99 and the
+  0.2 ms ceiling. Only the p99 was asserted before, and the ceiling is the half
+  Windows enforces by removing the hook silently (SN-5).
 
 - **There is still no telemetry, and now it is checked rather than promised.**
   CI fails the build if an HTTP client enters the dependency tree, if an

@@ -21,7 +21,11 @@ are Horizon 2; selection actions and OCR are Horizon 3.
 
 `npm run tauri build` produces one artifact,
 `src-tauri/target/release/bundle/msi/Flux_<version>_x64_en-US.msi` (PA-12). The
-MSI installs per-machine to `%ProgramFiles%\Flux\`. The NSIS target is not
+MSI installs per-machine to `%ProgramFiles%\Flux\`. It is a real artifact
+rather than a plan: the first one this project ever built weighs 6.3 MB against
+the 12 MB ceiling, for an installed footprint of 17.8 MB against 40 MB (PA-30).
+Installing it needs an elevation prompt, so the install half of PA-12's
+acceptance is still a manual row rather than a CI one. The NSIS target is not
 built: it installs per-user into `%LocalAppData%\Flux\`, which is Flux's own
 local data root, and it would break the `uiAccess` install location Horizon 2
 needs. If an earlier build installed Flux with NSIS, uninstall it before
@@ -67,6 +71,11 @@ Inside the overlay: `↑`/`↓` move the selection, `Enter` runs the primary
 action, `Tab` opens the row's action menu, `→` expands a collapsed group,
 `Space` previews when it cannot be part of the query (KB-9), and `Esc` clears
 the query or dismisses the overlay when the query is already empty.
+`Shift+Enter` and `Ctrl+Enter` run each row's alternates, which KB-8 fixes per
+kind: on an app that is not running `Shift+Enter` launches it elevated, on the
+web-search fallback it searches in a private window, and on a snippet it opens
+Settings → Snippets on that snippet. One cell is still empty — `Ctrl+Enter` on
+a window row is placement, which is Horizon 2.
 
 ## Search
 
@@ -121,7 +130,8 @@ focus before Flux, `Ctrl+Enter` pastes as plain text, `Shift+Enter` copies
 without pasting, and `Delete` removes one entry immediately. Entries can be
 pinned. Pasting hides the overlay, returns focus through the same verified
 chain, settles, then sends `Ctrl+V`; a paste that fails after the overlay is
-down sets the tray tooltip and queues the sentence for the next showing. Flux
+down raises a Windows notification, sets the tray tooltip and queues the
+sentence for the next showing. Flux
 never changes Windows' own clipboard history setting; `Win+V` is untouched
 (CL-20).
 
@@ -160,7 +170,8 @@ time; the configured scope holds the icon cache only (PA-55).
 Audio output devices appear as `action` rows keyed on the endpoint GUID, so
 renaming a device keeps its history. `Ctrl+Alt+O` cycles the default render
 device through the favourites list, or through the active endpoints in
-enumeration order, and writes the new device name into the tray tooltip.
+enumeration order, and announces the new device with a Windows notification and
+the tray tooltip without summoning the overlay.
 Quick toggles ship for Wi-Fi, Bluetooth, the power plan and dark mode, all on
 documented APIs. Night light and Focus Assist sit behind
 `quick_toggles_experimental` because the only way to set either is a registry
