@@ -98,9 +98,9 @@ export interface PerfField {
   /**
    * A reading somebody took at a keyboard, for a field no run has yet filled.
    *
-   * `docs/KNOWN-ISSUES.md` §6.2 records six of these — the two PA-30 sizes,
+   * `docs/KNOWN-ISSUES.md` §6.2 records six of these: the two PA-30 sizes,
    * PA-29's idle memory, WS-59's idle CPU and PA-28's two cold-invoke
-   * percentiles — and none of them is in `perf-report.json`. That is RL-1
+   * percentiles. None of them is in `perf-report.json`, and that is RL-1
    * working as written: a desk is not a fixed runner, so promoting them would
    * publish one machine's numbers as the project's. But a report that says only
    * "not measured" about a budget somebody has in fact measured invites the
@@ -108,8 +108,8 @@ export interface PerfField {
    *
    * So the note is carried here and the generator prints it beside the absent
    * row: what was read, where, and that it is not the published number. It is a
-   * string and not a value on purpose — there is no field on the report to put
-   * it in, and there must not be, or the gate would start comparing against it.
+   * string and not a value on purpose, because there is no field on the report
+   * for it, and there must not be, or the gate would compare against it.
    */
   deskMeasured?: string;
 }

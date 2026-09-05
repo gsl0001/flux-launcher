@@ -557,10 +557,27 @@ jobs:
           " ceiling was asserted. RL-1: an unmeasured budget is not a pass."
             exit 1
           fi
+          # The version guard, which matters locally rather than here. A CI
+          # runner starts from an empty `target/`, so the glob can only match
+          # what the step above built. A developer's tree keeps every MSI it has
+          # ever produced: this repository was carrying an untracked
+          # `Flux_0.1.0_x64_en-US.msi` from August, and running these steps by
+          # hand weighed it and wrote its size down as the current build's. An
+          # MSI whose own `ProductVersion` is not `package.json`'s version is
+          # refused rather than weighed.
+          want=$(node -p "require('./package.json').version")
           limit=$((12 * 1024 * 1024))
           for msi in "${msis[@]}"; do
+            got=$(powershell -NoProfile -ExecutionPolicy Bypass \
+                    -File scripts/msi-payload.ps1 -Msi "$msi" -ProductVersionOnly | tr -d '\r')
+            if [ "$got" != "$want" ]; then
+              echo "::error::PA-30: $msi is version $got and package.json says"\
+          " $want. That is a stale bundle from an earlier build, not this one."\
+          " Delete it, or clean src-tauri/target/release/bundle/, and re-run."
+              exit 1
+            fi
             size=$(stat -c%s "$msi")
-            echo "$msi: $size bytes (ceiling $limit)"
+            echo "$msi: version $got, $size bytes (ceiling $limit)"
             # §8.2 makes this a release gate, so the number goes where QA-2 says
             # every gate's number goes rather than into this log alone.
             node --experimental-strip-types scripts/perf-field.mjs installer_bytes "$size"
@@ -605,6 +622,17 @@ jobs:
           msis=(src-tauri/target/release/bundle/msi/*.msi)
           if [ ${#msis[@]} -eq 0 ]; then
             echo "::error::PA-30: no MSI to weigh; see the step above."
+            exit 1
+          fi
+          # The same version guard as the step above, for the same reason: this
+          # one weighs `${msis[0]}` alone, so a stale bundle sorting first would
+          # be the only thing it ever looked at.
+          want=$(node -p "require('./package.json').version")
+          got=$(powershell -NoProfile -ExecutionPolicy Bypass \
+                  -File scripts/msi-payload.ps1 -Msi "${msis[0]}" -ProductVersionOnly | tr -d '\r')
+          if [ "$got" != "$want" ]; then
+            echo "::error::PA-30: ${msis[0]} is version $got and package.json"\
+          " says $want; refusing to weigh a bundle from an earlier build."
             exit 1
           fi
           # `scripts/msi-payload.ps1` reads the MSI's own `File` table through
@@ -802,10 +830,10 @@ jobs:
       # job this one depends on measured PA-30's two sizes and handed them over:
       # naming it is what makes a lost artifact or a skipped weigh-in a red run
       # rather than two fields quietly reported as absent. The harnesses no CI
-      # job runs — `verify-release` for PA-28's cold invoke, PA-29's memory
-      # figure, PA-31's process-start time and SI-50's helper and index sizes —
-      # are not named, so their fields stay reported as unmeasured rather than
-      # counted as passes.
+      # job runs are not named, so their fields stay reported as unmeasured
+      # rather than counted as passes: `verify-release` for PA-28's cold invoke,
+      # PA-29's memory figure, PA-31's process-start time and SI-50's helper and
+      # index sizes.
       # `--baseline` is the other half of SI-95. Its acceptance is a *2x
       # regression*, not a ceiling breach, and the sources sit one to two orders
       # of magnitude inside their budgets, so every measured field and

@@ -537,8 +537,8 @@ a reader who remembers one finds out what happened to it, and they are not open.
   failed before the bundler started; that is fixed, and it is what let the two
   weigh-in steps produce numbers on a desk. The second was that no CI job ran
   `tauri build` at all, so both steps matched an empty glob and exited 0 on every
-  hosted run this repository has had — the bullet credited the `build` job with a
-  measurement taken at a keyboard. The `bundle` job is the fix: it builds the
+  hosted run this repository has had, and the bullet credited the `build` job
+  with a measurement taken at a keyboard. The `bundle` job is the fix: it builds the
   bundle, both steps fail rather than skip when there is no MSI, and the `perf`
   job depends on it so PA-30's two fields reach the promoted report. **The
   numbers in §6.2 (6,283,264 B and 17,802,721 B) remain a desk measurement**;
