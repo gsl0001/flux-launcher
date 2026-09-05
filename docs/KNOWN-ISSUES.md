@@ -358,7 +358,7 @@ be published as the project's numbers; they are recorded here, and
 | --- | --- | ---: | ---: | --- |
 | Installer size | PA-30 | 12 MB | 6,283,264 B (5.99 MB) | inside, 50 % of ceiling |
 | Installed footprint | PA-30 | 40 MB | 17,802,721 B (16.98 MB) | inside, 42 % of ceiling |
-| Idle working set, UI tree | PA-29 | 150 MB p99, hard fail 200 MB | 838,393,856 B (799.6 MB) over 16 processes | **breach, 4x the hard fail** |
+| Idle working set, UI tree | PA-29 | 150 MB p99, hard fail 200 MB | 838,393,856 B (799.6 MB) over 16 processes — superseded, see the addendum below | withdrawn: wrong unit, unknown profile |
 | Idle CPU, hooks installed | WS-59 | 0.5 % of one core | 0.4749 % over 60 one-second samples | inside, 95 % of budget |
 | Cold invoke p50 / p99 | PA-28 | 60 / 120 ms | not measured, 0 of 50 invocations | unmeasured |
 | Process start to tray icon | PA-31 | 2 s | not measured, no harness exists | unmeasured |
@@ -380,6 +380,65 @@ does establish is that the per-widget webview cost is real and unbudgeted, and
 that no reading of this budget had ever been taken on a release build before
 today. It needs a clean-profile measurement and a decision about widget webview
 count before 0.2 can claim this row.
+
+**RL-1 addendum — PA-29 measured per configuration, 2026-09-04.** The
+clean-profile measurement the row above asked for, on the same desk
+(`DESKTOP-FI74M0N`, Windows 11 26200, 12 cores), against a release build of
+`feat/production-h1` at `adebb59`. Three configurations, each launched into a
+profile pinned by the harness rather than whatever the desk had persisted, each
+sampled 45 s after launch with the overlay never shown. Two figures per
+configuration, because the requirement names two different things: private
+commit (`PrivateUsage`, which its acceptance names, and which the first reading
+quoted) and resident private bytes (`WorkingSetPrivate`, which its prose and its
+budget table — "idle resident memory" — are written in).
+
+| Scenario | Windows | Processes | Resident (before → after) | Commit (before → after) |
+| --- | ---: | ---: | ---: | ---: |
+| (a) clean profile, widget layer off | 1 | 7 | 106.5 MB → 106.5 MB | 217.5 MB → 217.5 MB |
+| (b) shipped defaults, clock + system | 3 | 9 | **137.4 MB → 137.4 MB** | 269.8 MB → 269.8 MB |
+| (c) all nine cards on | 10 | 16 | 240.1 MB → 240.1 MB | 500.9 MB → 500.9 MB |
+
+**The numbers do not move, and that is the finding.** Nothing in this task
+changed the app's memory; what changed is that the budget is now measured
+against a known configuration, in the unit the budget is written in, and gated.
+Both halves of the original reading were wrong in the same direction. The 799.6
+MB was private commit, not resident, on a desk whose profile had every card
+switched on: scenario (c)'s commit figure, 500.9 MB here, plus a shown overlay
+and ten minutes of use. Against the ceiling the budget actually states, the
+shipped default configuration reads **137.4 MB of 150 MB** and is inside it. A
+second reading through the release script's own new step, taken separately, came
+back at 134.7 MB over the same nine processes.
+
+**Where the memory is, per process, in scenario (b).** GPU process 18.1 MB
+resident against 104.1 MB committed; `flux.exe` itself 45.7 MB resident (not the
+152 MB the first reading attributed to it — that was a WebView2 child); the
+WebView2 browser process 30.1 MB; three renderers at 14.2, 11.4 and 11.4 MB; two
+utility processes at 7.6 and 3.4 MB; crashpad 2.1 MB. The GPU process is the
+whole of the gap between the two units, and it is why quoting commit against
+this ceiling reads as a fourfold breach when the machine is holding a fifth of
+that in RAM.
+
+**The widget layer costs one WebView2 renderer per card**, about 11.4 MB
+resident and 21 MB committed each, plus roughly 1 MB in the host. That is the
+whole per-card cost and it is linear: seven extra cards take scenario (b) to
+scenario (c), 137.4 MB to 240.1 MB. Nine cards on is over the 200 MB hard fail
+by **40.1 MB** and over the 150 MB ceiling by 90.1 MB, and this task does not
+fix that; see the PA-29 note in spec 01 for what would and why it was not done.
+
+**Browser arguments are not a lever, measured rather than assumed.** Seven
+`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` sets were run against the same builds:
+`--renderer-process-limit=1`, `--process-per-site`,
+`--disable-features=SpareRendererForSitePerProcess,ProcessPerSiteUpToMainFrameThreshold`,
+`--disable-gpu`, `--disable-gpu-compositing --disable-software-rasterizer`,
+`--use-angle=swiftshader --disable-gpu-program-cache
+--disable-accelerated-2d-canvas`, and `--enable-low-end-device-mode
+--js-flags=--max-old-space-size=48`. The arguments demonstrably reach the
+browser process — a marker switch was found on its command line — and **not one
+of them changed the process count or moved the total by more than measurement
+noise**. WebView2 gives every `ICoreWebView2Controller` its own renderer and
+does not honour the switches that would merge them. So no browser-argument
+change was landed: a flag that does nothing is worse than no flag, because the
+next reader believes it.
 
 **The idle CPU figure is inside its budget by five per cent of it**, which is
 close enough that the caveat matters more than the number. It is the whole

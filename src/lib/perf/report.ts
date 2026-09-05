@@ -199,7 +199,12 @@ const FIELDS = [
     budget: 150 * 1024 * 1024,
     requirement: "PA-29",
     measuredBy: "verify-release",
-    panelNote: "live, not the idle sample PA-29 budgets",
+    // Two caveats, and the second is the larger one. This is private commit —
+    // `PrivateUsage`, the field PA-29's acceptance names — while the budget
+    // beside it is written in resident private bytes, which on a WebView2 tree
+    // is about half as much. So a panel reading over 150 MB is not a breach;
+    // `scripts/verify-release.ps1` takes the resident figure and gates on that.
+    panelNote: "live private commit, not the idle resident sample PA-29 budgets",
   },
   {
     name: "helper_working_set_bytes",
