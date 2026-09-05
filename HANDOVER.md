@@ -50,8 +50,15 @@ Spec/KNOWN-ISSUES text from T3/T4/T5 is in their task outputs and goes to the
 reconciliation task (W4-T6) after these land.
 
 ## Next steps
-1. Review of the memory + reproducibility work (running); reconciliation W4-T6
-   (running, owns KNOWN-ISSUES + specs, applies T3/T4/T5 pending text).
+1. PA-29/PA-62 review DONE: PA-62 reproduced independently (one binary from
+   two clean links, 15,391,232 B); PA-29 unit ruling upheld (four spec signals
+   say resident; PrivateUsage is a mis-cited field); nine cards ruled an OPEN
+   deviation → owner decision: cap at six enabled cards (~183 MB < 200 hard
+   fail), per-card budget row, host-window redesign is the Horizon-2 path.
+   Code fixer a3bcedb (cap, two-field memory split, Get-TreeBytes fail-closed,
+   trap order, two stale comments) and reconciliation a0f387b (T3/T4/T5 spec
+   text, KNOWN-ISSUES rewrite, plus seven doc items from this review incl. the
+   nonexistent M-12★ matrix row) both running.
 2. W4-T6 reconciliation: apply all pending spec text; KNOWN-ISSUES rewrite.
 3. Fourth whole-implementation review (resume ad7e1e3) → coverage-4.
 4. PR to master; delete this file in the final commit.
