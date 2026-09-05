@@ -1,5 +1,5 @@
 # Handover — Flux Horizon 1, wave 4 (finish fully)
-_Updated: 2026-09-05T12:00:00Z · branch: feat/production-h1 · last commit: b9948b4_
+_Updated: 2026-09-05T12:00:00Z · branch: feat/production-h1 · last commit: d56e7f3_
 
 ## Goal
 The owner said "keep going, finish horizon 1 fully" after the third
@@ -58,12 +58,12 @@ reconciliation task (W4-T6) after these land.
    Reconciliation MERGED (b9948b4: T3/T4/T5 spec text applied, KNOWN-ISSUES
    rewritten into six groups + 16 closures, SI-43 owner ruling, manual-matrix
    row 15 for the install test, CHANGELOG wave 4, README claims; doc gates
-   green). Code fixer a3bcedb (cap, memory field split, Get-TreeBytes
-   fail-closed, trap order, two stale comments) still running; after it merges,
-   regenerate docs/perf-report.md (new field) and run the fourth review.
-2. W4-T6 reconciliation: apply all pending spec text; KNOWN-ISSUES rewrite.
-3. Fourth whole-implementation review (resume ad7e1e3) → coverage-4.
-4. PR to master; delete this file in the final commit.
+   green). Code fixer MERGED (d56e7f3: six-card cap with aria-disabled reason +
+   sanitize truncation, two PA-29 memory fields, Get-TreeBytes fails closed,
+   trap before the pinned write, two comments; perf report regenerated; 1133
+   vitest / 592 cargo / 15 rows). Reviewer confirmation (a6f6f89) and the
+   FOURTH whole-implementation review (ad7e1e3, coverage-4) both running.
+2. On READY + APPROVED: PR to master; delete this file in the final commit.
 
 ## Verify
 `npm ci && npx tsc --noEmit && npx vitest run --no-file-parallelism && npm run a11y:docs -- --check && npm run perf:report && git diff --exit-code docs/perf-report.md perf-report.json`
