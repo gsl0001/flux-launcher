@@ -7,7 +7,7 @@
 #    failure."
 #
 # The defect it exists to catch: the hotkey fires, Windows focuses the window,
-# and the user types — but React has not mounted, so there is no controlled input
+# and the user types - but React has not mounted, so there is no controlled input
 # to receive the keystroke and the first character is lost. Two things fix it and
 # this checks both together: the pre-hydration buffer in `index.html`, and the
 # deferred hotkey registration in `lib.rs` that will not arm the shortcut until
@@ -25,7 +25,7 @@
 #
 #          npm run tauri build -- --debug
 #
-#   2. Close any running Flux — this starts its own and a second instance would
+#   2. Close any running Flux - this starts its own and a second instance would
 #      take the hotkey.
 #
 #   3. From the repo root:
@@ -43,8 +43,8 @@
 # ---------------------------------------------------------------------------
 #
 # It needs a real interactive desktop session: a global hotkey is delivered to
-# the foreground desktop's message queue, and `SendKeys` needs somewhere to send
-# keys to. GitHub's windows runners have no interactive session, so this is a
+# the foreground desktop's message queue, and injected input needs somewhere to
+# go. GitHub's windows runners have no interactive session, so this is a
 # release-checklist step run on a real machine, like PA-52's `pktmon` capture.
 
 [CmdletBinding()]
@@ -54,11 +54,9 @@ param(
   # The three delays the requirement names, in milliseconds after the hotkey.
   [int[]]$Delays = @(10, 20, 30),
   [string]$Exe = "src-tauri/target/debug/Flux.exe",
-  # Must match `FluxConfig::default().hotkey`. SendKeys spelling: ^ is Ctrl.
-  [string]$HotkeySendKeys = "^ ",
   [string]$Type = "chr",
   # How long to give a cold start before pressing the hotkey. Generous on
-  # purpose: this script is testing the first *keystroke*, not the start time —
+  # purpose: this script is testing the first *keystroke*, not the start time -
   # PA-26 owns that budget and `verify-release.ps1` measures it.
   [int]$StartupMs = 6000,
   [int]$DebugPort = 9223
@@ -66,6 +64,12 @@ param(
 
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Windows.Forms
+# The chord goes through SendInput, not SendKeys: SendKeys posts into a message
+# queue and `RegisterHotKey` is not fed from there, so the hotkey never fired
+# and this script was pressing a key nothing received. The characters after it
+# stay on SendKeys, which is delivering them correctly - they go to the focused
+# window, which is exactly what a posted message reaches.
+. "$PSScriptRoot\lib\hotkey-input.ps1"
 
 $exePath = Resolve-Path -LiteralPath $Exe -ErrorAction SilentlyContinue
 if (-not $exePath) {
@@ -119,7 +123,7 @@ function Read-FieldState {
 
     # Read until the reply to *this* request arrives. Two things make a single
     # `ReceiveAsync` wrong. The socket carries unsolicited CDP events as well as
-    # replies — a `Runtime.executionContextCreated` from the hydration that just
+    # replies - a `Runtime.executionContextCreated` from the hydration that just
     # happened is the likely one, and it has no `id`, so parsing it as the reply
     # yields a null query and reports a dropped keystroke that never happened.
     # And a reply longer than the buffer arrives in several frames, of which
@@ -162,9 +166,9 @@ foreach ($delay in $Delays) {
     Start-Sleep -Milliseconds $StartupMs
 
     # The hotkey, then the characters after exactly `delay` ms. A stopwatch
-    # rather than `Start-Sleep`, whose resolution is ~15 ms — which is the same
+    # rather than `Start-Sleep`, whose resolution is ~15 ms - which is the same
     # order as the delays being tested.
-    [System.Windows.Forms.SendKeys]::SendWait($HotkeySendKeys)
+    Send-FluxHotkeyChord
     $sw = [Diagnostics.Stopwatch]::StartNew()
     while ($sw.Elapsed.TotalMilliseconds -lt $delay) { }
     [System.Windows.Forms.SendKeys]::SendWait($Type)
@@ -177,14 +181,14 @@ foreach ($delay in $Delays) {
 
     $label = "run $runIndex (delay ${delay}ms)"
     if ($null -eq $state) {
-      $failures += "$label — could not read the page; is this a debug build with port $DebugPort open?"
+      $failures += "$label - could not read the page; is this a debug build with port $DebugPort open?"
     } elseif ($state.Query -ne $Type) {
-      $failures += "$label — the field contains '$($state.Query)', expected '$Type'"
+      $failures += "$label - the field contains '$($state.Query)', expected '$Type'"
     } elseif ($state.FirstResult -notmatch "Chrom") {
       # A warning rather than a failure: the requirement names a Chrome-family
       # first result, and a machine with no Chrome installed is not a defect in
       # Flux. The keystroke assertion above is the part that must hold.
-      Write-Warning "$label — first result was '$($state.FirstResult)', not a Chrome-family match"
+      Write-Warning "$label - first result was '$($state.FirstResult)', not a Chrome-family match"
     }
 
     Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
@@ -195,7 +199,7 @@ Get-Process -Name "Flux" -ErrorAction SilentlyContinue | Stop-Process -Force
 
 if ($failures.Count -gt 0) {
   Write-Host ""
-  Write-Host "PA-32 FAILED — $($failures.Count) of $runIndex runs dropped a keystroke:" -ForegroundColor Red
+  Write-Host "PA-32 FAILED - $($failures.Count) of $runIndex runs dropped a keystroke:" -ForegroundColor Red
   $failures | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
   exit 1
 }

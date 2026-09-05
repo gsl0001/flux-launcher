@@ -141,7 +141,7 @@ has four authors that do not run together.
 | WS-59 20-window layout restore under 2 s | not measured | `layouts.rs` is Horizon 2 |
 | PA-29 cost of taking a memory reading | `src-tauri/src/perf/bench.rs` | CI `perf` job |
 | §8.2 overlay entrance, end to end | `src/lib/motion.test.ts` | CI `perf` job |
-| PA-28 cold invoke, p50 and p99 | `scripts/verify-release.ps1` | release only, on a desk; **0 of 50 samples**, see §6.4 |
+| PA-28 cold invoke, p50 and p99 | `scripts/verify-release.ps1` | release only, on a desk; **50 of 50 samples** since the chord went through `SendInput`, see §6.4 |
 | PA-29 idle working set, UI process tree | the same script | release only, on a desk; see §6.3 |
 | PA-31 process start to tray icon and hotkey | nothing; the field names the release script, which does not measure it | not measured |
 | SI-50 helper working set and index size | the same script | there is no helper and no index in 0.2 |
@@ -186,7 +186,7 @@ deliberately not promoted.
 | Idle resident memory, all nine cards | PA-29 | the same | **240.1 MB** over 16 processes | over the hard fail by 40.1 MB; capped at six cards, see §6.3 |
 | PA-29 verdict | PA-29 | 150 MB p99, 200 MB hard fail | 137.4 MB shipped defaults; 240.1 MB at nine cards; **capped at six cards, about 183 MB** | ceiling met as shipped; hard fail unreachable once capped; ceiling still exceeded from the fourth card on |
 | Idle CPU, hooks installed | WS-59 | 0.5 % of one core | 0.4749 % over 60 one-second samples | inside, 95 % of budget |
-| Cold invoke p50 / p99 | PA-28 | 60 / 120 ms | not measured, 0 of 50 invocations | unmeasured, see §6.4 |
+| Cold invoke p50 / p99 | PA-28 | 60 / 120 ms | 0 of 50 invocations on this date; **50 of 50 after the chord moved to `SendInput`**, at 16.39 / 33.91 ms on a debug build | inside both ceilings, and not a release reading: see §6.4 |
 | Process start to tray icon | PA-31 | 2 s | not measured, no harness exists | unmeasured |
 | `flux.exe` reproducibility | PA-62 | byte-identical | 1 binary from 8 clean links, `codegen-units = 1` | met, see §6.5 |
 | MSI reproducibility | PA-62 | byte-identical | fresh WiX GUID per build; two MSIs differ in 5,788,497 of 6,283,264 B | breach by construction, see §6.5 |
@@ -278,20 +278,48 @@ user who turns on four cards is asking for four renderers, and the honest answer
 is to say what they cost. **What closes it:** the Horizon-2 one-host-window-per-
 monitor change described above.
 
-### 6.4 PA-28 has never been measured on any build
+### 6.4 PA-28: the chord, and why fifty invocations measured nothing
 
-All fifty scripted invocations timed out at three seconds with the overlay never
-becoming visible, as did the script's own single `Ctrl+Space` step before them.
-Flux was running and healthy throughout: its log shows the shortcut registered
-(via the 1.5 s fallback, the app index still building) and its desktop widget
-rendering in the captured screenshots. So the global hotkey is registered and
-`[System.Windows.Forms.SendKeys]::SendWait('^ ')` does not fire it on this
-machine. Every script in `scripts/` that needs the chord uses that same call,
-including `verify-first-keystroke.ps1`, which means PA-32's twenty-run acceptance
-is likely affected the same way. Whether the cause is SendKeys' injection method
-or something the hotkey path filters is not established. The script records the
-zero as unmeasured rather than writing it down as a number. **What closes it:** a
-different injection path for the chord, or the cause being found.
+**The cause was the injection method, and it is fixed.** On 2026-09-05 all fifty
+scripted invocations timed out at three seconds with the overlay never becoming
+visible, as did the script's own single `Ctrl+Space` step before them, while
+Flux's log showed the shortcut registered and its widgets rendering. The
+suspicion recorded then was `[System.Windows.Forms.SendKeys]::SendWait('^ ')`,
+and it was right: SendKeys posts `WM_KEYDOWN`/`WM_KEYUP` into a thread's message
+queue, and `RegisterHotKey` is not fed from there. The chord is matched against
+the keyboard state by the raw input layer, which a posted message never reaches,
+so the hotkey was never pressed at all.
+
+`scripts/lib/hotkey-input.ps1` sends it with `SendInput` and scan codes
+(`KEYEVENTF_SCANCODE`, `MapVirtualKey` for the two virtual keys), which enters at
+the point a physical key does. `verify-release.ps1` and
+`verify-first-keystroke.ps1` both dot-source it; the text and `{ESC}` sends stay
+on SendKeys, which reaches the focused window correctly and always did. Posting
+`WM_HOTKEY` was considered and refused: it bypasses the registration, so it would
+prove Flux's handler runs when told to and say nothing about whether Windows
+delivers the chord a user presses.
+
+**Measured, T20, on `DESKTOP-FI74M0N`.** A control test registered `Ctrl+F13`,
+`Ctrl+Space` and `Alt+A` in a scratch process and had the helper press each five
+times: `WM_HOTKEY` arrived 5 of 5 for all three. Then `verify-release.ps1`'s
+PA-28 step, fifty invocations: **50 of 50 landed**, p50 **16.39 ms** and p99
+**33.91 ms** against ceilings of 60 and 120 ms, and Flux's log carried fifty
+`overlay shown` lines against one before the run.
+
+**Those two numbers are not the release reading, and are not promoted.** They
+were taken against the *debug* build (`FLUX_EXE` pointed at
+`target/debug/flux.exe`) on a desk that was not quiet, and PA-28's budget is
+written for the shipped binary on a fixed runner. What they establish is that the
+chord now fires and that the measurement is possible, not what the shipped build
+costs. **What closes it:** one run of `verify-release.ps1` against a release
+build on a quiet desk, promoted under RL-1's rules.
+
+**PA-32's twenty-run gate is still unverified**, and was never run rather than
+run and failed. `verify-first-keystroke.ps1` had the same broken chord, so its
+twenty runs would have asserted an empty field twenty times; it now sends the
+working one, and it additionally needs a debug build with the WebView2
+remote-debugging port open, which is a separate desk step. **What closes it:**
+running that script for its twenty runs at the three delays.
 
 ### 6.5 PA-62: the binary is reproducible; the installer is not
 
