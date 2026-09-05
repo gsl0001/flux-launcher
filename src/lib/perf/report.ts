@@ -95,6 +95,23 @@ export interface PerfField {
    * a build that grew by half again grew by half again.
    */
   aggregate?: boolean;
+  /**
+   * A reading somebody took at a keyboard, for a field no run has yet filled.
+   *
+   * `docs/KNOWN-ISSUES.md` §6.2 records six of these — the two PA-30 sizes,
+   * PA-29's idle memory, WS-59's idle CPU and PA-28's two cold-invoke
+   * percentiles — and none of them is in `perf-report.json`. That is RL-1
+   * working as written: a desk is not a fixed runner, so promoting them would
+   * publish one machine's numbers as the project's. But a report that says only
+   * "not measured" about a budget somebody has in fact measured invites the
+   * measurement to be quoted from the other document, where nothing checks it.
+   *
+   * So the note is carried here and the generator prints it beside the absent
+   * row: what was read, where, and that it is not the published number. It is a
+   * string and not a value on purpose — there is no field on the report to put
+   * it in, and there must not be, or the gate would start comparing against it.
+   */
+  deskMeasured?: string;
 }
 
 /**
@@ -182,6 +199,8 @@ const FIELDS = [
     budget: 60,
     requirement: "PA-28",
     measuredBy: "verify-release",
+    deskMeasured:
+      "16.39 ms on DESKTOP-FI74M0N, 50 of 50 invocations against a debug build",
   },
   {
     name: "cold_invoke_p99",
@@ -190,6 +209,8 @@ const FIELDS = [
     budget: 120,
     requirement: "PA-28",
     measuredBy: "verify-release",
+    deskMeasured:
+      "33.91 ms on DESKTOP-FI74M0N, 50 of 50 invocations against a debug build",
   },
   {
     name: "process_start_ms",
@@ -227,6 +248,8 @@ const FIELDS = [
     requirement: "PA-29",
     measuredBy: "verify-release",
     absent: "needs a ten-minute idle; scripts/verify-release.ps1 samples it",
+    deskMeasured:
+      "137.4 MB on DESKTOP-FI74M0N with the shipped default cards, 2026-09-05",
   },
   {
     /**
@@ -284,6 +307,7 @@ const FIELDS = [
     requirement: "WS-59",
     measuredBy: "verify-release",
     absent: "needs a quiet desk; scripts/verify-release.ps1 samples it",
+    deskMeasured: "0.4749 % on DESKTOP-FI74M0N over 60 samples, 2026-09-05",
   },
   {
     name: "installer_bytes",
@@ -293,6 +317,7 @@ const FIELDS = [
     requirement: "PA-30",
     measuredBy: "ci-bundle",
     absent: "the bundle job did not weigh an MSI on this run",
+    deskMeasured: "6,283,264 B on DESKTOP-FI74M0N at 139b6b3, 2026-09-05",
   },
   {
     name: "installed_footprint_bytes",
@@ -302,6 +327,7 @@ const FIELDS = [
     requirement: "PA-30",
     measuredBy: "ci-bundle",
     absent: "the bundle job did not weigh an MSI on this run",
+    deskMeasured: "17,802,721 B on DESKTOP-FI74M0N at 139b6b3, 2026-09-05",
   },
 ] as const;
 
@@ -751,7 +777,10 @@ export function renderPerfMarkdown(report: PerfReportFile): string {
   if (missing.length || report.not_measured?.length) {
     lines.push("", "## Not measured by this run (RL-1)", "");
     for (const field of missing) {
-      lines.push(`- **${field.requirement}** ${field.label} — measured by \`${field.measuredBy}\`.`);
+      const desk = field.deskMeasured ? ` Read at a desk: ${field.deskMeasured}.` : "";
+      lines.push(
+        `- **${field.requirement}** ${field.label} — measured by \`${field.measuredBy}\`.${desk}`,
+      );
     }
     for (const note of report.not_measured ?? []) lines.push(`- ${note}`);
     lines.push(
@@ -759,6 +788,18 @@ export function renderPerfMarkdown(report: PerfReportFile): string {
       "A budget with no measurement above is not a budget that passed. No number",
       "absent from this table may appear in the README, in Settings or on the site.",
     );
+    if (missing.some((f) => f.deskMeasured)) {
+      lines.push(
+        "",
+        "The rows above that carry a desk reading are held out of this report on",
+        "purpose. A developer machine is not the fixed runner PA-29's acceptance",
+        "names, so under RL-1 those numbers are not the project's and are not",
+        "promoted; they are shown so that a budget somebody has measured cannot be",
+        "mistaken for one nobody has looked at. `docs/KNOWN-ISSUES.md` §6.2 carries",
+        "the conditions each was read under. They become the report's numbers when",
+        "a hosted run measures them.",
+      );
+    }
   }
 
   return `${lines.join("\n")}\n`;

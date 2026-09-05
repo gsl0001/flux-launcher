@@ -203,6 +203,16 @@ deliberately not promoted.
 | `flux.exe` reproducibility | PA-62 | byte-identical | 1 binary from 8 clean links, `codegen-units = 1` | met, see §6.5 |
 | MSI reproducibility | PA-62 | byte-identical | fresh WiX GUID per build; two MSIs differ in 5,788,497 of 6,283,264 B | breach by construction, see §6.5 |
 
+**Six of these numbers are desk measurements held out of the tracked report, and
+that is deliberate rather than an omission.** `perf-report.json` carries neither
+PA-30's two sizes, nor PA-29's idle memory, nor WS-59's idle CPU, nor PA-28's two
+cold-invoke percentiles, because RL-1 forbids promoting what a fixed runner did
+not measure and a desk is not one. So that a budget somebody has measured is not
+read as one nobody looked at, `PERF_FIELDS` carries a `deskMeasured` note for
+those six and `docs/perf-report.md` prints each beside its absent row, with the
+sentence that they are not the project's numbers. They become the report's the
+first time a hosted run measures them.
+
 The release script's PA-29 step reads resident private bytes per process from the performance counters and fails the run, rather than gating on a short number, if any live tree process had no resident sample (2026-09-05). Settings → Diagnostics shows private commit for the same tree as a separate, unbudgeted field.
 
 **The idle CPU figure is inside its budget by five per cent of it**, which is
