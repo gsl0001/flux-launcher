@@ -119,6 +119,13 @@ if ($fluxConfigWasThere) {
     New-Item -ItemType Directory -Force (Split-Path $fluxConfig -Parent) | Out-Null
     '{}' | Out-File $fluxConfigSaved -Encoding utf8
 }
+
+# Armed the moment there is a backup to restore, and before anything is written
+# over the user's file. It sat after the pinned write, which left one window -
+# the `Out-File` below - where a failure took the user's settings with it and
+# left this script's profile in their place.
+trap { Restore-FluxProfile; break }
+
 $pinned = [ordered]@{
     schema       = 2
     onboarded    = $true
@@ -128,8 +135,6 @@ $pinned = [ordered]@{
 }
 ($pinned | ConvertTo-Json -Depth 5) | Out-File $fluxConfig -Encoding utf8
 "PA-29 profile pinned: widget layer on, cards clock + system"
-
-trap { Restore-FluxProfile; break }
 
 $proc = Start-Process $exe -PassThru
 Start-Sleep -Seconds 6
