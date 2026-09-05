@@ -48,7 +48,10 @@ export type MeasuredBy =
   | "vitest-bench"
   | "rust-bench"
   | "verify-release"
-  | "ci-build"
+  // The `bundle` job: PA-30's two sizes, weighed off the MSI that job builds.
+  // It was `ci-build`, after the job that used to hold the weigh-in steps, and
+  // that job builds the debug profile and produced no MSI to weigh.
+  | "ci-bundle"
   // The running app itself, through Settings → Diagnostics. No CI job names
   // this one, so a field measured here is absent from every written report and
   // says so — which is the honest description of a number that only exists
@@ -288,8 +291,8 @@ const FIELDS = [
     unit: "bytes",
     budget: 12 * 1024 * 1024,
     requirement: "PA-30",
-    measuredBy: "ci-build",
-    absent: "no MSI is built yet",
+    measuredBy: "ci-bundle",
+    absent: "the bundle job did not weigh an MSI on this run",
   },
   {
     name: "installed_footprint_bytes",
@@ -297,8 +300,8 @@ const FIELDS = [
     unit: "bytes",
     budget: 40 * 1024 * 1024,
     requirement: "PA-30",
-    measuredBy: "ci-build",
-    absent: "needs a release build",
+    measuredBy: "ci-bundle",
+    absent: "the bundle job did not weigh an MSI on this run",
   },
 ] as const;
 

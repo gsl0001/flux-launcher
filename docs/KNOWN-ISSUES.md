@@ -145,7 +145,7 @@ has four authors that do not run together.
 | PA-29 idle working set, UI process tree | the same script | release only, on a desk; see §6.3 |
 | PA-31 process start to tray icon and hotkey | nothing; the field names the release script, which does not measure it | not measured |
 | SI-50 helper working set and index size | the same script | there is no helper and no index in 0.2 |
-| Installer size and installed footprint (PA-30) | the `build` job's two weigh-in steps | measured 2026-09-05, first MSI ever built |
+| Installer size and installed footprint (PA-30) | the `bundle` job's two weigh-in steps | CI `bundle` job from this commit on; the 2026-09-05 numbers are a desk measurement, and no hosted run has produced one yet |
 | Peak working set over 24 h (§8.2 soak) | not measured | needs a soak machine (§1) |
 | Idle CPU with hooks installed (§8.2, WS-59) | `scripts/verify-release.ps1`, as `idle_cpu_percent` | release only, on a quiet desk |
 | Layout restore after a display change (WS-30) | not measured | needs monitors to unplug (§1) |
@@ -404,7 +404,13 @@ One row moved from `#[ignore]` to the `FLUX_INTEGRATION` gate so CI runs it:
 `every_listed_window_is_well_formed_and_z_order_is_strict`, which opens a harness
 window of its own first and is the only row asserting SI-94's strictly-increasing
 `z_order` clause. With WS-57's hung-window row added the same week, the
-`integration` job's floor is **14**.
+`integration` job's floor is **15**: fifteen `#[test]` functions live inside a
+`mod integration` block across `window_store.rs`, `window_focus.rs` and
+`windows_list.rs`, and the floor stood at 14 while fifteen rows ran, so a row
+could have been lost without the job noticing. The two cannot drift again:
+`the_integration_floor_in_ci_matches_the_rows_that_exist` in `windows_list.rs`
+counts those functions out of the three sources and asserts `ci.yml`'s
+`expected=` equals the count.
 
 **One open test-isolation defect.** The two keyhook desktop rows are
 deterministic and fast on their own but interfere in one process: under
@@ -445,10 +451,20 @@ a reader who remembers one finds out what happened to it, and they are not open.
 - **A hung window can park a preview tile.** Each live capture tier carries a
   750 ms ceiling (`thumbs::TIER_BUDGET`); a wedged `PrintWindow` is left to
   finish on its own thread while the ladder moves on, and the miss is counted.
-- **PA-30: the bundle-size gate has never run.** It has now: the crate named no
-  `default-run`, so `tauri build` failed before the bundler started. Both
-  weigh-in steps produce numbers and both exit 1 when the ceiling is forced under
-  the artefact.
+- **PA-30: the bundle-size gate has never run.** It is armed from this commit on,
+  by a `bundle` job that builds the MSI and weighs it. Two separate things were
+  wrong and the earlier version of this bullet claimed both were fixed when only
+  one was. The first was the crate naming no `default-run`, so `tauri build`
+  failed before the bundler started; that is fixed, and it is what let the two
+  weigh-in steps produce numbers on a desk. The second was that no CI job ran
+  `tauri build` at all, so both steps matched an empty glob and exited 0 on every
+  hosted run this repository has had — the bullet credited the `build` job with a
+  measurement taken at a keyboard. The `bundle` job is the fix: it builds the
+  bundle, both steps fail rather than skip when there is no MSI, and the `perf`
+  job depends on it so PA-30's two fields reach the promoted report. **The
+  numbers in §6.2 (6,283,264 B and 17,802,721 B) remain a desk measurement**;
+  they will be a CI measurement the first time this job runs on `windows-latest`,
+  and until then RL-1 says they are not the project's published numbers.
 - **PA-62: `flux.exe` is not reliably reproducible.** Fixed by
   `codegen-units = 1`; the gate is a gate rather than a coin. Two residuals
   remain and are in §6.5.

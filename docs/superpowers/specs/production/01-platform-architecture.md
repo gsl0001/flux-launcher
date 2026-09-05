@@ -1046,6 +1046,27 @@ while every CI job named `--bin flux` and never noticed. With `default-run =
 "flux"` the build completes and emits exactly one artifact, which is also the
 first observation of PA-12's acceptance.
 
+*Corrected (T20): that execution was at a desk, and CI was still inert.* The
+note above is true of the machine it was written on and was read as though it
+were true of the workflow. It was not: the two weigh-in steps lived in the
+`build` job, which compiles the debug profile and runs no bundler, so
+`src-tauri/target/release/bundle/msi/*.msi` matched nothing on every hosted run
+and both steps exited 0 having weighed nothing. Fixing `default-run` made a
+desk build possible; it did not arm a gate, because no job in the workflow ran
+`tauri build`. **The gate is armed from T20's commit on**, by a `bundle` job on
+`windows-latest` that runs `npm run tauri build` and then both weigh-in steps
+against the artefact it produced, with no "if there is one" branch left in
+either: an absent MSI is now a failure. It writes `installer_bytes` and
+`installed_footprint_bytes` through `scripts/perf-field.mjs` and uploads the
+partial report, and the `perf` job depends on it, seeds its own report from that
+artifact and names `ci-bundle` in `--measured-by`, so an absent size field fails
+the run rather than being promoted as unmeasured.
+
+**The two numbers below are therefore still a desk measurement.** 6,283,264 B
+and 17,802,721 B were taken on `DESKTOP-FI74M0N`, not on a fixed runner, and by
+RL-1 they are not the project's published numbers. The first hosted run of the
+`bundle` job is what replaces them.
+
 Measured on `DESKTOP-FI74M0N` at 139b6b3, 0.2.0: the MSI is **6,283,264 bytes**
 against the 12 MB ceiling, and the installed footprint is **17,802,721 bytes**
 against 40 MB. Both steps print those numbers rather than the "no bundle"

@@ -30,8 +30,8 @@ published claim that is not a field below.
 | SI-50 | Working set, indexing helper | not measured | 110.0 MB | 0 | verify-release |
 | SI-50 | File index on disk | not measured | no ceiling | 0 | verify-release |
 | WS-59 | Idle CPU, hooks installed, overlay hidden | not measured | 0.500 % | 0 | verify-release |
-| PA-30 | Installer size | not measured | 12.0 MB | 0 | ci-build |
-| PA-30 | Installed footprint | not measured | 40.0 MB | 0 | ci-build |
+| PA-30 | Installer size | not measured | 12.0 MB | 0 | ci-bundle |
+| PA-30 | Installed footprint | not measured | 40.0 MB | 0 | ci-bundle |
 
 ## Per-source latency (SI-84, SI-88)
 
@@ -71,8 +71,8 @@ that rule carries a single round's numbers instead.
 - **SI-50** Working set, indexing helper — measured by `verify-release`.
 - **SI-50** File index on disk — measured by `verify-release`.
 - **WS-59** Idle CPU, hooks installed, overlay hidden — measured by `verify-release`.
-- **PA-30** Installer size — measured by `ci-build`.
-- **PA-30** Installed footprint — measured by `ci-build`.
+- **PA-30** Installer size — measured by `ci-bundle`.
+- **PA-30** Installed footprint — measured by `ci-bundle`.
 
 A budget with no measurement above is not a budget that passed. No number
 absent from this table may appear in the README, in Settings or on the site.
