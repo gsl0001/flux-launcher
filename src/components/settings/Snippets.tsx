@@ -16,6 +16,7 @@ import {
   type FluxConfig,
   type Snippet,
 } from "../../lib/commands";
+import { takeSettingsSnippet } from "../../lib/openView";
 import type { UseConfig } from "../../lib/useConfig";
 
 /**
@@ -166,6 +167,45 @@ export function Snippets({ config, update }: SnippetsProps) {
     setSelected(snippet.id);
     setDraft({ ...snippet });
   };
+
+  /**
+   * SI-17 / KB-8: the row this page was opened *on*.
+   *
+   * `Shift+Enter` on a snippet in the overlay stages an id and swaps the view;
+   * this is the other end. Taken once, on mount, and then held in a ref rather
+   * than read again — the list arrives a tick later, and re-reading the cell
+   * would find it empty by then. Applied when the list lands, because there is
+   * no row to scroll to until there is a list.
+   *
+   * The filter is cleared first: a page arriving with a filter that hides the
+   * snippet the user just asked to edit would look like the deep link failed.
+   */
+  const deepLink = useRef<string | null>(null);
+  const rows = useRef(new Map<string, HTMLButtonElement | null>());
+  useEffect(() => {
+    deepLink.current = takeSettingsSnippet();
+  }, []);
+  useEffect(() => {
+    const id = deepLink.current;
+    if (!id || all.length === 0) return;
+    deepLink.current = null;
+    const wanted = all.find((snippet) => snippet.id === id);
+    if (!wanted) {
+      // Deleted between the keystroke and the page. The editor is still where
+      // the user asked to be, so this says what happened rather than failing.
+      notify("That snippet is no longer there.");
+      return;
+    }
+    setFilter("");
+    open(wanted);
+    const row = rows.current.get(id);
+    // Focus, not only scroll: the user arrived here with the keyboard and the
+    // next key they press has to address the row they asked for (AX-8).
+    // Optional call: jsdom lays nothing out and has no `scrollIntoView`, and
+    // the focus below is the half that actually matters.
+    row?.scrollIntoView?.({ block: "nearest" });
+    row?.focus();
+  }, [all, notify]);
 
   // The length rules first: a 33-character trigger that also collides should be
   // told the thing the user can act on, and shortening it is that thing.
@@ -398,6 +438,9 @@ export function Snippets({ config, update }: SnippetsProps) {
                   <li key={snippet.id}>
                     <button
                       type="button"
+                      ref={(el) => {
+                        rows.current.set(snippet.id, el);
+                      }}
                       aria-current={selected === snippet.id ? "true" : undefined}
                       onClick={() => open(snippet)}
                       className={`flex w-full min-h-[2.5rem] flex-col rounded-lg px-3 py-1.5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${

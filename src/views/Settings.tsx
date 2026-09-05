@@ -9,6 +9,7 @@ import General from "../components/settings/General";
 import Privacy from "../components/settings/Privacy";
 import Search from "../components/settings/Search";
 import Snippets from "../components/settings/Snippets";
+import { peekSettingsSnippet } from "../lib/openView";
 import Windows from "../components/settings/Windows";
 import { indexApps, type AppEntry, type FluxConfig } from "../lib/commands";
 import type { UseConfig } from "../lib/useConfig";
@@ -75,7 +76,13 @@ interface SettingsProps {
 }
 
 export function Settings({ config, onUpdate, onBack, onRerunOnboarding }: SettingsProps) {
-  const [section, setSection] = useState<SectionId>("general");
+  // SI-17: a snippet row's `Shift+Enter` stages an id and swaps to this view,
+  // so the page it opens on is decided by whether one is waiting. Read rather
+  // than taken — the Snippets page itself consumes the id, and taking it here
+  // would leave that page with nothing to scroll to.
+  const [section, setSection] = useState<SectionId>(() =>
+    peekSettingsSnippet() ? "snippets" : "general",
+  );
   const [apps, setApps] = useState<AppEntry[]>([]);
 
   useEffect(() => {

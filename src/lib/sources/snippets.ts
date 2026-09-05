@@ -9,6 +9,7 @@ import {
 } from "../commands";
 import { hideAndSettle } from "../hide";
 import { keyFor } from "../kinds";
+import { editSnippetInSettings } from "../openView";
 import type { ResultSource, RowFields } from "./types";
 
 /**
@@ -77,6 +78,8 @@ export interface SnippetDeps {
   hide(): Promise<void>;
   /** Asked for one named fill (SN-3, SN-9). Resolving to `null` cancels. */
   promptFill?(name: string, snippet: Snippet): Promise<string | null>;
+  /** SI-17's `Shift+Enter`: Settings → Snippets, opened on this one (ST-9). */
+  editInSettings(id: string): void | Promise<void>;
 }
 
 const REAL: SnippetDeps = {
@@ -86,6 +89,7 @@ const REAL: SnippetDeps = {
   needsFill: snippetsNeedsFill,
   priorWindow,
   hide: hideAndSettle,
+  editInSettings: editSnippetInSettings,
 };
 
 /**
@@ -255,10 +259,19 @@ export function snippetSource(
       // the name in full, so it collapses the list the same way.
       exact: snippet.trigger ? [snippet.trigger] : undefined,
       primary: () => expandIntoPrior(snippet, resolved),
-      // KB-8 / SI-17: Ctrl+Enter copies the expansion. Shift+Enter — "edit in
-      // Flux Settings" — is T11's, and is deliberately absent rather than
-      // stubbed: an alternate that does nothing is worse than none.
+      // KB-8 / SI-17: `Ctrl+Enter` copies the expansion and `Shift+Enter` opens
+      // the snippet in Settings.
+      //
+      // `keepOpen: true` is what ST-9 asks for and it is load-bearing here, not
+      // incidental: Settings is a view of this same window, so a row that let
+      // the pool hide the overlay would take the editor down with it.
       alternates: {
+        shift: {
+          label: "Edit in Settings",
+          run: async () => {
+            await resolved.editInSettings(snippet.id);
+          },
+        },
         ctrl: {
           label: "Copy expansion",
           run: async () => {

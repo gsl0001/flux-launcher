@@ -1147,6 +1147,8 @@ pub fn run() {
             apps::index_apps,
             apps::launch_app,
             apps::run_program,
+            shellverbs::default_browser,
+            shellverbs::launch_elevated,
             shellverbs::open_terminal_at,
             shellverbs::open_with_dialog,
             shellverbs::reveal_in_explorer,

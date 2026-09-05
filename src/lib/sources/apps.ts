@@ -1,7 +1,12 @@
 import type { AppEntry } from "../commands";
 import { appKey } from "../frecency";
 import { dirname } from "../paths";
-import { openInstallFolder, shellVerbs, type ShellVerbs } from "./shell";
+import {
+  launchAsAdministrator,
+  openInstallFolder,
+  shellVerbs,
+  type ShellVerbs,
+} from "./shell";
 import type { ResultSource, RowFields } from "./types";
 
 /**
@@ -41,18 +46,34 @@ export function appSource(
       primary: async () => {
         await launchApp(app.path);
       },
-      // KB-8: `Shift+Enter` starts another instance — the same verb run again,
-      // which is what SI-28 means by a new window — and `Ctrl+Enter` opens the
-      // folder it was installed into. A packaged app has neither a folder nor a
-      // target that is a path, so its `Ctrl+Enter` cell is absent rather than
-      // pointed at an AUMID.
+      // KB-8: `Shift+Enter` on an app row that is not running launches it
+      // elevated, and `Ctrl+Enter` opens the folder it was installed into.
+      //
+      // This row *is* the not-running row. SI-20 suppresses an app whose window
+      // is within six points of it and offers the window instead, and the
+      // window row carries SI-28's "launch a new instance" — so an app row that
+      // survives to be pressed is the one with nothing to switch to, and the
+      // table's other app cell is reached through the window.
+      //
+      // A packaged app has neither a folder nor a target that is a path, so it
+      // keeps SI-28's verb on `Shift+Enter` and has no `Ctrl+Enter` at all:
+      // `runas` on an AUMID is not a thing the shell can do, and a Store app
+      // has no elevated mode to launch into.
       alternates: {
-        shift: {
-          label: `Launch a new ${app.name} window`,
-          run: async () => {
-            await launchApp(app.path);
-          },
-        },
+        shift:
+          app.kind === "packaged"
+            ? {
+                label: `Launch a new ${app.name} window`,
+                run: async () => {
+                  await launchApp(app.path);
+                },
+              }
+            : {
+                label: `Run ${app.name} as administrator`,
+                run: async () => {
+                  await launchAsAdministrator(verbs, app.target);
+                },
+              },
         ...(app.kind === "packaged"
           ? {}
           : {

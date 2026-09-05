@@ -60,15 +60,19 @@ const build = (
     order.push("needsFill");
     return [] as string[];
   });
+  const editInSettings = vi.fn(() => {
+    order.push("editInSettings");
+  });
   const source = snippetSource(items, {
     expand,
     copy,
     hide,
     priorWindow,
     needsFill,
+    editInSettings,
     ...over,
   });
-  return { source, expand, copy, hide, priorWindow, needsFill, order };
+  return { source, expand, copy, hide, priorWindow, needsFill, editInSettings, order };
 };
 
 /** The three ordering deps, for a test that only cares about the fill loop. */
@@ -188,9 +192,17 @@ describe("the snippet source (SI-16, SI-17)", () => {
     expect(hide).toHaveBeenCalledOnce();
   });
 
-  it("has no Shift+Enter verb until the editor exists", () => {
-    const { source } = build([]);
-    expect(source.toResult(snippet()).alternates?.shift).toBeUndefined();
+  // SI-17's `Shift+Enter`, which used to be absent because the Settings editor
+  // was another task's. It is a view swap rather than a Rust verb, which is why
+  // the row stays `keepOpen` — Settings is a view of this same window.
+  it("opens the snippet in Settings on Shift+Enter", async () => {
+    const { source, editInSettings, hide } = build([]);
+    const row = source.toResult(snippet());
+    expect(row.alternates?.shift?.label).toBe("Edit in Settings");
+    await row.alternates?.shift?.run();
+    expect(editInSettings).toHaveBeenCalledWith(snippet().id);
+    // Nothing hides: the window the editor is about to draw in is this one.
+    expect(hide).not.toHaveBeenCalled();
   });
 
   it("reports an exclusion as an error the notify channel can show", async () => {

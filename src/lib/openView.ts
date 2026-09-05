@@ -176,6 +176,68 @@ export const takeStagedSnippet = (): string | null => {
 };
 
 /**
+ * SI-17 / ST-9: the snippet Settings should open *on*.
+ *
+ * A second cell rather than a second use of `staged`, and they must not be one:
+ * `staged` means "expand this into the prior window", and a value left in it by
+ * a row that meant "edit this" would be taken by the next showing's search bar
+ * and typed into whatever the user was looking at. Two names, two consumers,
+ * no overlap.
+ *
+ * Settings is a view of the launcher's own window rather than something Rust
+ * shows, so this is the frontend half of `request_view_staged` and not a call
+ * to it: the row stages the id, the opener swaps the view, and the page reads
+ * the cell as it mounts.
+ */
+let settingsSnippet: string | null = null;
+
+/**
+ * How the snippet row reaches the view switch.
+ *
+ * A registered opener for `setCopySink`'s reason: `snippetSource` is built in
+ * `defaultSources`, two layers below the component that owns `setView`, and
+ * threading a callback through the registry to reach one row's alternate would
+ * put the view state in the signature of every source. Installed by the search
+ * bar and taken down on unmount, so a stale closure cannot outlive the overlay.
+ */
+let settingsOpener: (() => void) | null = null;
+
+/** Returns the previous opener, so a caller can put it back on unmount. */
+export function setSettingsOpener(next: (() => void) | null): (() => void) | null {
+  const held = settingsOpener;
+  settingsOpener = next;
+  return held;
+}
+
+/**
+ * SI-17's `Shift+Enter`: open Settings on this snippet.
+ *
+ * The id is staged *before* the view is asked for, because Settings decides
+ * which page to open on while it mounts — a stage written afterwards would
+ * arrive one render too late and land the user on General.
+ */
+export function editSnippetInSettings(id: string): void {
+  if (!settingsOpener) {
+    throw new Error("Settings cannot be opened from here.");
+  }
+  settingsSnippet = id;
+  settingsOpener();
+}
+
+/** Read without consuming: Settings asks this to choose its opening page, and
+ *  the page itself is what takes the value. */
+export const peekSettingsSnippet = (): string | null => settingsSnippet;
+
+/** Taken rather than read, like `takeStagedSnippet`: one visit to Settings
+ *  answers the question, and a stale id would re-select a row the user has
+ *  since navigated away from. */
+export const takeSettingsSnippet = (): string | null => {
+  const id = settingsSnippet;
+  settingsSnippet = null;
+  return id;
+};
+
+/**
  * PA-49: tell Rust which view is on screen, on every in-app navigation.
  *
  * Rust keeps a record of the last view *it* asked for, so it can put the window
