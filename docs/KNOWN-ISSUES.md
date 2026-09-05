@@ -453,6 +453,35 @@ rows assert `wgc_supported()`, which a GPU-less runner does not satisfy;
 `switches_to_a_real_notepad_window` would add a single-attempt timing gate on the
 budget the integration row deliberately gates on a median of five.
 
+### 6.8 SI-95: two sources are under the noise floor, and the regression half has no hosted baseline yet
+
+Two things about the regression gate are true at once and neither is a defect;
+both are here because a reader who assumes the gate covers everything would be
+wrong about two sources and about the first hosted run.
+
+**Two sources sit under the floor.** `regressions` in `src/lib/perf/report.ts`
+only counts a rise where the baseline is above `REGRESSION_FLOOR_MS`, 0.25 ms,
+because a busier runner reads 0.03 ms as 0.07 ms and the second reading is the
+timer's grain rather than twice the work. In the committed report `action` reads
+**0.069 ms** and `tool` reads **0.0097 ms**, so both are under it: a doubling in
+either is invisible to the gate. Their ceilings still apply, at 2 ms and 4 ms,
+which is between 29 and 400 times the measured value, so the practical position
+is that these two rows are reported and not gated. Lowering the floor is not the
+answer, because at these magnitudes it would fire on the machine rather than on
+the code. **What closes it:** more samples per round, or a floor expressed as a
+multiple of the timer's resolution rather than one number for every source.
+
+**The regression half cannot fire on the first hosted run.** The comparison is
+skipped entirely when the two reports name different runners, and the committed
+`perf-report.json` is stamped `"runner": "local"` because it was taken on a
+developer machine. So until a `perf:promote` from `windows-latest` establishes
+the hosted baseline, every hosted run warns about the mismatch and compares
+nothing. That is the design and it is the right one - a latency from one machine
+is not a baseline for another - but it means SI-95's acceptance, a deliberate 2x
+regression failing the pull request, is enforced by ceilings alone until the
+second hosted run. **What closes it:** the first `perf` job to reach its promote
+step on a hosted runner.
+
 ## 7. Closed in 0.2.0
 
 These were open entries in earlier revisions of this file. They are named here so
