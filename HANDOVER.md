@@ -16,16 +16,27 @@ say so.
 - Coverage tables: `docs/superpowers/plans/2026-09-05-horizon-1-coverage{,-2,-3}.md`.
 
 ## In progress
-Three wave-4 agents running in parallel:
-- Deviation audit (a6ae9dd, read-only): classifies all 54 deviations + residuals
-  into CLOSABLE-NOW / PARTIAL / BLOCKED-*; writes `scratchpad/deviation-audit.md`
-  and proposes 3–6 implementer tasks with disjoint files.
+Deviation audit DONE (`docs/superpowers/plans/2026-09-05-deviation-audit.md`):
+of 54 deviations, 27 NO-WORK-OWED (accepted narrowings), 12 CLOSABLE-NOW, 12
+PARTIAL, 2 Horizon-2 (WS-50, WS-58), 1 owner (PR-9); all 29 ignored tests can
+run here. Six tasks; five agents running in parallel:
 - Release build (a70e021, worktree): `npm run tauri build` MSI, PA-30 gates live,
   PA-62 on the MSI, `verify-release.ps1` measured PA-28/PA-29, WS-59 (d) idle
   CPU, install/uninstall test; records figures in KNOWN-ISSUES' RL-1 table.
 - Live tests (ae79942, worktree): runs all 29 `#[ignore]` desktop tests,
   converts the deterministic ones to the `FLUX_INTEGRATION` gate, amends specs
   and KNOWN-ISSUES per outcome.
+- W4-T3 test/harness gaps (a0df80f): SI-33 CI assertion, `--hang-after` rebuilt
+  + hung-window row (integration 13→14), SN-5 max clause, SI-90 clip row.
+- W4-T4 missing verbs (a83dd0f): `runas` launch-elevated, private-window web
+  search via default-browser flags, SI-17 snippet deep link; keys.json no `—`
+  except window Ctrl+Enter.
+- W4-T5 notifications + defects (accaf02): tauri-plugin-notification (must pull
+  no HTTP client), `.lnk` advertised shortcuts via ItemIDList/MsiGetShortcutTarget,
+  capture timeout in thumbs.rs.
+Still to dispatch: W4-T2 remainder (8 manual-matrix rows, AX-9 24 px pass,
+AX-6, AX-11, ST-1 1366×768) after the live-test agent frees the desktop; W4-T6
+document reconciliation (owns KNOWN-ISSUES + specs) last.
 
 ## Next steps
 1. Merge the release-build and live-test branches (unions in KNOWN-ISSUES.md
