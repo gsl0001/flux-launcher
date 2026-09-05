@@ -66,13 +66,16 @@ import type { UseConfig } from "../../lib/useConfig";
  *
  * The `undefined`s are the fields measured by a harness that is not a running
  * app: PA-30's two sizes, SI-50's helper and index, PA-31's process-start time,
- * WS-59's idle CPU, WS-20's enumeration and PA-29's timing of its own reading. The card
- * draws each of them with the reason it is absent rather than with a zero.
+ * WS-59's idle CPU, WS-20's enumeration, PA-29's idle working set and PA-29's
+ * timing of its own reading. The card draws each of them with the reason it is
+ * absent rather than with a zero.
  *
- * The working set is the live tree rather than PA-29's idle sample. The field's
- * `panelNote` says so on the row itself: it is the same quantity read at a
- * different moment, not a second definition of it, and a live figure under an
- * idle budget needs to say which it is.
+ * PA-29's memory is two rows, and the panel fills the second one. What it can
+ * read is private commit over the tree, taken now — a different quantity from
+ * the idle resident sample PA-29 budgets, not the same one read at a different
+ * moment, and about twice its size on a WebView2 tree. So it goes to
+ * `live_memory_ui_tree_commit_bytes`, which carries no ceiling, and the
+ * budgeted row is left to `scripts/verify-release.ps1` and says so.
  */
 function measuredNow(
   perf: PerfReport,
@@ -95,7 +98,8 @@ function measuredNow(
     // set there is no reading of the same quantity to note: sampling it here
     // would measure the settings page.
     idle_cpu_percent: undefined,
-    idle_memory_ui_tree_bytes: stats?.total_bytes,
+    idle_memory_ui_tree_bytes: undefined,
+    live_memory_ui_tree_commit_bytes: stats?.total_bytes,
     helper_working_set_bytes: undefined,
     index_size_bytes: undefined,
     installer_bytes: undefined,
@@ -311,9 +315,11 @@ export function Diagnostics({ config, update, onRerunOnboarding }: DiagnosticsPr
           </div>
         )}
         <p className="mt-3 text-xs text-[var(--text-tertiary)]">
-          Measured on this machine, in this session, and the working set is read now rather than
-          after ten minutes idle. These are the same fields the release report carries, and the same
-          numbers any published claim about Flux's speed has to come from.
+          Measured on this machine, in this session. The memory row this page can fill is private
+          commit, read now, with this page on screen; PA-29's budget is written in resident bytes
+          after ten minutes idle, which is a different number and the release script's to take.
+          These are the same fields the release report carries, and the same numbers any published
+          claim about Flux's speed has to come from.
         </p>
       </Card>
 

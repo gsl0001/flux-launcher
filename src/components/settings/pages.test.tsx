@@ -19,7 +19,7 @@ import Windows from "./Windows";
 import { SECTIONS } from "../../views/Settings";
 import { unreachableClickables } from "../../lib/a11y/sweep";
 import type { FluxConfig, Snippet } from "../../lib/commands";
-import { PERF_FIELDS } from "../../lib/perf/report";
+import { PERF_FIELDS, perfField } from "../../lib/perf/report";
 
 /** A field label is prose, so it is matched literally rather than as a pattern. */
 const escapeForRegExp = (text: string) =>
@@ -1277,6 +1277,27 @@ describe("Diagnostics", () => {
     expect(screen.getByText("200.3 MB")).toBeTruthy();
     expect(screen.getByText("2.4 MB")).toBeTruthy(); // log size
     expect(screen.getByText("0")).toBeTruthy(); // keystroke samples
+  });
+
+  /**
+   * The PA-29 review: the panel's live number is its own field.
+   *
+   * The panel reads private commit, with the overlay open and a settings page
+   * rendered; PA-29's budget is written in idle resident bytes and is the
+   * release script's to fill. So the live total lands on the commit row and
+   * the budgeted row says a harness owes it a number.
+   */
+  it("binds the live commit total to its own field, not to PA-29's budget", async () => {
+    render(<Diagnostics config={config()} update={vi.fn(async () => true)} />);
+    await screen.findByText("86 MB");
+
+    const value = (label: string) =>
+      screen.getByText(new RegExp(escapeForRegExp(label))).parentElement?.lastElementChild
+        ?.textContent;
+
+    expect(value(perfField("live_memory_ui_tree_commit_bytes").label)).toBe("200.3 MB");
+    const idle = perfField("idle_memory_ui_tree_bytes");
+    expect(value(idle.label)).toBe(idle.absent);
   });
 
   /**
