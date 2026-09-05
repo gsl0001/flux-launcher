@@ -137,18 +137,21 @@ red strip on the *next* showing, tagged with a relative timestamp
 and the next summon shows the strip with the aged message; a third summon does
 not (the queue holds one message and clears on display).
 
-> **Implementation note — the channel is a tray *tooltip* plus the queued
-> strip, not a balloon.** A failure raised after the hide sets the tray icon's
-> tooltip to `Flux — <message>` and queues the same sentence for the next
-> showing, which reaches the frontend as a **`flux://notice`** event (queue
-> depth one, aged on display, exactly as this requirement specifies). Only the
-> *now* half differs from the word "balloon": Flux has no balloon to fire, for
-> the reason already recorded under **AU-5** in this section and under
-> **PA-49** in section 01 — `tauri-plugin-notification` is not installed, and
-> the Win32 `Shell_NotifyIconW`/`NIF_INFO` route needs the `NOTIFYICONDATA` of
-> a tray icon Tauri owns and does not expose, so it would mean a second tray
-> icon flickering in and out on every failure. `notices.rs` is the one channel
-> all three sections share rather than a third invention.
+> **Implementation note — the balloon ships (2026-09-05).**
+> `tauri-plugin-notification` is installed, so a failure raised after the hide
+> now reaches the user three ways: a **Windows notification** titled "Flux"
+> carrying the one line, the tray tooltip set to `Flux — <message>`, and the
+> same sentence queued for the red strip on the next showing as a
+> **`flux://notice`** event (queue depth one, aged on display). The note this
+> replaces recorded the balloon's absence and the reason — the plugin was not
+> installed, and the `Shell_NotifyIconW`/`NIF_INFO` route needs the
+> `NOTIFYICONDATA` of a tray icon Tauri owns and does not expose. That reason
+> no longer holds; the plugin was taken once for all four sites that recorded
+> it. `notices::balloon` is its only caller and `notices::raise` its only
+> caller in turn, so FR-4, PA-38 and PA-49 all reach it without a site of
+> their own. **No capability grants it to the webview:** every notification is
+> raised in Rust, so the plugin's commands stay denied and PA-54's minimality
+> is unchanged.
 
 **FR-5. Input injection is never attempted over an elevated window.**
 If the prior window's process is elevated and Flux is not (the common case —
@@ -770,7 +773,11 @@ is enforced by.
 The bench is present as `the_hook_procedure_stays_inside_its_budget`,
 `#[ignore]`d because a loaded CI runner would fail it for being loaded; it
 times the procedure with `QueryPerformanceCounter` over 100,000 synthetic
-`KBDLLHOOKSTRUCT`s, including its `CallNextHookEx`, and asserts p99 ≤ 0.05 ms.
+`KBDLLHOOKSTRUCT`s, including its `CallNextHookEx`. The bench asserts both
+clauses of the budget as of 2026-09-05: p99 ≤ 0.05 ms and max ≤ 0.2 ms. Only the
+p99 was asserted before, which left the ceiling measured, printed and unchecked
+— and the ceiling is the half `LowLevelHooksTimeout` enforces, on a single
+event rather than on a percentile, by removing the hook silently.
 
 **SN-6. The buffer is 64 UTF-16 code units, and it resets aggressively.**
 Reset on any of:
@@ -1569,28 +1576,20 @@ is gone) are skipped, not pruned — the device may come back.
 favourites list containing a disconnected device, and a single-device machine
 (cycling is a no-op with no notification rather than a self-switch).
 
-> **Implementation note — v1 does not fire a balloon.** A successful cycle
-> announces the new device two ways instead: it writes the name into the **tray
-> icon's tooltip** (`Flux — Output: <device>`, so hovering the icon says which
-> device is live) and emits a **`flux://notice`** event carrying the same text.
-> Neither summons the overlay, which is the part of AU-5 that matters.
->
-> A real balloon needs one of two things Flux does not have.
-> `tauri-plugin-notification` is not installed, and adding a plugin for one
-> string is a dependency and a capability entry for a line of text. The Win32
-> route, `Shell_NotifyIconW` with `NIF_INFO`, needs the `NOTIFYICONDATA` of an
-> existing tray icon — Tauri owns Flux's and does not expose it — so calling it
-> from here would mean adding a *second* tray icon, showing the balloon, and
-> removing it again on every switch: a visible flicker in the tray each time,
-> which is worse than no balloon. The tray builder gained
-> `TrayIconBuilder::with_id(TRAY_ID)` so that `tray_by_id` can reach the icon
-> for the tooltip at all.
->
-> **T11 owns the `flux://notice` listener.** `notify.tsx` today is a React
-> context with a `notify()` hook and no Tauri event subscription, so until a
-> `listen("flux://notice", …)` lands in the overlay shell the tooltip is the
-> only visible half. Revisit the balloon if the notification plugin arrives for
-> another reason.
+> **Implementation note — the balloon ships (2026-09-05).** A successful cycle
+> announces the new device three ways: a **Windows notification** titled "Flux"
+> reading `Output: <device>`, the **tray tooltip** set to the same text so
+> hovering the icon says which device is live, and a **`flux://notice`** event
+> the frontend renders through the usual strip. The overlay is not summoned by
+> any of them, which is the part of this requirement that matters.
+> `notices::raise` is deliberately not used although it fires the same
+> notification: it also queues its message for the next showing, and a device
+> switched twenty minutes ago is not something to greet the user with when they
+> next open the launcher. The earlier note recorded that
+> `tauri-plugin-notification` was "a dependency and a capability entry for a
+> line of text"; it turned out to be one dependency for four requirements and
+> no capability entry at all, since the notification is raised in Rust. The tray
+> builder's `TrayIconBuilder::with_id(TRAY_ID)`, added for the tooltip, stays.
 
 **AU-6. Per-app routing is out of scope.** `IAudioSessionManager2` can enumerate
 sessions, but *routing* a session to a different endpoint is not exposed —

@@ -29,6 +29,7 @@ as **skipped with the reason**, not left blank.
 | 12 | Multi-DPI drag | A window placed on a 150 % monitor is correct after being dragged there from 100 % | N/A | N/A |
 | 13 | Intel driver conflict | `Ctrl+Alt+Arrow` unavailable, so Settings shows it as held; other chords work | Run | BLOCKED (no Intel) |
 | 14 | Screen readers | NVDA and Narrator read all five WS-50 announcements | Run | PARTIAL |
+| 15 | Per-machine MSI install | Fresh install places `flux.exe` in `C:\Program Files\Flux\` and nothing under either profile; the app launches from the Start Menu; upgrade over 0.1 and over the previous release both succeed; uninstall leaves no service, no firewall rule and no files (PA-12, PA-45) | Run | BLOCKED (elevation) |
 
 ## Results
 
@@ -44,7 +45,17 @@ says which half of it was run.
 In short: rows 3, 4, 5, 8 and 9 pass. Row 14 is partial, because only two of
 WS-50's five wordings have a verb in this build and nobody has listened to
 either on NVDA or Narrator. Row 1 needs one UAC consent. Row 13 needs a desk
-with Intel graphics. The six `N/A` rows are unchanged.
+with Intel graphics. Row 15 needs the same consent as row 1: a per-machine
+install elevates, and `msiexec /quiet` still raises a prompt for a package no
+policy deploys, so the package was read out of its own MSI tables instead and
+the install itself has never been run. The six `N/A` rows are unchanged.
+
+Row 15 is new to this table. It exists because PA-12's acceptance has two
+halves, the package and the install, and only the first can be checked without a
+person at the keyboard; 01's PA-12 note and `docs/KNOWN-ISSUES.md` both point
+here for the second. PA-30's installed-footprint number depends on it too: what
+CI weighs is the MSI's `File` table, which is what the package declares it will
+write rather than what a machine ends up holding.
 
 `scripts/verify-release.ps1` still prints the `0.2` column and not this one:
 the checklist's job is to say which rows are worth ticking on this release,

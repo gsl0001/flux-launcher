@@ -78,3 +78,55 @@ deviation-recorded (`2026-09-05-horizon-1-coverage-3.md`). Final tree: 1114
 vitest, 89 bench, 574 cargo, 13 integration rows, every CI job green locally
 (supply-chain tools not installed here). `docs/KNOWN-ISSUES.md` carries every
 recorded deviation and residual; Horizon 2/3 remain blocked on RECONCILIATION §2.
+
+## Wave 4 (2026-09-05) — the deviations that were worth closing
+
+The wave-3 outcome above recorded 0.2.0 as complete with its deviations named.
+Wave 4 revisited the named list and closed the entries whose blocker had turned
+out to be smaller than the note recording it. Six worktrees on disjoint files:
+
+| Task | Owns | What it closed |
+|---|---|---|
+| T1-W4 real notifications, `.lnk` readers, capture timeout | `notices.rs`, `audio_devices.rs`, `apps.rs`, `thumbs.rs`, `lib.rs` | FR-4, PA-38, PA-49 and AU-5 all raise a real Windows notification through `tauri-plugin-notification`; the Start Menu reader resolves IDList-only and MSI advertised shortcuts (35 of 171 recovered); each live capture tier takes a 750 ms ceiling (PA-24) |
+| T2-W4 KB-8's last cells | `shellverbs.rs`, `commands.ts`, `sources/shell.ts`, `sources/apps.ts`, `buildResults.ts`, `openView.ts`, `Snippets.tsx` | Launch elevated, search in a private window, and `Shift+Enter` on a snippet opening Settings on that snippet (KB-8, SI-17, ST-9) |
+| T3-W4 harness and CI assertions | `flux-testwin.rs`, `windows_list.rs`, `keyhook.rs`, `ranking.fixture.test.ts`, `ci.yml` | `--hang-after` rebuilt as a per-window flag with a caller (WS-57, WS-58), SI-33's dependency-graph step, SN-5's max clause, SI-90's clipboard-mode golden row |
+| T4-W4 the MSI and the build | `tauri.conf.json`, `Cargo.toml`, `.cargo/config.toml`, the PA-30 weigh-in steps | PA-12 and PA-30 executed for the first time (`default-run`), PA-62 fixed by `codegen-units = 1` |
+| T5-W4 accessibility against the running app | `theme.css`, the Settings rail, target sizes | AX-6's emulated paths, AX-11's 200 % pass, AX-9's six under-size controls, ST-13's dim floors |
+| T6-W4 reconciliation | this file, the five specs, `KNOWN-ISSUES.md`, `README.md`, `CHANGELOG.md` | The documents now describe the code waves 3 and 4 landed |
+
+### What stays blocked, and why
+
+Nothing below is a task somebody skipped. Each is blocked on something no code
+change reaches, and `docs/KNOWN-ISSUES.md` groups them by that blocker.
+
+- **A person at a keyboard.** The elevated-window cases (FR-5, SI-94, WS-60 row
+  1) need one UAC consent on the secure desktop, which no automation can answer.
+  The MSI's install, upgrade and uninstall walk (PA-12) needs the same, since
+  `msiexec /quiet` still raises a prompt for a package no policy deploys. The
+  package half of PA-12 was read out of the MSI's own tables instead and passes.
+- **Hardware nobody has to hand.** QT-2's second night-light capture needs a
+  machine on a different Windows release; WS-60 row 13 needs Intel graphics; row
+  14 needs a screen reader; the 24-hour soak needs a machine left running for a
+  day; WS-30 needs monitors to unplug. AX-6's OS-level pass needs the four
+  Windows high-contrast themes applied for real, because emulation resolves the
+  system colour keywords against Chromium's palette instead.
+- **A quiet runner.** WS-58's two foreground-taking rows fail intermittently on
+  a desktop somebody else is using, reproduced against an unmodified tree. The
+  chain is behaving as WS-6 specifies and the rows are not being loosened; the
+  recorded fallback is a self-hosted interactive label. SI-94's elevated row is
+  permanently vacuous on a hosted runner, and CI raises a `::warning::` rather
+  than showing a green tick.
+- **The specification.** Placement and layouts are Horizon 2, so WS-58's six
+  deferred rows, WS-59's layout-restore budget and KB-8's one remaining empty
+  cell stay deferred with the code they test. The elevated switch and elevated
+  snippet expansion wait on the signed `uiAccess` build.
+- **An owner decision.** RECONCILIATION §2's five open questions are unchanged
+  by this wave, and each still gates work that has not started.
+
+Two measured residuals are recorded rather than fixed. PA-29's nine-card
+configuration reads 240.1 MB resident against a 200 MB hard fail, and the only
+remaining remedy would collapse the widget layer into one window per monitor,
+landing on the ceiling rather than under it while costing the independent
+placement `widgets.rs` exists for. PA-62's binary is reproducible without being
+path-independent, because `trim-paths` is unstable on the pinned toolchain, and
+the MSI is unreproducible because WiX mints a fresh component GUID per build.

@@ -424,8 +424,10 @@ of `ProgramFiles64Folder\Flux`, and its `Directory` table mentions no
 `%LocalAppData%\Programs` or `%LocalAppData%\Flux\`. Exactly one artifact is
 emitted and there is no `nsis` directory. `scripts/msi-layout.ps1` reads this
 out of the package; a per-machine install itself needs an elevation prompt that
-an unattended session cannot answer, so the install half of the acceptance is
-still owed and is a manual-matrix row (M-12★).
+an unattended session cannot answer — `msiexec /quiet` still raises one for a
+package no policy deploys — so the install half of the acceptance is still owed
+and is row 15 of `docs/release/manual-matrix.md` (05's own matrix numbers the
+same case M-12★).
 
 The MSI also installs `flux-testwin.exe`, which is a defect against 03 §9.2 and
 is recorded there and in `docs/KNOWN-ISSUES.md`.
@@ -716,6 +718,17 @@ and the spec does not pretend otherwise.
   frame around every window on the desktop.
 - Captures for a showing are issued at most 4 concurrently (the existing grid
   behaviour) and no window is re-captured more than once per 2 seconds.
+- **Each live tier carries a 750 ms ceiling** (`thumbs::TIER_BUDGET`, added
+  2026-09-05). It is derived from the 2-second re-capture floor above — both
+  live tiers together must fit well inside it — and it is three times WGC's own
+  250 ms first-frame budget in §3.4, so a merely slow tier is not cut off. The
+  hazard it exists for is `PrintWindow`: a synchronous `WM_PRINT` into a window
+  that is not pumping messages never returns, and Win32 offers no way to
+  interrupt it, so the wedged call is left to finish on its own thread while the
+  ladder moves on — its session guard still closes the session, just later. A
+  timeout records the hwnd in the capture-failure set and is counted in ST-17's
+  Capture row, which is why this requirement names "timed out" beside minimized
+  and protected.
 - A **"Live window previews"** setting exists, defaults to **off**, and its
   description says plainly that Windows will draw a yellow border around every
   previewed window while it is on. Turning it on restores continuous capture at
@@ -812,6 +825,7 @@ recommendation 05), they are shown in Settings, and they fail builds.
 | Cold invoke (hotkey → overlay painted) | ≤ 60 ms | ≤ 120 ms | > 200 ms |
 | Process start (launch → tray icon + hotkey registered) | ≤ 900 ms | ≤ 2000 ms | > 3000 ms |
 | Idle resident memory, UI process tree | ≤ 120 MB | ≤ 150 MB | > 200 MB |
+| Idle resident memory, per enabled widget card | — | ≤ 12 MB | > 15 MB |
 | Idle resident memory, helper at 1M files | ≤ 100 MB | ≤ 120 MB | > 400 MB |
 | Installer size | — | — | > 12 MB |
 | Installed footprint, excluding indexes and caches | — | — | > 40 MB |
@@ -845,15 +859,22 @@ animation finished". The 500 ms end-to-end entrance budget documented in
 *Acceptance:* 50 hotkey invocations, scripted, asserting p99 ≤ 120 ms. The
 existing `scripts/verify-release.ps1` grows this as a measured step.
 
-**PA-29. Idle resident memory.** The number is **private working set**, from
-`GetProcessMemoryInfo`'s `PrivateUsage`, summed over the process tree rooted at
-`flux.exe` — which must include the `msedgewebview2.exe` children WebView2
+**PA-29. Idle resident memory.** The number is **private working set**: the
+resident private bytes Task Manager shows as "Memory (private working set)",
+read from the `WorkingSetPrivate` performance counter and summed over the
+process tree rooted at `flux.exe` — which must include the `msedgewebview2.exe` children WebView2
 spawns (browser, GPU and renderer processes), because attributing only
 `flux.exe` would report a number that is roughly a third of the truth and the
 report's whole point is that the memory number has to survive an argument.
 Widget windows count. The helper is measured separately as a single process.
 Measured after 10 minutes idle with the overlay hidden, following one
 show/hide cycle and one search.
+
+Earlier revisions of this paragraph cited `GetProcessMemoryInfo`'s
+`PrivateUsage`. That field is private **commit**, not resident bytes, and on a
+WebView2 tree it reads roughly twice this number; it is reported beside the
+budget so a Diagnostics reading is legible as an upper bound, and it is never
+gated on.
 *Acceptance:* a CI job on a fixed runner spec runs the sequence three times and
 asserts the median of each tree total against the table.
 
@@ -862,16 +883,19 @@ residual.* This requirement had been measured once, at 799.6 MB, and recorded as
 a fourfold breach of its hard fail. Both halves of that reading were wrong, in
 ways this note fixes and in ways it does not.
 
-**The unit.** The prose above says "private working set" and the budget table's
-row says "idle resident memory", but the acceptance names
-`GetProcessMemoryInfo`'s `PrivateUsage`, which is private **commit** — address
+**The unit.** The acceptance names no field at all; it asks for a median of
+three tree totals against the table. What named a field was the rule paragraph
+itself, which said "private working set" and then cited
+`GetProcessMemoryInfo`'s `PrivateUsage` in the same sentence, and those are two
+different quantities. `PrivateUsage` is private **commit** — address
 space the tree has reserved whether or not any of it is in RAM. On a WebView2
 tree the two differ by about two to one, and nearly all of the gap is the GPU
 process, which commits around 100 MB and keeps under 20 MB resident. Where the
 words and the field disagree the words win, because the ceilings were written
-for them: `scripts/verify-release.ps1` now takes both figures, reports both, and
-**gates on the resident one** (`WorkingSetPrivate`, what Task Manager calls
-"Memory (private working set)"). Settings → Diagnostics keeps showing the
+for them, and the rule paragraph above no longer contradicts itself:
+`scripts/verify-release.ps1` takes both figures, reports both, and **gates on
+the resident one** (`WorkingSetPrivate`, what Task Manager calls "Memory
+(private working set)"). Settings → Diagnostics keeps showing the
 commit figure, which is what the named API returns, and `perf.rs` says so beside
 it — a reading there is an upper bound on this budget rather than the budget's
 own number.
@@ -910,6 +934,28 @@ maintained as cards move, or it swallows every click on the desktop behind it.
 Trading a widget layer that works for a number that would still sit on its
 ceiling is the wrong way round. The residual is named in `docs/KNOWN-ISSUES.md`
 under RL-1 with the per-process breakdown behind it.
+
+*Owner ruling, 2026-09-05 — the configuration the ceilings are asserted
+against, and the cap that keeps the hard fail reachable.* PA-29's ceilings are
+asserted against the **shipped default configuration**: the widget layer on,
+with the two cards `widget_cards` defaults to, `clock` and `system`. That reads
+**137.4 MB of 150 MB** and is met. The widget layer's marginal cost is about
+**11.4 MB resident per card**, and it is linear, so it is budgeted by its own
+row in §4.1 rather than left to whatever a desk has persisted. The Settings
+picker therefore **allows at most six cards enabled at once**, which keeps the
+reachable maximum at about **183 MB**, under §8.2's 200 MB hard fail; the
+seventh and later cards draw greyed with the reason beside them, because a
+control that silently does nothing is worse than one that says why.
+
+The ceiling, as opposed to the hard fail, is still exceeded from the fourth card
+on. That is **an open deviation against §8.2 for opt-in configurations**,
+recorded here and in `docs/KNOWN-ISSUES.md` rather than closed by moving the
+number: a user who turns on four cards is asking for four renderers, and the
+honest answer is to say what they cost. The Horizon-2 path that closes it is one
+host window per monitor drawing every card, which collapses the renderers into
+one; it is not taken here because it has to earn its clicks back with a Win32
+hit-test region maintained as cards move, or it swallows every click on the
+desktop behind it.
 
 *Implementation note, 2026-09-04, T15 — where each budget is measured, and
 which are not (RL-1).* The harness landed with this task; the ruling it forces
@@ -1012,6 +1058,16 @@ installed as a file. The two errors partly cancelled, at 17,532,267 against a
 true 17,802,721. It now reads the MSI's own `File` table through
 `scripts/msi-payload.ps1`, so the gate asks the bundle rather than keeping a
 list of names beside a bundler that keeps its own.
+
+**That sum is a proxy, and it is named as one.** This requirement's words are
+"the sum of file sizes under `%ProgramFiles%\Flux\` **after install**", and
+what the step measures is the MSI's own `File` table, which is what the package
+declares it will write. The two agree unless the installer writes something the
+table does not carry or the file system stores something differently, and
+neither has been checked: no install of this package has been performed (see
+PA-12's note and `docs/release/manual-matrix.md` row 15). The proxy is the right
+thing to gate on either way, because it is what CI can weigh, but the number
+above is not yet a measurement of a directory on a machine.
 
 **PA-31. Reporting.** Settings → Diagnostics shows, live: keystroke-to-paint p50
 and p99 over the current session, last cold-invoke time, process-start time, UI
@@ -1208,14 +1264,14 @@ become a launcher that will not open.
 
 One deviation, deliberate:
 
-- **The tray icon does not flash.** Neither Tauri 2.11's `TrayIcon` nor the
-  `tray-icon` crate under it exposes a flash or a balloon, which is the same
-  ceiling AU-5 and PA-49 already recorded. The message goes to `notices::raise`
-  instead: the tray tooltip now, and the red strip on the next showing that
-  succeeds. It is raised **once per full-screen session** rather than once per
-  keypress — a user leaning on the hotkey inside a game would otherwise queue
-  the same sentence and meet it hours later — and the flag clears the first
-  time the state comes back ordinary.
+- **The tray icon does not flash; it raises a notification instead.** Neither
+  Tauri 2.11's `TrayIcon` nor the `tray-icon` crate under it exposes a flash.
+  Since 2026-09-05 the message goes to `notices::raise`, which is now a Windows
+  notification and the tray tooltip immediately, plus the red strip on the next
+  showing that succeeds. It is still raised **once per full-screen session**
+  rather than once per keypress — a user leaning on the hotkey inside a game
+  would otherwise queue the same sentence and meet it hours later — and the
+  flag clears the first time the state comes back ordinary.
 
 *Amended 2026-09-05: the setting ships.* The note above recorded "Show over
 full-screen games" as absent, and the 2026-09-05 ruling put it in 0.2 rather
@@ -1613,26 +1669,16 @@ recreated independently and do not count against the main window's budget.
 is hidden, then pressing the hotkey, shows a working overlay; doing it four times
 in five minutes leaves the tray menu functional and the balloon shown.
 
-> **Implementation note — v1 does not fire a balloon, for AU-5's reason.**
-> Giving up announces itself two ways instead: it writes
-> `Flux — the window keeps crashing; see Settings → Diagnostics` into the **tray
-> icon's tooltip**, and emits a **`flux://notice`** event carrying the same text,
-> which is the channel AU-5 already established.
->
-> The blocker is the same one AU-5 recorded, re-checked against Tauri 2.11.5 for
-> this requirement. `TrayIcon` exposes `set_icon`, `set_tooltip`, `set_title`,
-> `set_visible` and `set_icon_as_template`, and nothing that shows a
-> notification. The Win32 route, `Shell_NotifyIconW` with `NIF_INFO`, needs the
-> `hWnd` and `uID` of an existing tray icon; those live in the `tray-icon` crate
-> (0.24.2) behind private fields, and `with_inner_tray_icon` hands back a
-> `&tray_icon::TrayIcon` that does not expose them either. So a balloon would
-> mean a *second* tray icon created and destroyed around each message, which
-> flickers the tray — rejected there, rejected here.
->
-> `tauri-plugin-notification` would do it, and remains the upgrade path: one
-> plugin, one capability entry, and both AU-5 and PA-49 get real balloons. It is
-> one decision covering two requirements rather than two, which is why it is
-> parked rather than taken piecemeal.
+> **Implementation note — the balloon ships (2026-09-05).** Giving up raises
+> through `notices::raise`, which fires a Windows notification titled "Flux"
+> with the body `Flux's window keeps crashing — see Settings → Diagnostics`,
+> writes the same sentence into the tray tooltip, and queues it for the next
+> showing. The blocker the earlier note recorded was that
+> `tauri-plugin-notification` was not installed and the Win32 route needs
+> private `tray-icon` fields; that note's own upgrade path — "one plugin, one
+> capability entry, and both AU-5 and PA-49 get real balloons" — was taken, and
+> it covered four requirements rather than two. It needed no capability entry:
+> the notification is raised in Rust, so the webview is granted nothing.
 
 **PA-50. On next launch after a crash, the user is told once.** A crash file
 newer than the last acknowledged one puts a single dismissible line in Settings —
