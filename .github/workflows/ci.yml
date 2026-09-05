@@ -87,123 +87,18 @@ jobs:
         run: cargo fmt --check
         working-directory: src-tauri
 
-      # PA-30's installer ceiling, 12 MB.
-      #
-      # These two steps live in the `build` job rather than a job of their own,
-      # and that placement is the whole point. The MSI is Horizon 2 — signing,
-      # the WiX bundle and the helper land together (§2 of the spec) — so there
-      # is nothing to weigh yet. In a fresh-checkout job with no build in it,
-      # there never would be: both gates would report "inert" forever, including
-      # on the release that first blows the ceiling. Here they sit after the
-      # Rust build, stay inert until that build produces a bundle, and arm
-      # themselves the moment it does, with no second commit to remember.
-      - name: Weigh the MSI, if there is one (PA-30)
-        shell: bash
-        run: |
-          shopt -s nullglob
-          msis=(src-tauri/target/release/bundle/msi/*.msi)
-          if [ ${#msis[@]} -eq 0 ]; then
-            echo "No MSI: this job builds the debug profile and the bundle is Horizon 2."
-            echo "PA-30's installer gate is inert and arms itself as soon as a release"
-            echo "build in this job produces src-tauri/target/release/bundle/msi/*.msi."
-            exit 0
-          fi
-          limit=$((12 * 1024 * 1024))
-          for msi in "${msis[@]}"; do
-            size=$(stat -c%s "$msi")
-            echo "$msi: $size bytes (ceiling $limit)"
-            # §8.2 makes this a release gate, so the number goes where QA-2 says
-            # every gate's number goes rather than into this log alone.
-            node --experimental-strip-types scripts/perf-field.mjs installer_bytes "$size"
-            if [ "$size" -gt "$limit" ]; then
-              echo "::error::PA-30: $msi is over the 12 MB installer ceiling."
-              exit 1
-            fi
-          done
-
-      # PA-30's second ceiling: the installed footprint, 40 MB, "the sum of file
-      # sizes under `%ProgramFiles%\Flux\` after install".
-      #
-      # Weighed out of the MSI's own payload, which is the set of files the
-      # install writes, rather than out of `target/release`. Until the first MSI
-      # was ever built this step could only guess at that set, and both halves of
-      # the guess were wrong once the bundle existed to check them against:
-      #
-      #   * it excluded `flux-testwin.exe` on the stated grounds that WS-57's
-      #     harness "is never bundled". It is. `tauri build` bundles every
-      #     `[[bin]]` in the manifest, so the harness is inside the MSI and does
-      #     land in `%ProgramFiles%\Flux\`, and the exclusion charged the
-      #     ceiling 291 KB less than a machine actually receives. That the
-      #     harness ships at all is a separate defect, recorded against 03 §9.2
-      #     in `docs/KNOWN-ISSUES.md`; this step's job is to weigh what is there,
-      #     not to agree with the manifest about what ought to be.
-      #
-      #   * it counted everything under `target/release/resources`, which holds
-      #     `icon.ico` too. `bundle.resources` names only `settings-index.json`,
-      #     so the icon goes into the executable and the installer's chrome and
-      #     is not a file on disk afterwards.
-      #
-      # Reading the payload out of the bundle's own file table cannot drift from
-      # the install the way a hand-kept list of names did. Indexes and caches are excluded by
-      # construction, as before: they are written at runtime under
-      # `%LocalAppData%`, not shipped.
-      - name: Weigh the installed footprint (PA-30)
-        shell: bash
-        run: |
-          shopt -s nullglob
-          msis=(src-tauri/target/release/bundle/msi/*.msi)
-          if [ ${#msis[@]} -eq 0 ]; then
-            echo "No MSI: this job builds the debug profile and produces no bundle."
-            echo "PA-30's footprint gate is inert and arms itself as soon as a release"
-            echo "build in this job produces src-tauri/target/release/bundle/msi/*.msi."
-            exit 0
-          fi
-          # `scripts/msi-payload.ps1` reads the MSI's own `File` table through
-          # the Windows Installer API: no unpacking, no install, no elevation,
-          # and the name and size of every file the install writes. See the
-          # script for why neither `msiexec /a` nor 7-Zip is used.
-          total=$(powershell -NoProfile -ExecutionPolicy Bypass \
-                    -File scripts/msi-payload.ps1 -Msi "${msis[0]}" -TotalOnly | tr -d '\r')
-          powershell -NoProfile -ExecutionPolicy Bypass \
-            -File scripts/msi-payload.ps1 -Msi "${msis[0]}"
-          limit=$((40 * 1024 * 1024))
-          echo "installed footprint: $total bytes (ceiling $limit)"
-          # A blank or a zero is a reader that failed, not a footprint that was
-          # empty, and RL-1 says an unmeasured budget is never a pass.
-          case "$total" in
-            ''|*[!0-9]*)
-              echo "::error::PA-30: the MSI's file table did not read as a number, so the installed footprint was not measured."
-              exit 1 ;;
-          esac
-          if [ "$total" -le 0 ]; then
-            echo "::error::PA-30: the MSI's file table summed to zero, so the footprint was not measured."
-            exit 1
-          fi
-          node --experimental-strip-types scripts/perf-field.mjs installed_footprint_bytes "$total"
-          if [ "$total" -gt "$limit" ]; then
-            echo "::error::PA-30: the installed footprint is over the 40 MB ceiling."
-            exit 1
-          fi
-
-      # QA-2: "every gate above is asserted by an automated run whose output is
-      # attached to the release". §8.2's two size rows are weighed here rather
-      # than in the `perf` job, because there is nothing to weigh without a
-      # build, so the partial report they write travels as its own artifact and
-      # the release merges it with the `perf` job's. Conditional on the file,
-      # because both steps above are inert until a release bundle exists and an
-      # inert step writes nothing.
-      - uses: actions/upload-artifact@v4
-        if: always() && hashFiles('perf-report.local.json') != ''
-        with:
-          name: perf-report-sizes
-          path: perf-report.local.json
-
       # The drift gate. `perf-report.json` is tracked and `docs/perf-report.md`
       # is generated from it, and a generated file that is committed is only
       # worth committing if it is provably the generator's output: regenerating
-      # from the tracked report has to change nothing. The steps above wrote
-      # `perf-report.local.json`, which is ignored, so this reads the committed
-      # numbers and asserts the committed markdown is what they render to.
+      # from the tracked report has to change nothing. Benchmarks and weigh-in
+      # steps write `perf-report.local.json`, which is ignored, so this reads
+      # the committed numbers and asserts the committed markdown is what they
+      # render to.
+      #
+      # PA-30's two weigh-in steps used to sit in this job. They are the
+      # `bundle` job's now: this job builds the debug profile and never produced
+      # an MSI, so both steps matched an empty glob and exited 0 on every run
+      # this project has ever had. See that job for the whole argument.
       - name: The tracked report and its markdown agree (QA-40)
         run: npm run perf:report && git diff --exit-code docs/perf-report.md perf-report.json
 
@@ -572,6 +467,253 @@ jobs:
       - name: npm audit
         run: npm audit --omit=dev --audit-level=high
 
+  # PA-30's two ceilings, and the job that makes them a gate rather than a
+  # sentence.
+  #
+  # *Why this job exists at all.* Both weigh-in steps used to live in `build`,
+  # on the argument that they would "arm themselves the moment" that job
+  # produced a bundle. It never did and it never could: `build` compiles the
+  # debug profile and runs no bundler, so `src-tauri/target/release/bundle/msi/
+  # *.msi` matched nothing on every run this repository has had, both steps took
+  # their "No MSI" branch and exited 0, and PA-30 was a gate that had never run
+  # in CI. A gate whose arming condition no job in the workflow can satisfy is
+  # not armed; it is a comment. So the bundle is built here, deliberately, and
+  # the ceilings are asserted against a real artefact.
+  #
+  # *Why a job of its own rather than folding the weigh-in into `perf`.* The
+  # `perf` job's whole argument is that a latency measured beside a compiler is
+  # a measurement of the compiler, and `npm run tauri build` is a full release
+  # link with `codegen-units = 1` in front of it. Keeping them apart also keeps
+  # the failure legible: an MSI over 12 MB turns *this* check red, under its own
+  # name, rather than reddening the job that reports keystroke latency. The cost
+  # is that `perf` waits on this one, because the promote below has to see the
+  # two size fields; that is a wall-clock cost, not a correctness one, and it
+  # buys a report in which PA-30's numbers are present rather than "absent".
+  #
+  # *How the two jobs share the numbers.* Through the artifact `build` already
+  # uploaded and nothing ever downloaded. `perf-field.mjs` merges into
+  # `perf-report.local.json`, `perf`'s benchmarks merge on top of whatever that
+  # file already holds, and `perf:promote` copies the merged result into the
+  # tracked report. `FLUX_PERF_RUNNER` is set here for the same reason it is set
+  # there: the first writer of the file stamps the runner, and a file seeded by
+  # a job that did not stamp it would tell the SI-95 comparison it came from a
+  # developer's desk.
+  bundle:
+    runs-on: windows-latest
+    # A release link of the crate at one codegen unit, plus WiX, plus the
+    # bundler. The `reproducible` job budgets 90 minutes for two such links from
+    # a cold cache; one link and a bundle is comfortably inside 60, and well
+    # over it means something is stuck rather than slow.
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@d1031067263f94b142dd6c0ce24c5eb9d02d52a0
+        with:
+          toolchain: "1.98.0"
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install dependencies
+        run: npm ci
+
+      # WiX is fetched by Tauri into `%LOCALAPPDATA%\tauri` on first use, from
+      # wixtoolset.org. Caching it keeps a third party off the critical path of
+      # every run and makes the download a once-per-cache-key event rather than
+      # a per-run one. A cache miss is not a failure: Tauri fetches it.
+      - name: Cache the WiX toolset Tauri fetches
+        uses: actions/cache@v4
+        with:
+          path: ~/AppData/Local/tauri
+          key: tauri-tools-${{ runner.os }}-v1
+
+      # `npm run tauri build`, not `cargo build`: the bundler is what produces
+      # the MSI, and PA-12's `default-run = "flux"` is what lets it pick a main
+      # binary out of a crate with two `[[bin]]` targets. The frontend is built
+      # by `beforeBuildCommand`.
+      - name: Build the release bundle (PA-12, PA-30)
+        run: npm run tauri build
+
+      # PA-30's installer ceiling, 12 MB.
+      #
+      # No "if there is one" branch any more. This job builds the bundle two
+      # steps up, so an absent MSI is a broken build and not a horizon that has
+      # not arrived: it fails.
+      - name: Weigh the MSI (PA-30)
+        shell: bash
+        run: |
+          shopt -s nullglob
+          msis=(src-tauri/target/release/bundle/msi/*.msi)
+          if [ ${#msis[@]} -eq 0 ]; then
+            echo "::error::PA-30: the build step above produced no MSI, so neither"\
+          " ceiling was asserted. RL-1: an unmeasured budget is not a pass."
+            exit 1
+          fi
+          # The version guard, which matters locally rather than here. A CI
+          # runner starts from an empty `target/`, so the glob can only match
+          # what the step above built. A developer's tree keeps every MSI it has
+          # ever produced: this repository was carrying an untracked
+          # `Flux_0.1.0_x64_en-US.msi` from August, and running these steps by
+          # hand weighed it and wrote its size down as the current build's. An
+          # MSI whose own `ProductVersion` is not `package.json`'s version is
+          # refused rather than weighed.
+          want=$(node -p "require('./package.json').version")
+          limit=$((12 * 1024 * 1024))
+          for msi in "${msis[@]}"; do
+            got=$(powershell -NoProfile -ExecutionPolicy Bypass \
+                    -File scripts/msi-payload.ps1 -Msi "$msi" -ProductVersionOnly | tr -d '\r')
+            if [ "$got" != "$want" ]; then
+              echo "::error::PA-30: $msi is version $got and package.json says"\
+          " $want. That is a stale bundle from an earlier build, not this one."\
+          " Delete it, or clean src-tauri/target/release/bundle/, and re-run."
+              exit 1
+            fi
+            size=$(stat -c%s "$msi")
+            echo "$msi: version $got, $size bytes (ceiling $limit)"
+            # §8.2 makes this a release gate, so the number goes where QA-2 says
+            # every gate's number goes rather than into this log alone.
+            node --experimental-strip-types scripts/perf-field.mjs installer_bytes "$size"
+            if [ "$size" -gt "$limit" ]; then
+              echo "::error::PA-30: $msi is over the 12 MB installer ceiling."
+              exit 1
+            fi
+          done
+        env:
+          FLUX_PERF_RUNNER: windows-latest (GitHub-hosted)
+
+      # PA-30's second ceiling: the installed footprint, 40 MB, "the sum of file
+      # sizes under `%ProgramFiles%\Flux\` after install".
+      #
+      # Weighed out of the MSI's own payload, which is the set of files the
+      # install writes, rather than out of `target/release`. Until the first MSI
+      # was ever built this step could only guess at that set, and both halves of
+      # the guess were wrong once the bundle existed to check them against:
+      #
+      #   * it excluded `flux-testwin.exe` on the stated grounds that WS-57's
+      #     harness "is never bundled". It is. `tauri build` bundles every
+      #     `[[bin]]` in the manifest, so the harness is inside the MSI and does
+      #     land in `%ProgramFiles%\Flux\`, and the exclusion charged the
+      #     ceiling 291 KB less than a machine actually receives. That the
+      #     harness ships at all is a separate defect, recorded against 03 §9.2
+      #     in `docs/KNOWN-ISSUES.md`; this step's job is to weigh what is there,
+      #     not to agree with the manifest about what ought to be.
+      #
+      #   * it counted everything under `target/release/resources`, which holds
+      #     `icon.ico` too. `bundle.resources` names only `settings-index.json`,
+      #     so the icon goes into the executable and the installer's chrome and
+      #     is not a file on disk afterwards.
+      #
+      # Reading the payload out of the bundle's own file table cannot drift from
+      # the install the way a hand-kept list of names did. Indexes and caches are
+      # excluded by construction, as before: they are written at runtime under
+      # `%LocalAppData%`, not shipped.
+      - name: Weigh the installed footprint (PA-30)
+        shell: bash
+        run: |
+          shopt -s nullglob
+          msis=(src-tauri/target/release/bundle/msi/*.msi)
+          if [ ${#msis[@]} -eq 0 ]; then
+            echo "::error::PA-30: no MSI to weigh; see the step above."
+            exit 1
+          fi
+          # The same version guard as the step above, for the same reason: this
+          # one weighs `${msis[0]}` alone, so a stale bundle sorting first would
+          # be the only thing it ever looked at.
+          want=$(node -p "require('./package.json').version")
+          got=$(powershell -NoProfile -ExecutionPolicy Bypass \
+                  -File scripts/msi-payload.ps1 -Msi "${msis[0]}" -ProductVersionOnly | tr -d '\r')
+          if [ "$got" != "$want" ]; then
+            echo "::error::PA-30: ${msis[0]} is version $got and package.json"\
+          " says $want; refusing to weigh a bundle from an earlier build."
+            exit 1
+          fi
+          # `scripts/msi-payload.ps1` reads the MSI's own `File` table through
+          # the Windows Installer API: no unpacking, no install, no elevation,
+          # and the name and size of every file the install writes. See the
+          # script for why neither `msiexec /a` nor 7-Zip is used.
+          total=$(powershell -NoProfile -ExecutionPolicy Bypass \
+                    -File scripts/msi-payload.ps1 -Msi "${msis[0]}" -TotalOnly | tr -d '\r')
+          powershell -NoProfile -ExecutionPolicy Bypass \
+            -File scripts/msi-payload.ps1 -Msi "${msis[0]}"
+          limit=$((40 * 1024 * 1024))
+          echo "installed footprint: $total bytes (ceiling $limit)"
+          # A blank or a zero is a reader that failed, not a footprint that was
+          # empty, and RL-1 says an unmeasured budget is never a pass.
+          case "$total" in
+            ''|*[!0-9]*)
+              echo "::error::PA-30: the MSI's file table did not read as a number, so the installed footprint was not measured."
+              exit 1 ;;
+          esac
+          if [ "$total" -le 0 ]; then
+            echo "::error::PA-30: the MSI's file table summed to zero, so the footprint was not measured."
+            exit 1
+          fi
+          node --experimental-strip-types scripts/perf-field.mjs installed_footprint_bytes "$total"
+          if [ "$total" -gt "$limit" ]; then
+            echo "::error::PA-30: the installed footprint is over the 40 MB ceiling."
+            exit 1
+          fi
+        env:
+          FLUX_PERF_RUNNER: windows-latest (GitHub-hosted)
+
+      # PA-48's symbol half, which needs no certificate: archive the PDB with
+      # the build that produced it and a crash file's addresses become names
+      # again.
+      #
+      # This was written expecting nothing to archive, because
+      # `[profile.release]` sets `debug = 0` for PA-62. That expectation was
+      # wrong, and the first release build in this workspace showed it: `debug =
+      # 0` turns off *rustc's* debug info, and the MSVC linker still writes a
+      # PDB of public symbols out of the object files. This build produced a
+      # 4,780,032-byte `flux.pdb`, and the image carries an `RSDS` record
+      # naming it. Reproducibility survives that because `/Brepro` makes the
+      # linker derive the PDB signature from content rather than minting a
+      # fresh GUID, which is why the `reproducible` job has been green with a
+      # PDB beside it all along.
+      #
+      # So an absent PDB fails rather than shrugs: it would mean the profile or
+      # `src-tauri/.cargo/config.toml` changed under this step, and crash files
+      # from that build would carry addresses nothing could resolve.
+      - name: Archive the PDB with this build (PA-48)
+        shell: bash
+        run: |
+          if [ ! -f src-tauri/target/release/flux.pdb ]; then
+            echo "::error::PA-48: no flux.pdb was linked. \`debug = 0\` does not"\
+          " suppress one, so something changed in [profile.release] or in"\
+          " src-tauri/.cargo/config.toml, and this build's crash files would be"\
+          " unresolvable."
+            exit 1
+          fi
+          echo "flux.pdb: $(stat -c%s src-tauri/target/release/flux.pdb) bytes"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flux-pdb
+          path: src-tauri/target/release/flux.pdb
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flux-msi
+          path: src-tauri/target/release/bundle/msi/*.msi
+
+      # QA-2: "every gate above is asserted by an automated run whose output is
+      # attached to the release". The partial report the two steps above wrote
+      # travels as its own artifact, and the `perf` job downloads it as the seed
+      # for its own so that `perf:promote` writes a tracked report carrying
+      # PA-30's two numbers rather than reporting them absent.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: perf-report-sizes
+          path: perf-report.local.json
+
   # SI-95's performance gate: "the benchmarks behind SI-50, SI-84, SI-85 and
   # SI-87 run on every pull request against the synthetic corpus, and a ceiling
   # breach fails the build."
@@ -593,6 +735,15 @@ jobs:
   # actually measured, and no number that is not in it may be published (QA-3).
   perf:
     runs-on: windows-latest
+    # For PA-30's two fields, and for nothing else. The gate below names
+    # `ci-bundle` among the harnesses this run had, so an absent
+    # `installer_bytes` fails it; without the dependency the promote would write
+    # a tracked report that reported PA-30 unmeasured on a run that measured it.
+    needs: bundle
+    # The benchmarks are eight minutes of measuring on a machine that has done
+    # nothing but `npm ci` and one release compile. Well past this is a wedged
+    # bench, not a slow one.
+    timeout-minutes: 45
 
     steps:
       - uses: actions/checkout@v4
@@ -612,6 +763,25 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      # The seed, before any benchmark writes: `perf-report.local.json` as the
+      # `bundle` job left it, carrying PA-30's two weighed sizes. Every writer
+      # of this file merges into what is already there, so the benchmarks below
+      # add their fields to these rather than replacing them, and `perf:promote`
+      # copies the whole merged result.
+      - uses: actions/download-artifact@v4
+        with:
+          name: perf-report-sizes
+
+      - name: The two PA-30 sizes arrived (RL-1)
+        shell: bash
+        run: |
+          if [ ! -f perf-report.local.json ]; then
+            echo "::error::PA-30: the bundle job's partial report did not arrive,"\
+          " so this run would promote a report with both sizes absent."
+            exit 1
+          fi
+          node -e "const f=require('./perf-report.local.json').fields||{};for(const k of ['installer_bytes','installed_footprint_bytes'])if(!f[k]){console.log('::error::PA-30: '+k+' is missing from the bundle job'\''s report.');process.exit(1)}console.log('PA-30: installer_bytes='+f.installer_bytes.value+' installed_footprint_bytes='+f.installed_footprint_bytes.value)"
 
       # SI-84, SI-85, PA-27. `--no-file-parallelism` because two benchmark files
       # running at once on four vCPUs measure each other.
@@ -667,11 +837,14 @@ jobs:
       # `--measured-by` names the harnesses this job ran, and the gate takes
       # every field they produce out of `PERF_FIELDS` and fails on an absent
       # one. That is RL-1 made mechanical: the two benchmark steps above cannot
-      # silently measure nothing. The harnesses this job does *not* run —
-      # `verify-release` for PA-28's cold invoke, PA-29's memory figure, PA-31's
-      # process-start time and SI-50's helper and index sizes, and `ci-build`
-      # for PA-30's two sizes — are not named, so their fields stay reported as
-      # unmeasured rather than counted as passes.
+      # silently measure nothing. `ci-bundle` is named too, because the `bundle`
+      # job this one depends on measured PA-30's two sizes and handed them over:
+      # naming it is what makes a lost artifact or a skipped weigh-in a red run
+      # rather than two fields quietly reported as absent. The harnesses no CI
+      # job runs are not named, so their fields stay reported as unmeasured
+      # rather than counted as passes: `verify-release` for PA-28's cold invoke,
+      # PA-29's memory figure, PA-31's process-start time and SI-50's helper and
+      # index sizes.
       # `--baseline` is the other half of SI-95. Its acceptance is a *2x
       # regression*, not a ceiling breach, and the sources sit one to two orders
       # of magnitude inside their budgets, so every measured field and
@@ -682,7 +855,7 @@ jobs:
       # reports from different runners are not compared at all; see the promote
       # step above.
       - name: Fail on a budget breach, a regression or an absent measurement (SI-95, RL-1)
-        run: npm run perf:gate -- --measured-by=vitest-bench,rust-bench --baseline perf-baseline.json
+        run: npm run perf:gate -- --measured-by=vitest-bench,rust-bench,ci-bundle --baseline perf-baseline.json
 
       - name: Publish the report to the job summary
         if: always()
@@ -817,7 +990,7 @@ jobs:
           # job green having tested no window at all. The floor is the number of
           # rows that exist; adding one means raising it, which is a line in the
           # diff rather than a silent loss.
-          expected=14
+          expected=15
           passed=$(awk '/test result:/ {
             for (i = 1; i < NF; i++) if ($(i + 1) == "passed;") total += $i
           } END { print total + 0 }' ../integration.log)

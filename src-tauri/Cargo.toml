@@ -115,11 +115,20 @@ zip = { version = "8.6.0", default-features = false, features = ["deflate-flate2
 # PA-62's profile half of reproducibility, so the shipped build and the
 # `reproducible` job agree without either passing a flag the other does not.
 #
-# `debug = 0` is already the release default; it is written down because the PDB
-# signature is a fresh GUID per link and the image's debug directory points at
-# it, so a build that quietly gained debug info would stop being reproducible
-# for a reason nobody would think to look for. The link half is
-# `.cargo/config.toml`, which is where a `/Brepro` can be said.
+# `debug = 0` is already the release default and is written down so that a build
+# quietly gaining debug info is a line in a diff rather than a silent change of
+# what ships. The link half is `.cargo/config.toml`, which is where a `/Brepro`
+# can be said.
+#
+# *Corrected by measurement (T20).* This comment used to say `debug = 0` was
+# load-bearing for reproducibility, because "the PDB signature is a fresh GUID
+# per link and the image's debug directory points at it". The first release
+# build taken in a worktree shows otherwise: `debug = 0` suppresses rustc's
+# debug info and the MSVC linker still writes `flux.pdb` (4,780,032 bytes at
+# 0.2.0), with an `RSDS` record in the image naming it. The signature does not
+# vary between links because `/Brepro` derives it from content, so `/Brepro` is
+# what holds this, not this line. `debug = 0` still buys a smaller binary and a
+# smaller PDB, and turning it up has not been measured against the gate.
 #
 # `trim-paths` would be the third and is not here: it is still unstable in the
 # cargo the toolchain pins (1.98), and an unstable key in this file is a build

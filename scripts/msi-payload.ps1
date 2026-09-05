@@ -21,7 +21,13 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)][string] $Msi,
-    [switch] $TotalOnly
+    [switch] $TotalOnly,
+    # Prints the package's `ProductVersion` and nothing else. The weigh-in steps
+    # use it to refuse a bundle that is not this checkout's: a developer's
+    # `target/release/bundle/msi/` keeps every MSI it has ever built, the glob
+    # takes them all, and a 0.1.0 installer left there in August was still being
+    # weighed and reported as the current build's size.
+    [switch] $ProductVersionOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -35,6 +41,16 @@ $path = (Resolve-Path -LiteralPath $Msi).Path
 $installer = New-Object -ComObject WindowsInstaller.Installer
 $db = $installer.GetType().InvokeMember(
     'OpenDatabase', 'InvokeMethod', $null, $installer, @($path, 0))
+if ($ProductVersionOnly) {
+    $q = $db.GetType().InvokeMember('OpenView', 'InvokeMethod', $null, $db,
+        @("SELECT ``Value`` FROM ``Property`` WHERE ``Property`` = 'ProductVersion'"))
+    $q.GetType().InvokeMember('Execute', 'InvokeMethod', $null, $q, $null) | Out-Null
+    $row = $q.GetType().InvokeMember('Fetch', 'InvokeMethod', $null, $q, $null)
+    if ($null -eq $row) { throw "no ProductVersion in $path" }
+    $row.GetType().InvokeMember('StringData', 'GetProperty', $null, $row, @(1))
+    exit 0
+}
+
 $view = $db.GetType().InvokeMember(
     'OpenView', 'InvokeMethod', $null, $db, @('SELECT `FileName`, `FileSize` FROM `File`'))
 $view.GetType().InvokeMember('Execute', 'InvokeMethod', $null, $view, $null) | Out-Null

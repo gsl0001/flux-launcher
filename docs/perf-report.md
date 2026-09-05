@@ -30,8 +30,8 @@ published claim that is not a field below.
 | SI-50 | Working set, indexing helper | not measured | 110.0 MB | 0 | verify-release |
 | SI-50 | File index on disk | not measured | no ceiling | 0 | verify-release |
 | WS-59 | Idle CPU, hooks installed, overlay hidden | not measured | 0.500 % | 0 | verify-release |
-| PA-30 | Installer size | not measured | 12.0 MB | 0 | ci-build |
-| PA-30 | Installed footprint | not measured | 40.0 MB | 0 | ci-build |
+| PA-30 | Installer size | not measured | 12.0 MB | 0 | ci-bundle |
+| PA-30 | Installed footprint | not measured | 40.0 MB | 0 | ci-bundle |
 
 ## Per-source latency (SI-84, SI-88)
 
@@ -63,16 +63,24 @@ that rule carries a single round's numbers instead.
 
 ## Not measured by this run (RL-1)
 
-- **PA-28** Cold invoke, p50 — measured by `verify-release`.
-- **PA-28** Cold invoke, p99 — measured by `verify-release`.
+- **PA-28** Cold invoke, p50 — measured by `verify-release`. Read at a desk: 16.39 ms on DESKTOP-FI74M0N, 50 of 50 invocations against a debug build.
+- **PA-28** Cold invoke, p99 — measured by `verify-release`. Read at a desk: 33.91 ms on DESKTOP-FI74M0N, 50 of 50 invocations against a debug build.
 - **PA-31** Process start to tray icon and hotkey — measured by `verify-release`.
-- **PA-29** Working set, UI process tree, idle — measured by `verify-release`.
+- **PA-29** Working set, UI process tree, idle — measured by `verify-release`. Read at a desk: 137.4 MB on DESKTOP-FI74M0N with the shipped default cards, 2026-09-05.
 - **PA-29** Private commit, UI process tree, live — measured by `diagnostics-panel`.
 - **SI-50** Working set, indexing helper — measured by `verify-release`.
 - **SI-50** File index on disk — measured by `verify-release`.
-- **WS-59** Idle CPU, hooks installed, overlay hidden — measured by `verify-release`.
-- **PA-30** Installer size — measured by `ci-build`.
-- **PA-30** Installed footprint — measured by `ci-build`.
+- **WS-59** Idle CPU, hooks installed, overlay hidden — measured by `verify-release`. Read at a desk: 0.4749 % on DESKTOP-FI74M0N over 60 samples, 2026-09-05.
+- **PA-30** Installer size — measured by `ci-bundle`. Read at a desk: 6,283,264 B on DESKTOP-FI74M0N at 139b6b3, 2026-09-05.
+- **PA-30** Installed footprint — measured by `ci-bundle`. Read at a desk: 17,802,721 B on DESKTOP-FI74M0N at 139b6b3, 2026-09-05.
 
 A budget with no measurement above is not a budget that passed. No number
 absent from this table may appear in the README, in Settings or on the site.
+
+The rows above that carry a desk reading are held out of this report on
+purpose. A developer machine is not the fixed runner PA-29's acceptance
+names, so under RL-1 those numbers are not the project's and are not
+promoted; they are shown so that a budget somebody has measured cannot be
+mistaken for one nobody has looked at. `docs/KNOWN-ISSUES.md` §6.2 carries
+the conditions each was read under. They become the report's numbers when
+a hosted run measures them.

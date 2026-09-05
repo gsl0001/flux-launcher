@@ -39,7 +39,8 @@ thing being asserted.
 | **SI-94** | `an_elevated_window_is_kept_and_marked_rather_than_dropped` is permanently vacuous on a hosted runner: nothing there runs elevated, so it passes without asserting anything. | Open and visible rather than a silent green tick: the `integration` job greps its stdout for the skip line and raises a `::warning::` carrying this reason. | An elevated window on the runner, which means the self-hosted fallback above. Until then WS-60 row 1 is the evidence. |
 | **AX-9** | The 24 px target-size sweep cannot be measured in CI: jsdom has no layout, so every box measures zero. | The automated half asserts what a headless DOM can answer, which is that every element with a click handler is focusable or names its keyboard equivalent (`lib/a11y/sweep.ts`). The measurement half was run by hand on 2026-09-05 and its defects are fixed. | A layout-capable runner, or a browser-driven sweep in CI. Until then a regression is caught by re-running the DevTools sweep `docs/release/verification-2026-09-05.md` describes, not by a test going red. |
 | **PR-2** | The real-root data walk is vacuous on a clean machine: a data root that does not exist is not a failure, so on fresh CI it finds nothing. | Answered rather than open, in the other direction: a second test over a fixture asserts the walk can still find an unclaimed store. | Nothing; the pair is the design. |
-| **PA-28, PA-29, PA-31** | Three budgets need a built, installed app and a desktop session, which a GitHub runner cannot provide. | The `perf` job leaves those fields absent rather than writing a zero, and `scripts/perf-gate.mjs` fails on an absent field a named harness claims to produce, so a job that lost its environment cannot be green having measured nothing. | The release script on a desk, for PA-28 and PA-29 (see §6). PA-31 has no harness at all. |
+| **PA-28, PA-29** | Two budgets need a built, installed app and a desktop session, which a GitHub runner cannot provide. | The `perf` job leaves those fields absent rather than writing a zero, and `scripts/perf-gate.mjs` fails on an absent field a named harness claims to produce, so a job that lost its environment cannot be green having measured nothing. | The release script on a desk (see §6). |
+| **PA-48** (symbols) | It was recorded here, and in §4 beside signing, that a crash file from a shipped build carries addresses and not names because `debug = 0` leaves no `flux.pdb` to resolve them against. **Both halves of that were wrong.** Archiving a PDB needs no certificate, so it was never a signing item; and `debug = 0` turns off *rustc's* debug info while the MSVC linker still writes a PDB of public symbols. | Closed by measurement rather than by a decision: the first release build in this workspace, 0.2.0 on 2026-09-05, produced a 4,780,032-byte `flux.pdb`, and `flux.exe` carries an `RSDS` record naming it. `/Brepro` derives the PDB signature from content instead of minting a GUID per link, which is why the `reproducible` job has been green with a PDB beside it all along. The `bundle` job archives it as the `flux-pdb` artifact and fails if the link stops producing one. | Nothing for the archiving. What remains is the smaller question in §3: those are public symbols, so a frame resolves to a function name and not to a file and line. |
 | **PA-31, SI-50** | `perf-gate.mjs --measured-by=verify-release` cannot pass in 0.2: `process_start_ms` names a harness the release script does not have, and `helper_working_set_bytes` and `index_size_bytes` are attributed to a helper and a file index this horizon does not ship. | Open. The gate exits 1 correctly, but the release harness's invocation is not usable as a pass/fail signal. | A field that can say "no build in this horizon produces me" and be excused, plus a cold-start harness for PA-31. |
 
 ## 3. Blocked on an owner decision
@@ -49,6 +50,7 @@ and each gates work that has not started.
 
 | Question | Why it is not ours to settle | Needed by |
 | --- | --- | --- |
+| **Does the release profile keep `debug = 0`, or take `debug = 1` for file and line in a backtrace?** (PA-48, PA-62) | Smaller than it looked, because a PDB is produced either way. What `debug = 0` costs is rustc's line tables: a resolved frame reads as a function name with no file and no line number. `debug = 1` would supply both, at a cost to PA-62's byte-identical links that nobody has measured, and `split-debuginfo` is the shape a compromise would take. Whether function names alone are enough to act on a crash report is a product judgement, not an engineering one. | Whenever a crash report arrives that a function name is not enough to place. |
 | **The code-signing certificate's legal entity name** (PA-16, 01 OQ 1) | It is the permanent publisher identity in the UAC and SmartScreen dialogs and cannot be changed later without resetting reputation. No recommendation on record. | The first signed build. |
 | **The update origin** (01 OQ 2, 05 Q2) | It is compiled in and pinned, so it has to be a domain still under the project's control in five years; the answer also decides GitHub Releases versus object storage. 05 recommends GitHub Releases so that Flux operates no server at all. | 0.2. |
 | **Whether the MSI registers `FluxIndexer` unconditionally or the helper is offered** (01 OQ 4, 05 OB-3) | 01 §1.6 registers and starts the service during install in the one UAC prompt the product ever shows; 05's OB-3 requests it on first use with declining a first-class outcome. Both are coherent and the fallback ladder makes either workable. | Horizon 2. Whichever is chosen, 01 §1.6 and 05 OB-3 must be amended in the same change. |
@@ -77,7 +79,6 @@ failed.
 | **WS-59 (c)** | A 20-window layout restore under 2 s is unmeasured: `layouts.rs` does not exist, so there is nothing to time. | Horizon 2. |
 | **KB-8** | The `window` row's `Ctrl+Enter` is the one empty cell in the Enter matrix; `lib/keys.json` and the in-app help (KB-12) both show it as empty, so the page and the product agree. | WS-29's placement menu, Horizon 2. It is open because the verb has not been built, not because the binding was declined. |
 | **05 §7.2** | Six inventory rows describe stores this build does not write: layout profiles, Quick Look previews, the Windows Search fallback cache, semantic vectors, the machine file index and the helper's logs. | Each store existing. The shipped Privacy page carries a row the moment the store does and not before, because a row measuring a path nothing writes to reports zero for ever and reads as a broken measurement. |
-| **PA-48** | A crash file from a shipped build carries addresses, not names, because `debug = 0` is what PA-62's reproducibility needs (a PDB signature is a fresh GUID per link), and without it there is no PDB to resolve frames against. | Signing, when there is a release process to hang it on: build once, archive `flux.pdb` beside the release with the hash the gate printed, and the addresses become names again. The profile is not being changed to settle it: reproducible bytes are checkable by anyone who receives them, and symbols are recoverable afterwards. |
 | **PA-62** | `src-tauri/Cargo.toml` carries no `repository`, `homepage` or `license`. There is no canonical URL for this project anywhere in the tree, so writing one would be inventing it. | A published home, alongside signing and packaging. `description`, which is the field a Windows installer and a crate listing both show, is present. |
 
 ## 5. Accepted deviations, with the reason
@@ -128,6 +129,17 @@ nobody could review. Both are attached to the release (QA-2). Every field
 carries the runner, the commit and the moment it was written, because the file
 has four authors that do not run together.
 
+**PA-31 is here and not in §2.** It sat in the CI-runner group beside PA-28 and
+PA-29, whose own entry said in the same sentence that PA-31 "has no harness at
+all". Those are two different states: PA-28 and PA-29 have a harness a hosted
+runner cannot host, and a self-hosted interactive runner would close them, while
+PA-31 has nothing to run anywhere. No runner change closes it, so grouping it
+under "blocked on the CI runner" named the wrong obstacle. It is a residual
+measurement with **no harness**: nothing in the tree stamps process start and
+watches for the tray icon and the registered hotkey. **What closes it:** writing
+that harness, at which point it becomes `verify-release.ps1`'s and joins the two
+rows above.
+
 ### 6.1 Where each budget is measured
 
 | Budget | Measured by | Where |
@@ -141,11 +153,11 @@ has four authors that do not run together.
 | WS-59 20-window layout restore under 2 s | not measured | `layouts.rs` is Horizon 2 |
 | PA-29 cost of taking a memory reading | `src-tauri/src/perf/bench.rs` | CI `perf` job |
 | §8.2 overlay entrance, end to end | `src/lib/motion.test.ts` | CI `perf` job |
-| PA-28 cold invoke, p50 and p99 | `scripts/verify-release.ps1` | release only, on a desk; **0 of 50 samples**, see §6.4 |
+| PA-28 cold invoke, p50 and p99 | `scripts/verify-release.ps1` | release only, on a desk; **50 of 50 samples** since the chord went through `SendInput`, see §6.4 |
 | PA-29 idle working set, UI process tree | the same script | release only, on a desk; see §6.3 |
 | PA-31 process start to tray icon and hotkey | nothing; the field names the release script, which does not measure it | not measured |
 | SI-50 helper working set and index size | the same script | there is no helper and no index in 0.2 |
-| Installer size and installed footprint (PA-30) | the `build` job's two weigh-in steps | measured 2026-09-05, first MSI ever built |
+| Installer size and installed footprint (PA-30) | the `bundle` job's two weigh-in steps | CI `bundle` job from this commit on; the 2026-09-05 numbers are a desk measurement, and no hosted run has produced one yet |
 | Peak working set over 24 h (§8.2 soak) | not measured | needs a soak machine (§1) |
 | Idle CPU with hooks installed (§8.2, WS-59) | `scripts/verify-release.ps1`, as `idle_cpu_percent` | release only, on a quiet desk |
 | Layout restore after a display change (WS-30) | not measured | needs monitors to unplug (§1) |
@@ -186,10 +198,20 @@ deliberately not promoted.
 | Idle resident memory, all nine cards | PA-29 | the same | **240.1 MB** over 16 processes | over the hard fail by 40.1 MB; capped at six cards, see §6.3 |
 | PA-29 verdict | PA-29 | 150 MB p99, 200 MB hard fail | 137.4 MB shipped defaults; 240.1 MB at nine cards; **capped at six cards, about 183 MB** | ceiling met as shipped; hard fail unreachable once capped; ceiling still exceeded from the fourth card on |
 | Idle CPU, hooks installed | WS-59 | 0.5 % of one core | 0.4749 % over 60 one-second samples | inside, 95 % of budget |
-| Cold invoke p50 / p99 | PA-28 | 60 / 120 ms | not measured, 0 of 50 invocations | unmeasured, see §6.4 |
+| Cold invoke p50 / p99 | PA-28 | 60 / 120 ms | 0 of 50 invocations on this date; **50 of 50 after the chord moved to `SendInput`**, at 16.39 / 33.91 ms on a debug build | inside both ceilings, and not a release reading: see §6.4 |
 | Process start to tray icon | PA-31 | 2 s | not measured, no harness exists | unmeasured |
 | `flux.exe` reproducibility | PA-62 | byte-identical | 1 binary from 8 clean links, `codegen-units = 1` | met, see §6.5 |
 | MSI reproducibility | PA-62 | byte-identical | fresh WiX GUID per build; two MSIs differ in 5,788,497 of 6,283,264 B | breach by construction, see §6.5 |
+
+**Six of these numbers are desk measurements held out of the tracked report, and
+that is deliberate rather than an omission.** `perf-report.json` carries neither
+PA-30's two sizes, nor PA-29's idle memory, nor WS-59's idle CPU, nor PA-28's two
+cold-invoke percentiles, because RL-1 forbids promoting what a fixed runner did
+not measure and a desk is not one. So that a budget somebody has measured is not
+read as one nobody looked at, `PERF_FIELDS` carries a `deskMeasured` note for
+those six and `docs/perf-report.md` prints each beside its absent row, with the
+sentence that they are not the project's numbers. They become the report's the
+first time a hosted run measures them.
 
 The release script's PA-29 step reads resident private bytes per process from the performance counters and fails the run, rather than gating on a short number, if any live tree process had no resident sample (2026-09-05). Settings → Diagnostics shows private commit for the same tree as a separate, unbudgeted field.
 
@@ -278,20 +300,48 @@ user who turns on four cards is asking for four renderers, and the honest answer
 is to say what they cost. **What closes it:** the Horizon-2 one-host-window-per-
 monitor change described above.
 
-### 6.4 PA-28 has never been measured on any build
+### 6.4 PA-28: the chord, and why fifty invocations measured nothing
 
-All fifty scripted invocations timed out at three seconds with the overlay never
-becoming visible, as did the script's own single `Ctrl+Space` step before them.
-Flux was running and healthy throughout: its log shows the shortcut registered
-(via the 1.5 s fallback, the app index still building) and its desktop widget
-rendering in the captured screenshots. So the global hotkey is registered and
-`[System.Windows.Forms.SendKeys]::SendWait('^ ')` does not fire it on this
-machine. Every script in `scripts/` that needs the chord uses that same call,
-including `verify-first-keystroke.ps1`, which means PA-32's twenty-run acceptance
-is likely affected the same way. Whether the cause is SendKeys' injection method
-or something the hotkey path filters is not established. The script records the
-zero as unmeasured rather than writing it down as a number. **What closes it:** a
-different injection path for the chord, or the cause being found.
+**The cause was the injection method, and it is fixed.** On 2026-09-05 all fifty
+scripted invocations timed out at three seconds with the overlay never becoming
+visible, as did the script's own single `Ctrl+Space` step before them, while
+Flux's log showed the shortcut registered and its widgets rendering. The
+suspicion recorded then was `[System.Windows.Forms.SendKeys]::SendWait('^ ')`,
+and it was right: SendKeys posts `WM_KEYDOWN`/`WM_KEYUP` into a thread's message
+queue, and `RegisterHotKey` is not fed from there. The chord is matched against
+the keyboard state by the raw input layer, which a posted message never reaches,
+so the hotkey was never pressed at all.
+
+`scripts/lib/hotkey-input.ps1` sends it with `SendInput` and scan codes
+(`KEYEVENTF_SCANCODE`, `MapVirtualKey` for the two virtual keys), which enters at
+the point a physical key does. `verify-release.ps1` and
+`verify-first-keystroke.ps1` both dot-source it; the text and `{ESC}` sends stay
+on SendKeys, which reaches the focused window correctly and always did. Posting
+`WM_HOTKEY` was considered and refused: it bypasses the registration, so it would
+prove Flux's handler runs when told to and say nothing about whether Windows
+delivers the chord a user presses.
+
+**Measured, T20, on `DESKTOP-FI74M0N`.** A control test registered `Ctrl+F13`,
+`Ctrl+Space` and `Alt+A` in a scratch process and had the helper press each five
+times: `WM_HOTKEY` arrived 5 of 5 for all three. Then `verify-release.ps1`'s
+PA-28 step, fifty invocations: **50 of 50 landed**, p50 **16.39 ms** and p99
+**33.91 ms** against ceilings of 60 and 120 ms, and Flux's log carried fifty
+`overlay shown` lines against one before the run.
+
+**Those two numbers are not the release reading, and are not promoted.** They
+were taken against the *debug* build (`FLUX_EXE` pointed at
+`target/debug/flux.exe`) on a desk that was not quiet, and PA-28's budget is
+written for the shipped binary on a fixed runner. What they establish is that the
+chord now fires and that the measurement is possible, not what the shipped build
+costs. **What closes it:** one run of `verify-release.ps1` against a release
+build on a quiet desk, promoted under RL-1's rules.
+
+**PA-32's twenty-run gate is still unverified**, and was never run rather than
+run and failed. `verify-first-keystroke.ps1` had the same broken chord, so its
+twenty runs would have asserted an empty field twenty times; it now sends the
+working one, and it additionally needs a debug build with the WebView2
+remote-debugging port open, which is a separate desk step. **What closes it:**
+running that script for its twenty runs at the three delays.
 
 ### 6.5 PA-62: the binary is reproducible; the installer is not
 
@@ -404,7 +454,13 @@ One row moved from `#[ignore]` to the `FLUX_INTEGRATION` gate so CI runs it:
 `every_listed_window_is_well_formed_and_z_order_is_strict`, which opens a harness
 window of its own first and is the only row asserting SI-94's strictly-increasing
 `z_order` clause. With WS-57's hung-window row added the same week, the
-`integration` job's floor is **14**.
+`integration` job's floor is **15**: fifteen `#[test]` functions live inside a
+`mod integration` block across `window_store.rs`, `window_focus.rs` and
+`windows_list.rs`, and the floor stood at 14 while fifteen rows ran, so a row
+could have been lost without the job noticing. The two cannot drift again:
+`the_integration_floor_in_ci_matches_the_rows_that_exist` in `windows_list.rs`
+counts those functions out of the three sources and asserts `ci.yml`'s
+`expected=` equals the count.
 
 **One open test-isolation defect.** The two keyhook desktop rows are
 deterministic and fast on their own but interfere in one process: under
@@ -418,6 +474,35 @@ rows assert `wgc_supported()`, which a GPU-less runner does not satisfy;
 `measures_what_a_five_second_drag_costs` is a property of the machine; and
 `switches_to_a_real_notepad_window` would add a single-attempt timing gate on the
 budget the integration row deliberately gates on a median of five.
+
+### 6.8 SI-95: two sources are under the noise floor, and the regression half has no hosted baseline yet
+
+Two things about the regression gate are true at once and neither is a defect;
+both are here because a reader who assumes the gate covers everything would be
+wrong about two sources and about the first hosted run.
+
+**Two sources sit under the floor.** `regressions` in `src/lib/perf/report.ts`
+only counts a rise where the baseline is above `REGRESSION_FLOOR_MS`, 0.25 ms,
+because a busier runner reads 0.03 ms as 0.07 ms and the second reading is the
+timer's grain rather than twice the work. In the committed report `action` reads
+**0.069 ms** and `tool` reads **0.0097 ms**, so both are under it: a doubling in
+either is invisible to the gate. Their ceilings still apply, at 2 ms and 4 ms,
+which is between 29 and 400 times the measured value, so the practical position
+is that these two rows are reported and not gated. Lowering the floor is not the
+answer, because at these magnitudes it would fire on the machine rather than on
+the code. **What closes it:** more samples per round, or a floor expressed as a
+multiple of the timer's resolution rather than one number for every source.
+
+**The regression half cannot fire on the first hosted run.** The comparison is
+skipped entirely when the two reports name different runners, and the committed
+`perf-report.json` is stamped `"runner": "local"` because it was taken on a
+developer machine. So until a `perf:promote` from `windows-latest` establishes
+the hosted baseline, every hosted run warns about the mismatch and compares
+nothing. That is the design and it is the right one - a latency from one machine
+is not a baseline for another - but it means SI-95's acceptance, a deliberate 2x
+regression failing the pull request, is enforced by ceilings alone until the
+second hosted run. **What closes it:** the first `perf` job to reach its promote
+step on a hosted runner.
 
 ## 7. Closed in 0.2.0
 
@@ -445,10 +530,20 @@ a reader who remembers one finds out what happened to it, and they are not open.
 - **A hung window can park a preview tile.** Each live capture tier carries a
   750 ms ceiling (`thumbs::TIER_BUDGET`); a wedged `PrintWindow` is left to
   finish on its own thread while the ladder moves on, and the miss is counted.
-- **PA-30: the bundle-size gate has never run.** It has now: the crate named no
-  `default-run`, so `tauri build` failed before the bundler started. Both
-  weigh-in steps produce numbers and both exit 1 when the ceiling is forced under
-  the artefact.
+- **PA-30: the bundle-size gate has never run.** It is armed from this commit on,
+  by a `bundle` job that builds the MSI and weighs it. Two separate things were
+  wrong and the earlier version of this bullet claimed both were fixed when only
+  one was. The first was the crate naming no `default-run`, so `tauri build`
+  failed before the bundler started; that is fixed, and it is what let the two
+  weigh-in steps produce numbers on a desk. The second was that no CI job ran
+  `tauri build` at all, so both steps matched an empty glob and exited 0 on every
+  hosted run this repository has had, and the bullet credited the `build` job
+  with a measurement taken at a keyboard. The `bundle` job is the fix: it builds the
+  bundle, both steps fail rather than skip when there is no MSI, and the `perf`
+  job depends on it so PA-30's two fields reach the promoted report. **The
+  numbers in §6.2 (6,283,264 B and 17,802,721 B) remain a desk measurement**;
+  they will be a CI measurement the first time this job runs on `windows-latest`,
+  and until then RL-1 says they are not the project's published numbers.
 - **PA-62: `flux.exe` is not reliably reproducible.** Fixed by
   `codegen-units = 1`; the gate is a gate rather than a coin. Two residuals
   remain and are in §6.5.

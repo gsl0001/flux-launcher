@@ -93,7 +93,7 @@ describe("the perf-report fixture (ST-18, PA-31)", () => {
         "vitest-bench",
         "rust-bench",
         "verify-release",
-        "ci-build",
+        "ci-bundle",
         "diagnostics-panel",
       ]).toContain(field.measuredBy);
       expect(perfField(field.name)).toBe(field);

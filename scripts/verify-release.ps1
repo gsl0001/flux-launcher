@@ -3,6 +3,12 @@
 
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
+# The chord goes through SendInput, not SendKeys. PA-28's fifty invocations all
+# timed out here on 2026-09-05 because SendKeys posts into a message queue and
+# `RegisterHotKey` is not fed from there; see scripts/lib/hotkey-input.ps1. The
+# text and `{ESC}` sends below stay on SendKeys, which reaches the focused
+# window correctly and always did.
+. "$PSScriptRoot\lib\hotkey-input.ps1"
 
 $src = @'
 using System;
@@ -145,7 +151,7 @@ $hwnd = [W]::FindByTitle('Flux', [uint32]$proc.Id)
 Report 'after launch (should be hidden)' $hwnd
 
 # --- hotkey opens the overlay ---
-[System.Windows.Forms.SendKeys]::SendWait('^ ')
+Send-FluxHotkeyChord
 Start-Sleep -Milliseconds 1800
 $hwnd = [W]::FindByTitle('Flux', [uint32]$proc.Id)
 Report 'after Ctrl+Space' $hwnd
@@ -166,7 +172,7 @@ Start-Sleep -Milliseconds 1200
 Report 'after Esc dismissing' $hwnd
 
 # --- reopen, route to Settings via the search command ---
-[System.Windows.Forms.SendKeys]::SendWait('^ ')
+Send-FluxHotkeyChord
 Start-Sleep -Milliseconds 1500
 [System.Windows.Forms.SendKeys]::SendWait('flux settings')
 Start-Sleep -Milliseconds 1200
@@ -191,7 +197,7 @@ Report 'after leaving settings' $hwnd
 # from the moment the hotkey is sent to the moment the overlay is visible and in
 # the foreground. That is an *upper bound* on PA-28's own number, which starts
 # inside the global-shortcut closure and stops at the first rAF after the
-# entrance-eligible paint — SendKeys' own delivery and this script's polling
+# entrance-eligible paint - SendInput's own delivery and this script's polling
 # interval are both inside the reading and outside the app. The in-app number is
 # the authority and Settings shows it; this one is what a release can be gated
 # on without a debugger attached, and the report says which is which.
@@ -209,7 +215,7 @@ $idleSeconds = if ($env:FLUX_PERF_IDLE_SECONDS) { [int]$env:FLUX_PERF_IDLE_SECON
 
 function Invoke-ColdOnce {
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
-    [System.Windows.Forms.SendKeys]::SendWait('^ ')
+    Send-FluxHotkeyChord
     # Polled rather than slept: a fixed sleep measures the sleep. 1 ms is below
     # the scheduler's resolution, so the loop costs what a spin costs and the
     # reading is the app's, not the poll's.

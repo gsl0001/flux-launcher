@@ -818,6 +818,90 @@ mod tests {
         );
     }
 
+    /// Counts the `#[test]` functions inside every `mod integration` block.
+    ///
+    /// Line-based, and deliberately: a `find` over the whole text would match
+    /// the string literals in the test below before it reached a real module
+    /// header. A line whose trimmed form ends in `mod integration {` opens a
+    /// block — `pub(crate) mod integration {` in `window_store.rs` included —
+    /// and the block ends at the first later line that is that header's own
+    /// indentation followed by a lone `}`. Brace counting would be the general
+    /// answer and is the wrong one here: a `{` inside a format string would
+    /// throw it off, and rustfmt guarantees the closing brace's column.
+    fn integration_rows(name: &str, source: &str) -> usize {
+        let mut close: Option<String> = None;
+        let mut blocks = 0usize;
+        let mut rows = 0usize;
+        for line in source.lines() {
+            match &close {
+                None => {
+                    if line.trim_end().ends_with("mod integration {") {
+                        let pad = &line[..line.len() - line.trim_start().len()];
+                        close = Some(format!("{pad}}}"));
+                        blocks += 1;
+                    }
+                }
+                Some(end) => {
+                    if line.trim_end() == end {
+                        close = None;
+                    } else if line.trim() == "#[test]" {
+                        rows += 1;
+                    }
+                }
+            }
+        }
+        assert!(blocks > 0, "{name} no longer has a `mod integration` block");
+        assert!(
+            close.is_none(),
+            "{name}'s `mod integration` block has no closing brace at its own \
+             indentation, so this count would run to the end of the file"
+        );
+        rows
+    }
+
+    /// The `integration` job's floor and the rows that exist, held equal.
+    ///
+    /// The floor is what stops a mistyped `integration::` filter from leaving
+    /// the job green having driven no window at all, and it is a hand-written
+    /// number in a workflow file, so it drifts the moment somebody adds a row
+    /// and forgets the line. It had drifted: fifteen rows existed against a
+    /// floor of 14. Counting the rows here makes adding one a failing test
+    /// until the workflow is raised to match.
+    ///
+    /// `include_str!` for the same reason as the test above — a moved or
+    /// renamed file is a compile error rather than a check that quietly stops
+    /// checking. Including this very file is intentional: `include_str!` reads
+    /// bytes, so there is no recursion, and leaving `windows_list.rs` out would
+    /// leave ten of the fifteen rows uncounted.
+    #[test]
+    fn the_integration_floor_in_ci_matches_the_rows_that_exist() {
+        const CI: &str = include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../.github/workflows/ci.yml"
+        ));
+        const SOURCES: [(&str, &str); 3] = [
+            ("window_store.rs", include_str!("window_store.rs")),
+            ("window_focus.rs", include_str!("window_focus.rs")),
+            ("windows_list.rs", include_str!("windows_list.rs")),
+        ];
+
+        let rows: usize = SOURCES
+            .iter()
+            .map(|(name, source)| integration_rows(name, source))
+            .sum();
+
+        let expected = CI
+            .lines()
+            .find_map(|line| line.trim().strip_prefix("expected=").map(str::to_owned))
+            .expect("the integration job no longer sets `expected=`");
+        assert_eq!(
+            expected,
+            rows.to_string(),
+            "ci.yml's integration floor is {expected} and {rows} rows exist; raise or \
+             lower the floor in the workflow in the same change that moves the rows"
+        );
+    }
+
     pub fn facts(title: &str) -> WindowFacts {
         WindowFacts {
             visible: true,
