@@ -1169,7 +1169,7 @@ which asserts that a window that has stopped pumping reads as hung via
 `IsHungAppWindow` and is still enumerated with a readable title (WS-20, SI-34)
 within a 20 s budget. Twenty seconds and not `APPEAR_MS`: Windows calls a
 thread hung after about five seconds without a pump, and `IsHungAppWindow`
-answers on that rule. The integration job's row count is 14.
+answers on that rule. The integration job's row count is 15.
 
 *Corrected 2026-09-04 (T19).* `--no-taskbar` went the same way and at the same
 time: it had neither a row nor a caller, T16 deleted it beside `--hang-after`,
