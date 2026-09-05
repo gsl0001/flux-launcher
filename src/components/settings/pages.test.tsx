@@ -9,6 +9,12 @@ import Privacy, { DATA_INVENTORY, PRIVACY_STATEMENT } from "./Privacy";
 import Search from "./Search";
 import Appearance from "./Appearance";
 import Snippets, { previewBody, triggerCollision, triggerProblem } from "./Snippets";
+import {
+  editSnippetInSettings,
+  peekSettingsSnippet,
+  setSettingsOpener,
+  takeSettingsSnippet,
+} from "../../lib/openView";
 import Windows from "./Windows";
 import { SECTIONS } from "../../views/Settings";
 import { unreachableClickables } from "../../lib/a11y/sweep";
@@ -193,9 +199,29 @@ beforeEach(() => {
   answers.reset_config = config();
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  // SI-17's cell is a module global, like the copy sink: a test that staged one
+  // and never rendered the page would leave it for the next file.
+  takeSettingsSnippet();
+  setSettingsOpener(null);
+});
 
 const wrote = (cmd: string) => calls.filter((c) => c.cmd === cmd);
+
+/** A snippet with every field the store carries, for the tests that need two. */
+const blankSnippet: Snippet = {
+  id: "",
+  trigger: "",
+  name: "",
+  body: "",
+  case_sensitive: false,
+  word_boundary: true,
+  enabled: true,
+  created_ms: 0,
+  last_used_ms: 0,
+  use_count: 0,
+};
 
 /**
  * What `data_inventory` returns, in the shape Rust's `DataEntry` has.
@@ -963,6 +989,57 @@ describe("Snippets", () => {
         "The snippets could not be exported — could not write D:\\gone\\flux-snippets.json: not found",
       ),
     );
+  });
+
+  /**
+   * SI-17 / KB-8: `Shift+Enter` on a snippet row opens this page *on* that
+   * snippet. The overlay stages the id and swaps the view; this is the half
+   * that has to land the user on the row they asked for.
+   */
+  describe("a deep-linked snippet (SI-17)", () => {
+    const two: Snippet[] = [
+      { ...blankSnippet, id: "sn-1", name: "Signature", trigger: ";sig" },
+      { ...blankSnippet, id: "sn-2", name: "Address", trigger: ";addr" },
+    ];
+
+    it("selects, scrolls to and focuses the staged row", async () => {
+      answers.snippets_list = two;
+      setSettingsOpener(() => {});
+      editSnippetInSettings("sn-2");
+      setSettingsOpener(null);
+      // Settings reads the cell to choose its opening page, and leaves it for
+      // the page itself to consume.
+      expect(peekSettingsSnippet()).toBe("sn-2");
+
+      render(<Snippets config={config()} update={vi.fn(async () => true)} />);
+
+      const row = await screen.findByRole("button", { name: /Address/ });
+      await waitFor(() => expect(row.getAttribute("aria-current")).toBe("true"));
+      // The next key the user presses has to address the row they asked for.
+      expect(document.activeElement).toBe(row);
+      // The editor is open on it, not on the first snippet in the list.
+      expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Address");
+      // Consumed: a later visit must not re-select a row the user has since
+      // navigated away from.
+      expect(peekSettingsSnippet()).toBeNull();
+    });
+
+    it("says so when the snippet was deleted between the keystroke and the page", async () => {
+      answers.snippets_list = two;
+      setSettingsOpener(() => {});
+      editSnippetInSettings("sn-gone");
+      setSettingsOpener(null);
+
+      render(<Snippets config={config()} update={vi.fn(async () => true)} />);
+
+      await waitFor(() =>
+        expect(notified).toHaveBeenCalledWith("That snippet is no longer there."),
+      );
+    });
+
+    it("opens on General when nothing was staged", () => {
+      expect(peekSettingsSnippet()).toBeNull();
+    });
   });
 });
 

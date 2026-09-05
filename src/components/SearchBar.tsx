@@ -49,9 +49,9 @@ import { useMotion } from "../lib/MotionProvider";
 import { useNotify } from "../lib/notify";
 import { useRefresh } from "../lib/RefreshProvider";
 import { snippetsList, type Snippet } from "../lib/commands";
-import { takeStagedSnippet } from "../lib/openView";
+import { setSettingsOpener, takeStagedSnippet } from "../lib/openView";
 import { snippetSource } from "../lib/sources/snippets";
-import { setCopySink } from "../lib/sources/shell";
+import { setCopySink, setNoticeSink } from "../lib/sources/shell";
 import { runCommand, type CommandEffects } from "../lib/runCommand";
 import ConfirmDialog from "./ConfirmDialog";
 import { CLIPBOARD_PREFIX, parseClipboard } from "../lib/customCommands";
@@ -1164,6 +1164,30 @@ export function SearchBar({
     const previous = setCopySink(copyText);
     return () => void setCopySink(previous);
   }, [copyText]);
+
+  /**
+   * The same arrangement for a verb that worked but not as its label promised
+   * — KB-8's web row falling back to an ordinary window when Flux does not know
+   * the browser's private-window switch.
+   */
+  useEffect(() => {
+    const previous = setNoticeSink(notify);
+    return () => void setNoticeSink(previous);
+  }, [notify]);
+
+  /**
+   * SI-17: how a snippet row reaches Settings.
+   *
+   * Settings is a view of this same window, so Shift+Enter on a snippet is a
+   * view swap rather than a Rust request, and the swap belongs to App. A source
+   * cannot import a component, so the opener is installed here for the same
+   * reason the copy sink is, and taken down on unmount so a closure over a dead
+   * overlay cannot be called.
+   */
+  useEffect(() => {
+    const previous = setSettingsOpener(() => onOpenSettings());
+    return () => void setSettingsOpener(previous);
+  }, [onOpenSettings]);
 
   /** `clip:<id>` back to the id the store knows the item by. */
   const clipIdOf = (row: Result) => row.key.slice(KEY_PREFIX.clip.length);
