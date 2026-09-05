@@ -666,24 +666,35 @@ jobs:
 
       # PA-48's symbol half, which needs no certificate: archive the PDB with
       # the build that produced it and a crash file's addresses become names
-      # again. Conditional, and the condition is the open question: the release
-      # profile sets `debug = 0` for PA-62 (a PDB signature is a fresh GUID per
-      # link), so this build produces no `flux.pdb` and the step says so rather
-      # than failing. It is here so that the day the profile question is
-      # settled, the archiving is already wired. See docs/KNOWN-ISSUES.md.
-      - name: Note whether a PDB exists to archive (PA-48)
+      # again.
+      #
+      # This was written expecting nothing to archive, because
+      # `[profile.release]` sets `debug = 0` for PA-62. That expectation was
+      # wrong, and the first release build in this workspace showed it: `debug =
+      # 0` turns off *rustc's* debug info, and the MSVC linker still writes a
+      # PDB of public symbols out of the object files. This build produced a
+      # 4,780,032-byte `flux.pdb`, and the image carries an `RSDS` record
+      # naming it. Reproducibility survives that because `/Brepro` makes the
+      # linker derive the PDB signature from content rather than minting a
+      # fresh GUID, which is why the `reproducible` job has been green with a
+      # PDB beside it all along.
+      #
+      # So an absent PDB fails rather than shrugs: it would mean the profile or
+      # `src-tauri/.cargo/config.toml` changed under this step, and crash files
+      # from that build would carry addresses nothing could resolve.
+      - name: Archive the PDB with this build (PA-48)
         shell: bash
         run: |
-          if [ -f src-tauri/target/release/flux.pdb ]; then
-            echo "flux.pdb: $(stat -c%s src-tauri/target/release/flux.pdb) bytes"
-          else
-            echo "No flux.pdb: [profile.release] sets debug = 0, which PA-62's"
-            echo "reproducibility needs. PA-48's symbol half is blocked on that"
-            echo "profile decision, not on signing. See docs/KNOWN-ISSUES.md."
+          if [ ! -f src-tauri/target/release/flux.pdb ]; then
+            echo "::error::PA-48: no flux.pdb was linked. \`debug = 0\` does not"\
+          " suppress one, so something changed in [profile.release] or in"\
+          " src-tauri/.cargo/config.toml, and this build's crash files would be"\
+          " unresolvable."
+            exit 1
           fi
+          echo "flux.pdb: $(stat -c%s src-tauri/target/release/flux.pdb) bytes"
 
       - uses: actions/upload-artifact@v4
-        if: hashFiles('src-tauri/target/release/flux.pdb') != ''
         with:
           name: flux-pdb
           path: src-tauri/target/release/flux.pdb
