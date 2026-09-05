@@ -1145,11 +1145,26 @@ mod tests {
     }
 
     /// A real expansion into Notepad. Desktop-only, per §3.4's acceptance.
+    ///
+    /// It checks that Notepad really is in front first. `SendInput` types into
+    /// whatever holds the foreground, so a run started with anything else
+    /// focused used to type "flux snippet test" into the tester's own window,
+    /// an editor or a terminal or a chat box, and still pass, because all the
+    /// assertion ever saw was that Windows accepted the events. Refusing is the
+    /// only safe reading of "needs a foreground Notepad".
     #[test]
     #[ignore = "desktop: needs a foreground Notepad"]
     fn expands_into_notepad() {
         #[cfg(windows)]
         {
+            let (exe, _) = foreground_exe().expect("there is a foreground window");
+            let base = crate::windows_list::exe_base_name(&exe);
+            assert!(
+                base.eq_ignore_ascii_case("notepad"),
+                "focus Notepad before running this: the foreground window is {base} \
+                 and SendInput would have typed into it"
+            );
+
             let plan = plan(0, "flux snippet test", 0);
             let mut sender = WinSender;
             send_plan(&mut sender, &plan).expect("SendInput should reach Notepad");

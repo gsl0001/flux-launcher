@@ -1732,8 +1732,12 @@ mod win {
             let p99 = ticks_to_ms(samples[EVENTS * 99 / 100]);
             let max = ticks_to_ms(samples[EVENTS - 1]);
             let median = ticks_to_ms(samples[EVENTS / 2]);
-            tracing::warn!(
-                "SN-5 hook procedure over {EVENTS} events: median {median:.4} ms,                  p99 {p99:.4} ms, max {max:.4} ms"
+            // `println!` and not `tracing::warn!`: a test binary installs no
+            // subscriber, so the numbers this bench exists to report were
+            // going nowhere. `--nocapture` now prints them.
+            println!(
+                "SN-5 hook procedure over {EVENTS} events: \
+                 median {median:.4} ms, p99 {p99:.4} ms, max {max:.4} ms"
             );
             assert!(p99 <= 0.05, "SN-5: p99 was {p99:.4} ms, budget is 0.05 ms");
         }
