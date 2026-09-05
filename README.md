@@ -22,10 +22,11 @@ are Horizon 2; selection actions and OCR are Horizon 3.
 `npm run tauri build` produces one artifact,
 `src-tauri/target/release/bundle/msi/Flux_<version>_x64_en-US.msi` (PA-12). The
 MSI installs per-machine to `%ProgramFiles%\Flux\`. It is a real artifact
-rather than a plan: the first one this project ever built weighs 6.3 MB against
-the 12 MB ceiling, for an installed footprint of 17.8 MB against 40 MB (PA-30).
+rather than a plan: the MSI and its installed footprint are both weighed in CI
+against PA-30's ceilings, and both steps produce a number rather than skipping.
 Installing it needs an elevation prompt, so the install half of PA-12's
-acceptance is still a manual row rather than a CI one. The NSIS target is not
+acceptance is a manual row (`docs/release/manual-matrix.md`, row 15) rather
+than a CI one. The NSIS target is not
 built: it installs per-user into `%LocalAppData%\Flux\`, which is Flux's own
 local data root, and it would break the `uiAccess` install location Horizon 2
 needs. If an earlier build installed Flux with NSIS, uninstall it before
