@@ -12,7 +12,7 @@ import { allCommands, matchCommands, parseSlash, type CustomCommand } from "./cu
 import { recordSourceLatency, recordSyncTotal } from "./perf/sources";
 import { POOL_CANDIDATES, rowFromSpec, scoreItems } from "./scorePool";
 import { commandSource } from "./sources/customCommands";
-import { copyRowText } from "./sources/shell";
+import { copyRowText, searchPrivately } from "./sources/shell";
 import type {
   Alternates,
   AnySource,
@@ -134,13 +134,20 @@ export const webSearch = (
   detail: "google.com",
   icon: null,
   run: () => openPath(webSearchUrl(query)),
-  // KB-8's web row: `Ctrl+Enter` copies the link. The `Shift+Enter` cell —
-  // "search in a private window" — has no verb here, because opening one means
-  // naming the user's browser and its private-window flag, which is a Rust
-  // command this horizon does not have. An absent alternate does nothing, which
-  // is the honest state; a cell that pretended would open an ordinary window.
+  // KB-8's web row: `Shift+Enter` runs the same search in a private window and
+  // `Ctrl+Enter` copies the link. The private window is two facts Rust reads
+  // and this row spends — the default browser's program, and its own switch —
+  // and a browser whose switch Flux does not know falls back to the ordinary
+  // open and says so, because a private window that is quietly not private is
+  // the one failure worth interrupting for. See `searchPrivately`.
   copyText: webSearchUrl(query),
   alternates: {
+    shift: {
+      label: "Search in a private window",
+      run: async () => {
+        await searchPrivately(webSearchUrl(query), openPath);
+      },
+    },
     ctrl: { label: "Copy the search link", run: () => copyRowText(webSearchUrl(query)) },
   },
 });

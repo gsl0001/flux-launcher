@@ -102,7 +102,7 @@
       { "kind": "Clipboard item", "enter": "Paste it", "shift": "Copy it", "ctrl": "Paste as plain text" },
       { "kind": "Snippet", "enter": "Insert it", "shift": "Edit it in Settings", "ctrl": "Copy its body" },
       { "kind": "Action or command", "enter": "Run it", "shift": "—", "ctrl": "—" },
-      { "kind": "Search the web", "enter": "Search in your browser", "shift": "—", "ctrl": "Copy the search link" }
+      { "kind": "Search the web", "enter": "Search in your browser", "shift": "Search in a private window", "ctrl": "Copy the search link" }
     ]
   },
   "escape": {
