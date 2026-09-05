@@ -723,7 +723,7 @@ implement the verbs.
 | Kind | `Enter` | `Shift+Enter` | `Ctrl+Enter` |
 | --- | --- | --- | --- |
 | `app`, running | **switch to its window** (in practice 02 suppresses the app row and offers the window instead — SI-20) | launch a new instance (SI-28) | open the install folder |
-| `app`, not running | launch | launch elevated (UAC prompt) — deferred: needs a Rust `runas` verb | open the install folder |
+| `app`, not running | launch | **launch elevated (UAC prompt)** | open the install folder |
 | `window` | focus that window — 03's verified chain, WS-5 | launch a new instance of its app (SI-28) | place it (opens the placement menu, WS-29) — deferred with WS-29, Horizon 2 |
 | `setting` | open the page/applet (SI-44) | — | copy the `ms-settings:` URI or `.cpl` command (SI-11) |
 | `file` | open with the default app | open with… (picker) | reveal in Explorer |
@@ -731,7 +731,7 @@ implement the verbs.
 | `clip` (clipboard mode only) | paste into the prior window (CL-18) | copy to the clipboard without pasting (CL-17) | paste as plain text (CL-19) |
 | `snippet` | insert into the prior window (SN-9) | edit the snippet in Settings (SI-17, ST-9) | copy the body |
 | `action`, and `tool` as a command | run | — | — |
-| `tool`, the web-search fallback | search in the default browser | search in a private window — not bound; see the note below | copy the URL |
+| `tool`, the web-search fallback | search in the default browser | **search in a private window** | copy the URL |
 
 **Closing a window is not on this table**, deliberately: 03's non-goal 6 rules
 out destructive actions on foreign windows from a fuzzy result row, and an
@@ -741,22 +741,35 @@ earlier draft of this section bound `Shift+Enter` to it.
 temp filesystem; every cell tested, and a test asserts no binding invokes a
 close-window verb.
 
-*Implemented 2026-09-04, T16, with three cells open.* The three Explorer verbs —
-reveal, "open with…", a terminal in a folder — are `run_program` with an
-argument (`src/lib/sources/shell.ts`), which is what Explorer's own context menu
-runs, rather than a Rust command each. **`tool`, the web-search fallback,
-`Shift+Enter` — "search in a private window" — is not bound**: opening one means
-naming the user's browser *and* its own flag for a private window, and no
-command in this build can. The cell is absent rather than wired to something
-that opens an ordinary window, and the in-app help says so too (KB-12), so the
-page and the product still agree. `Ctrl+Enter` on that row copies the URL.
-The app row's `Shift+Enter` is "launch a new instance" for both its states; the
-"launch elevated" half of the not-running row needs a Rust verb and is not in
-this build either. The third open cell is the `window` row's `Ctrl+Enter`:
+*Implemented 2026-09-04, T16; the last three cells closed 2026-09-05, T4,
+leaving one.* The three Explorer verbs — reveal, "open with…", a terminal in a
+folder — are `run_program` with an argument (`src/lib/sources/shell.ts`), which
+is what Explorer's own context menu runs, rather than a Rust command each.
+**The app row's `Shift+Enter` is "launch elevated"**: `launch_elevated`
+(`shellverbs.rs`) is `ShellExecuteEx` with the shell's `runas` verb, asked on
+the target rather than on the `.lnk` because the shell resolves `runas` on a
+shortcut into an ordinary launch. The UAC prompt is the consent, so nothing is
+asked first, and `ERROR_CANCELLED` returns success: declining is an answer, not
+a failure, and it raises no strip. The row that survives to be pressed is the
+not-running one, because SI-20 suppresses an app whose window is within six
+points of it and the window row carries SI-28's "launch a new instance"; a
+packaged app keeps SI-28's verb instead, since `runas` on an AUMID is not
+something the shell can do. **The web row's `Shift+Enter` is "search in a
+private window"**: `default_browser` reads the ProgId at
+`HKCU\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice`
+and then that ProgId's `HKCR\<ProgId>\shell\open\command`, and answers with the
+executable and its family's switch (`--inprivate` for Edge, `--incognito` for
+the other Chromium browsers, `-private-window` for Firefox, `--private` for
+Opera). The row spawns that program with the switch and the URL as two argv
+entries, so a query containing `&` arrives whole. A browser with no switch in
+the map is not an error: the ordinary open still happens and the row announces
+which window it got, because a private window that is quietly not private is
+the one outcome here worth interrupting for. `Ctrl+Enter` on that row still
+copies the URL. **The one cell left open is the `window` row's `Ctrl+Enter`**:
 placement is Horizon 2 and no part of it is in this build
 (`src/lib/sources/windows.ts`), so the row carries no `ctrl` alternate and
-`lib/keys.json` shows `—`. It is open because the verb has not been built,
-not because the binding was declined, and it closes with WS-29.
+`lib/keys.json` shows `—`. It is open because the verb has not been built, not
+because the binding was declined, and it closes with WS-29.
 
 **KB-9. The space bar rule.** Space is ambiguous — it is both a word separator
 and Quick Look. The resolution: **Space previews only when it cannot be part of

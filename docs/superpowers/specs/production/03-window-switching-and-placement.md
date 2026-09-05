@@ -1148,6 +1148,29 @@ of the six rows are a test to write against `--min-size`, `--at` and the `move`
 command; the **hung window** row also needs that flag built back, alongside
 `placement.rs`. The estimate is still hours rather than a work item.
 
+*Corrected 2026-09-05 (T3-W4).* `--hang-after` is built back, and it is a
+**per-window** flag rather than a mode of the harness. The window it names is
+created on a thread of its own, with its own message pump, and that thread
+stops pumping at the deadline and sleeps for good. The main thread — which
+pumps every other window and reads the command channel — is untouched, so a
+test can create a hung window, assert over it, and go on driving the harness,
+which is what WS-57's "exits on stdin EOF" teardown depends on. The hang is in
+the pump rather than in the window procedure deliberately: a procedure that
+slept would only stop the thread once a message happened to arrive after the
+deadline, so a hang nobody sent a message to would never start. `close`,
+`retitle` and `move` aimed at a hung window are refused with a message, because
+`DestroyWindow` only works from the creating thread and
+`SetWindowTextW`/`SetWindowPos` wait on it; the window goes when the process
+does. WS-58's own **hung window** row is a *placement* row and still waits on
+`placement.rs`, so it stays deferred with the other five; what the flag now has
+is a caller in section 02's enumeration —
+`windows_list::tests::integration::a_hung_window_is_marked_hung_and_is_still_listed`,
+which asserts that a window that has stopped pumping reads as hung via
+`IsHungAppWindow` and is still enumerated with a readable title (WS-20, SI-34)
+within a 20 s budget. Twenty seconds and not `APPEAR_MS`: Windows calls a
+thread hung after about five seconds without a pump, and `IsHungAppWindow`
+answers on that rule. The integration job's row count is 14.
+
 *Corrected 2026-09-04 (T19).* `--no-taskbar` went the same way and at the same
 time: it had neither a row nor a caller, T16 deleted it beside `--hang-after`,
 and until now the WS-57 signature block above still advertised it. It is
