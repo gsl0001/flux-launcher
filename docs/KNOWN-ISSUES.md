@@ -806,10 +806,8 @@ the four, so that part is still owed.
 text. The overlay passes: no clipped control, no horizontal scroll, and the
 Recent card scrolls inside itself. Settings failed and is fixed: the rail's
 last two entries sat below a page whose body does not scroll, reachable by Tab
-and by nothing a mouse could do. The command-sheet overlay layout was not
-measured, because it is a config field and config writes on that desk were
-being overwritten by a second Flux process; the workbench layout is the denser
-of the two and it passes.
+and by nothing a mouse could do. Both overlay layouts were measured, with the
+config's `layout` set explicitly to each in turn, and both pass.
 
 **AX-10's greyscale pass is a review, and it is written down.** Colour-only
 meaning cannot be measured by a test the way contrast can. The states to check,

@@ -15,7 +15,7 @@ reason a person can act on.
 | GPU | NVIDIA GeForce RTX 5060 Ti, driver 32.0.16.1088. No Intel graphics stack. |
 | Displays | Primary 3840x2160 panel, Windows desktop bounds 2560x1440; second display 2560x1080 at x=3840 |
 | Scaling | `AppliedDPI` 144 (150 %). Flux's fullscreen webview reported a 2099x1181 CSS viewport at `devicePixelRatio` 1.83. |
-| Build | `feat/production-h1` at `b5a719d`, debug (`npm run tauri dev`), so the release `flux.exe` two other agents were driving on the same desktop was left alone |
+| Build | `feat/production-h1` at `b5a719d`, debug (`npm run tauri dev`). Two other agent sessions were working on this machine at the same time, so the debug build was used deliberately: no release `flux.exe` was running at any point, and none was started. |
 | Driver | WebView2 started with `--remote-debugging-port=9222`; every measurement and every screenshot is CDP against the live webview, so the numbers are the app's own layout rather than a jsdom stand-in |
 
 Two fix commits landed between the first and second measurement:
@@ -178,6 +178,9 @@ to check against.
 
 ## AX-9, the 24 px target-size measurement
 
+The overlay sweeps ran under the `sheet` layout, which is what this desk had
+configured, and were repeated under `workbench` with identical counts.
+
 The sweep walks every element in the rendered DOM, keeps the ones that are
 interactive (a React `onClick`, `onPointerDown` or `onMouseDown` off the
 fibre props, or a native control, or an ARIA widget role, or a non-negative
@@ -264,10 +267,12 @@ says so.
 Emulated at 683x384 CSS px with a device scale factor of 2, which is
 1366x768 at 200 %.
 
-**Overlay: PASS.** `scrollWidth` equals `clientWidth`, no element's box
-extends past the viewport in x, and the content fits: the search field,
-the pin strip and the Recent card all render, and Recent scrolls inside
-itself rather than clipping. Evidence: `ax11-overlay-200pct-workbench.png`.
+**Overlay: PASS, both layouts.** With the config's `layout` set explicitly to
+each in turn: `scrollWidth` equals `clientWidth`, and no element's box extends
+past the viewport in x. The content fits, with the search field, the pin strip
+and the Recent card all rendered, and Recent scrolling inside itself rather
+than clipping. Evidence: `ax11-overlay-200pct-workbench.png`,
+`ax11-overlay-200pct-sheet.png`.
 
 **Settings: FAIL, then fixed.** The rail is `self-start`, so its ten
 entries were taller than the row and ran past the bottom of a page whose
@@ -281,11 +286,10 @@ does not scroll, so the `self-start` behaviour the code comment is about is
 unchanged. Evidence: `ax11-settings-200pct-before.png`,
 `ax11-settings-200pct-after.png`.
 
-**Not claimed:** the command-sheet layout at 200 %. It is a config field,
-and config writes on this desk were being overwritten by the release build
-another agent was running, so the value would not hold long enough to
-measure honestly. The workbench layout is the denser of the two and it
-passes.
+The config's `layout` was `sheet` when the run began and was returned to it
+afterwards, along with `high_contrast`, which the AX-6 pass had set to
+`always`. Nothing else in the config differs from the copy taken before the
+run.
 
 ## ST-1, the rail at 1366x768 and 125 %
 

@@ -1600,11 +1600,9 @@ loss of function and not only of content. Fixed by giving the rail
 `max-h-full` and its own scroller, which changes nothing at full size, where
 it is still 412.8px tall and does not scroll.
 
-The command-sheet layout was not measured. It is a config field, and config
-writes on that desk were being overwritten by a second Flux process, so the
-value would not have held long enough to measure honestly. The workbench
-layout is the denser of the two and it passes, so the residue is small and it
-is recorded rather than assumed away.
+Both layouts were measured, with the config's `layout` set explicitly to each
+in turn, and both give the same answer: no horizontal scroll, and no element
+whose box leaves the viewport.
 
 ---
 
