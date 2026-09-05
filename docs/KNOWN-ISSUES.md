@@ -20,7 +20,7 @@ neither CI nor an unattended release run has.
 | Requirement | Issue | Status | What closes it |
 | --- | --- | --- | --- |
 | **FR-5, SI-94** | An elevated window cannot be produced on this desk: `PromptOnSecureDesktop=1`, and no automation can answer a prompt on the secure desktop. | Open. The unit half is tested; the manual half is WS-60 row 1, attempted 2026-09-05 and blocked. | A human giving one UAC consent, or a runner whose UAC policy is set for it. Turning UAC off to get around it is not an option a test run may take. |
-| **PA-12** | The install half of the acceptance is unrun: a per-machine MSI install needs an elevation prompt, and `msiexec /quiet` still raises one for a package that is not deployed by policy. | Open. The package half was read out of the MSI's own tables on 2026-09-05 and passes; the install, upgrade and uninstall walk has never been run. | A human at the keyboard on a clean VM, or a deployment context that elevates without a prompt. It is spec 05's manual row M-12★. |
+| **PA-12** | The install half of the acceptance is unrun: a per-machine MSI install needs an elevation prompt, and `msiexec /quiet` still raises one for a package that is not deployed by policy. | Open. The package half was read out of the MSI's own tables on 2026-09-05 and passes; the install, upgrade and uninstall walk has never been run. | A human at the keyboard on a clean VM, or a deployment context that elevates without a prompt. It is row 15 of `docs/release/manual-matrix.md` (spec 05's own matrix numbers the same case M-12★), and PA-30's installed-footprint proxy depends on it too (§6.2). |
 | **QT-2** | The night-light layout fixtures are synthetic, so its acceptance is unmet: they prove the unknown-layout path refuses, not that the layout constants are right. | Open, and safe by construction, because an unrecognised layout is never written to, and every write is read back and reverted on a mismatch. Night light and Focus Assist stay behind `quick_toggles_experimental` (default off). | Two genuine captures of `HKCU\…\CloudStore\…bluelightreductionstate\Data` from two *different* Windows releases. The first can be taken on any developer machine; the second needs a machine on another release. It is an acquisition, not a code change. |
 | **AX-6** | The four Windows high-contrast themes were not applied: emulation resolves the system colour keywords against Chromium's default palette rather than each theme's. | Partially met. Both emulated paths were run 2026-09-05 and three defects were found and fixed; the OS-level pass is still owed. | Applying each of the four themes on a real desktop and re-walking the surfaces. |
 | **WS-60 row 13** | The Intel display-driver `Ctrl+Alt+Arrow` conflict cannot be reproduced: no machine on hand has Intel graphics. | Recorded as BLOCKED in `docs/release/manual-matrix.md` rather than skipped. | A desk with an Intel GPU. |
@@ -92,7 +92,7 @@ requirement's owner has the reason.
 | **PA-24** | The yellow capture border cannot be removed, so live window previews are off by default and Flux takes on-demand stills. | Windows.Graphics.Capture draws the border unless the process has package identity and the `graphicsCaptureWithoutBorder` capability, which direct MSI distribution cannot obtain. The Settings switch that turns previews on says so in its own description. |
 | **PA-24** | Protected content captures as a flat frame. | DRM content and some exclusive-fullscreen games hand back a blank frame. Flux discards a capture that comes back one flat colour and falls back to the app's icon and title rather than showing a black rectangle; minimized windows are never captured and are badged `Minimized`. |
 | **PA-12** | One installer, and no portable build. A machine that had 0.1 still carries `flux.exe` and `uninstall.exe` at `%LocalAppData%\Flux\`. | NSIS is an antivirus false-positive magnet and its per-user `%LocalAppData%\<product>` default is the same folder as Flux's local data root, which would also break the `uiAccess` install location Horizon 2 needs. PR-2's data-root walk names both leftovers in `not_a_store` as pre-0.2, so such a machine passes the walk. Tolerating them is not endorsing them: uninstall 0.1 before running the MSI. |
-| **03 §9.2, PA-30** | `flux-testwin.exe` ships in the MSI, as the component `flux_testwin`, into `%ProgramFiles%\Flux\`. | 03 §9.2 said `externalBin` governed it; that is wrong, because `externalBin` governs sidecars and has no bearing on the crate's own `[[bin]]` targets, and Tauri's WiX template emits a component for every binary in the manifest. It could not be checked until the first MSI was built on 2026-09-05. The cost is a 290,816-byte window-creating binary on every installed machine, 1.6 % of the footprint and a thing an antivirus engine has an opinion about (PA-17). PA-30's footprint step was excluding those bytes by name on the strength of the same wrong sentence and now weighs the MSI's file table instead. Keeping it out needs a separate crate or a bundler mechanism, which is a manifest change. |
+| **03 §9.2, PA-30** | `flux-testwin.exe` ships in the MSI, as the component `flux_testwin`, into `%ProgramFiles%\Flux\`. | 03 §9.2 said `externalBin` governed it; that is wrong, because `externalBin` governs sidecars and has no bearing on the crate's own `[[bin]]` targets, and Tauri's WiX template emits a component for every binary in the manifest. It could not be checked until the first MSI was built on 2026-09-05. The cost is a 290,816-byte window-creating binary on every installed machine, 1.6 % of the footprint and a thing an antivirus engine has an opinion about (PA-17). PA-30's footprint step was excluding those bytes by name on the strength of the same wrong sentence and now weighs the MSI's file table instead. The fix path is **moving the harness into a separate crate**: Tauri's WiX template emits a component for every binary in the bundled crate's manifest, so a binary that is not in that manifest cannot be bundled, and no bundler option reliably excludes one that is. That is a workspace change and was out of scope for the run that found this. Until then it ships. |
 | **PA-19** | Two low-level hooks, not one: a second, click-only `WH_MOUSE_LL` beside the sanctioned `WH_KEYBOARD_LL`. | It is SN-6's mouse reset. Its procedure sets one atomic and calls `CallNextHookEx`; it reads no coordinates, no window and no button identity, it is installed and removed with the keyboard hook by the same SN-8 gate, and both carry the `// av-exempt:` marker CI greps for. |
 | **SN-6** | The foreground reset is a `GetForegroundWindow` poll on the worker, not a third global hook. | Both produce the reset, and a third hook is a third thing to justify under PA-19 for no behaviour the poll does not give. |
 | **SN-5 §3.4** | A 4 ms fallback poll. | The hook worker normally waits on a semaphore the hook procedure signals; if `CreateSemaphoreW` fails it falls back to a 4 ms sleep loop, which costs latency and nothing else and sits inside §3.4's 60 ms budget. The semaphore wait's own 4 ms timeout is a ceiling on how stale the foreground check and the watchdog clock may get, not a poll. |
@@ -181,9 +181,10 @@ deliberately not promoted.
 | Budget | Requirement | Ceiling | Measured | Verdict |
 | --- | --- | ---: | ---: | --- |
 | Installer size | PA-30 | 12 MB | 6,283,264 B (5.99 MB) | inside, 50 % of ceiling |
-| Installed footprint | PA-30 | 40 MB | 17,802,721 B (16.98 MB) | inside, 42 % of ceiling |
+| Installed footprint | PA-30 | 40 MB | 17,802,721 B (16.98 MB) | inside, 42 % of ceiling; a proxy, see below |
 | Idle resident memory, shipped defaults | PA-29 | 150 MB p99, hard fail 200 MB | **137.4 MB** over 9 processes | inside, 92 % of ceiling |
-| Idle resident memory, all nine cards | PA-29 | the same | **240.1 MB** over 16 processes | over the hard fail by 40.1 MB; residual, see §6.3 |
+| Idle resident memory, all nine cards | PA-29 | the same | **240.1 MB** over 16 processes | over the hard fail by 40.1 MB; capped at six cards, see §6.3 |
+| PA-29 verdict | PA-29 | 150 MB p99, 200 MB hard fail | 137.4 MB shipped defaults; 240.1 MB at nine cards; **capped at six cards, about 183 MB** | ceiling met as shipped; hard fail unreachable once capped; ceiling still exceeded from the fourth card on |
 | Idle CPU, hooks installed | WS-59 | 0.5 % of one core | 0.4749 % over 60 one-second samples | inside, 95 % of budget |
 | Cold invoke p50 / p99 | PA-28 | 60 / 120 ms | not measured, 0 of 50 invocations | unmeasured, see §6.4 |
 | Process start to tray icon | PA-31 | 2 s | not measured, no harness exists | unmeasured |
@@ -196,6 +197,16 @@ close enough that the caveat matters more than the number. It is the whole
 another agent's work and this session's own tooling were running. That biases the
 reading upward, so 0.4749 % is an upper bound rather than a best case, and the
 row is a pass with a wide error bar rather than comfortable headroom.
+
+**The installed-footprint number is a proxy and has not been compared against a
+real install.** PA-30's words are "the sum of file sizes under
+`%ProgramFiles%\Flux\` after install"; what the step weighs is the MSI's own
+`File` table, which is what the package declares it will write. The two agree
+unless the installer writes something the table does not carry, and nobody has
+checked, because no install of this package has been performed (§1, and row 15
+of `docs/release/manual-matrix.md`). The table is still the right thing to gate
+on, because it is what CI can weigh. **What closes it:** one install on a clean
+VM and a directory sum taken against it.
 
 ### 6.3 PA-29 addendum: measured per configuration
 
@@ -251,6 +262,19 @@ the trade is recorded rather than taken: independent placement is what
 `widgets.rs` chose one window per card for, and a single monitor-sized
 always-on-bottom window has to earn its clicks back with a Win32 hit-test region
 maintained as cards move, or it swallows every click on the desktop behind it.
+
+**Owner ruling, 2026-09-05: the hard fail is put out of reach with a cap, and
+the ceiling breach is left as a named deviation.** PA-29's ceilings are asserted
+against the shipped default configuration, which reads 137.4 MB of 150 MB and is
+met. Because the per-card cost is linear and now has its own budget row in 01
+§4.1, the Settings picker allows **at most six cards enabled at once**, which
+puts the reachable maximum at about **183 MB**, under the 200 MB hard fail; the
+seventh and later cards draw greyed with the reason beside them. The 150 MB
+ceiling is still exceeded from the fourth card on, and that is **an open
+deviation against §8.2 for opt-in configurations** rather than a closed item: a
+user who turns on four cards is asking for four renderers, and the honest answer
+is to say what they cost. **What closes it:** the Horizon-2 one-host-window-per-
+monitor change described above.
 
 ### 6.4 PA-28 has never been measured on any build
 
