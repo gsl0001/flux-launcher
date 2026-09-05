@@ -4,6 +4,12 @@ version = "0.2.0"
 description = "Flux — full-screen overlay launcher for Windows"
 authors = ["Flux"]
 edition = "2021"
+# WS-57's `flux-testwin` is a second `[[bin]]`, so the crate has two binaries and
+# cargo has no default. Every CI job names one with `--bin`, but `tauri build`
+# does not: it asks cargo for the package's default binary to find what to bundle,
+# and without this key it fails with "failed to find main binary" before the MSI
+# is ever attempted. That is why PA-12's bundle had never been produced.
+default-run = "flux"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
