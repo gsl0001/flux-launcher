@@ -902,21 +902,23 @@ pub async fn cycle_output_device(app: tauri::AppHandle) -> Result<Option<SwitchO
 /// The name of the new device, where a user who is not looking at the overlay
 /// can see it (AU-5's "fires a tray balloon naming the new device").
 ///
-/// Two surfaces, because neither is a balloon on its own. The tray tooltip is
-/// the durable half — hover the icon and it says which device is live. The
-/// `flux://notice` event is the transient half, and the frontend renders it
-/// through the same strip as every other notice; the overlay is not summoned,
-/// which is the point of the hotkey.
+/// Three surfaces, and the first of them is the balloon the requirement asked
+/// for: `tauri-plugin-notification` is installed, so a switch announces itself
+/// over whatever the user is doing and stays in the Action Centre. The tray
+/// tooltip is the durable half — hover the icon and it says which device is
+/// live — and the `flux://notice` event is the transient one the frontend
+/// renders through the same strip as every other notice. The overlay is not
+/// summoned by any of the three, which is the point of the hotkey.
 ///
-/// A real balloon needs `tauri-plugin-notification`, which is not installed,
-/// or the tray icon's own `NOTIFYICONDATA`, which Tauri owns and does not
-/// expose. `Shell_NotifyIconW` from here would mean adding a second tray icon
-/// for a second and taking it away again — a visible flicker in the tray for
-/// every switch, which is worse than no balloon.
+/// `notices::raise` is deliberately not used, although it fires the same
+/// balloon: it also *queues* its message for the next showing, and a device the
+/// user switched to twenty minutes ago is not something to greet them with when
+/// they next open the launcher. A switch is news now and nothing later.
 fn announce(app: &tauri::AppHandle, device: &str) {
     use tauri::Emitter;
 
     let message = format!("Output: {device}");
+    crate::notices::balloon(app, crate::notices::BALLOON_TITLE, &message);
     crate::notices::set_tooltip(app, &message);
     let _ = app.emit("flux://notice", message);
 }

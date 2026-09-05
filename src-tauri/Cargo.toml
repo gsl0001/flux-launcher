@@ -34,6 +34,22 @@ serde_json = "1"
 [dependencies]
 tauri = { version = "2", features = ["protocol-asset", "tray-icon"] }
 tauri-plugin-opener = "2"
+# The balloon four requirements asked for and four deviations recorded the lack
+# of: FR-4's paste failure, PA-38's held showing, PA-49's crash give-up and
+# AU-5's device switch (`notices::balloon` is the only caller). Each of those
+# notes rejected the Win32 route — `Shell_NotifyIconW` with `NIF_INFO` needs the
+# `NOTIFYICONDATA` of a tray icon `tray-icon` keeps private, so it would mean a
+# second tray icon flickering in and out per message — and parked the plugin as
+# "one decision covering two requirements rather than two". It covers four.
+#
+# PA-61's bar, met the way `zip` and `image` met it. On the Windows target this
+# adds nine crates and no C dependency: `notify-rust`, `tauri-winrt-notification`
+# and the `rand` family it uses for notification ids. It brings **no HTTP
+# client** — PA-52's whole objection to a new dependency — which
+# `cargo tree -e no-dev --target x86_64-pc-windows-msvc` is checked for, and the
+# `windows` 0.61 copy `tauri-winrt-notification` builds against is the one
+# `deny.toml` already skip-trees for `com-policy-config`.
+tauri-plugin-notification = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri-plugin-global-shortcut = "2.3.2"
@@ -48,7 +64,7 @@ systemicons = "0.9.13"
 # their file header, and re-encoding them to PNG (CL-2) is a decode away.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp"] }
 dirs = "6.0.0"
-windows = { version = "0.62.2", features = ["Win32_UI_WindowsAndMessaging", "Win32_System_Shutdown", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_Input_KeyboardAndMouse", "Win32_Graphics_Dwm", "Win32_System_Threading", "Win32_Storage_Xps", "Win32_System_Performance", "Media_Control", "Storage_Streams", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_LibraryLoader", "Win32_Security_Cryptography", "Win32_System_Registry", "Win32_Devices_FunctionDiscovery", "Win32_UI_Shell_PropertiesSystem", "Win32_Storage_FileSystem", "Win32_System_Power", "Devices_Radios", "Win32_Devices_Bluetooth", "Graphics_Capture", "Graphics_DirectX_Direct3D11", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_System_WinRT_Direct3D11", "Win32_System_WinRT_Graphics_Capture", "Wdk_System_SystemServices", "Win32_System_SystemInformation", "Win32_System_ProcessStatus", "Foundation", "Graphics_DirectX", "Win32_System_WinRT", "Win32_UI_Accessibility", "Win32_Storage_EnhancedStorage", "Win32_Security"] }
+windows = { version = "0.62.2", features = ["Win32_UI_WindowsAndMessaging", "Win32_System_Shutdown", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_Input_KeyboardAndMouse", "Win32_Graphics_Dwm", "Win32_System_Threading", "Win32_Storage_Xps", "Win32_System_Performance", "Media_Control", "Storage_Streams", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_LibraryLoader", "Win32_Security_Cryptography", "Win32_System_Registry", "Win32_Devices_FunctionDiscovery", "Win32_UI_Shell_PropertiesSystem", "Win32_Storage_FileSystem", "Win32_System_Power", "Devices_Radios", "Win32_Devices_Bluetooth", "Graphics_Capture", "Graphics_DirectX_Direct3D11", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_System_WinRT_Direct3D11", "Win32_System_WinRT_Graphics_Capture", "Wdk_System_SystemServices", "Win32_System_SystemInformation", "Win32_System_ProcessStatus", "Foundation", "Graphics_DirectX", "Win32_System_WinRT", "Win32_UI_Accessibility", "Win32_Storage_EnhancedStorage", "Win32_Security", "Win32_System_ApplicationInstallationAndServicing"] }
 base64 = "0.22"
 toml = "0.9"
 # The clipboard dedupe key (CL-13). Pure Rust, no C dependency. Also the
@@ -102,6 +118,15 @@ zip = { version = "8.6.0", default-features = false, features = ["deflate-flate2
 # `trim-paths` would be the third and is not here: it is still unstable in the
 # cargo the toolchain pins (1.98), and an unstable key in this file is a build
 # that does not parse rather than a build that ignores it.
+[dev-dependencies]
+# For one `#[ignore]` test, `notices::a_live_balloon_reaches_the_action_centre`,
+# which is the only way to find out whether this machine and this session will
+# show a toast at all. The plugin's own entry point wants an `AppHandle` and the
+# unit-test harness has no Tauri runtime to build one from; `notify-rust` is the
+# crate the plugin shows a desktop notification *with*, so the test exercises
+# the same code and adds no crates to the tree — the bar `image` set.
+notify-rust = "4"
+
 [profile.release]
 debug = 0
 

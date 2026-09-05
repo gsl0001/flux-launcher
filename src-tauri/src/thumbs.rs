@@ -88,6 +88,25 @@ const WGC_FIRST_FRAME_MS: u64 = 250;
 /// window costs one or two sleeps, long enough that a slow one is not a spin.
 const WGC_POLL_MS: u64 = 4;
 
+/// The ceiling on one live tier, whatever it is doing inside.
+///
+/// WGC has its own 250 ms first-frame budget (WS-25) and honours it, because it
+/// is a poll this file writes. `PrintWindow` has no such thing: it sends
+/// `WM_PRINT` to the target window and returns when that window's message loop
+/// has answered, so a window that is not pumping messages — a hung app, one
+/// blocked in a modal driver call, one being debugged — never returns at all.
+/// That call used to be made on the same thread the tile was waiting on, so one
+/// wedged window parked its tile for the life of the process, and with the
+/// live-preview setting on it parked a pool thread every second as well.
+///
+/// The number comes from PA-24's floor: no window is re-captured more than once
+/// per 2 seconds, so both live tiers together have to finish inside that or a
+/// capture would still be running when its own next attempt is due. 750 ms each
+/// leaves the pair at 1.5 s with room to spare, and it is three times WGC's own
+/// first-frame budget, so a tier that is merely slow is not cut off — only one
+/// that is not coming back.
+const TIER_BUDGET: Duration = Duration::from_millis(750);
+
 /// How stale a cached still may be before a fresh capture rewrites it. Without
 /// this the live-preview setting would rewrite every window's file once a
 /// second; a fallback picture does not need to be that fresh.
@@ -101,7 +120,14 @@ const CACHE_REWRITE_AFTER: Duration = Duration::from_secs(10);
 /// against real windows.
 static OPEN_SESSIONS: AtomicIsize = AtomicIsize::new(0);
 
-/// Windows that produced no picture at all this session (ST-17's Capture row).
+/// Windows Flux could not photograph this session (ST-17's Capture row).
+///
+/// Two ways in: the ladder ran out of tiers, and a live tier ran out of time.
+/// A window that timed out and then showed its remembered still is still a
+/// window this machine cannot capture — PA-24 names "timed out" beside
+/// minimized and protected as a reason a tile falls back to its last picture —
+/// and a diagnostics read-out that hid it would hide the one failure with a
+/// cause the user can act on.
 ///
 /// The hwnds rather than a count of attempts, because the read-out says
 /// *windows*: the live-preview poll asks for the same window several times a
@@ -114,6 +140,14 @@ static CAPTURE_FAILURES: OnceLock<Mutex<HashSet<isize>>> = OnceLock::new();
 
 fn capture_failures_set() -> &'static Mutex<HashSet<isize>> {
     CAPTURE_FAILURES.get_or_init(|| Mutex::new(HashSet::new()))
+}
+
+/// Records one window as uncapturable, from either of the two ways in.
+fn note_capture_failure(hwnd: isize) {
+    capture_failures_set()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(hwnd);
 }
 
 /// ST-17: how many windows the ladder gave up on.
@@ -263,10 +297,7 @@ fn run_ladder(
     // still is not a capture failure, and counting tiers would report one for
     // every machine without WGC. A set, so a window polled every second is one
     // failure rather than one a second.
-    capture_failures_set()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .insert(hwnd);
+    note_capture_failure(hwnd);
     tracing::warn!("flux: no thumbnail for {hwnd:#x}: every tier came up empty");
     None
 }
@@ -395,17 +426,22 @@ impl Backend for Windows {
         if !wgc_supported() {
             return None;
         }
-        match wgc_capture(HWND(hwnd as *mut core::ffi::c_void), max_width) {
+        within_budget("Windows.Graphics.Capture", hwnd, move || match wgc_capture(
+            HWND(hwnd as *mut core::ffi::c_void),
+            max_width,
+        ) {
             Ok(frame) => frame,
             Err(e) => {
                 tracing::warn!("flux: WGC refused {hwnd:#x}: {e}");
                 None
             }
-        }
+        })
     }
 
     fn print_window(&self, hwnd: isize, max_width: u32) -> Option<Frame> {
-        print_window_capture(HWND(hwnd as *mut core::ffi::c_void), max_width)
+        within_budget("PrintWindow", hwnd, move || {
+            print_window_capture(HWND(hwnd as *mut core::ffi::c_void), max_width)
+        })
     }
 
     fn recall(&self, key: &str) -> Option<String> {
@@ -414,6 +450,67 @@ impl Backend for Windows {
 
     fn remember(&self, key: &str, jpeg: &[u8]) {
         write_cached(key, jpeg);
+    }
+}
+
+/// Runs one live tier with [`TIER_BUDGET`] over it, and answers `None` if the
+/// budget runs out first.
+///
+/// The work goes to a thread of its own because there is no way to cancel it
+/// where it is. `PrintWindow` is a synchronous send into another process's
+/// message loop, and neither Win32 nor this file can interrupt one; the only
+/// question available is whether an answer has arrived yet, and that question
+/// needs a second thread to be asked from.
+///
+/// **The thread is not joined.** A tier that missed its budget is still running
+/// when this returns, and it finishes in its own time — sending into a channel
+/// nobody is holding any more, which is a discarded `Err` and nothing else.
+/// That is the honest shape of it: the alternative to leaving a wedged
+/// `PrintWindow` alone is waiting for it, which is the parked tile this exists
+/// to prevent. WGC's session guard still closes its session when the call
+/// returns, so the yellow border goes with it rather than being left painted,
+/// just later than the ladder moved on.
+///
+/// A timeout is recorded as a capture failure. The ladder carries on to the
+/// remembered still, so the user usually sees a picture, and ST-17's read-out
+/// is where the fact that this window cannot be photographed goes.
+fn within_budget(
+    tier: &str,
+    hwnd: isize,
+    capture: impl FnOnce() -> Option<Frame> + Send + 'static,
+) -> Option<Frame> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    if std::thread::Builder::new()
+        .name("flux-capture".into())
+        .spawn(move || {
+            let _ = tx.send(capture());
+        })
+        .is_err()
+    {
+        // The closure went with the failed spawn, so there is nothing left to
+        // run inline. A machine that cannot start a thread is in trouble the
+        // ladder cannot fix; the tile falls back like any other miss.
+        tracing::warn!("flux: could not start a capture thread for {hwnd:#x}");
+        return None;
+    }
+
+    match rx.recv_timeout(TIER_BUDGET) {
+        Ok(frame) => frame,
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+            tracing::warn!(
+                "flux: {tier} did not answer for {hwnd:#x} inside {} ms",
+                TIER_BUDGET.as_millis()
+            );
+            note_capture_failure(hwnd);
+            None
+        }
+        // The worker panicked. That is a bug in this file rather than a
+        // property of the window, so it is logged and treated as a miss without
+        // being blamed on the hwnd.
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+            tracing::warn!("flux: the {tier} worker for {hwnd:#x} went away");
+            None
+        }
     }
 }
 
@@ -1207,6 +1304,62 @@ mod tests {
 
         assert_eq!(run_ladder(&mock, 0x5102, 400, false, "b"), None);
         assert_eq!(mine(), 2, "a second window is a second failure");
+    }
+
+    /// A tier that does not come back must not take the tile with it.
+    ///
+    /// The seam is the closure: a blocking one stands in for the `PrintWindow`
+    /// that sent `WM_PRINT` into a window whose message loop is not running,
+    /// which is the case that used to park a tile for the life of the process.
+    /// It blocks far longer than the budget, so a regression that waited for it
+    /// would hang the suite rather than fail quietly.
+    #[test]
+    fn a_tier_that_never_answers_is_a_miss_at_the_budget() {
+        let started = Instant::now();
+        let answer = within_budget("PrintWindow", 0x5201, || {
+            std::thread::sleep(Duration::from_secs(30));
+            Some(picture())
+        });
+        let waited = started.elapsed();
+
+        assert_eq!(answer, None, "a tier that ran out of time is a miss");
+        assert!(
+            waited >= TIER_BUDGET,
+            "it waited {waited:?}, which is less than the budget it was given"
+        );
+        assert!(
+            waited < TIER_BUDGET * 4,
+            "it waited {waited:?}, so it was waiting for the tier rather than for the budget"
+        );
+        assert!(
+            capture_failures_set()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .contains(&0x5201),
+            "ST-17: a window that timed out is a window Flux could not capture"
+        );
+    }
+
+    /// The budget is a ceiling, not a wait: a tier that answers promptly is
+    /// answered with, and the ladder does not pay for the timeout it did not
+    /// need.
+    #[test]
+    fn a_tier_that_answers_inside_the_budget_is_kept() {
+        let started = Instant::now();
+        assert_eq!(
+            within_budget("Windows.Graphics.Capture", 0x5202, || Some(picture())),
+            Some(picture())
+        );
+        assert!(started.elapsed() < TIER_BUDGET);
+
+        // A miss is still a miss, and is not blamed on the clock: only a
+        // timeout records a failure here, and the ladder records the rest when
+        // it runs out of tiers.
+        assert_eq!(within_budget("PrintWindow", 0x5203, || None), None);
+        assert!(!capture_failures_set()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains(&0x5203));
     }
 
     /// The poll's whole job is telling "no frame yet" apart from "this device
