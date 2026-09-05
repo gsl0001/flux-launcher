@@ -34,6 +34,22 @@ serde_json = "1"
 [dependencies]
 tauri = { version = "2", features = ["protocol-asset", "tray-icon"] }
 tauri-plugin-opener = "2"
+# The balloon four requirements asked for and four deviations recorded the lack
+# of: FR-4's paste failure, PA-38's held showing, PA-49's crash give-up and
+# AU-5's device switch (`notices::balloon` is the only caller). Each of those
+# notes rejected the Win32 route — `Shell_NotifyIconW` with `NIF_INFO` needs the
+# `NOTIFYICONDATA` of a tray icon `tray-icon` keeps private, so it would mean a
+# second tray icon flickering in and out per message — and parked the plugin as
+# "one decision covering two requirements rather than two". It covers four.
+#
+# PA-61's bar, met the way `zip` and `image` met it. On the Windows target this
+# adds nine crates and no C dependency: `notify-rust`, `tauri-winrt-notification`
+# and the `rand` family it uses for notification ids. It brings **no HTTP
+# client** — PA-52's whole objection to a new dependency — which
+# `cargo tree -e no-dev --target x86_64-pc-windows-msvc` is checked for, and the
+# `windows` 0.61 copy `tauri-winrt-notification` builds against is the one
+# `deny.toml` already skip-trees for `com-policy-config`.
+tauri-plugin-notification = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri-plugin-global-shortcut = "2.3.2"
@@ -102,6 +118,15 @@ zip = { version = "8.6.0", default-features = false, features = ["deflate-flate2
 # `trim-paths` would be the third and is not here: it is still unstable in the
 # cargo the toolchain pins (1.98), and an unstable key in this file is a build
 # that does not parse rather than a build that ignores it.
+[dev-dependencies]
+# For one `#[ignore]` test, `notices::a_live_balloon_reaches_the_action_centre`,
+# which is the only way to find out whether this machine and this session will
+# show a toast at all. The plugin's own entry point wants an `AppHandle` and the
+# unit-test harness has no Tauri runtime to build one from; `notify-rust` is the
+# crate the plugin shows a desktop notification *with*, so the test exercises
+# the same code and adds no crates to the tree — the bar `image` set.
+notify-rust = "4"
+
 [profile.release]
 debug = 0
 

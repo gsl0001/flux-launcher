@@ -1064,6 +1064,11 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(navigation_guard())
         .plugin(tauri_plugin_opener::init())
+        // FR-4, PA-38, PA-49 and AU-5's balloon, fired from `notices::balloon`
+        // and from nowhere else. No capability grants it to the webview: every
+        // notification Flux shows is raised in Rust, so the plugin's commands
+        // stay denied and PA-54's minimality holds.
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_autostart::init(
             MacosLauncher::LaunchAgent,
             None,
