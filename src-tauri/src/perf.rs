@@ -123,20 +123,29 @@ pub struct ProcSample {
 
 /// What `process_stats` reports, and what Settings → Diagnostics renders
 /// (PA-31).
+///
+/// Every figure here is **private commit** — `PrivateUsage`, the field PA-29's
+/// acceptance names — and not the resident private working set its prose and
+/// its table are written in. The two differ by about two to one on a WebView2
+/// tree, nearly all of it in the GPU process, which commits around 100 MB and
+/// keeps under 20 MB of it in RAM. `scripts/verify-release.ps1` takes both and
+/// gates on the resident one; this panel shows what the API named in the
+/// requirement returns, so a reading here is an upper bound on the budget's own
+/// number rather than the number itself.
 #[derive(Serialize, Clone, Debug, Default, PartialEq)]
 pub struct TreeTotals {
-    /// Private working set of `flux.exe` alone.
+    /// Private commit of `flux.exe` alone.
     pub host_bytes: u64,
-    /// Private working set of the `msedgewebview2.exe` children, summed.
+    /// Private commit of the `msedgewebview2.exe` children, summed.
     pub webview_bytes: u64,
-    /// The number PA-29 asserts against: everything in the tree.
+    /// The whole tree, which is what PA-29 sums.
     pub total_bytes: u64,
     /// How many processes went into `total_bytes`, so a reading of zero can be
     /// told apart from a reading that found nothing to read.
     pub process_count: u32,
 }
 
-/// Sums private working set over the process tree rooted at `root`.
+/// Sums private commit over the process tree rooted at `root`.
 ///
 /// Split from the Win32 enumeration so the rule PA-29 actually cares about —
 /// *the WebView2 children count* — is testable without a running webview. That
@@ -199,7 +208,7 @@ pub fn process_stats() -> ProcessStats {
     }
 }
 
-/// Enumerates every process, with its parent and its private working set.
+/// Enumerates every process, with its parent and its private commit.
 ///
 /// `sysinfo` is already in the tree and gives the pid/parent/name graph cheaply.
 /// It does **not** give `PrivateUsage` — its `memory()` is the working set,

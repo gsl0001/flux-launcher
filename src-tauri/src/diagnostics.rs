@@ -190,7 +190,7 @@ pub fn copy_diagnostics(app: AppHandle, perf: Option<PerfSummary>) -> Result<Str
     out.push_str(&format!("- ram: {}\n", total_ram()));
     out.push_str(&format!("- gpu: {}\n\n", gpu_model()));
 
-    out.push_str("### Memory (PA-29, private working set)\n\n");
+    out.push_str("### Memory (PA-29, private commit)\n\n");
     out.push_str(&format!("- host: {} MB\n", mb(stats.memory.host_bytes)));
     out.push_str(&format!(
         "- webview children: {} MB\n",

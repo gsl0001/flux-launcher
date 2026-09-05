@@ -857,6 +857,60 @@ show/hide cycle and one search.
 *Acceptance:* a CI job on a fixed runner spec runs the sequence three times and
 asserts the median of each tree total against the table.
 
+*Implementation note, 2026-09-04 — the unit, the configuration, and the
+residual.* This requirement had been measured once, at 799.6 MB, and recorded as
+a fourfold breach of its hard fail. Both halves of that reading were wrong, in
+ways this note fixes and in ways it does not.
+
+**The unit.** The prose above says "private working set" and the budget table's
+row says "idle resident memory", but the acceptance names
+`GetProcessMemoryInfo`'s `PrivateUsage`, which is private **commit** — address
+space the tree has reserved whether or not any of it is in RAM. On a WebView2
+tree the two differ by about two to one, and nearly all of the gap is the GPU
+process, which commits around 100 MB and keeps under 20 MB resident. Where the
+words and the field disagree the words win, because the ceilings were written
+for them: `scripts/verify-release.ps1` now takes both figures, reports both, and
+**gates on the resident one** (`WorkingSetPrivate`, what Task Manager calls
+"Memory (private working set)"). Settings → Diagnostics keeps showing the
+commit figure, which is what the named API returns, and `perf.rs` says so beside
+it — a reading there is an upper bound on this budget rather than the budget's
+own number.
+
+**The configuration.** "Widget windows count" is true and was left to chance:
+every widget card is its own window and its own WebView2 renderer, so the total
+moves by roughly 11 MB resident per card and the first reading was taken against
+whatever layout that desk had persisted. A budget measured against an unknown
+configuration is not a measurement. The idle case is therefore pinned: the
+release script seeds the shipped default — the widget layer **on**, with the two
+cards `widget_cards` defaults to, `clock` and `system` — before it launches the
+build, and restores the machine's own profile afterwards. That configuration is
+what this requirement's ceiling is asserted against, and the script exits
+non-zero above 150 MB.
+
+**What it reads, and the residual.** Measured on a desk, so by RL-1 not
+publishable as the project's number: 106.5 MB with the layer off, **137.4 MB in
+the pinned idle case**, 240.1 MB with all nine cards switched on. The idle case
+is inside the ceiling. All nine cards is over the hard fail by 40.1 MB, and this
+task does not fix it.
+
+**Why it does not.** Two of the three available remedies were measured and
+rejected. Browser arguments do nothing: seven switch sets, including
+`--renderer-process-limit=1`, `--process-per-site` and three GPU variants, were
+verified to reach the browser process and not one changed the process count or
+the total — WebView2 gives every `ICoreWebView2Controller` its own renderer and
+will not merge them. Lazy creation has nothing to skip: a card that is switched
+on is on a screen, and a saved position that has gone off-screen is already
+re-stacked rather than left hidden. That leaves one host window per monitor
+drawing every card, which would collapse nine renderers into one and land
+scenario (c) at roughly 150 MB — on the line, not under it. It is not done here,
+and the trade-off is recorded rather than taken: independent placement is what
+`widgets.rs` chose one window per card for, and a single monitor-sized
+always-on-bottom window has to earn its clicks back with a Win32 hit-test region
+maintained as cards move, or it swallows every click on the desktop behind it.
+Trading a widget layer that works for a number that would still sit on its
+ceiling is the wrong way round. The residual is named in `docs/KNOWN-ISSUES.md`
+under RL-1 with the per-process breakdown behind it.
+
 *Implementation note, 2026-09-04, T15 — where each budget is measured, and
 which are not (RL-1).* The harness landed with this task; the ruling it forces
 is that a budget with no measurement is recorded as unmeasured, never as a pass
