@@ -395,6 +395,20 @@ evidence. If it turns out to be flaky there, the recorded fallback is
 the rows themselves are gated on `FLUX_INTEGRATION=1` so they never run by
 accident in the ordinary test job.
 
+*Observed 2026-09-05: the switching rows are flaky on a desktop somebody is
+using.* Run as a suite on an interactive session with real windows open, one of
+the two rows that takes the foreground fails per run and it is not always the
+same one: `switch_focuses_a_harness_window_inside_the_budget` on one run,
+`switching_a_minimized_window_restores_it` on the next. Both fail on the
+`SwitchOutcome::Focused` assertion rather than on a budget: when the switch does
+land it is measured at 32 ms against WS-59's 450 ms, so this is
+`SetForegroundWindow` being refused, not a slow chain. Run on its own each row
+passes repeatedly (4 of 4). This was checked against the unmodified tree before
+any of this session's changes and reproduces there, so it is a property of the
+rows and the desktop rather than a regression. It is recorded rather than fixed
+because the fix is the foreground-lock handling itself; on a hosted runner,
+where nothing else is competing for the foreground, the job has not shown it.
+
 **WS-58 — six of its twelve rows have nothing to test yet.** Place, min-size
 window, hung window, monitor move, layout round-trip and layout with a gone
 window all exercise `placement.rs` and `layouts.rs`, which are Horizon 2. The
@@ -411,6 +425,70 @@ three that had neither a row nor a caller, `--hang-after`, `--no-taskbar` and
 `list`, are deleted; `--hang-after` in particular was the only reason the
 message pump could be stopped deliberately, and a hung window is WS-58's own
 deferred row rather than a harness feature waiting for one.
+
+**The `#[ignore]`d live-desktop suite was run in full on 2026-09-05.** All 29
+rows, one at a time, on a Windows 11 build 26200 desktop. **26 pass**; the
+remaining 3 are the manual checklist entries below, which cannot pass because
+their bodies are `panic!("run by hand: …")`. They exist so `cargo test --
+--ignored` lists the steps, not to be run.
+
+Three rows failed on the first pass and all three are now fixed and re-run
+green. One was a real defect and has its own note in section 02 under SI-43:
+`control.exe` exits 1 on this build whether or not the applet opened, so
+Flux would have retired all forty Control Panel rows the first time each was
+used. The other two were wrong tests. `switches_to_a_real_notepad_window`
+matched the window against the pid it spawned, but Windows 11's
+`System32\notepad.exe` is a stub that hands off to the packaged Notepad and
+exits, so the window belongs to a different process (measured: stub 19668,
+window 32128) and nothing ever matched. `live_verbs_open_something` opened a
+temp file it never created, and `open_with_owned` checks for the file first, so
+it failed with "is no longer there" every time.
+
+Four rows were also changed because of what running them showed, none of it a
+product defect. `expands_into_notepad` types through `SendInput`, which goes to
+whatever holds the foreground, and asserted only that Windows accepted the
+events, so run with anything else focused it typed "flux snippet test" into
+the tester's own window and still passed; it now refuses unless Notepad really
+is in front. `every_cpl_file_entry_launches_on_this_machine` and
+`live_verbs_open_something` left their windows on the desktop; both now close
+what they opened, through a shared `live_windows` helper in
+`window_store::tests`. And SN-5's hook bench reported its numbers through
+`tracing::warn!`, which a test binary has no subscriber for, so the figures the
+bench exists to produce went nowhere; it prints them now
+(median 0.0001 ms, p99 0.0001 ms, max 0.6622 ms over 100,000 events, against
+the 0.05 ms p99 budget).
+
+The three that cannot be run, and why: `a_password_manager_copy_is_never_stored`
+(CL-5) needs Bitwarden, 1Password, KeePassXC and Edge's password manager
+installed and a human copying a password out of each;
+`three_copies_are_three_handler_entries` (CL-1) needs Flux itself running with
+capture on, which this run deliberately did not do, because a concurrent release
+build owns launching it; and `an_elevated_target_is_refused_by_name` (FR-5) needs an
+elevated window, blocked by the secure-desktop UAC prompt recorded below.
+
+**One row moved from `#[ignore]` to the `FLUX_INTEGRATION` gate**, so CI runs it
+rather than waiting for someone to remember it: `lists_the_real_desktop` is now
+`windows_list::tests::integration::every_listed_window_is_well_formed_and_z_order_is_strict`.
+It opens a harness window of its own first, which is what makes it safe to run
+unattended, because its old "some window should be open while testing" was an
+assumption about the machine. It is also the only row asserting SI-94's
+strictly-increasing `z_order` clause, which no existing integration row covered.
+The `integration` job's floor moves 13 → 14 to match.
+
+The other candidates were left `#[ignore]`d, each for a measured reason. The two
+keyhook desktop rows are deterministic and fast on their own but **interfere in
+one process**: run together under `--test-threads=1`,
+`the_hook_installs_and_comes_back_down` finds `KEY_HOOK` still 0 after
+`start_hook_thread`, because the row before it left the hook-thread statics
+saying a thread already exists. That is a real test-isolation defect and it is
+recorded here rather than fixed, because the fix is in keyhook's start/stop
+lifecycle rather than in the tests. `switches_to_a_real_notepad_window` would
+add a *single-attempt* timing gate on the same budget that
+`switch_focuses_a_harness_window_inside_the_budget` deliberately gates on a
+median of five, and duplicates it. The `thumbs` rows assert `wgc_supported()`,
+which a runner with no GPU does not satisfy. `measures_what_a_five_second_drag_costs`
+is a measurement whose numbers are a property of the machine, which is the
+reason it was ignored in the first place.
 
 **SI-94 — the elevated case cannot be produced by the harness.** `restricted`
 comes from `OpenProcess` being refused, and an unelevated harness cannot be
@@ -447,6 +525,20 @@ administrator and focus it, summon Flux, type `//`, press Enter on any clip,
 and read the strip. It is `paste.rs`'s `an_elevated_target_is_refused_by_name`,
 an `#[ignore]` test that carries those steps, so `cargo test -- --ignored`
 lists it rather than it living only here.
+
+*Attempted 2026-09-05 on a Windows 11 26200 desktop; still open, for two
+reasons.* The first is the test itself: its body is `panic!("run by hand: …")`,
+so it carries the steps and asserts nothing. Running it can only fail, and
+producing an elevated window would not change that: it is a checklist entry
+that `--ignored` lists, not a check. The second is the blocker that stops the
+elevated half being produced at all on this machine, which applies equally to
+SI-94's row above: `EnableLUA=1` with `ConsentPromptBehaviorAdmin=5` and
+**`PromptOnSecureDesktop=1`**, so every elevation asks for consent on the
+secure desktop. No automation can answer that prompt, because the secure desktop
+is precisely the surface `SendInput` and UI Automation cannot reach, and turning
+UAC off to get around it is a change to the machine's security settings that no
+test run should make. Closing this needs a human at the keyboard, or a runner
+whose UAC policy is set for it; the manual matrix row stays the evidence.
 
 **The tray icon does not flash when a showing is held back.** PA-38 asks for
 one, and this is the same ceiling AU-5 and PA-49 already record: neither
