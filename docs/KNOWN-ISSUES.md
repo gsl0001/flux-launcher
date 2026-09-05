@@ -39,7 +39,7 @@ thing being asserted.
 | **SI-94** | `an_elevated_window_is_kept_and_marked_rather_than_dropped` is permanently vacuous on a hosted runner: nothing there runs elevated, so it passes without asserting anything. | Open and visible rather than a silent green tick: the `integration` job greps its stdout for the skip line and raises a `::warning::` carrying this reason. | An elevated window on the runner, which means the self-hosted fallback above. Until then WS-60 row 1 is the evidence. |
 | **AX-9** | The 24 px target-size sweep cannot be measured in CI: jsdom has no layout, so every box measures zero. | The automated half asserts what a headless DOM can answer, which is that every element with a click handler is focusable or names its keyboard equivalent (`lib/a11y/sweep.ts`). The measurement half was run by hand on 2026-09-05 and its defects are fixed. | A layout-capable runner, or a browser-driven sweep in CI. Until then a regression is caught by re-running the DevTools sweep `docs/release/verification-2026-09-05.md` describes, not by a test going red. |
 | **PR-2** | The real-root data walk is vacuous on a clean machine: a data root that does not exist is not a failure, so on fresh CI it finds nothing. | Answered rather than open, in the other direction: a second test over a fixture asserts the walk can still find an unclaimed store. | Nothing; the pair is the design. |
-| **PA-28, PA-29, PA-31** | Three budgets need a built, installed app and a desktop session, which a GitHub runner cannot provide. | The `perf` job leaves those fields absent rather than writing a zero, and `scripts/perf-gate.mjs` fails on an absent field a named harness claims to produce, so a job that lost its environment cannot be green having measured nothing. | The release script on a desk, for PA-28 and PA-29 (see §6). PA-31 has no harness at all. |
+| **PA-28, PA-29** | Two budgets need a built, installed app and a desktop session, which a GitHub runner cannot provide. | The `perf` job leaves those fields absent rather than writing a zero, and `scripts/perf-gate.mjs` fails on an absent field a named harness claims to produce, so a job that lost its environment cannot be green having measured nothing. | The release script on a desk (see §6). |
 | **PA-48** (symbols) | A crash file from a shipped build carries addresses, not names: `[profile.release]` sets `debug = 0`, so no `flux.pdb` is linked and there is nothing to resolve frames against. Archiving the PDB needs no certificate, so this is not a signing item and was filed under §4 as though it were. | Open, and wired ahead of the decision: the `bundle` job has a step that uploads `target/release/flux.pdb` when one exists and prints why there is none when it does not. Today it always prints. | The profile question in §3 below. Once a PDB is produced, the archiving is already a step and needs no further change. |
 | **PA-31, SI-50** | `perf-gate.mjs --measured-by=verify-release` cannot pass in 0.2: `process_start_ms` names a harness the release script does not have, and `helper_working_set_bytes` and `index_size_bytes` are attributed to a helper and a file index this horizon does not ship. | Open. The gate exits 1 correctly, but the release harness's invocation is not usable as a pass/fail signal. | A field that can say "no build in this horizon produces me" and be excused, plus a cold-start harness for PA-31. |
 
@@ -128,6 +128,17 @@ derived, so a tracked rendering beside an untracked source was a set of numbers
 nobody could review. Both are attached to the release (QA-2). Every field
 carries the runner, the commit and the moment it was written, because the file
 has four authors that do not run together.
+
+**PA-31 is here and not in §2.** It sat in the CI-runner group beside PA-28 and
+PA-29, whose own entry said in the same sentence that PA-31 "has no harness at
+all". Those are two different states: PA-28 and PA-29 have a harness a hosted
+runner cannot host, and a self-hosted interactive runner would close them, while
+PA-31 has nothing to run anywhere. No runner change closes it, so grouping it
+under "blocked on the CI runner" named the wrong obstacle. It is a residual
+measurement with **no harness**: nothing in the tree stamps process start and
+watches for the tray icon and the registered hotkey. **What closes it:** writing
+that harness, at which point it becomes `verify-release.ps1`'s and joins the two
+rows above.
 
 ### 6.1 Where each budget is measured
 
