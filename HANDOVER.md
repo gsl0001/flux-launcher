@@ -1,5 +1,5 @@
 # Handover — Flux Horizon 1, wave 4 (finish fully)
-_Updated: 2026-09-05T12:00:00Z · branch: feat/production-h1 · last commit: 8c2d663_
+_Updated: 2026-09-05T12:00:00Z · branch: feat/production-h1 · last commit: b9948b4_
 
 ## Goal
 The owner said "keep going, finish horizon 1 fully" after the third
@@ -55,10 +55,12 @@ reconciliation task (W4-T6) after these land.
    say resident; PrivateUsage is a mis-cited field); nine cards ruled an OPEN
    deviation → owner decision: cap at six enabled cards (~183 MB < 200 hard
    fail), per-card budget row, host-window redesign is the Horizon-2 path.
-   Code fixer a3bcedb (cap, two-field memory split, Get-TreeBytes fail-closed,
-   trap order, two stale comments) and reconciliation a0f387b (T3/T4/T5 spec
-   text, KNOWN-ISSUES rewrite, plus seven doc items from this review incl. the
-   nonexistent M-12★ matrix row) both running.
+   Reconciliation MERGED (b9948b4: T3/T4/T5 spec text applied, KNOWN-ISSUES
+   rewritten into six groups + 16 closures, SI-43 owner ruling, manual-matrix
+   row 15 for the install test, CHANGELOG wave 4, README claims; doc gates
+   green). Code fixer a3bcedb (cap, memory field split, Get-TreeBytes
+   fail-closed, trap order, two stale comments) still running; after it merges,
+   regenerate docs/perf-report.md (new field) and run the fourth review.
 2. W4-T6 reconciliation: apply all pending spec text; KNOWN-ISSUES rewrite.
 3. Fourth whole-implementation review (resume ad7e1e3) → coverage-4.
 4. PR to master; delete this file in the final commit.
