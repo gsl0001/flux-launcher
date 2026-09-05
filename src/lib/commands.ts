@@ -512,6 +512,35 @@ export const openWithDialog = (path: string) => invoke<void>("open_with_dialog",
 
 export const revealInExplorer = (path: string) => invoke<void>("reveal_in_explorer", { path });
 
+/**
+ * KB-8's `app`, not running, `Shift+Enter`: the shell's `runas` verb, which is
+ * what raises the UAC prompt.
+ *
+ * The prompt *is* the consent, so nothing is asked here first. Declining it
+ * resolves rather than rejects — the user answered the question — so a caller
+ * that awaits this must not announce anything on the way back. See
+ * `launch_elevated` in `shellverbs.rs`.
+ */
+export const launchElevated = (path: string, args: string[] = []) =>
+  invoke<void>("launch_elevated", { path, args });
+
+/**
+ * The default browser for `https`, and the switch that opens it private
+ * (KB-8's web row, `Shift+Enter`).
+ *
+ * `flag` is `null` for a browser Flux does not have a switch for. That is an
+ * answer rather than a failure: the caller opens an ordinary window and says
+ * so, where a guessed switch would either be ignored or be taken as a file
+ * name.
+ */
+export interface BrowserChoice {
+  progid: string;
+  program: string;
+  flag: string | null;
+}
+
+export const defaultBrowser = () => invoke<BrowserChoice>("default_browser");
+
 export const getRecentFiles = (generation?: number) =>
   searchInvoke<RecentFile[]>("get_recent_files", generation);
 

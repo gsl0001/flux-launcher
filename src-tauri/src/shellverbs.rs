@@ -23,8 +23,11 @@ use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::Command;
 
-use windows::core::PCWSTR;
-use windows::Win32::Foundation::HWND;
+use windows::core::{HSTRING, PCWSTR};
+use windows::Win32::Foundation::{ERROR_CANCELLED, ERROR_SUCCESS, HWND};
+use windows::Win32::System::Registry::{
+    RegGetValueW, HKEY_CLASSES_ROOT, HKEY_CURRENT_USER, RRF_RT_REG_SZ,
+};
 use windows::Win32::UI::Shell::{
     ILCreateFromPathW, ILFree, SHOpenFolderAndSelectItems, ShellExecuteExW, SEE_MASK_INVOKEIDLIST,
     SEE_MASK_NOASYNC, SHELLEXECUTEINFOW,
@@ -239,6 +242,265 @@ pub fn reveal_in_explorer(path: String) -> Result<(), String> {
     shown.map_err(|e| format!("could not show {path} in Explorer: {e}"))
 }
 
+// -- KB-8: an app row that is not running, run as administrator ------------
+
+/// What `ShellExecuteEx` is asked for when the verb is `runas`.
+///
+/// `params` is the one string on this struct that Windows re-parses: the shell
+/// hands `lpParameters` to the child, and `CommandLineToArgvW` splits it again
+/// at the other end. So it is built by `quote_arg` rather than by `join(" ")`,
+/// and `file` is still the untouched path — the same rule `VerbPlan` follows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ElevatedPlan {
+    pub verb: &'static str,
+    pub file: String,
+    pub params: Option<String>,
+}
+
+/// One argument, quoted the way `CommandLineToArgvW` un-quotes it.
+///
+/// The rule is not "wrap it in quotes": a backslash run *before* a quote is
+/// itself escaped, so a path ending in a separator, naively quoted, ends with a
+/// backslash that escapes the closing quote and swallows the next argument.
+/// Doubling the run that touches a quote is the documented fix.
+pub fn quote_arg(arg: &str) -> String {
+    if !arg.is_empty() && !arg.contains([' ', '\t', '"']) {
+        return arg.to_string();
+    }
+    let mut out = String::with_capacity(arg.len() + 2);
+    out.push('"');
+    let mut backslashes = 0usize;
+    for ch in arg.chars() {
+        match ch {
+            '\\' => {
+                backslashes += 1;
+                out.push('\\');
+            }
+            '"' => {
+                // The run before a literal quote is escaped, then the quote is.
+                out.push_str(&"\\".repeat(backslashes));
+                backslashes = 0;
+                out.push_str("\\\"");
+            }
+            _ => {
+                backslashes = 0;
+                out.push(ch);
+            }
+        }
+    }
+    // The run that touches the closing quote is escaped too.
+    out.push_str(&"\\".repeat(backslashes));
+    out.push('"');
+    out
+}
+
+/// KB-8's `app`, not running, `Shift+Enter`: the same program, with the shell's
+/// `runas` verb, which is what raises the UAC prompt.
+///
+/// Elevation is asked for on the *target*, never on the `.lnk` that points at
+/// it: `runas` on a shortcut is resolved by the shell into an ordinary launch
+/// often enough that the user would press the key and get a plain window, and a
+/// security verb that quietly does the unprivileged thing is worse than one
+/// that refuses.
+pub fn elevated_plan(path: &str, args: &[String]) -> Result<ElevatedPlan, String> {
+    let file = existing(path)?.to_string();
+    let params = if args.is_empty() {
+        None
+    } else {
+        Some(
+            args.iter()
+                .map(|arg| quote_arg(arg))
+                .collect::<Vec<_>>()
+                .join(" "),
+        )
+    };
+    Ok(ElevatedPlan {
+        verb: "runas",
+        file,
+        params,
+    })
+}
+
+/// `ERROR_CANCELLED`, as the shell reports it: the user read the UAC prompt and
+/// said no.
+///
+/// That is an answer, not a failure. It comes back here as a plain `Ok`, so the
+/// overlay shows no error strip for a decision the user made on purpose — which
+/// is the whole of "announce nothing on cancel".
+fn is_cancelled(code: windows::core::HRESULT) -> bool {
+    code == windows::core::HRESULT::from_win32(ERROR_CANCELLED.0)
+}
+
+#[tauri::command(async)]
+pub fn launch_elevated(path: String, args: Vec<String>) -> Result<(), String> {
+    let plan = elevated_plan(&path, &args)?;
+    launch_elevated_plan(&plan)
+}
+
+/// The live half, split off so `launch_elevated`'s planning has a test that
+/// puts no consent prompt on the screen.
+fn launch_elevated_plan(plan: &ElevatedPlan) -> Result<(), String> {
+    let _com = ComGuard::new();
+    let verb = wide(plan.verb);
+    let file = wide(&plan.file);
+    let params = plan.params.as_deref().map(wide);
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
+        // No `SEE_MASK_NOCLOSEPROCESS`: nothing here waits on the child. The
+        // call returns as soon as the shell has taken the request, and the
+        // consent prompt is the user's business from then on.
+        fMask: SEE_MASK_NOASYNC,
+        hwnd: HWND(std::ptr::null_mut()),
+        lpVerb: PCWSTR(verb.as_ptr()),
+        lpFile: PCWSTR(file.as_ptr()),
+        lpParameters: params
+            .as_ref()
+            .map(|p| PCWSTR(p.as_ptr()))
+            .unwrap_or_else(PCWSTR::null),
+        nShow: SW_SHOWNORMAL.0,
+        ..Default::default()
+    };
+    match unsafe { ShellExecuteExW(&mut info) } {
+        Ok(()) => Ok(()),
+        Err(e) if is_cancelled(e.code()) => {
+            tracing::debug!(file = %plan.file, "the elevation prompt was declined");
+            Ok(())
+        }
+        Err(e) => Err(format!("could not run {} as administrator: {e}", plan.file)),
+    }
+}
+
+// -- KB-8: the web row, searched in a private window -----------------------
+
+/// The default browser for `https`, and the switch that opens it private.
+///
+/// `flag` is `None` for a browser this build does not know, and that is a
+/// reported answer rather than an error: the caller opens an ordinary window
+/// and says which it got, which is honest where a guessed switch would either
+/// be ignored or be read as a file name.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct BrowserChoice {
+    /// The `UserChoice` ProgId, e.g. `ChromeHTML`. Reported so a browser this
+    /// map does not know can be named rather than guessed at.
+    pub progid: String,
+    /// The executable, taken out of the registered open command.
+    pub program: String,
+    pub flag: Option<String>,
+}
+
+/// The private-window switch per browser family.
+///
+/// Matched on the ProgId's prefix rather than on the whole string, because
+/// several of these carry a per-install suffix: Firefox registers
+/// `FirefoxURL-308046B0AF4A39CB`, Brave `BraveHTML` and `BraveSSHTM`. The
+/// prefix is the family and the suffix is the installation, and it is the
+/// family that decides the switch.
+pub fn private_flag(progid: &str) -> Option<&'static str> {
+    let id = progid.trim().to_ascii_lowercase();
+    // Edge first: its ProgId does not begin with "chrome" but it is Chromium,
+    // and it is the one Chromium browser whose switch is `--inprivate`.
+    if id.starts_with("msedge") {
+        Some("--inprivate")
+    } else if id.starts_with("chrome")
+        || id.starts_with("chromium")
+        || id.starts_with("brave")
+        || id.starts_with("vivaldi")
+    {
+        Some("--incognito")
+    } else if id.starts_with("firefox") {
+        Some("-private-window")
+    } else if id.starts_with("opera") {
+        Some("--private")
+    } else {
+        None
+    }
+}
+
+/// The executable out of a registered `shell\open\command`.
+///
+/// The value is a command line — a quoted program, then switches, then `"%1"` —
+/// so the program is either the first quoted run or everything up to the first
+/// space. It is pulled out rather than run as-is because the private switch has
+/// to go in as argv, and a command line with `%1` in it cannot take one.
+pub fn exe_from_command(command: &str) -> Option<String> {
+    let command = command.trim();
+    let exe = if let Some(rest) = command.strip_prefix('"') {
+        rest.split('"').next()?
+    } else {
+        command.split(' ').next()?
+    };
+    let exe = exe.trim();
+    (!exe.is_empty()).then(|| exe.to_string())
+}
+
+/// `HKCU\...\UrlAssociations\https\UserChoice` — the ProgId Windows actually
+/// honours, which is not the same thing as `HKCR\https\shell\open\command`.
+const HTTPS_USER_CHOICE: &str =
+    r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice";
+
+/// A `REG_SZ` value, or `None` when it is not there.
+fn reg_string(
+    root: windows::Win32::System::Registry::HKEY,
+    key: &str,
+    value: &str,
+) -> Option<String> {
+    // SAFETY: the documented size-then-fill pattern. The first call learns the
+    // byte length with a null buffer; the second is given a buffer of exactly
+    // that many bytes with `size` still saying so, so it cannot overrun.
+    unsafe {
+        let key = HSTRING::from(key);
+        let value = HSTRING::from(value);
+        let mut size = 0u32;
+        if RegGetValueW(
+            root,
+            &key,
+            &value,
+            RRF_RT_REG_SZ,
+            None,
+            None,
+            Some(&mut size),
+        ) != ERROR_SUCCESS
+        {
+            return None;
+        }
+        let mut buffer = vec![0u16; (size as usize).div_ceil(2)];
+        if RegGetValueW(
+            root,
+            &key,
+            &value,
+            RRF_RT_REG_SZ,
+            None,
+            Some(buffer.as_mut_ptr() as *mut _),
+            Some(&mut size),
+        ) != ERROR_SUCCESS
+        {
+            return None;
+        }
+        let text = String::from_utf16_lossy(&buffer);
+        Some(text.trim_end_matches('\0').to_string())
+    }
+}
+
+#[tauri::command(async)]
+pub fn default_browser() -> Result<BrowserChoice, String> {
+    let progid = reg_string(HKEY_CURRENT_USER, HTTPS_USER_CHOICE, "ProgId")
+        .ok_or_else(|| "Windows has no default browser recorded for https".to_string())?;
+    let command = reg_string(
+        HKEY_CLASSES_ROOT,
+        &format!(r"{progid}\shell\open\command"),
+        "",
+    )
+    .ok_or_else(|| format!("{progid} registers no open command"))?;
+    let program =
+        exe_from_command(&command).ok_or_else(|| format!("{progid}'s open command is empty"))?;
+    let flag = private_flag(&progid).map(str::to_string);
+    Ok(BrowserChoice {
+        progid,
+        program,
+        flag,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -352,6 +614,143 @@ mod tests {
         }
     }
 
+    // -- KB-8: "run as administrator" ------------------------------------
+
+    #[test]
+    fn an_elevated_launch_asks_for_the_runas_verb() {
+        let exe = std::env::temp_dir().join(format!("flux-runas-{}.exe", std::process::id()));
+        std::fs::write(&exe, b"").unwrap();
+        let plan = elevated_plan(&exe.to_string_lossy(), &[]).unwrap();
+        std::fs::remove_file(&exe).unwrap();
+        assert_eq!(plan.verb, "runas");
+        assert_eq!(plan.file, exe.to_string_lossy().trim());
+        // No arguments means no parameter string at all, rather than an empty
+        // one — an empty `lpParameters` is still a command line the child has
+        // to parse.
+        assert_eq!(plan.params, None);
+        assert!(!plan.file.contains('"'));
+    }
+
+    #[test]
+    fn a_missing_program_is_refused_before_any_consent_prompt() {
+        assert!(elevated_plan(r"C:\flux-no-such-program-9182.exe", &[]).is_err());
+        assert!(elevated_plan("   ", &[]).is_err());
+    }
+
+    #[test]
+    fn arguments_survive_the_command_line_the_child_re_parses() {
+        // Plain words are passed as they are; anything the splitter would break
+        // on is quoted, and a backslash run touching a quote is doubled so the
+        // quote is not escaped away.
+        assert_eq!(quote_arg("--flag"), "--flag");
+        assert_eq!(quote_arg(r"C:\dir\file"), r"C:\dir\file");
+        assert_eq!(
+            quote_arg(r"C:\Program Files\a b"),
+            "\"C:\\Program Files\\a b\""
+        );
+        // A trailing separator inside quotes is the case naive quoting gets
+        // wrong: `"C:\dir\"` would escape its own closing quote and swallow
+        // whatever came next, so the run is doubled.
+        assert_eq!(
+            quote_arg(r"C:\Program Files\dir\"),
+            "\"C:\\Program Files\\dir\\\\\""
+        );
+        // Nothing the splitter breaks on, so nothing is added — a trailing
+        // separator is only dangerous next to a quote.
+        assert_eq!(quote_arg(r"C:\dir\"), r"C:\dir\");
+        assert_eq!(quote_arg(r#"say "hi""#), "\"say \\\"hi\\\"\"");
+        // An empty argument still has to reach the child as one argument.
+        assert_eq!(quote_arg(""), "\"\"");
+    }
+
+    #[test]
+    fn several_arguments_become_one_space_separated_command_line() {
+        let exe = std::env::temp_dir().join(format!("flux-runas-args-{}.exe", std::process::id()));
+        std::fs::write(&exe, b"").unwrap();
+        let plan = elevated_plan(
+            &exe.to_string_lossy(),
+            &["/quiet".to_string(), r"C:\Program Files\a b".to_string()],
+        )
+        .unwrap();
+        std::fs::remove_file(&exe).unwrap();
+        assert_eq!(
+            plan.params.as_deref(),
+            Some("/quiet \"C:\\Program Files\\a b\"")
+        );
+    }
+
+    #[test]
+    fn a_declined_consent_prompt_is_not_an_error() {
+        use windows::core::HRESULT;
+        use windows::Win32::Foundation::{
+            ERROR_ACCESS_DENIED, ERROR_CANCELLED, ERROR_FILE_NOT_FOUND,
+        };
+        assert!(is_cancelled(HRESULT::from_win32(ERROR_CANCELLED.0)));
+        // Everything else is still a failure worth a strip.
+        assert!(!is_cancelled(HRESULT::from_win32(ERROR_FILE_NOT_FOUND.0)));
+        assert!(!is_cancelled(HRESULT::from_win32(ERROR_ACCESS_DENIED.0)));
+    }
+
+    // -- KB-8: the web row's private window ------------------------------
+
+    #[test]
+    fn each_browser_family_gets_its_own_private_switch() {
+        for (progid, want) in [
+            ("ChromeHTML", Some("--incognito")),
+            ("ChromiumHTM", Some("--incognito")),
+            ("BraveHTML", Some("--incognito")),
+            ("BraveSSHTM", Some("--incognito")),
+            ("VivaldiHTM", Some("--incognito")),
+            ("MSEdgeHTM", Some("--inprivate")),
+            ("FirefoxURL-308046B0AF4A39CB", Some("-private-window")),
+            ("OperaStable", Some("--private")),
+            // A browser this build has never heard of. `None` is the answer,
+            // and the caller opens an ordinary window and says so — a guessed
+            // switch would either be ignored or be taken as a file name.
+            ("SeaMonkeyURL", None),
+            ("", None),
+        ] {
+            assert_eq!(private_flag(progid), want, "{progid} got the wrong switch");
+        }
+    }
+
+    #[test]
+    fn the_progid_is_matched_whatever_case_windows_wrote_it_in() {
+        assert_eq!(private_flag("chromehtml"), Some("--incognito"));
+        assert_eq!(private_flag("  MSEdgeHTM  "), Some("--inprivate"));
+    }
+
+    #[test]
+    fn the_program_comes_out_of_the_registered_command_line() {
+        assert_eq!(
+            exe_from_command(
+                "\"C:\\Program Files\\Mozilla Firefox\\firefox.exe\" -osint -url \"%1\""
+            ),
+            Some(r"C:\Program Files\Mozilla Firefox\firefox.exe".to_string())
+        );
+        // Unquoted commands exist in the wild too.
+        assert_eq!(
+            exe_from_command(r"C:\Windows\iexplore.exe %1"),
+            Some(r"C:\Windows\iexplore.exe".to_string())
+        );
+        assert_eq!(exe_from_command("   "), None);
+        assert_eq!(exe_from_command("\"\" %1"), None);
+    }
+
+    /// Only ever run by hand: this one raises a consent prompt.
+    #[test]
+    #[ignore]
+    fn live_elevation_and_browser_lookup() {
+        // A program every Windows install has, elevated. Cancelling the prompt
+        // must still come back `Ok`.
+        launch_elevated(
+            r"C:\Windows\System32\cmd.exe".into(),
+            vec!["/c".into(), "exit".into()],
+        )
+        .unwrap();
+        let browser = default_browser().unwrap();
+        assert!(!browser.program.is_empty());
+    }
     /// Only ever run by hand: each of these puts a window on the screen.
     #[test]
     #[ignore]

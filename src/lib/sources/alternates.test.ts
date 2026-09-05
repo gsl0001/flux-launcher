@@ -8,20 +8,38 @@ import { describe, expect, it, vi } from "vitest";
 
 import { appSource } from "./apps";
 import { recentSource } from "./recents";
-import { openInstallFolder, openTerminalAt, openWith, revealInExplorer } from "./shell";
-import type { AppEntry, RecentFile } from "../commands";
+import {
+  launchAsAdministrator,
+  openInstallFolder,
+  openTerminalAt,
+  openWith,
+  revealInExplorer,
+  searchPrivately,
+  setNoticeSink,
+} from "./shell";
+import { snippetSource } from "./snippets";
+import { webSearch, webSearchUrl } from "../buildResults";
+import {
+  editSnippetInSettings,
+  peekSettingsSnippet,
+  setSettingsOpener,
+  takeSettingsSnippet,
+} from "../openView";
+import type { AppEntry, RecentFile, Snippet } from "../commands";
 
 const shell = () => {
   const run = vi.fn<(path: string, args: string[]) => void>();
   const terminalAt = vi.fn<(dir: string) => void>();
   const openWithSpy = vi.fn<(path: string) => void>();
   const reveal = vi.fn<(path: string) => void>();
+  const elevate = vi.fn<(path: string, args: string[]) => void>();
   return {
-    verbs: { run, terminalAt, openWith: openWithSpy, reveal },
+    verbs: { run, terminalAt, openWith: openWithSpy, reveal, elevate },
     run,
     terminalAt,
     openWith: openWithSpy,
     reveal,
+    elevate,
   };
 };
 
@@ -44,12 +62,33 @@ const file = (over: Partial<RecentFile> = {}): RecentFile => ({
 });
 
 describe("KB-8: an app row", () => {
-  it("starts another instance on Shift+Enter", async () => {
-    const launch = vi.fn();
-    const row = appSource([app()], launch).toResult(app());
-    expect(row.alternates?.shift?.label).toBe("Launch a new Google Chrome window");
+  /**
+   * The table's *not running* row. SI-20 suppresses an app whose window is
+   * within six points of it, and the window row carries SI-28's "launch a new
+   * instance", so an app row that survives to be pressed is the one with
+   * nothing to switch to.
+   */
+  it("runs it as administrator on Shift+Enter", async () => {
+    const { verbs, elevate } = shell();
+    const row = appSource([app()], vi.fn(), verbs).toResult(app());
+    expect(row.alternates?.shift?.label).toBe("Run Google Chrome as administrator");
     await row.alternates?.shift?.run();
-    expect(launch).toHaveBeenCalledWith("C:\\Start Menu\\Chrome.lnk");
+    // The target, not the `.lnk`: `runas` on a shortcut is resolved into an
+    // ordinary launch often enough that the key would silently do the
+    // unprivileged thing.
+    expect(elevate).toHaveBeenCalledWith(
+      "C:\\Program Files\\Google\\Chrome\\chrome.exe",
+      [],
+    );
+  });
+
+  it("does not launch the app unelevated as well", async () => {
+    const { verbs, run } = shell();
+    const launch = vi.fn();
+    const row = appSource([app()], launch, verbs).toResult(app());
+    await row.alternates?.shift?.run();
+    expect(launch).not.toHaveBeenCalled();
+    expect(run).not.toHaveBeenCalled();
   });
 
   it("opens the install folder on Ctrl+Enter — the target's folder, not the shortcut's", async () => {
@@ -64,6 +103,18 @@ describe("KB-8: an app row", () => {
     const row = appSource([packaged], vi.fn()).toResult(packaged);
     expect(row.alternates?.ctrl).toBeUndefined();
     expect(row.alternates?.shift).toBeDefined();
+  });
+
+  it("keeps SI-28's verb on a packaged app, which has no elevated mode", async () => {
+    const packaged = app({ kind: "packaged", target: "Microsoft.Todos_8wek!App" });
+    const { verbs, elevate } = shell();
+    const launch = vi.fn();
+    const row = appSource([packaged], launch, verbs).toResult(packaged);
+    expect(row.alternates?.shift?.label).toBe("Launch a new Google Chrome window");
+    await row.alternates?.shift?.run();
+    expect(launch).toHaveBeenCalledWith("C:\\Start Menu\\Chrome.lnk");
+    // `runas` on an AUMID is not something the shell can do at all.
+    expect(elevate).not.toHaveBeenCalled();
   });
 });
 
@@ -128,11 +179,13 @@ describe("KB-8: a folder row is its own line in the table", () => {
 
 describe("the shell verbs", () => {
   it("each reach their own half of the bridge, and only the folder verb runs a program", async () => {
-    const { verbs, run, reveal, openWith: chooser, terminalAt } = shell();
+    const { verbs, run, reveal, openWith: chooser, terminalAt, elevate } = shell();
     await revealInExplorer(verbs, "C:\\a.txt");
     await openWith(verbs, "C:\\a.txt");
     await openTerminalAt(verbs, "C:\\dir");
     await openInstallFolder(verbs, "C:\\dir\\app.exe");
+    await launchAsAdministrator(verbs, "C:\\dir\\app.exe");
+    expect(elevate).toHaveBeenCalledWith("C:\\dir\\app.exe", []);
     expect(reveal).toHaveBeenCalledWith("C:\\a.txt");
     expect(chooser).toHaveBeenCalledWith("C:\\a.txt");
     expect(terminalAt).toHaveBeenCalledWith("C:\\dir");

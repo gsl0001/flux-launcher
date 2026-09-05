@@ -94,7 +94,7 @@
     "title": "What Enter does, per kind of result",
     "requirement": "KB-8",
     "rows": [
-      { "kind": "App", "enter": "Launch it", "shift": "Launch another window of it", "ctrl": "Open the folder it is installed in" },
+      { "kind": "App", "enter": "Launch it", "shift": "Run it as administrator", "ctrl": "Open the folder it is installed in" },
       { "kind": "Open window", "enter": "Switch to it", "shift": "Launch a new window of that app", "ctrl": "—" },
       { "kind": "Setting", "enter": "Open the page", "shift": "—", "ctrl": "Copy its URI or command" },
       { "kind": "File", "enter": "Open it", "shift": "Open with…", "ctrl": "Show it in Explorer" },
