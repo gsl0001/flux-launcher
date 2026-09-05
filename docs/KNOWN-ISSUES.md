@@ -658,6 +658,15 @@ carrying this same reason. Closing it needs an elevated window on the runner,
 which means the self-hosted fallback above; until then the manual matrix row
 is the evidence.
 
+*Row 1 attempted 2026-09-05 and still blocked.* Task Manager started from an
+unelevated shell runs at medium integrity, so Flux read its path and correctly
+reported `restricted: false`, and nothing else on that desktop was elevated
+either. Producing the case needs a UAC consent on the secure desktop, which is
+the same blocker the FR-5 entry below records. Every other runnable row of
+WS-60's matrix was executed that day and the results are in its own
+`2026-09-05` column, with the evidence in
+`docs/release/verification-2026-09-05.md`.
+
 **Elevated windows cannot be switched to.** They are enumerated, ranked and
 badged `Elevated`, and the switch attempts the first four steps of the chain
 and then returns `Refused { Elevated }` with a named message. UIPI is the
@@ -743,6 +752,17 @@ list rather than a path resolves to nothing and is skipped. MSI advertised
 shortcuts are the usual case. Walking the ItemIDList is the fix; packaged and
 Store apps come from `shell:AppsFolder` and are unaffected.
 
+**A window can be labelled with the wrong app.** Found while running WS-60's
+row 14 on 2026-09-05: a File Explorer window's row read `This PC - File
+Explorer, window, Windows Software Development Kit · Minimized · 2 windows`.
+The window's app name is resolved by matching the owning executable against
+the app index, and the Windows SDK ships Start Menu shortcuts that point at
+`explorer.exe`, so the match lands on the SDK rather than on Explorer. Repro:
+install the Windows SDK, open File Explorer, open Flux, type `explorer`. The
+window is still listed, ranked and switchable; only the app name beside it is
+wrong. A shortcut whose target is a shell folder should not claim the
+executable that opens it.
+
 **Hotkey contention is visible, not solved.** Whoever registers a combination
 first wins, so a default another process already holds simply does not fire.
 Settings says so under the row rather than leaving the field looking healthy,
@@ -755,12 +775,41 @@ Flux has no command that can. The cell is absent rather than wired to something
 that would open an ordinary window, and `lib/keys.json` says so too — the help
 page and the bindings agree that this one does nothing (KB-12).
 
-**AX-9's 24 px target-size sweep is measured by eye, not by test.** The
-automated sweep asserts the half that a headless DOM can answer — every element
-with a click handler is focusable or names its keyboard equivalent
-(`lib/a11y/sweep.ts`) — and jsdom has no layout, so every box measures zero.
-Sizes stay a review item against the running app, alongside AX-6's high-contrast
-matrix and AX-11's 200 % text pass.
+**AX-9's 24 px target-size sweep cannot run in CI, and has now been run by
+hand.** The automated sweep asserts the half that a headless DOM can answer,
+that every element with a click handler is focusable or names its keyboard
+equivalent (`lib/a11y/sweep.ts`), and jsdom has no layout, so every box
+measures zero. The measurement half was run against the running app on
+**2026-09-05** over the DevTools protocol, across the overlay, the seven
+onboarding steps and all ten Settings pages: 475 interactive boxes, nine
+distinct controls under 24 px. Six were real and are fixed; three are inline
+or visually-hidden targets that WCAG 2.5.8 exempts, and they are named with
+their reasons in `docs/a11y/target-sizes.md`. What stays open is the
+automation, not the answer: a regression is caught by re-running that sweep,
+which `docs/release/verification-2026-09-05.md` describes, and not by a test
+going red.
+
+**AX-6's high-contrast pass is done except for the four Windows themes.** Run
+2026-09-05 against the running app, both paths: `forced-colors: active`
+emulated in the webview, and `[data-high-contrast="always"]` from the config.
+Three defects were found and fixed. The token block lost to the accent and
+surface attribute selectors, so the accent and the glass blur both survived
+high contrast; `--dim` is written inline by App and needed `!important` to be
+overridden; and the rule painting every button `Canvas` was erasing every
+selected state, so the Settings rail showed no current page. What is not
+claimed is the OS-level pass: the four Windows high-contrast themes were not
+applied, because emulation resolves the system colour keywords against
+Chromium's default palette rather than each theme's. AX-6's acceptance names
+the four, so that part is still owed.
+
+**AX-11's 200 % text pass is done.** Run 2026-09-05 at 1366×768 with 200 %
+text. The overlay passes: no clipped control, no horizontal scroll, and the
+Recent card scrolls inside itself. Settings failed and is fixed: the rail's
+last two entries sat below a page whose body does not scroll, reachable by Tab
+and by nothing a mouse could do. The command-sheet overlay layout was not
+measured, because it is a config field and config writes on that desk were
+being overwritten by a second Flux process; the workbench layout is the denser
+of the two and it passes.
 
 **AX-10's greyscale pass is a review, and it is written down.** Colour-only
 meaning cannot be measured by a test the way contrast can. The states to check,

@@ -888,6 +888,13 @@ Workspaces become groups inside General rather than top-level pages.
 *Acceptance:* `SECTIONS` matches this list; the rail renders without scrolling
 at 1366×768 at 125% scaling.
 
+*Run on 2026-09-05, against the running app.* Both halves hold. The rail is
+the ten entries above, in that order, and at a 1093×614 CSS viewport, which is
+1366×768 at 125%, it is 412.8px tall inside a 614px viewport, its
+`scrollHeight` equals its `clientHeight`, the About entry's bottom edge sits
+at y=480, and the document does not scroll horizontally. Measured and
+screenshotted in `docs/release/verification-2026-09-05.md`.
+
 *Amended 2026-09-04, T11 re-review.* The list above replaces the earlier
 nine-page one (…Appearance, Privacy, **Advanced**, About), which the shipped
 rail had already diverged from in two deliberate ways. The amendment is here
@@ -1452,6 +1459,31 @@ interactive element. The accent is replaced by the system highlight colour.
 *Acceptance:* manual matrix item M-8 across the four Windows high-contrast
 themes; no invisible control, no colour-only distinction.
 
+*Run on 2026-09-05, against the running app, and it found three defects.*
+Both selectors were exercised: `forced-colors: active` emulated in the
+webview, and `[data-high-contrast="always"]` applied to the live document.
+(1) The forced-colours token block was written on a bare `:root`, which loses
+to the `:root[data-accent="…"]` and `:root[data-surface="…"]` blocks App
+selects with attributes on `<html>`, so the accent stayed `#f59e0b` and
+`--panel-blur` stayed at glass's 8px: exactly the two things this requirement
+forbids. (2) `--dim` is written inline by App from the opacity setting, and an
+inline declaration outranks any selector, so the backdrop stayed at 0.85 and
+the system colour still had 15% of a wallpaper in it. (3) The rule painting
+every interactive element `Canvas` was erasing every selected state with it,
+so the rail showed ten identical entries and the accent, surface, motion and
+high-contrast option groups showed no chosen option: an invisible control and
+a colour-only distinction, which is this requirement's own acceptance read
+back to it. All three are fixed; `aria-pressed`, `aria-current`,
+`aria-selected` and `aria-checked` now take `Highlight`/`HighlightText`.
+After the fix: zero elements with a real `backdrop-filter`, zero interactive
+elements without a 2px border, `--accent` = `Highlight`, `--dim` = 1.
+
+What is still owed is the OS-level half. The four Windows high-contrast
+themes were not applied, because emulation resolves the system colour
+keywords against Chromium's default palette rather than against each theme,
+and the desktop this ran on was shared with two other agent sessions that a
+theme switch would have repainted. `docs/KNOWN-ISSUES.md` says so.
+
 **AX-7. Screen-reader names per result kind.** Each option's accessible name is
 `"{name}, {kind}, {detail}"` plus the state suffixes that matter: `", minimized"`
 for a minimized window, `", 3 windows"` for a collapsed group, `", elevated"`
@@ -1518,6 +1550,24 @@ measurement is not automated**: the suite runs in jsdom, which has no layout, so
 every box measures zero and a green sweep would mean nothing. Sizes stay a
 review item against the running app, recorded in `docs/KNOWN-ISSUES.md`.
 
+*Run on 2026-09-05, and it is no longer a review by eye.* The measurement
+half was run over the DevTools protocol against the live WebView2 window:
+every element the sweep calls interactive, measured with
+`getBoundingClientRect`, across the overlay at rest, the overlay with
+results, the Quick Look panel, the clipboard consent sheet, the What's new
+sheet, all seven onboarding steps and all ten Settings pages. 475 boxes,
+nine distinct controls under 24px. Six were real and are fixed: the Recent
+card's "View all" (17.7px tall), the pin drag handle (20.1px wide), the pin
+reorder arrows (22px wide), a workspace member's Remove (20px tall), the
+Background dim slider (6px tall, which is now a 24px box drawing the same
+6px track on its track pseudo-element), and onboarding step 5's startup
+checkbox row (20px tall). Three are exempt and recorded rather than changed:
+an inline link inside a sentence, which 2.5.8 exempts, and two `sr-only`
+file inputs whose visible trigger clears the bar. The whole list, and the
+23.5px tolerance the display's 1.83 device-pixel ratio forces, is
+`docs/a11y/target-sizes.md`. The measurement still cannot run in CI, and
+that is what the Known Issue now records.
+
 **AX-10. No colour-only meaning.** The selected row is marked by the reticle
 (structure) and a background wash, not by hue; telemetry states carry a label as
 well as a colour; a stale or refused row carries the word as well as the dimming
@@ -1536,6 +1586,25 @@ carries the word `Gone` now, beside the dimming and beside `accessibleName`'s
 scrolls rather than clipping (the `short` viewport variant already does this).
 *Acceptance:* at 1366×768, 200 % text, both layouts: no clipped control, no
 horizontal scroll.
+
+*Run on 2026-09-05, against the running app, and Settings failed it.* At a
+683×384 CSS viewport with a device scale factor of 2, which is 1366×768 at
+200%, the overlay passes: `scrollWidth` equals `clientWidth`, no element's
+box extends past the viewport in x, and the Recent card scrolls inside itself
+rather than clipping. Settings did not. The rail is `self-start`, so its ten
+entries were taller than the row and ran off the bottom of a page whose
+`body` is `overflow: hidden`; focusing About scrolled it into view, so a
+keyboard could reach it, and a wheel event over the rail moved nothing, so a
+mouse could not. Diagnostics and About were pointer-unreachable, which is a
+loss of function and not only of content. Fixed by giving the rail
+`max-h-full` and its own scroller, which changes nothing at full size, where
+it is still 412.8px tall and does not scroll.
+
+The command-sheet layout was not measured. It is a config field, and config
+writes on that desk were being overwritten by a second Flux process, so the
+value would not have held long enough to measure honestly. The workbench
+layout is the denser of the two and it passes, so the residue is small and it
+is recorded rather than assumed away.
 
 ---
 

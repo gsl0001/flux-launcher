@@ -13,22 +13,43 @@ Record the result of every row in the release issue. A row that cannot be run â€
 no second monitor, no Intel driver, no NVDA licence on the machine â€” is recorded
 as **skipped with the reason**, not left blank.
 
-| # | Case | Expected | 0.2 |
-| --- | --- | --- | --- |
-| 1 | Elevated Task Manager, unelevated Flux | Listed; switch gives `Refused { Elevated }` with the WS-38 message; placement refused with the same message | Run |
-| 2 | Elevated Task Manager, `uiAccess` build | Switch and placement both succeed | N/A |
-| 3 | UWP: Settings, Calculator, Store | Correct `exe`, correct icon, correct `aumid`; suspended and resumed, each still correct (WS-17) | Run |
-| 4 | Suspended UWP ghost | Absent from the list | Run |
-| 5 | Window on virtual desktop 2 | Listed and badged; Enter switches desktop and focuses | Run |
-| 6 | Fullscreen game (exclusive) | Placement refused with the fullscreen message; no crash, no minimize | N/A |
-| 7 | Borderless fullscreen game | Placement works (it is an ordinary window); the outline is drawn | N/A |
-| 8 | Chromium/Electron preview | A real thumbnail, not black | Run |
-| 9 | WGC border | No persistent yellow border on any previewed window (WS-25) | Run |
-| 10 | Dock / undock | Exact-match profile restores once; toast with a working Undo | N/A |
-| 11 | Sleep / resume | Same, and no restore when no profile matches | N/A |
-| 12 | Multi-DPI drag | A window placed on a 150 % monitor is correct after being dragged there from 100 % | N/A |
-| 13 | Intel driver conflict | `Ctrl+Alt+Arrow` unavailable, so Settings shows it as held; other chords work | Run |
-| 14 | Screen readers | NVDA and Narrator read all five WS-50 announcements | Run |
+| # | Case | Expected | 0.2 | 2026-09-05 |
+| --- | --- | --- | --- | --- |
+| 1 | Elevated Task Manager, unelevated Flux | Listed; switch gives `Refused { Elevated }` with the WS-38 message; placement refused with the same message | Run | BLOCKED (UAC) |
+| 2 | Elevated Task Manager, `uiAccess` build | Switch and placement both succeed | N/A | N/A |
+| 3 | UWP: Settings, Calculator, Store | Correct `exe`, correct icon, correct `aumid`; suspended and resumed, each still correct (WS-17) | Run | PASS |
+| 4 | Suspended UWP ghost | Absent from the list | Run | PASS |
+| 5 | Window on virtual desktop 2 | Listed and badged; Enter switches desktop and focuses | Run | PASS |
+| 6 | Fullscreen game (exclusive) | Placement refused with the fullscreen message; no crash, no minimize | N/A | N/A |
+| 7 | Borderless fullscreen game | Placement works (it is an ordinary window); the outline is drawn | N/A | N/A |
+| 8 | Chromium/Electron preview | A real thumbnail, not black | Run | PASS |
+| 9 | WGC border | No persistent yellow border on any previewed window (WS-25) | Run | PASS (wording) |
+| 10 | Dock / undock | Exact-match profile restores once; toast with a working Undo | N/A | N/A |
+| 11 | Sleep / resume | Same, and no restore when no profile matches | N/A | N/A |
+| 12 | Multi-DPI drag | A window placed on a 150 % monitor is correct after being dragged there from 100 % | N/A | N/A |
+| 13 | Intel driver conflict | `Ctrl+Alt+Arrow` unavailable, so Settings shows it as held; other chords work | Run | BLOCKED (no Intel) |
+| 14 | Screen readers | NVDA and Narrator read all five WS-50 announcements | Run | PARTIAL |
+
+## Results
+
+The `2026-09-05` column is the first time any row was executed rather than
+listed. It was run on Windows 11 26200 with an NVIDIA RTX 5060 Ti, against a
+debug build of `feat/production-h1` at `b5a719d`, driven through the
+DevTools protocol against the live WebView2 window. Every PASS has a
+measurement or a screenshot behind it in
+`docs/release/verification-2026-09-05.md`, which is also where the two
+BLOCKED rows say what a person has to do to close them, and where row 14
+says which half of it was run.
+
+In short: rows 3, 4, 5, 8 and 9 pass. Row 14 is partial, because only two of
+WS-50's five wordings have a verb in this build and nobody has listened to
+either on NVDA or Narrator. Row 1 needs one UAC consent. Row 13 needs a desk
+with Intel graphics. The six `N/A` rows are unchanged.
+
+`scripts/verify-release.ps1` still prints the `0.2` column and not this one:
+the checklist's job is to say which rows are worth ticking on this release,
+and a result from a previous run would read as one already ticked. Add the
+new column's value to the release issue by hand, from this table.
 
 ## Rows that are not testable in 0.2
 
