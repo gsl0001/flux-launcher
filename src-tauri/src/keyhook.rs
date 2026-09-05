@@ -1674,7 +1674,10 @@ mod win {
         }
 
         /// SN-5's budget, measured: 100,000 synthetic events through the hook
-        /// procedure, timed with `QueryPerformanceCounter`, p99 under 0.05 ms.
+        /// procedure, timed with `QueryPerformanceCounter`, p99 under 0.05 ms
+        /// and max under the 0.2 ms hard ceiling. Both clauses, because SN-5
+        /// states both: "a bench harness posts 100,000 synthetic events through
+        /// the procedure and asserts p99 **and max** against the budget".
         ///
         /// `#[ignore]` because it is a bench, not a check — a loaded CI runner
         /// would fail it for being loaded, and what the number means depends on
@@ -1736,6 +1739,16 @@ mod win {
                 "SN-5 hook procedure over {EVENTS} events: median {median:.4} ms,                  p99 {p99:.4} ms, max {max:.4} ms"
             );
             assert!(p99 <= 0.05, "SN-5: p99 was {p99:.4} ms, budget is 0.05 ms");
+            // The other half of SN-5's budget, and the half that matters to
+            // Windows: `LowLevelHooksTimeout` removes a hook that overruns, and
+            // it removes it on a single event rather than on a percentile. A
+            // p99 inside budget with a long tail above the ceiling is a hook
+            // that gets silently uninstalled, which is the failure this bench
+            // exists to catch.
+            assert!(
+                max <= 0.2,
+                "SN-5: max was {max:.4} ms, the hard ceiling is 0.2 ms"
+            );
         }
 
         /// SN-7's acceptance, on a real desktop: take the hook away the way
