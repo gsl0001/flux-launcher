@@ -1,5 +1,5 @@
 # Handover — Flux Horizon 1, wave 4 (finish fully)
-_Updated: 2026-09-05T12:00:00Z · branch: feat/production-h1 · last commit: 69105d8_
+_Updated: 2026-09-05T12:00:00Z · branch: feat/production-h1 · last commit: 7ee8017_
 
 ## Goal
 The owner said "keep going, finish horizon 1 fully" after the third
@@ -70,8 +70,13 @@ reconciliation task (W4-T6) after these land.
    KNOWN-ISSUES says it ran; integration floor 14 vs 15 rows; PA-32 chord
    harness never fired (SendKeys). Folded in: SI-95 sub-floor sources entry,
    PA-48 PDB filing, PA-31 label, desk measurements vs report, stale 0.1.0 MSI.
-   T20 (a6220ea) running: CI `bundle` job, floor 15 + drift test, SendInput
-   scan-code chord, the doc items.
+   T20 MERGED (7ee8017): CI `bundle` job (tauri build, weigh-in, PDB artifact,
+   version guard) feeding `perf` via artifact; floor 15 + a test that counts
+   integration rows against ci.yml; SendInput scan-code chord (50/50, p50 16 ms,
+   p99 34 ms on the debug build); SI-95 §6.8; PA-48 PDB archived (linker still
+   emits it under debug=0); PA-31 relabelled; deskMeasured notes; stale 0.1.0
+   MSI deleted. 1133 vitest / 593 cargo / 15 rows. Reviewer confirmation
+   running (ad7e1e3).
 2. On READY + APPROVED: PR to master; delete this file in the final commit.
 
 ## Verify
