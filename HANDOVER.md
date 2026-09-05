@@ -1,5 +1,5 @@
 # Handover — Flux Horizon 1, wave 4 (finish fully)
-_Updated: 2026-09-05T12:00:00Z · branch: feat/production-h1 · last commit: 3f82080_
+_Updated: 2026-09-05T12:00:00Z · branch: feat/production-h1 · last commit: adebb59_
 
 ## Goal
 The owner said "keep going, finish horizon 1 fully" after the third
@@ -16,36 +16,31 @@ say so.
 - Coverage tables: `docs/superpowers/plans/2026-09-05-horizon-1-coverage{,-2,-3}.md`.
 
 ## In progress
-Deviation audit DONE (`docs/superpowers/plans/2026-09-05-deviation-audit.md`):
-of 54 deviations, 27 NO-WORK-OWED (accepted narrowings), 12 CLOSABLE-NOW, 12
-PARTIAL, 2 Horizon-2 (WS-50, WS-58), 1 owner (PR-9); all 29 ignored tests can
-run here. Six tasks; five agents running in parallel:
-- Release build (a70e021, worktree): `npm run tauri build` MSI, PA-30 gates live,
-  PA-62 on the MSI, `verify-release.ps1` measured PA-28/PA-29, WS-59 (d) idle
-  CPU, install/uninstall test; records figures in KNOWN-ISSUES' RL-1 table.
-- Live tests (ae79942, worktree): runs all 29 `#[ignore]` desktop tests,
-  converts the deterministic ones to the `FLUX_INTEGRATION` gate, amends specs
-  and KNOWN-ISSUES per outcome.
-- W4-T3 test/harness gaps (a0df80f): SI-33 CI assertion, `--hang-after` rebuilt
-  + hung-window row (integration 13→14), SN-5 max clause, SI-90 clip row.
-- W4-T4 missing verbs (a83dd0f): `runas` launch-elevated, private-window web
-  search via default-browser flags, SI-17 snippet deep link; keys.json no `—`
-  except window Ctrl+Enter.
-- W4-T5 notifications + defects (accaf02): tauri-plugin-notification (must pull
-  no HTTP client), `.lnk` advertised shortcuts via ItemIDList/MsiGetShortcutTarget,
-  capture timeout in thumbs.rs.
-Still to dispatch: W4-T2 remainder (8 manual-matrix rows, AX-9 24 px pass,
-AX-6, AX-11, ST-1 1366×768) after the live-test agent frees the desktop; W4-T6
-document reconciliation (owns KNOWN-ISSUES + specs) last.
+All five wave-4 branches MERGED at adebb59 (owner said "merge everything and
+fix the memory and reproducibility issues"): live tests (26/29 pass, 3 not
+runnable here; SI-43 control.exe exit-code defect fixed; drag cost 0.169 % of
+a core), test gaps (SI-33 CI step, --hang-after per-window, SN-5 max, SI-90
+clip row), verbs (runas, private window, SI-17 deep link), notifications
+(tauri-plugin-notification, 35/171 Start Menu shortcuts recovered via IDList,
+capture timeout), release build (MSI buildable via default-run; PA-30 gates
+live: MSI 6.0 MB/12, footprint 17.8 MB/40; harness was being bundled; PA-29
+799.6 MB measured vs 150; flux.exe not reproducible; PA-28 unmeasured since
+SendKeys does not fire the hotkey; install test blocked by UAC). Tree: 1129
+vitest / 590 cargo / 15 integration rows, no HTTP client, reports in sync.
+Running now:
+- PA-29 memory fix (a828fef): measure clean/2-widget/9-widget, shared user
+  data + renderer limits, lazy widget windows, single host window if needed.
+- PA-62 reproducibility fix (ae94ce9): codegen-units=1 / incremental / LTO /
+  dist determinism experiments, two-then-four identical builds.
+- W4-T2 remainder (manual matrix rows, AX-9 24 px, AX-6, AX-11, ST-1 768 px).
+Spec/KNOWN-ISSUES text from T3/T4/T5 is in their task outputs and goes to the
+reconciliation task (W4-T6) after these land.
 
 ## Next steps
-1. Merge the release-build and live-test branches (unions in KNOWN-ISSUES.md
-   and spec notes); verify; review each.
-2. Dispatch the audit's implementer tasks (disjoint files, worktrees, reset onto
-   this branch first); spec + quality review loops as before.
-3. Fourth whole-implementation review (resume ad7e1e3) → regenerate coverage.
-4. Open the PR to master (remote: github.com/gsl0001/flux-launcher) and delete
-   this file in the final commit.
+1. Merge the three running branches; verify; review each (spec + quality).
+2. W4-T6 reconciliation: apply all pending spec text; KNOWN-ISSUES rewrite.
+3. Fourth whole-implementation review (resume ad7e1e3) → coverage-4.
+4. PR to master; delete this file in the final commit.
 
 ## Verify
 `npm ci && npx tsc --noEmit && npx vitest run --no-file-parallelism && npm run a11y:docs -- --check && npm run perf:report && git diff --exit-code docs/perf-report.md perf-report.json`
