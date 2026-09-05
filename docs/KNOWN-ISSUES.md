@@ -214,9 +214,9 @@ VM and a directory sum taken against it.
 
 An earlier reading of this budget quoted **799.6 MB** and was recorded as a
 fourfold breach of the hard fail. Both halves of it were wrong. It was private
-**commit** (`PrivateUsage`, which the acceptance names) rather than resident,
+**commit** (`PrivateUsage`, mis-cited by one prose sentence) rather than resident,
 taken on a desk whose profile happened to have every widget card switched on.
-Where the prose and the acceptance disagree the prose wins, because the ceilings
+Where one sentence of the prose contradicts the rest, the term of art wins, because the ceilings
 were written for it: the release script now takes both figures, reports both, and
 **gates on the resident one** (`WorkingSetPrivate`, what Task Manager calls
 "Memory (private working set)"). Diagnostics keeps showing the commit figure,
