@@ -173,7 +173,11 @@ export function Appearance({ config, update }: SectionProps) {
               // one wins, so a drag costs a handful of small saves and the dim
               // follows the thumb — which is the whole point of the control.
               onChange={(e) => void update({ opacity: Number(e.target.value) })}
-              className="h-1.5 flex-1 cursor-pointer appearance-none rounded-full bg-white/10 accent-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0a0a0e]"
+              // AX-9: the control's box is 24 px tall so the pointer target
+              // clears the floor; the 6 px track it used to be is now drawn on
+              // the range's own track pseudo-element, so nothing about the
+              // slider's appearance changed.
+              className="h-6 flex-1 cursor-pointer appearance-none bg-transparent accent-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0a0a0e] [&::-webkit-slider-runnable-track]:h-1.5 [&::-webkit-slider-runnable-track]:rounded-full [&::-webkit-slider-runnable-track]:bg-white/10"
             />
             <span className="w-10 shrink-0 text-right font-mono text-xs tabular-nums text-[var(--text-secondary)]">
               {Math.round(dim * 100)}%

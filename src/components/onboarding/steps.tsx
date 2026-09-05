@@ -255,7 +255,10 @@ export function WorkspaceStep({
         />
       </div>
 
-      <label className="mt-5 flex flex-wrap items-center gap-3 text-sm text-[var(--text-primary)]">
+      {/* `min-h-[24px]` is AX-9's floor, the same one the Settings checkbox
+          rows carry: the box the pointer hits is the label, and without it the
+          row measured 20 px tall against the running app. */}
+      <label className="mt-5 flex min-h-[24px] flex-wrap items-center gap-3 text-sm text-[var(--text-primary)]">
         <input
           type="checkbox"
           checked={startup}

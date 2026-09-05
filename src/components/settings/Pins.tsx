@@ -151,7 +151,10 @@ function PinRow({
       <span
         aria-hidden="true"
         onPointerDown={(e) => controls.start(e)}
-        className="cursor-grab select-none px-1 text-[var(--text-tertiary)]"
+        // AX-9: the glyph alone drew a 20 px box against the running app, so
+        // the handle is widened to the 24 px floor rather than left at its
+        // text width.
+        className="inline-flex min-w-6 cursor-grab select-none justify-center px-1 text-[var(--text-tertiary)]"
       >
         ⠿
       </span>
@@ -177,7 +180,7 @@ function PinRow({
         aria-label={`Move ${name} up`}
         disabled={index === 0}
         onClick={() => onMove(-1)}
-        className="rounded-md px-1.5 py-1 text-xs text-[var(--text-secondary)] transition hover:bg-white/10 hover:text-[var(--text-primary)] disabled:opacity-25 disabled:hover:bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+        className="inline-flex min-h-6 min-w-6 items-center justify-center rounded-md px-1.5 py-1 text-xs text-[var(--text-secondary)] transition hover:bg-white/10 hover:text-[var(--text-primary)] disabled:opacity-25 disabled:hover:bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
       >
         ↑
       </button>
@@ -186,7 +189,7 @@ function PinRow({
         aria-label={`Move ${name} down`}
         disabled={index === last}
         onClick={() => onMove(1)}
-        className="rounded-md px-1.5 py-1 text-xs text-[var(--text-secondary)] transition hover:bg-white/10 hover:text-[var(--text-primary)] disabled:opacity-25 disabled:hover:bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+        className="inline-flex min-h-6 min-w-6 items-center justify-center rounded-md px-1.5 py-1 text-xs text-[var(--text-secondary)] transition hover:bg-white/10 hover:text-[var(--text-primary)] disabled:opacity-25 disabled:hover:bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
       >
         ↓
       </button>

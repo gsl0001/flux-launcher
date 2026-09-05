@@ -97,7 +97,10 @@ export function RecentFiles({ files, apps, usage, loaded }: RecentFilesProps) {
             onClick={() => setExpanded((e) => !e)}
             aria-expanded={expanded}
             style={{ fontSize: "var(--text-label)" }}
-            className="rounded px-1 text-[var(--text-secondary)] transition hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            // `min-h-6` and the flex centring are AX-9's 24 px floor: the label
+            // alone measured 17.7 px tall against the running app, so the box
+            // is set rather than left to the line height.
+            className="inline-flex min-h-6 items-center rounded px-1 text-[var(--text-secondary)] transition hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
           >
             {expanded ? "Show less" : "View all"}
           </button>
