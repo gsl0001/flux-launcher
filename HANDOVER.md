@@ -1,5 +1,5 @@
 # Handover — Flux Horizon 1, wave 4 (finish fully)
-_Updated: 2026-09-05T12:00:00Z · branch: feat/production-h1 · last commit: 84692c5_
+_Updated: 2026-09-05T12:00:00Z · branch: feat/production-h1 · last commit: 65b45c1_
 
 ## Goal
 The owner said "keep going, finish horizon 1 fully" after the third
@@ -28,8 +28,12 @@ live: MSI 6.0 MB/12, footprint 17.8 MB/40; harness was being bundled; PA-29
 SendKeys does not fire the hotkey; install test blocked by UAC). Tree: 1129
 vitest / 590 cargo / 15 integration rows, no HTTP client, reports in sync.
 Running now:
-- PA-29 memory fix (a828fef): measure clean/2-widget/9-widget, shared user
-  data + renderer limits, lazy widget windows, single host window if needed.
+- PA-29 memory MERGED (65b45c1): the 799.6 MB was private *commit* quoted
+  against a *resident* budget on a nine-card layout. Resident: clean 106.5 MB,
+  shipped defaults 137.4 MB (< 150, now pinned and gated in verify-release.ps1),
+  all nine cards 240.1 MB (> 200 hard fail; recorded decision: one host window
+  per monitor would land ~150 MB but risks the widget layer, not taken for 0.2).
+  Seven WebView2 browser-argument sets measured: none reduce renderer count.
 - PA-62 reproducibility fix (ae94ce9): codegen-units=1 / incremental / LTO /
   dist determinism experiments, two-then-four identical builds.
 - W4-T2 remainder MERGED (84692c5): matrix rows 3/4/5/8/9 PASS, 1 and 13
