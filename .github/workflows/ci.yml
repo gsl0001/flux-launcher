@@ -753,7 +753,7 @@ jobs:
           # job green having tested no window at all. The floor is the number of
           # rows that exist; adding one means raising it, which is a line in the
           # diff rather than a silent loss.
-          expected=13
+          expected=14
           passed=$(awk '/test result:/ {
             for (i = 1; i < NF; i++) if ($(i + 1) == "passed;") total += $i
           } END { print total + 0 }' ../integration.log)

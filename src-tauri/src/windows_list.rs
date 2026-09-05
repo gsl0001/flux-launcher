@@ -1134,48 +1134,6 @@ mod tests {
         assert_eq!(exe_base_name(""), "");
     }
 
-    /// Reads the real desktop, so it is opt-in: `cargo test -- --ignored`.
-    #[test]
-    #[ignore]
-    fn lists_the_real_desktop() {
-        let windows = active_windows().unwrap();
-
-        println!("found {} active windows", windows.len());
-        for w in &windows {
-            println!("  {:#x}  z{}  {}  [{}]", w.hwnd, w.z_order, w.title, w.exe);
-        }
-
-        assert!(
-            !windows.is_empty(),
-            "some window should be open while testing"
-        );
-        for w in &windows {
-            assert!(!w.title.trim().is_empty(), "every entry needs a title");
-            assert!(w.hwnd != 0, "every entry needs a real hwnd");
-            assert!(!w.class_name.is_empty(), "every entry needs a class name");
-            assert!(!w.identity_key.is_empty(), "every entry needs an identity");
-            assert!(
-                w.restricted || !w.exe.is_empty(),
-                "only a restricted window may have no exe"
-            );
-        }
-
-        // SI-94's other clause: `z_order` is the enumeration's own rank, so it
-        // is strictly increasing across the vector and never merely
-        // non-decreasing. Two windows sharing a rank would make the front-most
-        // one ambiguous, which is the tie the ranking exists to break.
-        for pair in windows.windows(2) {
-            assert!(
-                pair[0].z_order < pair[1].z_order,
-                "SI-94: z_order must increase across the list; {} ({}) then {} ({})",
-                pair[0].z_order,
-                pair[0].title,
-                pair[1].z_order,
-                pair[1].title
-            );
-        }
-    }
-
     /// WS-58's enumeration rows and SI-94's, driven by WS-57's harness.
     ///
     /// Gated on `FLUX_INTEGRATION=1`; see `window_store::tests::integration`
@@ -1185,6 +1143,56 @@ mod tests {
             find, integration_gate, listed, poll, unique, Harness, APPEAR_MS,
         };
         use crate::windows_list::WindowInfo;
+
+        /// Every listed window is well formed, and SI-94's ordering clause
+        /// holds across the whole real desktop: `z_order` is the enumeration's
+        /// own rank, so it is strictly increasing across the vector and never
+        /// merely non-decreasing. Two windows sharing a rank would make the
+        /// front-most one ambiguous, which is the tie the ranking exists to
+        /// break. No other row asserts the ordering.
+        ///
+        /// This was `lists_the_real_desktop`, an `#[ignore]` row that asserted
+        /// "some window should be open while testing" and could only be run by
+        /// hand. It opens a harness window of its own now, so the list is never
+        /// empty on a machine with a bare desktop, and that is what lets it run
+        /// beside the rest of WS-58 rather than waiting for someone to
+        /// remember it.
+        #[test]
+        fn every_listed_window_is_well_formed_and_z_order_is_strict() {
+            if !integration_gate() {
+                return;
+            }
+            let mut harness = Harness::start();
+            let mine = harness.create(&unique("zorder"), "");
+
+            let windows = listed();
+            assert!(
+                windows.iter().any(|w| w.hwnd == mine),
+                "the harness window this row opened is listed"
+            );
+
+            for w in &windows {
+                assert!(!w.title.trim().is_empty(), "every entry needs a title");
+                assert!(w.hwnd != 0, "every entry needs a real hwnd");
+                assert!(!w.class_name.is_empty(), "every entry needs a class name");
+                assert!(!w.identity_key.is_empty(), "every entry needs an identity");
+                assert!(
+                    w.restricted || !w.exe.is_empty(),
+                    "only a restricted window may have no exe"
+                );
+            }
+
+            for pair in windows.windows(2) {
+                assert!(
+                    pair[0].z_order < pair[1].z_order,
+                    "SI-94: z_order must increase across the list; {} ({}) then {} ({})",
+                    pair[0].z_order,
+                    pair[0].title,
+                    pair[1].z_order,
+                    pair[1].title
+                );
+            }
+        }
 
         /// "Exactly the harness windows that should be kept are kept": an
         /// ordinary top-level window is listed, a `WS_EX_TOOLWINDOW` one is
