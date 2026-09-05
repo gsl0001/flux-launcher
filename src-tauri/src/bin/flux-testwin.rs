@@ -13,7 +13,7 @@
 //! ```text
 //! flux-testwin --class <name> --title <text> --size WxH --at X,Y
 //!              [--tool] [--owned-by <hwnd>] [--min-size WxH]
-//!              [--minimized] [--maximized]
+//!              [--hang-after <ms>] [--minimized] [--maximized]
 //! ```
 //!
 //! Thereafter it reads **one command per line** from stdin and answers one line
@@ -37,7 +37,39 @@
 //! Every flag and command here is exercised by a row in `cargo test
 //! integration::`. A harness feature nothing drives is a feature nobody has
 //! ever run, which is what `--hang-after`, `--no-taskbar` and `list` turned out
-//! to be, so they are gone rather than waiting for a caller.
+//! to be, so they were deleted rather than left waiting for a caller.
+//! `--hang-after` is back, with the row that needed it
+//! (`a_hung_window_is_marked_hung_and_is_still_listed`); `--no-taskbar` and
+//! `list` are not, because nothing is waiting on either.
+//!
+//! # `--hang-after <ms>`, and why it takes a thread of its own
+//!
+//! A hung window is a window whose *thread* has stopped pumping: that is what
+//! `IsHungAppWindow` reports and what "not responding" means to Windows. Every
+//! other window here is created on, and pumped by, the main thread, so hanging
+//! one of them would hang the whole harness — the command channel included,
+//! since the pump loop below is also what reads commands. The teardown that
+//! WS-57 promises ("exits on stdin EOF") would go with it.
+//!
+//! So a `--hang-after` window is created on a thread of its own, with its own
+//! pump, and that thread is what stops: it pumps until the deadline and then
+//! sleeps forever, never calling `PeekMessageW` again. Only that window stops
+//! answering. The main thread keeps pumping every other window and keeps
+//! reading commands, which is what lets a test create a hung window, assert
+//! over it, and then go on talking to the harness.
+//!
+//! The sleep is in the pump rather than in the window procedure, and the
+//! difference is worth stating: a procedure that slept would only stop the
+//! thread once a message happened to arrive after the deadline, so a hang
+//! nobody sent a message to would never start. Stopping the pump hangs the
+//! thread at a time the caller chose.
+//!
+//! Teardown is the process exiting: a thread parked in a sleep cannot be asked
+//! to destroy its own window, and `DestroyWindow` from another thread does
+//! nothing, so `close` on a hung window is refused with a message saying as
+//! much rather than answering `closed` for a window that is still there. `exit`
+//! (or EOF) returns from `main`, which ends the process and takes the window
+//! and its thread with it.
 //!
 //! There is no flag for an elevated window: `restricted` comes from
 //! `OpenProcess` being refused, and an unelevated harness cannot be refused by
@@ -50,7 +82,7 @@
 use std::collections::HashMap;
 use std::io::{BufRead, Write};
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
@@ -102,6 +134,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
 }
 
 /// One window's description, as parsed from a command line or a `create` line.
+///
+/// `Clone` because a `--hang-after` window is created on a thread of its own
+/// and the spec has to go with it.
+#[derive(Clone)]
 struct Spec {
     title: String,
     class_name: String,
@@ -110,6 +146,10 @@ struct Spec {
     tool: bool,
     owned_by: Option<isize>,
     min_size: Option<(i32, i32)>,
+    /// Milliseconds this window's thread keeps pumping before it stops for
+    /// good. `None` is the ordinary case: the window belongs to the main
+    /// thread's pump and answers for as long as the harness runs.
+    hang_after: Option<u64>,
     minimized: bool,
     maximized: bool,
 }
@@ -124,6 +164,7 @@ impl Spec {
             tool: false,
             owned_by: None,
             min_size: None,
+            hang_after: None,
             minimized: false,
             maximized: false,
         }
@@ -146,7 +187,13 @@ fn parse(args: &[String]) -> Result<Option<Spec>, String> {
         let arg = args[i].as_str();
         let takes_value = matches!(
             arg,
-            "--class" | "--title" | "--size" | "--at" | "--owned-by" | "--min-size"
+            "--class"
+                | "--title"
+                | "--size"
+                | "--at"
+                | "--owned-by"
+                | "--min-size"
+                | "--hang-after"
         );
         let value = if takes_value {
             i += 1;
@@ -181,6 +228,14 @@ fn parse(args: &[String]) -> Result<Option<Spec>, String> {
             "--min-size" => {
                 built.min_size =
                     Some(pair(value.expect("parsed with a value"), 'x').ok_or(bad("WxH"))?)
+            }
+            "--hang-after" => {
+                built.hang_after = Some(
+                    value
+                        .expect("parsed with a value")
+                        .parse()
+                        .map_err(|_| bad("milliseconds"))?,
+                )
             }
             "--owned-by" => {
                 built.owned_by = Some(
@@ -222,8 +277,11 @@ fn ensure_class(registered: &mut Vec<String>, class_name: &str) {
     registered.push(class_name.to_string());
 }
 
-fn create(spec: &Spec, registered: &mut Vec<String>) -> Result<isize, String> {
-    ensure_class(registered, &spec.class_name);
+/// Creates the window on *this* thread, which is therefore the thread that
+/// must pump it. The class is already registered by the caller — registration
+/// is process-wide, so it is done once on the main thread even for a window
+/// another thread is about to create.
+fn make_window(spec: &Spec) -> Result<isize, String> {
     let class = wide(&spec.class_name);
     let title = wide(&spec.title);
     let mut ex = WINDOW_EX_STYLE(0);
@@ -290,10 +348,70 @@ fn create(spec: &Spec, registered: &mut Vec<String>) -> Result<isize, String> {
     Ok(hwnd.0 as isize)
 }
 
+/// Takes everything waiting for this thread and dispatches it. The one place
+/// the harness pumps, so a thread that has stopped calling this is a thread
+/// Windows will call hung.
+fn pump(msg: &mut MSG) {
+    // SAFETY: a `MSG` this thread owns; `PM_REMOVE` takes what is waiting and
+    // returns false when nothing is.
+    while unsafe { PeekMessageW(msg, None, 0, 0, PM_REMOVE) }.as_bool() {
+        // SAFETY: a message this thread just took from its own queue.
+        unsafe {
+            let _ = TranslateMessage(msg);
+            DispatchMessageW(msg);
+        }
+    }
+}
+
+/// One window on a thread of its own, which stops pumping after `after_ms` and
+/// never starts again — the header explains why the hang lives here rather
+/// than in the window procedure, and why the thread is not the main one.
+///
+/// The hwnd comes back over a channel because the caller has a line of stdout
+/// to write and cannot create the window itself.
+fn create_hung(spec: Spec, after_ms: u64) -> Result<isize, String> {
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let made = make_window(&spec);
+        let ok = made.is_ok();
+        // A send failure means the caller is gone, which is the harness exiting
+        // and taking this thread with it either way.
+        let _ = tx.send(made);
+        if !ok {
+            return;
+        }
+        let mut msg = MSG::default();
+        let deadline = Instant::now() + Duration::from_millis(after_ms);
+        while Instant::now() < deadline {
+            pump(&mut msg);
+            std::thread::sleep(Duration::from_millis(IDLE_MS));
+        }
+        // The hang. Not a busy loop and not a `WaitForSingleObject` on anything
+        // that could be signalled: the window's thread has to be *gone* as far
+        // as Windows is concerned, and it is the process exiting that ends it.
+        loop {
+            std::thread::sleep(Duration::from_secs(3600));
+        }
+    });
+    rx.recv()
+        .map_err(|_| "the hung window's thread died before it answered".to_string())?
+}
+
+fn create(spec: &Spec, registered: &mut Vec<String>) -> Result<isize, String> {
+    ensure_class(registered, &spec.class_name);
+    match spec.hang_after {
+        None => make_window(spec),
+        Some(after_ms) => create_hung(spec.clone(), after_ms),
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut registered: Vec<String> = Vec::new();
     let mut windows: HashMap<String, isize> = HashMap::new();
+    // The titles created with `--hang-after`. They belong to a thread that has
+    // stopped, or is about to, so `close` cannot destroy them and says so.
+    let mut hung: Vec<String> = Vec::new();
 
     match parse(&args) {
         Err(e) => {
@@ -302,6 +420,9 @@ fn main() {
         }
         Ok(Some(spec)) => match create(&spec, &mut registered) {
             Ok(hwnd) => {
+                if spec.hang_after.is_some() {
+                    hung.push(spec.title.clone());
+                }
                 windows.insert(spec.title.clone(), hwnd);
                 println!("hwnd {hwnd}");
             }
@@ -334,17 +455,10 @@ fn main() {
 
     let mut msg = MSG::default();
     loop {
-        // SAFETY: a `MSG` this thread owns; `PM_REMOVE` takes what is waiting
-        // and returns false when nothing is.
-        while unsafe { PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE) }.as_bool() {
-            unsafe {
-                let _ = TranslateMessage(&msg);
-                DispatchMessageW(&msg);
-            }
-        }
+        pump(&mut msg);
         match rx.recv_timeout(Duration::from_millis(IDLE_MS)) {
             Ok(line) => {
-                if !handle(&line, &mut registered, &mut windows) {
+                if !handle(&line, &mut registered, &mut windows, &mut hung) {
                     return;
                 }
             }
@@ -355,7 +469,12 @@ fn main() {
 }
 
 /// One command. Returns whether the harness should keep running.
-fn handle(line: &str, registered: &mut Vec<String>, windows: &mut HashMap<String, isize>) -> bool {
+fn handle(
+    line: &str,
+    registered: &mut Vec<String>,
+    windows: &mut HashMap<String, isize>,
+    hung: &mut Vec<String>,
+) -> bool {
     let mut parts = line.split_whitespace();
     let answer = match parts.next() {
         None => return true,
@@ -380,6 +499,9 @@ fn handle(line: &str, registered: &mut Vec<String>, windows: &mut HashMap<String
                 Ok(Some(spec)) => match create(&spec, registered) {
                     Err(e) => format!("error {e}"),
                     Ok(hwnd) => {
+                        if spec.hang_after.is_some() {
+                            hung.push(title.clone());
+                        }
                         windows.insert(title, hwnd);
                         format!("hwnd {hwnd}")
                     }
@@ -395,6 +517,7 @@ fn handle(line: &str, registered: &mut Vec<String>, windows: &mut HashMap<String
             };
             match windows.get(title).copied() {
                 None => "error no such window".into(),
+                Some(_) if hung.iter().any(|t| t == title) => hung_refusal(title),
                 Some(hwnd) => {
                     // SAFETY: a window this thread created and has not
                     // destroyed — the entry below is removed only once this
@@ -421,6 +544,7 @@ fn handle(line: &str, registered: &mut Vec<String>, windows: &mut HashMap<String
             match windows.get(old).copied() {
                 None => "error no such window".into(),
                 Some(_) if taken => format!("error {new} is already a window"),
+                Some(_) if hung.iter().any(|t| t == old) => hung_refusal(old),
                 Some(hwnd) => {
                     let text = wide(new);
                     // SAFETY: a live window and a NUL-terminated string.
@@ -439,7 +563,13 @@ fn handle(line: &str, registered: &mut Vec<String>, windows: &mut HashMap<String
             }
         }
         Some("move") => {
-            let Some(hwnd) = parts.next().and_then(|t| windows.get(t).copied()) else {
+            let Some(target) = parts.next() else {
+                return say("error move wants a title");
+            };
+            if hung.iter().any(|t| t == target) {
+                return say(&hung_refusal(target));
+            }
+            let Some(hwnd) = windows.get(target).copied() else {
                 return say("error no such window");
             };
             let Some(at) = parts.next().and_then(|t| pair(t, ',')) else {
@@ -471,6 +601,18 @@ fn handle(line: &str, registered: &mut Vec<String>, windows: &mut HashMap<String
         Some(other) => format!("error unknown command {other}"),
     };
     say(&answer)
+}
+
+/// Why a `--hang-after` window refuses every command aimed at it.
+///
+/// `DestroyWindow` only works from the thread that created the window, and
+/// `SetWindowTextW` and `SetWindowPos` both wait on that thread — which, for
+/// this window, is parked for good. So the command is refused with a sentence
+/// rather than sent, because sending it would wedge the harness instead of
+/// failing it, and a wedged harness is a test that runs until the runner's
+/// clock does.
+fn hung_refusal(title: &str) -> String {
+    format!("error {title} is hung; it answers nothing until the harness exits")
 }
 
 fn say(line: &str) -> bool {

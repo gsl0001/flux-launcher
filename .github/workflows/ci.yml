@@ -341,6 +341,47 @@ jobs:
           fi
           echo "WS-49: no source file reaches SPI_SETFOREGROUNDLOCKTIMEOUT, by name or by number."
 
+      # SI-33's acceptance, which is a dependency-graph assertion and had
+      # nothing running it: "no `IVirtualDesktop`-family symbol outside
+      # `IVirtualDesktopManager`'s three documented methods is referenced
+      # anywhere in the tree — in particular nothing from
+      # `IVirtualDesktopManagerInternal`". The undocumented interfaces are the
+      # ones the report says break two to three times a year, and they break by
+      # changing their IID, so the failure is a silent one: the call stops
+      # working on a Windows update nobody chose.
+      #
+      # `IVirtualDesktopManager` itself is allowed and is erased from the line
+      # before the second grep looks at it, which is what lets
+      # `IVirtualDesktopManagerInternal` be caught by the same pattern that
+      # permits its prefix. `VirtualDesktopManager` (the CLSID) and
+      # `IsWindowOnCurrentVirtualDesktop` / `GetWindowDesktopId` (two of the
+      # three documented methods) carry no `IVirtualDesktop` token and are never
+      # matched. `MoveWindowToDesktop` is the third, and SI-33's amendment says
+      # it "remains unused", so it is named here rather than left to a reader.
+      #
+      # `Cargo.lock` and `Cargo.toml` are searched as well as `src`, because a
+      # crate that wraps the private interfaces — `winvd` is the usual one —
+      # would put the same call in the tree without any of these names appearing
+      # in a Flux source file. The specs are not searched: they are where the
+      # reasoning is written down, and comment lines are excluded here for the
+      # same reason.
+      - name: No private virtual-desktop interface (SI-33)
+        shell: bash
+        run: |
+          hits=$(grep -rnE "IVirtualDesktop|IApplicationView|MoveWindowToDesktop|winvd" \
+                   src-tauri/src src-tauri/Cargo.toml src-tauri/Cargo.lock 2>/dev/null \
+                 | grep -vE "^[^:]*:[0-9]+:[[:space:]]*(//|#|\*|<!--)" \
+                 | sed -E "s/\bIVirtualDesktopManager\b//g" \
+                 | grep -E "IVirtualDesktop|IApplicationView|MoveWindowToDesktop|winvd" || true)
+          if [ -n "$hits" ]; then
+            echo "::error::SI-33: only IVirtualDesktopManager's documented methods may be"\
+          " referenced. The undocumented virtual-desktop interfaces change IID with Windows"\
+          " and fail silently when they do."
+            echo "$hits"
+            exit 1
+          fi
+          echo "SI-33: nothing outside IVirtualDesktopManager reaches a virtual-desktop interface."
+
       # PA-54. The capability files are the whole of what the webview is allowed
       # to ask the backend for, and a permission added in passing is the kind of
       # change that reviews well and reads badly a year later. So they are

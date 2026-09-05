@@ -1139,6 +1139,7 @@ mod tests {
     /// Gated on `FLUX_INTEGRATION=1`; see `window_store::tests::integration`
     /// for why the gate is an environment variable rather than `#[ignore]`.
     mod integration {
+        use crate::window_focus::{Live, Win32};
         use crate::window_store::tests::{
             find, integration_gate, listed, poll, unique, Harness, APPEAR_MS,
         };
@@ -1193,6 +1194,16 @@ mod tests {
                 );
             }
         }
+
+        /// How long a window that has stopped pumping is given to *read* as
+        /// hung.
+        ///
+        /// Not `APPEAR_MS`: Windows does not call a thread hung the moment it
+        /// stops pumping, it calls it hung once it has gone about five seconds
+        /// without doing so, and `IsHungAppWindow` answers on that rule. This
+        /// is that five seconds with room for a loaded runner on top, and it is
+        /// still far inside the harness's own `COMMAND_MS`.
+        const HUNG_MS: u64 = 20_000;
 
         /// "Exactly the harness windows that should be kept are kept": an
         /// ordinary top-level window is listed, a `WS_EX_TOOLWINDOW` one is
@@ -1361,6 +1372,54 @@ mod tests {
             assert!(
                 after.is_some_and(|r| r[0] > before[0] && r[1] > before[1]),
                 "the window moved down and to the right: {before:?} then {after:?}"
+            );
+        }
+
+        /// `--hang-after`. A window that has stopped pumping is marked as such
+        /// and is still enumerated.
+        ///
+        /// WS-58's own "hung window" row is a placement row and waits on
+        /// `placement.rs` with the rest of Horizon 2. What does not wait is the
+        /// enumeration's half: WS-20 orders `window_facts` so that nothing
+        /// which blocks on a hung process runs before the cheap local flags,
+        /// and SI-34's rule is that an unreadable window is kept and marked
+        /// rather than dropped. Both claims are about a window that has stopped
+        /// answering, and until `--hang-after` was built back there was no way
+        /// to produce one to order.
+        ///
+        /// The mark is `IsHungAppWindow` — the same call that produces
+        /// `RefusedReason::NotResponding` in the focus chain — reached through
+        /// `window_focus::Live` rather than through a field on `WindowInfo`,
+        /// because the enumeration has no `hung` column: neither SI-34 nor
+        /// WS-16 names one, and a column no requirement asks for is not one
+        /// this row may invent.
+        #[test]
+        fn a_hung_window_is_marked_hung_and_is_still_listed() {
+            if !integration_gate() {
+                return;
+            }
+            let mut harness = Harness::start();
+            let title = unique("hung");
+            let hwnd = harness.create(&title, "--hang-after 200");
+
+            let win = Live::new();
+            assert!(
+                poll(HUNG_MS, || win.is_hung(hwnd).then_some(())).is_some(),
+                "the window stopped pumping, so IsHungAppWindow says so within {HUNG_MS} ms"
+            );
+
+            let row = find(hwnd).expect("a hung window is enumerated, not dropped");
+            assert_eq!(row.title, title, "and its title is still readable");
+            assert!(!row.identity_key.is_empty(), "and it still has an identity");
+
+            // The hang is one window's, not the harness's: `--hang-after` gives
+            // that window a pump of its own, so the command channel is still
+            // answering — which is also what lets this row tear down cleanly.
+            let neighbour = unique("hung-neighbour");
+            assert_ne!(
+                harness.create(&neighbour, ""),
+                0,
+                "the harness's other windows keep pumping"
             );
         }
 
