@@ -11,6 +11,8 @@ import type { SettingEntry } from "./commands";
 import type { AppEntry, RecentFile, Snippet, WindowInfo } from "./commands";
 import { windowFixture } from "./__fixtures__/window";
 import { windowSource } from "./sources/windows";
+import { buildClipResults, clipTitle } from "./sources/clips";
+import { fixtureClips } from "./__fixtures__";
 import type { Usage } from "./frecency";
 import appsFixture from "./__fixtures__/apps.json";
 import usageFixture from "./__fixtures__/usage.json";
@@ -101,6 +103,16 @@ interface Golden {
   /** The open windows the pool is asked about (SI-5). Empty by default, which
    *  is what keeps every pre-T3 row in this table answering as it did. */
   windows?: WindowInfo[];
+  /**
+   * Which driver answers this row.
+   *
+   * Clipboard mode is not the pool: CL-16 keeps clips out of it entirely, and
+   * `buildResults` cannot drive the mode anyway because it returns `[]` for the
+   * empty query that is the mode's resting state. `"clip"` sends the row
+   * through `buildClipResults` over the `clips.json` corpus instead, which is
+   * what makes SI-90's clipboard-mode row an assertion rather than a note.
+   */
+  mode?: "clip";
   topName?: string;
   topKind?: ResultKind;
   rowCount?: number;
@@ -117,6 +129,9 @@ interface Golden {
    */
   pending?: string;
 }
+
+/** SI-89's ~200 clipboard entries, for the clipboard-mode golden row. */
+const CLIPS = fixtureClips();
 
 const REPORTS: RecentFile[] = Array.from({ length: 20 }, (_, i) => ({
   name: `report-${i}.txt`,
@@ -328,8 +343,8 @@ const GOLDEN: Golden[] = [
   {
     query: "a",
     why: "SI-15 — clipboard mode below the floor is a keep-typing hint, not rows",
+    mode: "clip",
     rowCount: 0,
-    pending: "clipboard mode has its own driver (buildClipResults), not this pool",
   },
 ];
 
@@ -426,9 +441,35 @@ const goldenPool = ({
     openPath: () => {},
   });
 
+/**
+ * Clipboard mode's own pool (SI-15, CL-17), over SI-89's `clips.json`.
+ *
+ * `load` is the store, so the query goes *down* to it exactly as it does in
+ * production — the substring filter here is what `clipboard_store.rs` does with
+ * it. That matters for the golden row: `a` matches most of a 200-entry history,
+ * so a driver that returned nothing because the corpus was empty would pass the
+ * row for the wrong reason. What produces zero rows is SI-15's three-character
+ * floor, and only that.
+ */
+const clipPool = ({ query }: { query: string }) =>
+  buildClipResults({
+    query,
+    effects: {
+      load: async (asked) => {
+        const needle = asked.trim().toLowerCase();
+        return needle.length === 0
+          ? CLIPS
+          : CLIPS.filter((row) => clipTitle(row).toLowerCase().includes(needle));
+      },
+      paste: async () => {},
+      copy: async () => {},
+      now: NOW,
+    },
+  });
+
 describe("golden queries (SI-90)", () => {
   it.each(RUNNABLE)("$query — $why", async (row) => {
-    const ranked = await goldenPool(row);
+    const ranked = row.mode === "clip" ? await clipPool(row) : await goldenPool(row);
 
     if (row.topName !== undefined) expect(ranked[0]?.name).toBe(row.topName);
     if (row.topKind !== undefined) expect(ranked[0]?.kind).toBe(row.topKind);
@@ -484,6 +525,22 @@ describe("golden queries (SI-90)", () => {
   /** SI-90's table has fifteen rows; this one has to hold all of them. */
   it("encodes every row of SI-90's table", () => {
     expect(GOLDEN.length).toBeGreaterThanOrEqual(15);
+  });
+
+  /**
+   * And exactly one of them is still pending.
+   *
+   * Named rather than counted: a bare count would go green again if a row that
+   * runs today were quietly given a `pending` while another lost one. The row
+   * that remains is `ext:pdf invoice`, which needs SI-55's filter tokens and
+   * `src/lib/query.ts` — Horizon 2 in the coverage audit, and absent from this
+   * build — so it is the one row here that cannot be made to assert anything
+   * yet.
+   */
+  it("has one row left that nothing can assert, and it is SI-55's", () => {
+    expect(GOLDEN.filter((row) => row.pending !== undefined).map((row) => row.query)).toEqual([
+      "ext:pdf invoice",
+    ]);
   });
 });
 
