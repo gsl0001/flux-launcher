@@ -1072,7 +1072,20 @@ and the failure mode is a green tick. So `cargo build --release` emits
 tolerated: PA-30's installed-footprint step excludes it from the `*.exe` glob
 **by name**, so the 40 MB ceiling is not charged for bytes nobody receives, and
 `tauri.conf.json` declares no `externalBin`, so the MSI carries the main binary
-and nothing else and the harness never reaches an installed machine. PA-62's reproducibility gate does not compare it either, for the same
+and nothing else and the harness never reaches an installed machine.
+
+*Correction (2026-09-05).* The second half of that sentence is false, and was
+written before any MSI existed to check it against. `externalBin` is about
+sidecars; it has no bearing on the crate's own `[[bin]]` targets, and Tauri's
+WiX template emits a component for **every** binary in the manifest. The first
+MSI ever built carries `flux-testwin.exe` as the component `flux_testwin` and
+installs it into `%ProgramFiles%\Flux\` beside `flux.exe`. So WS-57's harness
+does reach an installed machine, it is 290,816 bytes of the installed footprint,
+and PA-30's step excluding it by name was excluding bytes users do receive. The
+step now weighs the MSI's own file table instead. Keeping the harness out of the
+bundle needs the binary moved to a separate crate or behind a mechanism Tauri's
+bundler respects, which is a manifest change and is not made here; the deviation
+is recorded in `docs/KNOWN-ISSUES.md`. PA-62's reproducibility gate does not compare it either, for the same
 reason: it is not an artefact anyone is given.
 
 **WS-58.** Integration tests built on the harness, gated on `FLUX_INTEGRATION=1` (they need a

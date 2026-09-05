@@ -185,7 +185,12 @@ const FIELDS = [
     budget: 2000,
     requirement: "PA-31",
     measuredBy: "verify-release",
-    absent: "needs a cold start; scripts/verify-release.ps1 measures it",
+    // This said "scripts/verify-release.ps1 measures it". It does not, and never
+    // has: the script times cold invokes and samples memory and idle CPU, and
+    // nothing in it watches for a tray icon. The note is corrected rather than
+    // the harness attributed elsewhere, because `verify-release` is still where
+    // it belongs when somebody writes it. Recorded in docs/KNOWN-ISSUES.md.
+    absent: "needs a cold start, and no harness measures it yet",
   },
   {
     name: "idle_memory_ui_tree_bytes",

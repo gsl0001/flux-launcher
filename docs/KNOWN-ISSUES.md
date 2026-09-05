@@ -157,6 +157,25 @@ section and the losing text was corrected in place rather than deleted. They
 are not open issues; they are recorded there so a reader who remembers the old
 wording finds out what happened to it.
 
+**03 §9.2, PA-30 — WS-57's test harness is installed onto users' machines.**
+`flux-testwin.exe` is in the MSI, as the component `flux_testwin`, and installs
+into `%ProgramFiles%\Flux\` beside `flux.exe`. 03 §9.2 said it could not:
+"`tauri.conf.json` declares no `externalBin`, so the MSI carries the main binary
+and nothing else and the harness never reaches an installed machine". That
+reasoning was wrong and could not be checked until 2026-09-05, when the first
+MSI was built. `externalBin` governs sidecars and has no bearing on the crate's
+own `[[bin]]` targets; Tauri's WiX template emits a component for every binary
+in the manifest.
+
+The consequences are a 290,816-byte window-creating binary on every installed
+machine, which is 1.6 % of the installed footprint and a thing an antivirus
+engine has an opinion about (PA-17), and a PA-30 step that was excluding those
+bytes by name on the strength of the same wrong sentence. The step is fixed and
+now weighs the MSI's file table. Keeping the harness out of the bundle needs it
+moved to a separate crate, or behind a mechanism Tauri's bundler respects, which
+is a manifest change and was out of scope for the run that found this. Until
+then it ships.
+
 ## Residuals this build ships with
 
 **RL-1, §8.2 — which performance budgets are measured, and where.** The harness
@@ -174,13 +193,13 @@ measures what a headless CI runner can, and no number that is not in
 | WS-59 20-window layout restore under 2 s | not measured | `layouts.rs` is Horizon 2 |
 | PA-29 cost of taking a memory reading | the same file | CI `perf` job |
 | §8.2 overlay entrance, end to end | `src/lib/motion.test.ts` | CI `perf` job |
-| PA-28 cold invoke, p50 and p99 | `scripts/verify-release.ps1` | release only, on a desk |
+| PA-28 cold invoke, p50 and p99 | `scripts/verify-release.ps1` | release only, on a desk; 0 of 50 samples on 2026-09-05, see below |
 | PA-29 idle working set, UI process tree | the same script | release only, on a desk |
-| PA-31 process start to tray icon and hotkey | the same script | release only, on a desk |
+| PA-31 process start to tray icon and hotkey | nothing; the field names the release script, which does not measure it | not measured |
 | SI-50 helper working set and index size | the same script | there is no helper and no index in 0.2 |
-| Installer size and installed footprint (PA-30) | the `build` job's two weigh-in steps | inert until an MSI exists |
+| Installer size and installed footprint (PA-30) | the `build` job's two weigh-in steps | measured 2026-09-05, first MSI ever built |
 | Peak working set over 24 h (§8.2 soak) | not measured | — |
-| Idle CPU with hooks installed (§8.2, WS-59) | not measured | — |
+| Idle CPU with hooks installed (§8.2, WS-59) | `scripts/verify-release.ps1`, as `idle_cpu_percent` | release only, on a quiet desk |
 | Layout restore after a display change (WS-30) | not measured | — |
 
 PA-28, PA-29 and PA-31 need a built, installed app and a desktop session, so a
@@ -211,10 +230,16 @@ rather than for one shared shrug:
 
 - **Peak working set over 24 hours** needs a soak, which needs a machine left
   running with Flux on it for a day. Neither CI nor the release script has one.
-- **Idle CPU with hooks installed** needs the same, plus a quiet desktop: 0.5 %
-  of one core measured while anything else is running is a measurement of that
-  other thing. A number from a developer machine would be worse than the blank,
-  because it would be quoted.
+- **Idle CPU with hooks installed** now has one, added 2026-09-05. The reason
+  it did not was that 0.5 % of one core measured while anything else is running
+  is a measurement of that other thing, so a developer machine's figure would be
+  worse than the blank because it would be quoted. That is answered by where the
+  number is written rather than by not taking it: `runner` names the machine on
+  the report's face and RL-1 already forbids publishing what a fixed runner did
+  not measure. The blank was being quoted too, as "no idle CPU problem" rather
+  than as "nobody looked". It is sampled per second over sixty seconds across
+  the whole `flux.exe` tree, inside the idle window PA-29 has already waited
+  out, and the caveat travels with it in the report's `not_measured`.
 - **Layout restore after a display change** needs monitors attached and detached
   under the running app, which is a physical act. `flux-testwin` can make
   windows; it cannot make screens.
@@ -321,7 +346,122 @@ has to say and not only a thing this file records. `docs/release/manual-matrix.m
 negative as a release step, and the updater's origin is already on PA-52's
 allow-list (`netpolicy::UPDATER_ORIGIN`) so the network gate is ready for it.
 
-**PA-62 — the reproducibility gate covers the binary, not the installer.**
+**RL-1 — what a real release build measured, 2026-09-05.** The first end-to-end
+exercise of the release path: the first MSI this project has produced, the two
+PA-30 steps run against it, and `scripts/verify-release.ps1` driven against the
+release binary. Machine `DESKTOP-FI74M0N`, Windows 11 26200, 12 cores, build
+139b6b3, version 0.2.0. A desk, not a fixed runner, so by RL-1 none of these may
+be published as the project's numbers; they are recorded here, and
+`perf-report.json` was deliberately not promoted.
+
+| Budget | Requirement | Ceiling | Measured | Verdict |
+| --- | --- | ---: | ---: | --- |
+| Installer size | PA-30 | 12 MB | 6,283,264 B (5.99 MB) | inside, 50 % of ceiling |
+| Installed footprint | PA-30 | 40 MB | 17,802,721 B (16.98 MB) | inside, 42 % of ceiling |
+| Idle working set, UI tree | PA-29 | 150 MB p99, hard fail 200 MB | 838,393,856 B (799.6 MB) over 16 processes | **breach, 4x the hard fail** |
+| Idle CPU, hooks installed | WS-59 | 0.5 % of one core | 0.4749 % over 60 one-second samples | inside, 95 % of budget |
+| Cold invoke p50 / p99 | PA-28 | 60 / 120 ms | not measured, 0 of 50 invocations | unmeasured |
+| Process start to tray icon | PA-31 | 2 s | not measured, no harness exists | unmeasured |
+| MSI reproducibility | PA-62 | byte-identical | 5,788,497 of 6,283,264 bytes differ | breach, by construction |
+| `flux.exe` reproducibility | PA-62 | byte-identical | 3 distinct binaries from 5 clean links | breach |
+
+Four of these need their reading explained rather than just quoted.
+
+**PA-29 is the serious one, and it is a release blocker under 8.2.** 799.6 MB is
+not a marginal overshoot of a 150 MB budget, it is four times the 200 MB hard
+fail, and it was confirmed by a second reading taken independently of the script
+(789 MB, the drift being ten minutes of clock between them). The tree is one
+`flux.exe` at 152 MB and **fifteen** `msedgewebview2.exe` children, the largest
+147 MB and the rest between 3 and 56 MB. PA-29 says widget windows count, and
+the machine had a widget layout persisted from earlier sessions, so the number
+is profile-dependent and a clean profile will read lower; how much lower is not
+known and guessing is not allowed to stand in for measuring. What the reading
+does establish is that the per-widget webview cost is real and unbudgeted, and
+that no reading of this budget had ever been taken on a release build before
+today. It needs a clean-profile measurement and a decision about widget webview
+count before 0.2 can claim this row.
+
+**The idle CPU figure is inside its budget by five per cent of it**, which is
+close enough that the caveat matters more than the number. It is the whole
+`flux.exe` tree's share of one core over sixty one-second samples on a desk that
+was not otherwise quiet: another agent's work and this session's own tooling
+were running. That biases the reading upward, so 0.4749 % is an upper bound
+rather than a best case, and the row is a pass with a wide error bar rather than
+comfortable headroom.
+
+**PA-28 measured nothing, and the reason is a harness defect rather than a slow
+app.** All fifty scripted invocations timed out at three seconds with the
+overlay never becoming visible, as did the script's own single Ctrl+Space step
+before them. Flux was running and healthy throughout: its log shows the shortcut
+registered (via the 1.5 s fallback, the app index still building) and its
+desktop widget was rendering on screen in the captured screenshots. So the
+global hotkey is registered and `[System.Windows.Forms.SendKeys]::SendWait('^ ')`
+does not fire it on this machine. Every script in `scripts/` that needs the
+chord uses that same call, including `verify-first-keystroke.ps1`, which means
+PA-32's twenty-run acceptance is likely to be affected the same way. Whether
+the cause is SendKeys' injection method or something the hotkey path filters is
+not established. Until it is, **PA-28 has never been measured on any build**,
+and the script now records that rather than writing a zero.
+
+**PA-31's field claims a harness it does not have.** `process_start_ms` is
+declared in `PERF_FIELDS` as `measuredBy: "verify-release"` with the note "needs
+a cold start; scripts/verify-release.ps1 measures it". The script does not
+measure it and never has. `perf-gate.mjs` therefore owes the field whenever the
+release harness is named, and cannot be satisfied.
+
+**`perf-gate.mjs --measured-by=verify-release` cannot pass in 0.2, for a second
+reason as well.** `helper_working_set_bytes` and `index_size_bytes` are attributed
+to the same harness, and 0.2 ships neither a helper nor a file index, so the
+gate owes two fields nothing in this horizon can produce. Their `absent` strings
+already say "no helper" and "no file index"; the gate does not read them. The
+run reported: one budget breach (PA-29), and five fields owed of which two are
+structurally unobtainable and one has no harness. The gate exits 1, correctly,
+but the release harness's invocation is not usable as a pass/fail signal until
+a field can say "no build in this horizon produces me" and be excused.
+
+**PA-62 — `flux.exe` is not reliably reproducible, and the gate passes by luck
+when it passes.** Measured on `DESKTOP-FI74M0N` on 2026-09-05 at 139b6b3, on the
+pinned 1.98 toolchain: five clean links of one commit produced **three distinct
+binaries**, three sharing one hash and one each of two others. Every pass ran
+`cargo clean --release -p flux` then `cargo build --release --locked --bin
+flux`, with no `RUSTFLAGS`, which is exactly what the job runs.
+
+Four candidate causes were eliminated by measurement rather than by argument.
+It is not the embedded build SHA: every pass was at one commit, and a pass at a
+*different* commit differs in exactly the 78 bytes that SHA and the PE content
+hash account for. It is not `build.rs`: every file in `OUT_DIR`, including the
+tauri codegen, the capability manifests, `resource.rc` and the `resource.lib`
+that `rc.exe` and `lib.exe` produce, is byte-identical across passes that differ.
+It is not the frontend bundle, which is byte-identical. It is not `/Brepro`
+failing: the four bytes that move in the PE header are the content hash
+following the content, and two links that do **not** clean the package are
+reliably identical.
+
+What moves is the placement of a data object: the differing bytes are
+RIP-relative displacements shifted by eight, roughly ten thousand of them, with
+the image size unchanged. `flux-testwin.exe`, linked from the same crate on the
+same passes, is byte-identical every time, so the toolchain can be deterministic
+and something specific to this binary's inputs is not.
+
+**PA-62's acceptance is therefore not met**, and a green `reproducible` run is
+not evidence that the build is reproducible. The job is deliberately left in
+place: a flaky gate that sometimes catches a real regression is worth more than
+a deleted one, and it is the thing that will confirm a fix. The root cause is
+open.
+
+**PA-62 — the gate covers the binary, not the installer, and the MSI is
+reproducible in nothing.** Two `npm run tauri build` runs of one commit were
+compared for the first time on 2026-09-05. The MSI differs in 5,788,497 of its
+6,283,264 bytes. Two reasons, both by construction. WiX mints a fresh GUID per
+build, visible in the package as the component key `PathFile_Id<32 hex>`, which
+was `d90b8080b1645d28f5df37f425f3780` and `750c386425044f5a5415bea6ecb4ccf` on
+the two runs; and the payload is a compressed cabinet whose largest member is
+the `flux.exe` above, so it inherits that binary's instability and re-compresses
+it wholesale. The other two members, `flux-testwin.exe` and
+`settings-index.json`, are byte-identical across both MSIs, so the cabinet is
+not itself adding noise. This is the residual PA-62 predicted would land with
+signing, now with numbers against it rather than as a forecast.
+
 CI's `reproducible` job builds `flux.exe` twice from the same commit and
 compares SHA-256. It used to export `SOURCE_DATE_EPOCH` as well; nothing in
 the toolchain reads it, and an export that looks like the reason two builds
