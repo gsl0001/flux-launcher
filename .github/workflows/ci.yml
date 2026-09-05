@@ -880,8 +880,13 @@ jobs:
   # from making two builds of it identical, and it comes back with `trim-paths`.
   #
   # Scope, stated rather than implied: this gates `flux.exe`. `flux-testwin.exe`
-  # is deliberately not compared — WS-57's harness is never bundled, so its
-  # bytes are not an artefact anyone receives. `flux-indexer.exe` does not exist
+  # is deliberately not compared, and not because nobody receives it — `tauri
+  # build` bundles every `[[bin]]` in the manifest, so WS-57's harness is inside
+  # the MSI and does land in `%ProgramFiles%\Flux\` (recorded against 03 §9.2 in
+  # `docs/KNOWN-ISSUES.md`). It is left out because comparing it proves nothing:
+  # 622 lines is one codegen unit, and a one-unit binary was already identical
+  # across eight clean links at adebb59 while `flux.exe` was not. It would pass
+  # this gate on a day the gate was broken. `flux-indexer.exe` does not exist
   # in 0.2 — the helper is Horizon 2 — and the MSI is not built here for the
   # same reason, so PA-62's other artefacts and its packaging are residuals
   # recorded in `docs/KNOWN-ISSUES.md`. The frontend bundle is covered by the
