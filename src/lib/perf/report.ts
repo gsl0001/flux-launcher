@@ -44,7 +44,16 @@ import { SOURCE_BUDGET_MS, SYNC_BUDGET_MS, sourceBudgetMs } from "./sources.ts";
  * this job produces" is read off this list rather than kept a second time in a
  * workflow file (SI-95, RL-1).
  */
-export type MeasuredBy = "vitest-bench" | "rust-bench" | "verify-release" | "ci-build";
+export type MeasuredBy =
+  | "vitest-bench"
+  | "rust-bench"
+  | "verify-release"
+  | "ci-build"
+  // The running app itself, through Settings → Diagnostics. No CI job names
+  // this one, so a field measured here is absent from every written report and
+  // says so — which is the honest description of a number that only exists
+  // while somebody is looking at the panel.
+  | "diagnostics-panel";
 
 /** One budget or reading, as the report, the gate and the panel all see it. */
 export interface PerfField {
@@ -64,11 +73,12 @@ export interface PerfField {
    * Appended to the label in Settings, where the number the panel can supply is
    * not quite the number the field names.
    *
-   * One field needs it. PA-29's working set is an *idle* sample and the panel
-   * reads the tree live, with the overlay open and a settings page rendered, so
-   * the row would otherwise be a live figure wearing an idle budget. The
-   * generated report does not carry the note, because the report's number is
-   * `verify-release.ps1`'s and that one is idle.
+   * No field needs it today. PA-29's working set did: the panel bound its live
+   * private commit total to the idle resident field and the note carried the
+   * difference. A note is the wrong place for it — the two are different
+   * quantities in different units, and only one of them is under the ceiling —
+   * so they are two fields now and this stays for a row that is genuinely the
+   * same measurement seen from a different angle.
    */
   panelNote?: string;
   /**
@@ -193,18 +203,45 @@ const FIELDS = [
     absent: "needs a cold start, and no harness measures it yet",
   },
   {
+    /**
+     * PA-29's gated number: resident private bytes, over the tree, after the
+     * idle wait, written by `scripts/verify-release.ps1`.
+     *
+     * This key used to carry two quantities. The release script wrote the idle
+     * resident sample into it and Settings bound the panel's live private
+     * commit total to the same key, under this one 150 MB ceiling — and commit
+     * is about twice resident on a WebView2 tree, nearly all of the gap in the
+     * GPU process. A `panelNote` said so on the row, which made the row
+     * readable and left the field itself meaning two different things
+     * depending on who wrote the file last. The panel's reading is now
+     * `live_memory_ui_tree_commit_bytes` below, and this field is one number
+     * in one unit with one producer.
+     */
     name: "idle_memory_ui_tree_bytes",
-    label: "Working set, UI process tree",
+    label: "Working set, UI process tree, idle",
     unit: "bytes",
     budget: 150 * 1024 * 1024,
     requirement: "PA-29",
     measuredBy: "verify-release",
-    // Two caveats, and the second is the larger one. This is private commit —
-    // `PrivateUsage`, the field PA-29's acceptance names — while the budget
-    // beside it is written in resident private bytes, which on a WebView2 tree
-    // is about half as much. So a panel reading over 150 MB is not a breach;
-    // `scripts/verify-release.ps1` takes the resident figure and gates on that.
-    panelNote: "live private commit, not the idle resident sample PA-29 budgets",
+    absent: "needs a ten-minute idle; scripts/verify-release.ps1 samples it",
+  },
+  {
+    /**
+     * What Settings → Diagnostics can actually read, in the unit it reads it.
+     *
+     * `PrivateUsage` over the same tree, taken now, with the overlay open and
+     * a settings page rendered. It is neither idle nor resident, so it carries
+     * no ceiling: PA-29's is written for the row above and applying it here
+     * would fail a build on the difference between two units. It is reported
+     * so that a change in it is visible to whoever is looking at the panel,
+     * which is the only place it exists — no harness writes it into a report.
+     */
+    name: "live_memory_ui_tree_commit_bytes",
+    label: "Private commit, UI process tree, live",
+    unit: "bytes",
+    requirement: "PA-29",
+    measuredBy: "diagnostics-panel",
+    absent: "read live in Settings; no harness writes it into a report",
   },
   {
     name: "helper_working_set_bytes",

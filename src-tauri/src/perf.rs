@@ -124,14 +124,19 @@ pub struct ProcSample {
 /// What `process_stats` reports, and what Settings → Diagnostics renders
 /// (PA-31).
 ///
-/// Every figure here is **private commit** — `PrivateUsage`, the field PA-29's
-/// acceptance names — and not the resident private working set its prose and
-/// its table are written in. The two differ by about two to one on a WebView2
-/// tree, nearly all of it in the GPU process, which commits around 100 MB and
-/// keeps under 20 MB of it in RAM. `scripts/verify-release.ps1` takes both and
-/// gates on the resident one; this panel shows what the API named in the
-/// requirement returns, so a reading here is an upper bound on the budget's own
-/// number rather than the number itself.
+/// Every figure here is **private commit** — `PROCESS_MEMORY_COUNTERS_EX`'s
+/// `PrivateUsage` — and not the resident private working set. The two differ by
+/// about two to one on a WebView2 tree, nearly all of it in the GPU process,
+/// which commits around 100 MB and keeps under 20 MB of it in RAM.
+///
+/// PA-29 names no API field. Its acceptance is "idle working set, UI process
+/// tree", with a 150 MB ceiling and a 200 MB hard fail, and a working set is
+/// the resident number: `scripts/verify-release.ps1` takes that one, after the
+/// idle wait, and gates on it. This struct is the panel's, and what it reports
+/// is a live commit total — a different quantity, not the budgeted one seen at
+/// a different moment. It has its own field in the report fixture
+/// (`live_memory_ui_tree_commit_bytes`) and carries no ceiling, because
+/// PA-29's was written for the other one.
 #[derive(Serialize, Clone, Debug, Default, PartialEq)]
 pub struct TreeTotals {
     /// Private commit of `flux.exe` alone.

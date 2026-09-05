@@ -89,11 +89,39 @@ describe("the perf-report fixture (ST-18, PA-31)", () => {
       // A field may carry no ceiling — it is then a reading, reported and never
       // gated — but a ceiling that is present has to be a real one.
       if (field.budget !== undefined) expect(field.budget).toBeGreaterThan(0);
-      expect(["vitest-bench", "rust-bench", "verify-release", "ci-build"]).toContain(
-        field.measuredBy,
-      );
+      expect([
+        "vitest-bench",
+        "rust-bench",
+        "verify-release",
+        "ci-build",
+        "diagnostics-panel",
+      ]).toContain(field.measuredBy);
       expect(perfField(field.name)).toBe(field);
     }
+  });
+
+  /**
+   * PA-29's two numbers are two fields (the PA-29 review).
+   *
+   * One key used to carry both: `verify-release.ps1` wrote the idle resident
+   * sample into it and Settings bound the live private commit total to it, and
+   * the 150 MB ceiling was written for the first of those. Two quantities in
+   * two units under one budget is a gate that means something different
+   * depending on who wrote the file last, so they are two rows now.
+   */
+  it("keeps PA-29's resident budget apart from the panel's commit reading", () => {
+    const resident = perfField("idle_memory_ui_tree_bytes");
+    expect(resident.budget).toBe(150 * 1024 * 1024);
+    expect(resident.measuredBy).toBe("verify-release");
+    // No note explaining a unit mismatch, because there is no longer one.
+    expect(resident.panelNote).toBeUndefined();
+
+    const live = perfField("live_memory_ui_tree_commit_bytes");
+    // A reading, never a gate: commit is about twice resident on a WebView2
+    // tree, so PA-29's ceiling is not a ceiling for it.
+    expect(live.budget).toBeUndefined();
+    expect(live.measuredBy).toBe("diagnostics-panel");
+    expect(live.unit).toBe("bytes");
   });
 
   it("field names are unique", () => {

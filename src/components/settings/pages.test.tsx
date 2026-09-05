@@ -19,7 +19,7 @@ import Windows from "./Windows";
 import { SECTIONS } from "../../views/Settings";
 import { unreachableClickables } from "../../lib/a11y/sweep";
 import type { FluxConfig, Snippet } from "../../lib/commands";
-import { PERF_FIELDS } from "../../lib/perf/report";
+import { PERF_FIELDS, perfField } from "../../lib/perf/report";
 
 /** A field label is prose, so it is matched literally rather than as a pattern. */
 const escapeForRegExp = (text: string) =>
@@ -639,6 +639,57 @@ describe("General", () => {
     expect(update).toHaveBeenCalledWith({ show_over_fullscreen: true });
   });
 
+  /**
+   * PA-29's owner ruling: six cards at once, and the seventh switch says why.
+   *
+   * The widget layer costs about 11.4 MB resident per card, so all nine read
+   * around 240 MB against PA-29's 200 MB hard fail. The picker is the place a
+   * person meets the cap, so the switch they cannot use has to carry the
+   * reason rather than simply refusing to move.
+   */
+  it("refuses the seventh card and says why (PA-29)", async () => {
+    const update = vi.fn(async () => true);
+    const six = ["clock", "weather", "system", "launch", "recent", "audio"];
+    render(<General config={config({ widget_cards: six })} update={update} apps={[]} />);
+
+    const seventh = await screen.findByRole("switch", { name: "To-do" });
+    expect(seventh.getAttribute("aria-disabled")).toBe("true");
+
+    // The reason is a real element the switch points at, not a title attribute:
+    // `aria-describedby` is what a screen reader reads after the label.
+    const describedBy = seventh.getAttribute("aria-describedby");
+    expect(describedBy).toBeTruthy();
+    expect(document.getElementById(describedBy!)?.textContent).toContain(
+      "Six cards at once keeps Flux under its memory budget",
+    );
+
+    fireEvent.click(seventh);
+    expect(update).not.toHaveBeenCalled();
+
+    // A card that is already on stays switchable: the cap is on turning one
+    // more on, not on changing your mind about the six you have.
+    fireEvent.click(await screen.findByRole("switch", { name: "Clock" }));
+    expect(update).toHaveBeenCalledWith({
+      widget_cards: ["weather", "system", "launch", "recent", "audio"],
+    });
+  });
+
+  /** The cap is a ceiling, not a setting: the two cards Flux ships with are
+   *  nowhere near it, and nothing on the picker is refused at that count. */
+  it("leaves the default two cards alone (PA-29)", async () => {
+    const update = vi.fn(async () => true);
+    render(
+      <General config={config({ widget_cards: ["clock", "system"] })} update={update} apps={[]} />,
+    );
+
+    const tasks = await screen.findByRole("switch", { name: "To-do" });
+    expect(tasks.getAttribute("aria-disabled")).toBe(null);
+    expect(tasks.getAttribute("aria-describedby")).toBe(null);
+
+    fireEvent.click(tasks);
+    expect(update).toHaveBeenCalledWith({ widget_cards: ["clock", "system", "tasks"] });
+  });
+
   /** PR-8's owner ruling: the field the place is typed into names both halves
    *  of the request and how to stop it, in the statement's own words. */
   it("says what the weather place costs, at the field", async () => {
@@ -1226,6 +1277,27 @@ describe("Diagnostics", () => {
     expect(screen.getByText("200.3 MB")).toBeTruthy();
     expect(screen.getByText("2.4 MB")).toBeTruthy(); // log size
     expect(screen.getByText("0")).toBeTruthy(); // keystroke samples
+  });
+
+  /**
+   * The PA-29 review: the panel's live number is its own field.
+   *
+   * The panel reads private commit, with the overlay open and a settings page
+   * rendered; PA-29's budget is written in idle resident bytes and is the
+   * release script's to fill. So the live total lands on the commit row and
+   * the budgeted row says a harness owes it a number.
+   */
+  it("binds the live commit total to its own field, not to PA-29's budget", async () => {
+    render(<Diagnostics config={config()} update={vi.fn(async () => true)} />);
+    await screen.findByText("86 MB");
+
+    const value = (label: string) =>
+      screen.getByText(new RegExp(escapeForRegExp(label))).parentElement?.lastElementChild
+        ?.textContent;
+
+    expect(value(perfField("live_memory_ui_tree_commit_bytes").label)).toBe("200.3 MB");
+    const idle = perfField("idle_memory_ui_tree_bytes");
+    expect(value(idle.label)).toBe(idle.absent);
   });
 
   /**
