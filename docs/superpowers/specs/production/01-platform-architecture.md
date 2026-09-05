@@ -1972,8 +1972,36 @@ compares SHA-256 of the three unsigned artifacts. Any embedded absolute path or
 build timestamp that breaks this is a bug to fix (`--remap-path-prefix` for
 Rust, deterministic asset hashing for Vite), not a reason to relax the rule.
 
+*Implementation note (2026-09-05, third): found and fixed. It was the codegen
+units.* The release default is sixteen, and rustc codegens a 42k-line crate
+across all of them in parallel; the object files it hands the linker were not
+the same twice. `flux-testwin`, 622 lines in the same package, fits in one unit,
+which is why it was byte-identical on every pass and why the toolchain looked
+capable of determinism — it was, on a small enough input. Two links that did not
+clean the package were identical for the same reason: the object files survived,
+and `/Brepro` already makes `link.exe` deterministic given identical inputs.
+
+Measured at adebb59 with `scripts/repro-check.ps1`, which links as many times as
+asked rather than twice. Eight clean links on the default profile gave three
+distinct binaries, 5/2/1, differing in 4,478 to 11,700 bytes with the image size
+unchanged — a faithful reproduction of the three-from-five below. Eight clean
+links with `codegen-units = 1` gave one binary. `incremental = false` is written
+down beside it although release already implies it, for the reason `debug = 0`
+is written down.
+
+**PA-62's acceptance is met for `flux.exe`**, and the `reproducible` job is a
+gate rather than a coin. The cost is a clean link going from about 95s to about
+210s; the binary shrinks by 1,809,920 B, so the change pays PA-30 back some of
+what it takes from build time. LTO was not needed and was not enabled: one unit
+was sufficient, and a second change would have cost more build time for no
+measured gain. The path-independence residual is unchanged — `--remap-path-prefix`
+is still what would provide it, `trim-paths` is still unstable on 1.98, and the
+binary is reproducible without yet being path-independent.
+
 *Implementation note (2026-09-05, second): the gate does not hold, and passes
-by luck when it passes.* Exercised on a desk for the first time at 139b6b3:
+by luck when it passes.* **Superseded by the note above; kept because it is the
+measurement that made the fix findable.** Exercised on a desk for the first time
+at 139b6b3:
 **five clean links of one commit produced three distinct binaries** (three of
 one hash, one each of two others). Every link ran `cargo clean --release -p
 flux` then `cargo build --release --locked --bin flux` with no `RUSTFLAGS`,

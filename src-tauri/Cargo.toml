@@ -135,4 +135,29 @@ notify-rust = "4"
 
 [profile.release]
 debug = 0
+# The third setting PA-62 needs, and the one that took a measurement to find.
+#
+# The release default is 16 codegen units. rustc splits this crate — 42k lines —
+# across all of them and codegens them in parallel; `flux-testwin`, 622 lines
+# beside it in the same package, is small enough to be one unit. That is exactly
+# the pair the recorded symptom describes: five clean links produced three
+# distinct `flux.exe` and a byte-identical `flux-testwin.exe` every time.
+#
+# Reproduced at adebb59 with `scripts/repro-check.ps1`: eight clean links on the
+# default sixteen units gave three distinct binaries, 5/2/1, differing in 4,478
+# to 11,700 bytes with the image size unchanged. Eight more with this key gave
+# one binary. Two links that do *not* clean the package were always identical
+# either way, because the object files survive and only `link.exe` runs again,
+# and `/Brepro` already makes that deterministic given identical inputs. It is
+# the inputs that varied.
+#
+# The cost was measured rather than assumed: the steady-state clean link goes
+# from about 95s to about 210s, and the binary is 1,809,920 B smaller
+# (17,201,152 to 15,391,232), which spends build time and returns footprint.
+codegen-units = 1
+# Already the release default. Written down because incremental compilation keys
+# codegen units to a cache that a clean build does not have, so a profile that
+# quietly gained it would reintroduce exactly the nondeterminism above, and the
+# gate would fail for a reason nobody would think to look for.
+incremental = false
 
