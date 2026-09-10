@@ -1,0 +1,120 @@
+{
+  "note": "KB-12: every key in KB-5 through KB-10, once. The in-app help page (Settings, About) renders this file and the keyboard tests import it, so a binding that exists in one and not the other fails the build. `owner` says which module registers the chord; `native` means the browser or the OS does it and Flux binds nothing.",
+  "sections": [
+    {
+      "id": "global",
+      "title": "Anywhere in Windows",
+      "requirement": "KB-1",
+      "keys": [
+        { "chord": "Ctrl+Space", "label": "Ctrl+Space", "owner": "global", "effect": "Show Flux, or hide it if it is already up" },
+        { "chord": "Ctrl+Alt+V", "label": "Ctrl+Alt+V", "owner": "global", "effect": "Show Flux in clipboard history" },
+        { "chord": "Ctrl+Alt+Space", "label": "Ctrl+Alt+Space", "owner": "global", "effect": "Quick Look at what is selected" },
+        { "chord": "Ctrl+Alt+A", "label": "Ctrl+Alt+A", "owner": "global", "effect": "Actions for what is selected" },
+        { "chord": "Ctrl+Alt+O", "label": "Ctrl+Alt+O", "owner": "global", "effect": "Cycle the audio output device" }
+      ]
+    },
+    {
+      "id": "empty",
+      "title": "The search field, before you type",
+      "requirement": "KB-5",
+      "keys": [
+        { "chord": "printable", "label": "any letter", "owner": "native", "effect": "Begins a query and opens the results" },
+        { "chord": "ArrowDown", "label": "↓", "owner": "search-bar", "effect": "Moves into the results, or into the pinned strip when there are none" },
+        { "chord": "Alt+1-9", "label": "Alt+1-9", "owner": "pins", "effect": "Launches the pin in that slot" },
+        { "chord": "Ctrl+,", "label": "Ctrl+,", "owner": "search-bar", "effect": "Opens Settings, in this window" },
+        { "chord": "Escape", "label": "Esc", "owner": "search-bar", "effect": "Hides Flux" },
+        { "chord": "//", "label": "//", "owner": "native", "effect": "Typing two slashes enters clipboard history" },
+        { "chord": "/", "label": "/", "owner": "native", "effect": "Typing one slash lists your commands" }
+      ]
+    },
+    {
+      "id": "typing",
+      "title": "Typing, with results open",
+      "requirement": "KB-6",
+      "keys": [
+        { "chord": "ArrowDown", "label": "↓", "owner": "search-bar", "effect": "Next result; wraps at the end" },
+        { "chord": "ArrowUp", "label": "↑", "owner": "search-bar", "effect": "Previous result; wraps at the start" },
+        { "chord": "PageDown", "label": "PageDown", "owner": "search-bar", "effect": "Five results down, no wrap" },
+        { "chord": "PageUp", "label": "PageUp", "owner": "search-bar", "effect": "Five results up, no wrap" },
+        { "chord": "Home", "label": "Home", "owner": "search-bar", "effect": "First result, once the caret is at the start of the query" },
+        { "chord": "End", "label": "End", "owner": "search-bar", "effect": "Last result, once the caret is at the end of the query" },
+        { "chord": "ArrowRight", "label": "→", "owner": "search-bar", "effect": "Opens a grouped app row, or the full list behind a single result" },
+        { "chord": "ArrowLeft", "label": "←", "owner": "search-bar", "effect": "Closes a group you opened" },
+        { "chord": "Enter", "label": "Enter", "owner": "search-bar", "effect": "Does the row's main thing — see the table below" },
+        { "chord": "Shift+Enter", "label": "Shift+Enter", "owner": "search-bar", "effect": "The row's alternate — see the table below" },
+        { "chord": "Ctrl+Enter", "label": "Ctrl+Enter", "owner": "search-bar", "effect": "The row's reveal or inspect verb — see the table below" },
+        { "chord": "Ctrl+C", "label": "Ctrl+C", "owner": "search-bar", "effect": "Copies the row's own text: a file's path, a setting's URI or command" },
+        { "chord": "Space", "label": "Space", "owner": "search-bar", "effect": "Previews the row when a space cannot be part of the query; types a space otherwise" },
+        { "chord": "Tab", "label": "Tab", "owner": "search-bar", "effect": "Opens the actions menu for the highlighted row" },
+        { "chord": "Alt+1-9", "label": "Alt+1-9", "owner": "pins", "effect": "Still launches the pin in that slot, never the nth result" },
+        { "chord": "Ctrl+Backspace", "label": "Ctrl+Backspace", "owner": "native", "effect": "Deletes the previous word" },
+        { "chord": "Escape", "label": "Esc", "owner": "search-bar", "effect": "Closes one layer — see what Esc closes, below" }
+      ]
+    },
+    {
+      "id": "preview",
+      "title": "With a preview open",
+      "requirement": "KB-7",
+      "keys": [
+        { "chord": "Ctrl+ArrowUp", "label": "Ctrl+↑", "owner": "search-bar", "effect": "Scrolls the preview up" },
+        { "chord": "Ctrl+ArrowDown", "label": "Ctrl+↓", "owner": "search-bar", "effect": "Scrolls the preview down" },
+        { "chord": "Ctrl+Home", "label": "Ctrl+Home", "owner": "search-bar", "effect": "Jumps to the top of the preview" },
+        { "chord": "Ctrl+End", "label": "Ctrl+End", "owner": "search-bar", "effect": "Jumps to the bottom of the preview" },
+        { "chord": "Space", "label": "Space", "owner": "search-bar", "effect": "Closes the preview" },
+        { "chord": "Escape", "label": "Esc", "owner": "search-bar", "effect": "Closes the preview" }
+      ]
+    },
+    {
+      "id": "clipboard",
+      "title": "Clipboard history",
+      "requirement": "CL-17",
+      "keys": [
+        { "chord": "Enter", "label": "Enter", "owner": "search-bar", "effect": "Pastes into the window you came from" },
+        { "chord": "Shift+Enter", "label": "Shift+Enter", "owner": "search-bar", "effect": "Copies without pasting" },
+        { "chord": "Ctrl+Enter", "label": "Ctrl+Enter", "owner": "search-bar", "effect": "Pastes as plain text" },
+        { "chord": "Ctrl+P", "label": "Ctrl+P", "owner": "clipboard-mode", "effect": "Pins or unpins the item" },
+        { "chord": "Delete", "label": "Delete", "owner": "clipboard-mode", "effect": "Deletes that one item, with no confirmation" },
+        { "chord": "Ctrl+Shift+Delete", "label": "Ctrl+Shift+Delete", "owner": "clipboard-mode", "effect": "Deletes everything, after a confirmation that says pinned items go too" },
+        { "chord": "Backspace", "label": "Backspace", "owner": "clipboard-mode", "effect": "On an empty query, leaves clipboard history" },
+        { "chord": "Escape", "label": "Esc", "owner": "clipboard-mode", "effect": "Returns to an ordinary search, keeping what you typed" }
+      ]
+    },
+    {
+      "id": "widgets",
+      "title": "A desktop widget, once its grip has focus",
+      "requirement": "AX-8",
+      "keys": [
+        { "chord": "ArrowKeys", "label": "arrow keys", "owner": "widget", "effect": "Moves the widget one pixel" },
+        { "chord": "Shift+ArrowKeys", "label": "Shift+arrows", "owner": "widget", "effect": "Moves it ten pixels" },
+        { "chord": "Ctrl+ArrowKeys", "label": "Ctrl+arrows", "owner": "widget", "effect": "Makes it bigger or smaller" }
+      ]
+    }
+  ],
+  "enter": {
+    "title": "What Enter does, per kind of result",
+    "requirement": "KB-8",
+    "rows": [
+      { "kind": "App", "enter": "Launch it", "shift": "Run it as administrator", "ctrl": "Open the folder it is installed in" },
+      { "kind": "Open window", "enter": "Switch to it", "shift": "Launch a new window of that app", "ctrl": "—" },
+      { "kind": "Setting", "enter": "Open the page", "shift": "—", "ctrl": "Copy its URI or command" },
+      { "kind": "File", "enter": "Open it", "shift": "Open with…", "ctrl": "Show it in Explorer" },
+      { "kind": "Folder", "enter": "Open it in Explorer", "shift": "Open a terminal there", "ctrl": "Copy its path" },
+      { "kind": "Clipboard item", "enter": "Paste it", "shift": "Copy it", "ctrl": "Paste as plain text" },
+      { "kind": "Snippet", "enter": "Insert it", "shift": "Edit it in Settings", "ctrl": "Copy its body" },
+      { "kind": "Action or command", "enter": "Run it", "shift": "—", "ctrl": "—" },
+      { "kind": "Search the web", "enter": "Search in your browser", "shift": "Search in a private window", "ctrl": "Copy the search link" }
+    ]
+  },
+  "escape": {
+    "title": "What Esc closes, innermost first",
+    "requirement": "KB-10",
+    "layers": [
+      "An armed shortcut capture, a confirmation, or an open actions menu",
+      "Picking an app to pin",
+      "An open preview",
+      "Clipboard history, or selection actions",
+      "The text in the search field",
+      "Flux itself"
+    ]
+  }
+}

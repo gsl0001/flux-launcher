@@ -55,7 +55,11 @@ pub fn resolve(id: &str) -> Result<Action, String> {
         // rather than jumping straight to video. Ceiling: no way to force the
         // record tab. Upgrade path: none public; would need UI automation.
         "screenshot" | "screen_record" | "snipping" => Action::Uri("ms-screenclip:"),
-        "clipboard" => Action::WinChord(VK_V),
+        // CL-21: the id is `windows_clipboard`, because Flux's own clipboard
+        // view is what "clipboard" now means everywhere else in the product.
+        // The old id stays as an alias so existing configs and `widget_tools`
+        // entries keep working.
+        "windows_clipboard" | "clipboard" => Action::WinChord(VK_V),
         // The four the card exists for: every one of these is a keystroke a
         // person knows exists and cannot recall.
         "emoji" => Action::WinChord(VK_OEM_PERIOD),
@@ -323,6 +327,8 @@ mod tests {
             ("screenshot", Action::Uri("ms-screenclip:")),
             ("screen_record", Action::Uri("ms-screenclip:")),
             ("snipping", Action::Uri("ms-screenclip:")),
+            // CL-21: both the new id and the alias it kept.
+            ("windows_clipboard", Action::WinChord(VK_V)),
             ("clipboard", Action::WinChord(VK_V)),
             ("terminal", Action::Terminal),
             ("calculator", Action::Uri("calculator:")),

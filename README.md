@@ -1,312 +1,297 @@
 # Flux
 
-**Launch. Switch. Control.**
+Flux is a local launcher for Windows that switches to the window you already
+have open instead of starting a second copy, reaches Windows Settings pages and
+Control Panel applets by name, previews a file on the space bar, and keeps a
+clipboard history and a set of snippets on the machine. It runs from the system
+tray as one full-screen overlay that is shown and hidden rather than opened and
+closed, and it can put a layer of widgets on the desktop underneath everything
+else. There is no account, no subscription and no telemetry. The build makes
+three kinds of network request and you ask for two of them yourself: the
+update check, which you can turn off; the browser opening a web search you
+pressed Enter on; and, only while the weather card is on and a place is set,
+Open-Meteo for that place and its forecast. `docs/PRIVACY-CLAUSES.md` maps
+every sentence of the shipped privacy statement to the requirement behind it.
+This is 0.2.0,
+Horizon 1 of `docs/superpowers/specs/production/`. The elevated file indexer,
+keyboard window placement and layout restore, and the signed `uiAccess` build
+are Horizon 2; selection actions and OCR are Horizon 3.
 
-Flux is a full-screen overlay launcher for Windows 11. It lives in the system
-tray, stays out of the way, and comes forward on one keystroke: a dimmed sheet
-over the whole desktop with a search field at the top, your pinned apps and
-recent files in the middle, Windows tools and live machine stats down the right,
-and power controls, workspaces and a switcher for everything currently running
-along the bottom. Pick something, and it gets out of the way again.
+## Install
 
-## Features
+`npm run tauri build` produces one artifact,
+`src-tauri/target/release/bundle/msi/Flux_<version>_x64_en-US.msi` (PA-12). The
+MSI installs per-machine to `%ProgramFiles%\Flux\`. It is a real artifact
+rather than a plan: the MSI and its installed footprint are both weighed in CI
+against PA-30's ceilings, and both steps produce a number rather than skipping.
+Installing it needs an elevation prompt, so the install half of PA-12's
+acceptance is a manual row (`docs/release/manual-matrix.md`, row 15) rather
+than a CI one. The NSIS target is not
+built: it installs per-user into `%LocalAppData%\Flux\`, which is Flux's own
+local data root, and it would break the `uiAccess` install location Horizon 2
+needs. If an earlier build installed Flux with NSIS, uninstall it before
+running the MSI.
 
-- **Fuzzy search** over Start Menu apps, Store apps, recent files and Flux's own
-  tools, with keyboard-only navigation and Enter to launch. All four sources are
-  ranked in one pool by how well they match what you typed *and* how often and
-  recently you launch them, so the thing you actually use rises to the top
-  between comparable matches. When nothing matches at all, the only row offered
-  is a web search for the query on Google — except while the app index is still
-  being read, when the list says "Indexing apps…" instead of offering the web
-  for a search that has not actually happened yet.
-- **Pinned grid** of up to nine apps, launchable directly with `Alt+1`–`Alt+9`
-  and reorderable from the tile's right-click menu.
-- **Recent files** read from the Windows Recent folder, newest first, with dead
-  shortcuts filtered out.
-- **Tools grid**: Terminal, Snipping Tool, Calculator, Clipboard history, Screen
-  recorder, and Flux's own Settings.
-- **System panel**: CPU, RAM and SSD usage rings plus the associated Wi-Fi
-  network, refreshed while the overlay is open and idle while it is not.
-- **Quick actions**: lock, sleep, shut down, restart, clipboard history,
-  screenshot, microphone mute and volume — four labelled groups of two rather
-  than a row of unlabelled glyphs, with the everyday actions on the first row
-  and the power ones on the second. The destructive ones ask first.
-- **Workspaces**: name a set of apps and launch them together.
-- **Active apps**: every visible top-level window, click to focus it.
-- **Mission Control**: a second global shortcut opens a full-screen grid of every
-  open window, each captured as a thumbnail that cross-fades in as it arrives.
-  A visible filter field in the header takes what you type, arrow keys move,
-  Enter or a click switches and dismisses. Nothing open, or a filter that matches
-  nothing, says so rather than showing an empty grid.
-- **Appearance**, three separate choices rather than one bundled theme: six
-  **accent** colours, three **surface** treatments for how panels are drawn
-  (glass, solid, minimal) and four **motion** presets from `instant` to
-  `cinematic`, with a live preview in Settings that replays under whatever is
-  selected.
-- **Settings** for the hotkey, autostart, appearance, background dim, pins and
-  workspaces, all applied live.
-- **First-run onboarding**: five steps that pick an accent and a motion preset,
-  set the hotkey, pick pins and build an optional first workspace.
-- **Failure is visible.** An action that fails — a launch, a power command, a
-  capture, an autostart toggle — puts a dismissable red strip at the top of the
-  overlay saying so, instead of the window simply staying open and leaving a
-  failed click indistinguishable from one that never registered.
+## The launcher
 
-## Keys
+`Ctrl+Space` shows the overlay; pressing it again puts it away. Every default
+chord below is `KB1_ROWS` in `src-tauri/src/lib.rs`, which is the registry
+KB-1 defines. No combination uses the Windows key (WS-31), and a fallback is
+offered where a default is known to collide.
 
-| Key | Does |
-| --- | --- |
-| `Ctrl+Space` | Show or hide the overlay (rebindable in Settings) |
-| `Ctrl+Alt+Space` | Show or hide Mission Control (rebindable in Settings) |
-| `Alt+1` … `Alt+9` | Launch the pin in that slot |
-| `Esc` | Clear the search query, or dismiss the overlay when it is already empty |
-| `↑` `↓` `Enter` | Move through search results and launch |
+| Action | Default | Fallback |
+| --- | --- | --- |
+| Show/hide the overlay | `Ctrl+Space` | `Alt+Space` |
+| Clipboard history | `Ctrl+Alt+V` | `Ctrl+Shift+V` |
+| Quick Look on the selection | `Ctrl+Alt+Space` | `Ctrl+Shift+Space` |
+| Act on the selection | `Ctrl+Alt+A` | `Ctrl+Shift+A` |
+| Cycle default audio output | `Ctrl+Alt+O` | `Ctrl+Shift+O` |
+| Capture text on screen (OCR) | unbound | unbound |
+| Place window: left half | `Ctrl+Alt+Left` | `Ctrl+Alt+Shift+[` |
+| Place window: right half | `Ctrl+Alt+Right` | `Ctrl+Alt+Shift+]` |
+| Place window: maximize | `Ctrl+Alt+Up` | `Ctrl+Shift+Alt+Up` |
+| Place window: restore | `Ctrl+Alt+Down` | `Ctrl+Shift+Alt+Down` |
+| Place window: quarters | `Ctrl+Alt+1` … `Ctrl+Alt+4` | — |
+| Place window: centre | `Ctrl+Alt+5` | — |
+| Place window: fill the work area | `Ctrl+Alt+6` | — |
+| Move window to previous/next monitor | `Ctrl+Alt+Shift+Left` / `Right` | — |
+| Restore this topology's layout | `Ctrl+Alt+Shift+R` | — |
 
-Either shortcut is a toggle: pressing it while its own view is on screen puts
-Flux away, and pressing it while the other view is up switches between them
-without hiding.
+The halves fallback is bracket keys rather than another arrow because some OEM
+display-rotation drivers take `Ctrl+Alt+Arrow`, and the arrow spelling is
+already the monitor-move default.
 
-Inside the Mission Control grid:
+Three of those chords are registered by this build: the launcher, clipboard
+history and the audio cycle. The rest are the registry KB-1 defines and
+Settings shows; their features land with keyboard placement (Horizon 2) and
+selection actions (Horizon 3). A chord another process already holds cannot be
+taken, so Settings says so under the row instead of leaving the field looking
+healthy, and rebinding takes effect with no restart.
 
-| Key | Does |
-| --- | --- |
-| `←` `→` | Move one tile, wrapping around the whole list |
-| `↑` `↓` | Move one row, stopping rather than wrapping at the top and bottom |
-| `Enter` | Switch to the selected window and dismiss Flux |
-| any character | Filter the grid by window title and executable name |
-| `Backspace` | Delete the last character of the filter |
-| `Esc` | Clear the filter, or dismiss Flux when the filter is already empty |
+Inside the overlay: `↑`/`↓` move the selection, `Enter` runs the primary
+action, `Tab` opens the row's action menu, `→` expands a collapsed group,
+`Space` previews when it cannot be part of the query (KB-9), and `Esc` clears
+the query or dismisses the overlay when the query is already empty.
+`Shift+Enter` and `Ctrl+Enter` run each row's alternates, which KB-8 fixes per
+kind: on an app that is not running `Shift+Enter` launches it elevated, on the
+web-search fallback it searches in a private window, and on a snippet it opens
+Settings → Snippets on that snippet. One cell is still empty — `Ctrl+Enter` on
+a window row is placement, which is Horizon 2.
 
-Clicking a tile does what Enter does, and hovering one moves the selection.
-"Back to launcher" in the header returns to the overlay without hiding.
+## Search
+
+One ranked pool holds every kind (SI-1): `app`, `window`, `setting`, `file`,
+`snippet`, `action`, `tool`, plus `clip` in clipboard mode. The sources that
+ship in 0.2 are Start Menu and packaged apps, open windows, the Windows
+Settings and Control Panel catalogue, recent files and folders, snippets,
+audio endpoints and quick toggles as action rows, built-in tools, and custom
+`/` commands, with a web search offered only when nothing else matched. At
+most eight rows are shown; `file` is capped at three, windows are bounded per
+app, and the rest are uncapped (SI-68). Results do not reorder once the
+selection has committed (PA-34).
+
+- `/` opens the custom command list; commands are written on Settings →
+  Commands.
+- `//` enters clipboard mode. Clipboard entries never join the general pool
+  (CL-16); when everything else is empty, a single "search clipboard history"
+  row offers the mode.
+- Setting rows are matched **word-anchored** (SI-38): every query token must
+  be a prefix of a whole word of the title, alias or keyword, consumed left to
+  right. Without it the catalogue's short generic English out-scores real apps
+  (`chr` returned *Advanced display* above *Google Chrome*). Every other kind
+  keeps ordinary subsequence matching.
+
+Ranking is match score plus a frecency boost plus a kind prior; exactly two
+priors are non-zero (SI-66).
+
+## Window switching
+
+A `window` row focuses the window you already have rather than launching a
+second copy. The switch is one verified chain (WS-5, WS-6): it attaches thread
+input, restores a minimized window, calls `SetForegroundWindow`, then polls
+until the foreground actually is that window, with a 450 ms ceiling, and
+returns a named outcome. A failure is never silent. A window that has closed,
+one Windows refuses to raise, or an elevated window all produce a message in
+the overlay's red strip. Elevated windows are enumerated, ranked and badged
+`Elevated`, and the switch is refused until Horizon 2's signed `uiAccess`
+build. `Shift+Enter` launches a new instance instead.
+
+## Clipboard history
+
+Capture is **off** until the user answers the one-time question in onboarding
+(OB-7, CL-9); nothing is recorded before that. The store lives at
+`%LocalAppData%\Flux\store\clipboard\`, sealed with DPAPI at user scope
+(PA-43). Defaults are a 1 GiB byte budget (adjustable 128 MiB to 8 GiB), a
+10,000-item ceiling and "until I delete it" retention. Content an application
+marks as excluded is dropped before its payload is fetched, and nothing is
+written for it, not even a placeholder row (CL-5).
+
+`//` or `Ctrl+Alt+V` opens the history. `Enter` pastes into the window that had
+focus before Flux, `Ctrl+Enter` pastes as plain text, `Shift+Enter` copies
+without pasting, and `Delete` removes one entry immediately. Entries can be
+pinned. Pasting hides the overlay, returns focus through the same verified
+chain, settles, then sends `Ctrl+V`; a paste that fails after the overlay is
+down raises a Windows notification, sets the tray tooltip and queues the
+sentence for the next showing. Flux
+never changes Windows' own clipboard history setting; `Win+V` is untouched
+(CL-20).
+
+## Snippets
+
+Snippets are `{id, trigger, name, body, case_sensitive, word_boundary,
+enabled}` in `%LocalAppData%\Flux\store\snippets.json`, and they do join the
+general pool. Bodies carry placeholders: `{clipboard}`, `{date}`, `{time}`,
+`{uuid}`, `{cursor}` and named fills. A named fill prompts inline, one at a
+time, above the results (`FillPrompt.tsx`); `Enter` takes the next fill and
+`Esc` cancels.
+
+Typing a trigger expands it in place, but only with `snippets_expand_enabled`
+on **and** at least one enabled snippet carrying a trigger, because a
+keyboard hook that cannot fire should not be installed. Turning the flag off removes the hook
+immediately. Bodies of 512 UTF-16 code units or fewer are typed with
+`SendInput`; longer ones go through the clipboard and put the previous
+clipboard back. Expansion is refused into a password field, into an excluded
+application, and into an elevated window, where Flux says which application
+blocked it rather than failing silently. Import accepts Flux JSON and Espanso
+YAML.
+
+## Quick Look
+
+`Space` on a row opens a side panel when the key cannot be part of the query
+(KB-9). Renderers: images, shell thumbnails, PDF in a sandboxed iframe on the
+asset protocol, video and audio, folder listings, plain text with syntax
+highlighting, and Markdown. Caps: 2 MiB of text read whole, or the first MiB
+and last 256 KiB of anything larger; 128 MiB and 100 megapixels for images;
+200 children per folder. Anything without a renderer gets a metadata card
+saying so. Files are granted to the asset protocol one at a time at preview
+time; the configured scope holds the icon cache only (PA-55).
+
+## Audio and toggles
+
+Audio output devices appear as `action` rows keyed on the endpoint GUID, so
+renaming a device keeps its history. `Ctrl+Alt+O` cycles the default render
+device through the favourites list, or through the active endpoints in
+enumeration order, and announces the new device with a Windows notification and
+the tray tooltip without summoning the overlay.
+Quick toggles ship for Wi-Fi, Bluetooth, the power plan and dark mode, all on
+documented APIs. Night light and Focus Assist sit behind
+`quick_toggles_experimental` because the only way to set either is a registry
+blob whose layout is undocumented; Flux parses it, refuses to write unless the
+shape matches exactly, reads back after writing, and reverts and disables the
+toggle on a mismatch.
+
+## Desktop widgets
+
+An optional layer of cards that sit *on* the desktop rather than over it, off
+by default and switched on in Settings (`widgets` in the config). Each card the
+user turns on gets its own window, labelled `widget-<card>`, over the same
+bundle as the overlay: `src/main.tsx` reads `?view=widget` off the query string
+and renders `src/views/WidgetWindow.tsx` instead of the app. One window per card
+rather than one panel of stacked cards, so the clock can sit in one corner and
+the meters in another.
+
+Nine cards: clock, system meters, weather, recents, a launch strip of pinned
+apps, sound and what is playing, reminders and to-dos, workspaces, and a tools
+card of Windows actions the user picks. Clock and system are on by default.
+Every card has a glance and an opened reading, and the opened one never restates
+the collapsed one.
+
+The windows are transparent, undecorated, shadowless, always at the bottom of
+the z-order, kept out of the taskbar and never focused, which is what makes them
+furniture rather than apps (`src-tauri/src/widgets.rs`). A card is dragged by
+the grip at its head and sized by the corner at its foot; the position is saved
+per card in physical pixels and the size as a scale multiplier on the card's
+drawn size. A saved position that no longer lands on any screen is
+treated as no position and the card goes back in the default column, so
+unplugging a monitor cannot hide a widget. The set of open windows is
+reconciled from the config rather than opened and closed call by call, and the
+reconciliation runs on the main thread because building a webview from inside a
+command handler deadlocks the message loop.
+
+Nine themes (Slate, Glass, Carbon, Paper, Everforest, Kanagawa, Dawn, Matrix
+and Halftone) each set one attribute on the widget root. No card names a colour, a
+typeface or a corner: each is written against `--w-bg`, `--w-font`, `--w-ring`,
+`--w-radius` and their neighbours, and a theme is a block of CSS plus one entry
+in `src/lib/widgetTheme.ts`. Slate is the fallback, so a config that has never
+chosen looks exactly as it did.
+
+## Settings and onboarding
+
+Ten pages: General, Search, Windows, Clipboard, Snippets, Commands,
+Appearance, Privacy, Diagnostics, About. Onboarding runs seven steps: a
+welcome, appearance, the hotkey, pins, an optional first workspace, the
+clipboard question, and a page on search and speed. It can be re-run from
+Diagnostics.
+
+## Diagnostics and privacy
+
+There is no telemetry and no analytics of any kind, and CI fails the build if
+an HTTP client is linked into the Windows target (PA-52). Settings → Privacy
+lists every store Flux writes with its live path and size, generated from the
+same table as the specification, and a test walks the real data roots and fails
+on anything on disk that no row claims (PR-2). "Delete everything Flux has
+stored" removes every store and leaves a freshly written default config
+(PR-3). Settings → Diagnostics shows capture, audio and toggle read-outs and
+latency percentiles, copies a diagnostics block to the clipboard, and saves a
+bundle of redacted logs and a reduced config to a path the user picks (PA-51).
+Logs are redacted at write time: basenames rather than full paths at INFO,
+`%USERPROFILE%` substituted, and search queries never logged (PA-47).
+
+## Data locations
+
+- `%AppData%\com.flux.launcher\`: `flux.config.json` and its backups,
+  `usage.json`, `notes.json`, `settings-index.user.json`, `icons\`
+- `%LocalAppData%\Flux\`: `store\` (clipboard, snippets), `cache\`, `logs\`
+  (5 files x 5 MB), `crashes\` (10 files)
 
 ## Development
 
 ```
-npm install
-npm run tauri dev     # run the app against the Vite dev server
-npm test              # frontend tests (vitest)
+npm ci
+npm run tauri dev     # the app against the Vite dev server
 npm run build         # typecheck + production frontend bundle
 ```
 
-```
-cd src-tauri
-cargo test                # Rust tests
-cargo test -- --ignored   # plus the ones that touch the real machine
-```
-
-A handful of Rust tests are `#[ignore]`d because they read the real Start Menu,
-the real Recent folder, live CPU and disk counters or the live window list. They
-are useful on a developer's machine and meaningless anywhere else, hence opt-in.
-
-### Release build
+Verify, the whole tree:
 
 ```
-npm run tauri build
+npm ci && npm run build && npx tsc --noEmit && npx vitest run --no-file-parallelism
+cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 ```
 
-Produces `src-tauri/target/release/flux.exe` plus two installers:
+`npm run build` first because the bundle-size tests read `dist/`. Some Rust
+tests are `#[ignore]`d because they read the real Start Menu, the real Recent
+folder, live counters or the live window list; run them with
+`cargo test -- --ignored`.
 
-- `src-tauri/target/release/bundle/msi/Flux_<version>_x64_en-US.msi`
-- `src-tauri/target/release/bundle/nsis/Flux_<version>_x64-setup.exe`
+## CI gates
 
-`scripts/verify-release.ps1` drives the built exe through hotkey, search, Esc and
-Settings and drops screenshots in `%TEMP%\flux-verify`; `scripts/verify-tray.ps1`
-finds the tray icon in the hidden-icons flyout and quits from its menu. Both are
-smoke-test aids, not part of the app.
-
-### App icon
-
-`scripts/make-icon.ps1` regenerates the source mark at
-`src-tauri/icons/flux-source.png` using System.Drawing, so no image tooling has
-to be installed. Feed it back through
-`npm run tauri icon src-tauri/icons/flux-source.png` to rebuild the platform
-icon set.
-
-## Configuration
-
-Settings live at `%APPDATA%\com.flux.launcher\flux.config.json`:
-
-```json
-{
-  "onboarded": true,
-  "hotkey": "Ctrl+Space",
-  "mission_hotkey": "Ctrl+Alt+Space",
-  "accent": "amber",
-  "surface": "glass",
-  "motion": "subtle",
-  "autostart": false,
-  "opacity": 0.85,
-  "pins": ["C:\\Path\\To\\App.lnk"],
-  "workspaces": [{ "name": "Work", "icon": "code", "apps": ["C:\\Path\\To\\App.lnk"] }]
-}
-```
-
-Every field has a default, so a partial file is filled in rather than rejected —
-which also means a misspelled key is ignored rather than reported. The file must
-be UTF-8; a BOM is tolerated, a UTF-16 save from an editor is not. A file that
-does not parse is moved aside to `flux.config.json.bak` and defaults are used, so
-a bad hand-edit costs you the settings but never the app. There is one backup
-slot: if a `.bak` already exists it is kept, and the newly corrupted file is left
-where it is for the next save to replace — the older, likelier-good copy wins.
-Extracted app icons are
-cached next to it in `%APPDATA%\com.flux.launcher\icons`; deleting that folder is
-safe and it refills itself.
-
-### Appearance
-
-Three independent fields, each resolved when it is read rather than validated
-when it is written:
-
-| Field | Values | Default |
-| --- | --- | --- |
-| `accent` | `amber`, `violet`, `cyan`, `emerald`, `rose`, `slate` | `amber` |
-| `surface` | `glass`, `solid`, `minimal` | `glass` |
-| `motion` | `instant`, `subtle`, `smooth`, `cinematic` | `subtle` |
-
-`accent` also still accepts the two names it had before there were six colours:
-`orange` reads as `amber` and `purple` as `violet`, so an existing file keeps
-working and no migration is written — which is why a config Flux writes from
-scratch still says `orange` and still paints amber. An unrecognised value on any of the three
-falls back to that axis's default rather than breaking the UI — a hand-edited
-`"chartreuse"` paints amber, not an untokenised overlay.
-
-`surface` is how a panel is drawn: `glass` is translucent and blurred, `solid`
-is opaque with no blur (for legibility over busy wallpapers, and for machines
-where backdrop blur is expensive), `minimal` is an outline with no fill.
-
-`motion` scales the whole animation vocabulary. `subtle` is exactly the
-behaviour Flux had before presets existed, so an existing install moves
-identically until it is changed; `instant` removes animation entirely. Every
-preset is held inside a 500ms end-to-end entrance budget, because a launcher
-that makes you wait is broken however good the wait looks.
-
-**Asking Windows for less motion overrides all of this.** The OS reduced-motion
-preference collapses transforms and layout animation whatever preset is
-selected; `instant` exists for people who want the same result without setting
-an OS-wide preference.
-
-Search ranking history lives beside the settings in
-`%APPDATA%\com.flux.launcher\usage.json`: one entry per thing you have launched
-from the search bar, keyed the way the result list keys it (`app:<path or
-AUMID>`, `file:<path>`, `tool:<id>`, `web`), each holding a launch `count` and a
-`last_used_ms` timestamp. It is deliberately *not* part of `flux.config.json` —
-it is rewritten on every launch, and a counter file going bad should never be
-able to cost you your pins. Nothing but result ordering reads it, so deleting it
-is free: search goes back to ranking on match quality alone and the file rebuilds
-itself as you launch things. It is capped at 500 entries, the least recently used
-dropped first, so it cannot grow forever on one-off files. Pinning an app in
-add-mode is not a launch and is not recorded.
+`.github/workflows/ci.yml` fails the build on any of: typecheck, vitest, cargo
+test, `cargo clippy --all-targets -D warnings`, `cargo fmt --check`; an MSI
+over the 12 MB ceiling or an installed footprint over 40 MB (PA-30); a
+disallowed call inside the hook procedure's grepped region (SN-5); a
+`SetWindowsHookEx`/`CreateRemoteThread`/`WriteProcessMemory`/`VirtualAllocEx`
+hit without an approved `// av-exempt:` justification (PA-19); a committed
+settings catalogue that does not match what `settings-index.toml` compiles to;
+any write to Windows' own clipboard history setting (CL-20); the three
+manifests disagreeing on the version (PA-22); and `reqwest`, `hyper`, `ureq`,
+`tokio-tungstenite` or `isahc` linked into the Windows target (PA-52). Separate
+jobs run `cargo deny`, `cargo audit` and `npm audit`, and report the dist size.
 
 ## Known issues
 
-- **Hotkey contention.** Both defaults are popular — `Ctrl+Space` goes to IME
-  switching, ChatGPT Desktop and several editors, and `Ctrl+Alt+Space` is taken
-  by its share of apps too — and whoever registers a combination first wins.
-  Flux cannot take one that is already gone, so that shortcut simply does
-  nothing. Settings → General → Shortcuts says so inline underneath the row
-  rather than leaving the field looking healthy, and rebinding takes effect
-  immediately, with no restart. Losing one shortcut never costs you the other,
-  and the tray icon is always a way in. The two must also differ from each
-  other: give them the same combination and Mission Control is left unbound,
-  because the launcher is registered first.
-- **Some windows cannot be captured.** Protected or DRM content and some
-  exclusive-fullscreen games hand back a blank frame, and Flux would rather show
-  you nothing than a black rectangle: a capture that comes back one flat colour
-  is discarded and the tile falls back to the app's icon and title. That is the
-  tile's final state, not a thumbnail still loading. Minimized windows are never
-  captured at all — there is nothing on screen to copy — so they are listed with
-  a "Minimized" badge and the same icon card; clicking one still restores it.
-- **One contrast corner is short of full AA.** Text colour is three tiers
-  (`--text-primary/secondary/tertiary`), measured by compositing the real stack
-  of wallpaper, dim, panel and text. Every surface, dim and wallpaper
-  combination clears 4.5:1 except one: `theme.css` records that "Glass at dim
-  0.5 over a *pure white* wallpaper composites the panel to rgb(64 64 67), where
-  tertiary lands at 4.11:1 — large-text AA, not AA." Dim 0.5 is the slider's
-  minimum, so that is the single worst case rather than a typical one, and the
-  tier it replaced was at 2.7:1 there. Lifting tertiary to ~0.56, or giving
-  glass the dim floor `minimal` already has, is the fix.
-- **A hung window can park a Mission Control tile.** Captures run a few at a
-  time and `captureWindow` has no deadline, so a process that has stopped
-  answering leaves its worker waiting: most of the grid fills in and a tile or
-  two stays on its placeholder for the rest of the showing. Racing each capture
-  against a timeout is the fix.
-- **Not every text colour is on the new tiers yet.** The three text tiers landed
-  across the files the design review touched; the remaining ad-hoc
-  `text-white/NN` values elsewhere are a later mechanical pass, and until then a
-  couple of quiet labels are still darker than the tertiary floor.
-- **Advertised shortcuts are missed.** Store/UWP apps now come from
-  `shell:AppsFolder` and appear normally — Notepad and Calculator among them —
-  but the Start Menu half of the index still reads `.lnk` files itself, and a
-  shortcut that carries its target only as a shell item list rather than a path
-  resolves to nothing and is skipped. MSI advertised shortcuts are the usual
-  case, and Windows' own `System Tools\Command Prompt.lnk` is one: it is on disk,
-  it opens fine from Explorer, and Flux does not list it. Walking the ItemIDList
-  is the fix.
-- **Store apps show a letter, not their real icon.** Deliberate: `systemicons`
-  extracts an icon from a file path, and a packaged app is identified by an
-  AppUserModelID with no executable behind it, so there is nothing to extract
-  from. Those rows get the same letter avatar any icon-less entry gets, and their
-  second line reads "Store app". Reading the logo out of the package manifest is
-  the upgrade path.
-- **Elevated windows are skipped.** The active-apps switcher cannot read the
-  executable path of a process running as administrator, so those windows are
-  left out rather than listed blank.
-- **Wi-Fi means associated, not online.** The network tile reports the SSID
-  Windows has joined; a joined network with no internet access still shows up.
-- **Some icons show a letter instead.** Windows hands back a blank icon for a few
-  executables (7-Zip's `7zFM.exe` among them). Flux detects the blank and draws
-  the app's initial, which is deliberate rather than a failed extraction.
+`docs/KNOWN-ISSUES.md` records every deviation from the specification and every
+residual this build ships with.
 
 ## Architecture
 
-A Tauri 2 shell around a React 19 frontend: one always-created, always-on-top,
-transparent, undecorated full-screen window that is shown and hidden rather than
-opened and closed, so the overlay is instant every time.
-
-The Rust side is small and split by concern — `config` (load and atomic save),
-`apps` (Start Menu indexing, shortcut resolution, icon extraction and caching),
-`recent` (the Recent folder), `stats` (CPU/RAM/disk via sysinfo, SSID via
-netsh), `actions` (power, capture, audio endpoints), `windows_list` (window
-enumeration and focus), `thumbs` (window capture to a JPEG data URL, via
-`PrintWindow` and a GDI `StretchBlt` downscale), with `lib.rs` owning the tray,
-both global shortcuts and the show/hide lifecycle. The frontend reaches Rust
-only through the commands registered there.
-
-Which view a showing draws is Rust's to name: `lib.rs` emits `flux:open-view`
-just before it shows the window, so the Mission Control shortcut and the tray's
-Settings item land on their own view rather than always on the launcher.
-
-Frontend: React 19, Tailwind v4, framer-motion, Vite. Reduced motion is honoured
-through `MotionConfig reducedMotion="user"`.
-
-### The design system
-
-`src/theme.css` holds the tokens and is the only place a colour or a type size
-is decided:
-
-- **Type is six named steps**, not nine inline sizes. `--text-input` is
-  deliberately the largest thing in the resting overlay — the search field is
-  what the hotkey was pressed for, and it used to sit at the same 14px as a
-  filename. `.flux-eyebrow` and `.flux-eyebrow-quiet` are the one recipe for a
-  caps section heading, in two ranks, so the panels stop shouting at each other
-  at identical volume.
-- **Text is three tiers.** `--text-primary`, `--text-secondary` and
-  `--text-tertiary` replace a ladder that ran down to `text-white/25`; tertiary
-  is the quietest text allowed.
-- **Panels are subtractive.** All three surface fills are a dark tint at partial
-  alpha, so a panel's luminance is bounded whatever the desktop behind it is
-  doing. The glass fill used to be additive white, which made every contrast
-  number in the app a function of the user's wallpaper.
-- **`--accent` and `--accent-text` are split**, as are `--danger` and
-  `--danger-text`: a fill colour measured against the panel it sits on is not a
-  text colour, and reusing one as the other is how a warning ends up at 3.2:1.
-- **Motion is beat-indexed.** `src/lib/motion.ts` is a preset builder reached
-  through `useMotion()`; sections declare which of `SECTION_BEATS` they arrive
-  on, so the entrance leads with the search field rather than with whatever the
-  reconciler registered first. A test derived from `SECTION_BEATS` holds every
-  preset inside the 500ms budget.
-- **The overlay scrolls.** A `short` viewport variant (`max-height: 700px`)
-  rearranges the columns and a real scroll container carries the overflow, so a
-  1366×768 laptop at 125% scaling no longer has its bottom row and footer
-  silently clipped off the screen.
+A Tauri 2 shell around a React 19 frontend. The overlay is one always-created,
+always-on-top, transparent, undecorated full-screen window, shown and hidden
+rather than opened and closed, so it is instant every time. The desktop widgets
+are the other windows this build creates: one per switched-on card, transparent
+and undecorated like the overlay but always at the *bottom* of the z-order and
+never focused, opened and closed as cards are turned on and off. Rust owns the tray,
+the global shortcuts, the show/hide lifecycle and which view a showing draws;
+the frontend reaches Rust only through the registered commands. The ranked pool
+is built in the frontend (`src/lib/buildResults.ts`) over the source interface
+in `src/lib/sources/`.

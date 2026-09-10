@@ -1,0 +1,117 @@
+{
+  "commit": "5369c02716e1",
+  "fields": {
+    "keystroke_p50": {
+      "at": "2026-09-04T17:00:15.405Z",
+      "commit": "5369c02716e1",
+      "samples": 168,
+      "value": 0.1378999999997177
+    },
+    "keystroke_p99": {
+      "at": "2026-09-04T17:00:15.438Z",
+      "commit": "5369c02716e1",
+      "samples": 168,
+      "value": 0.5960999999999785
+    },
+    "overlay_entrance_ms": {
+      "at": "2026-09-04T16:48:39.428Z",
+      "commit": "9ad82af9ae9c",
+      "samples": 4,
+      "value": 471
+    },
+    "process_stats_p99": {
+      "at": "2026-09-04T17:01:42.257Z",
+      "commit": "5369c02716e1",
+      "samples": 10,
+      "value": 16.455000000000002
+    },
+    "sync_sources_p99": {
+      "at": "2026-09-04T17:00:17.313Z",
+      "commit": "5369c02716e1",
+      "samples": 500,
+      "value": 3.3725999999999203
+    },
+    "window_enumeration_p99": {
+      "at": "2026-09-04T17:01:42.257Z",
+      "commit": "5369c02716e1",
+      "samples": 500,
+      "value": 0.1688
+    }
+  },
+  "generated_at": "2026-09-04T17:01:42.257Z",
+  "runner": "local",
+  "schema": 1,
+  "sources": [
+    {
+      "at": "2026-09-04T17:00:17.055Z",
+      "budgetMs": 2,
+      "commit": "5369c02716e1",
+      "kind": "action",
+      "p50": 0.03309999999987667,
+      "p99": 0.06929999999988468,
+      "samples": 450,
+      "synchronous": true
+    },
+    {
+      "at": "2026-09-04T17:00:17.087Z",
+      "budgetMs": 4,
+      "commit": "5369c02716e1",
+      "kind": "app",
+      "p50": 0.3614000000000033,
+      "p99": 0.8681000000000267,
+      "samples": 500,
+      "synchronous": true
+    },
+    {
+      "at": "2026-09-04T17:00:17.117Z",
+      "budgetMs": 6,
+      "commit": "5369c02716e1",
+      "kind": "clip",
+      "p50": 0.3162999999999556,
+      "p99": 1.490399999999909,
+      "samples": 350,
+      "synchronous": true
+    },
+    {
+      "at": "2026-09-04T17:00:17.149Z",
+      "budgetMs": 4,
+      "commit": "5369c02716e1",
+      "kind": "setting",
+      "p50": 0.1871000000001004,
+      "p99": 0.4705999999999904,
+      "samples": 500,
+      "synchronous": true
+    },
+    {
+      "at": "2026-09-04T17:00:17.181Z",
+      "budgetMs": 2,
+      "commit": "5369c02716e1",
+      "kind": "snippet",
+      "p50": 0.20620000000008076,
+      "p99": 0.396199999999908,
+      "samples": 500,
+      "synchronous": true
+    },
+    {
+      "at": "2026-09-04T17:00:17.212Z",
+      "budgetMs": 4,
+      "commit": "5369c02716e1",
+      "kind": "tool",
+      "p50": 0.0009999999997489797,
+      "p99": 0.009700000000066211,
+      "samples": 500,
+      "synchronous": true
+    },
+    {
+      "at": "2026-09-04T17:00:17.243Z",
+      "budgetMs": 4,
+      "commit": "5369c02716e1",
+      "kind": "window",
+      "p50": 0.09210000000007312,
+      "p99": 0.3566999999999325,
+      "samples": 500,
+      "synchronous": true
+    }
+  ],
+  "version": "0.2.0"
+}

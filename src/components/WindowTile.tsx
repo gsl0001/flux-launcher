@@ -3,14 +3,10 @@ import { motion } from "framer-motion";
 
 import AppIcon from "./AppIcon";
 import { useMotion } from "../lib/MotionProvider";
-import type { ActiveApp } from "../lib/commands";
-
-/** "C:\\Program Files\\…\\msedge.exe" → "msedge" */
-export const exeName = (path: string) =>
-  path.split(/[\\/]/).pop()?.replace(/\.exe$/i, "") || path;
+import type { WindowInfo } from "../lib/commands";
 
 interface WindowTileProps {
-  window: ActiveApp;
+  window: WindowInfo;
   /** A data URL, or null while it is still being captured or if it never will be. */
   shot: string | null;
   /** Whether a capture for this window is still in flight. The two `shot: null`
@@ -21,9 +17,17 @@ interface WindowTileProps {
   selected: boolean;
   /** Handed the window rather than closing over it, so the grid can pass the
    *  same two functions to every tile and let `memo` do its job. */
-  onFocus: (target: ActiveApp) => void;
-  onHover: (target: ActiveApp) => void;
+  onFocus: (target: WindowInfo) => void;
+  onHover: (target: WindowInfo) => void;
 }
+
+/** One state token over a tile's thumbnail. Uniform, because two badges of
+ *  different weights read as one badge and one error. */
+const Badge = ({ children }: { children: string }) => (
+  <span className="rounded bg-black/70 px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]">
+    {children}
+  </span>
+);
 
 /**
  * One window in the grid.
@@ -34,11 +38,11 @@ interface WindowTileProps {
  * a spinner instead of it, and why it is driven by `pending` rather than by the
  * absence of a shot. A bare icon means settled.
  *
- * A `gridcell` rather than a plain button, and only the selected one is a tab
- * stop: the grid is one control with an internal cursor, so Tab moves past it
- * the way it moves past a listbox, and the arrow keys move inside it. Memoized
- * because thumbnails land one at a time — twenty windows would otherwise
- * re-render every tile twenty times over as the grid fills in.
+ * An `option` rather than a plain button, and only the selected one is a tab
+ * stop: the listbox is one control with an internal cursor, so Tab moves past
+ * it the way it moves past any listbox, and the arrow keys move inside it.
+ * Memoized because thumbnails land one at a time — twenty windows would
+ * otherwise re-render every tile twenty times over as the grid fills in.
  */
 function Tile({ window, shot, pending, selected, onFocus, onHover }: WindowTileProps) {
   // Called here rather than passed in as a prop: the vocabulary's identity
@@ -55,7 +59,7 @@ function Tile({ window, shot, pending, selected, onFocus, onHover }: WindowTileP
       // The filter input keeps DOM focus while the arrows move the selection, so
       // it points at this through `aria-activedescendant` — which needs a real id.
       id={`flux-tile-${window.hwnd}`}
-      role="gridcell"
+      role="option"
       aria-selected={selected}
       tabIndex={selected ? 0 : -1}
       whileHover={hoverLift}
@@ -66,12 +70,20 @@ function Tile({ window, shot, pending, selected, onFocus, onHover }: WindowTileP
       title={window.title}
       // The executable is searchable, so it is worth speaking: "Code" and
       // "Notepad" are the difference between two windows called "notes.md".
-      aria-label={`Switch to ${window.title}, ${exeName(window.exe)}${
+      // `exe_name` comes off the window (WS-1) rather than being re-derived from
+      // the path here — it is the same base name, and a UWP window's is a
+      // display name no path split could have produced.
+      aria-label={`Switch to ${window.title}, ${window.exe_name}${
         window.minimized ? ", minimized" : ""
+      }${window.restricted ? ", elevated" : ""}${
+        window.on_current_desktop === false ? ", on another desktop" : ""
       }`}
       // `transition-colors` rather than Tailwind's blanket `transition`, which
       // would put a CSS easing on the transform framer is already animating.
-      className={`group flex flex-col overflow-hidden rounded-xl border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+      // `w-full` because the tile does not always live in a grid whose tracks
+      // size it: in a fixed-width wrapper, without an own width the button
+      // shrink-wraps its title row — every tile a different width.
+      className={`group flex w-full flex-col overflow-hidden rounded-xl border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
         selected
           ? "border-[var(--accent)] ring-2 ring-[var(--accent)]"
           : "border-white/10 hover:border-white/25"
@@ -126,11 +138,16 @@ function Tile({ window, shot, pending, selected, onFocus, onHover }: WindowTileP
           />
         )}
 
-        {window.minimized && (
-          <span className="absolute right-1.5 top-1.5 rounded bg-black/70 px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]">
-            Minimized
-          </span>
-        )}
+        {/* The states a picture cannot show (SI-30, SI-34, WS-11/WS-12). An
+            elevated window is listed and switched to like any other — the
+            refusal, when it comes, is named by the red strip — and a window on
+            another virtual desktop is a real window, not a UWP ghost, which is
+            why it is here to be badged at all. */}
+        <span className="absolute right-1.5 top-1.5 flex gap-1">
+          {window.minimized && <Badge>Minimized</Badge>}
+          {window.restricted && <Badge>Elevated</Badge>}
+          {window.on_current_desktop === false && <Badge>Another desktop</Badge>}
+        </span>
       </div>
 
       <div className="flex items-center gap-2 px-2.5 py-2">

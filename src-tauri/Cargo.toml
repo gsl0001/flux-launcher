@@ -1,9 +1,15 @@
 [package]
 name = "flux"
-version = "0.1.0"
+version = "0.2.0"
 description = "Flux — full-screen overlay launcher for Windows"
 authors = ["Flux"]
 edition = "2021"
+# WS-57's `flux-testwin` is a second `[[bin]]`, so the crate has two binaries and
+# cargo has no default. Every CI job names one with `--bin`, but `tauri build`
+# does not: it asks cargo for the package's default binary to find what to bundle,
+# and without this key it fails with "failed to find main binary" before the MSI
+# is ever attempted. That is why PA-12's bundle had never been produced.
+default-run = "flux"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
@@ -14,12 +20,42 @@ edition = "2021"
 name = "flux_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+# WS-57's synthetic window harness. Not shipped and not linked into the app: a
+# separate binary the integration tests start, so the window store and the focus
+# chain can be driven against real HWNDs. Declared rather than left to cargo's
+# auto-discovery so `--bin flux-testwin` is a name the CI job can rely on.
+[[bin]]
+name = "flux-testwin"
+path = "src/bin/flux-testwin.rs"
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
+# The settings catalogue is authored as TOML and compiled to the shipped JSON by
+# `build.rs`; both sides of that step live here and in the crate proper, because
+# `src/catalogue.rs` is shared by the build script and the runtime loader.
+toml = "0.9"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 
 [dependencies]
 tauri = { version = "2", features = ["protocol-asset", "tray-icon"] }
 tauri-plugin-opener = "2"
+# The balloon four requirements asked for and four deviations recorded the lack
+# of: FR-4's paste failure, PA-38's held showing, PA-49's crash give-up and
+# AU-5's device switch (`notices::balloon` is the only caller). Each of those
+# notes rejected the Win32 route — `Shell_NotifyIconW` with `NIF_INFO` needs the
+# `NOTIFYICONDATA` of a tray icon `tray-icon` keeps private, so it would mean a
+# second tray icon flickering in and out per message — and parked the plugin as
+# "one decision covering two requirements rather than two". It covers four.
+#
+# PA-61's bar, met the way `zip` and `image` met it. On the Windows target this
+# adds nine crates and no C dependency: `notify-rust`, `tauri-winrt-notification`
+# and the `rand` family it uses for notification ids. It brings **no HTTP
+# client** — PA-52's whole objection to a new dependency — which
+# `cargo tree -e no-dev --target x86_64-pc-windows-msvc` is checked for, and the
+# `windows` 0.61 copy `tauri-winrt-notification` builds against is the one
+# `deny.toml` already skip-trees for `com-policy-config`.
+tauri-plugin-notification = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri-plugin-global-shortcut = "2.3.2"
@@ -30,8 +66,107 @@ systemicons = "0.9.13"
 # Already in the tree as a systemicons dependency, so declaring it adds no new
 # crates. `cache_icon` decodes what systemicons returns (png); `thumbs` encodes
 # window captures (jpeg).
-image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+# `bmp` was added for the clipboard: CF_DIB/CF_DIBV5 are BMP bodies without
+# their file header, and re-encoding them to PNG (CL-2) is a decode away.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp"] }
 dirs = "6.0.0"
-windows = { version = "0.62.2", features = ["Win32_UI_WindowsAndMessaging", "Win32_System_Shutdown", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_UI_Shell", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_Input_KeyboardAndMouse", "Win32_Graphics_Dwm", "Win32_System_Threading", "Win32_Storage_Xps", "Win32_System_Performance", "Media_Control", "Storage_Streams"] }
+windows = { version = "0.62.2", features = ["Win32_UI_WindowsAndMessaging", "Win32_System_Shutdown", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_Input_KeyboardAndMouse", "Win32_Graphics_Dwm", "Win32_System_Threading", "Win32_Storage_Xps", "Win32_System_Performance", "Media_Control", "Storage_Streams", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_LibraryLoader", "Win32_Security_Cryptography", "Win32_System_Registry", "Win32_Devices_FunctionDiscovery", "Win32_UI_Shell_PropertiesSystem", "Win32_Storage_FileSystem", "Win32_System_Power", "Devices_Radios", "Win32_Devices_Bluetooth", "Graphics_Capture", "Graphics_DirectX_Direct3D11", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_System_WinRT_Direct3D11", "Win32_System_WinRT_Graphics_Capture", "Wdk_System_SystemServices", "Win32_System_SystemInformation", "Win32_System_ProcessStatus", "Foundation", "Graphics_DirectX", "Win32_System_WinRT", "Win32_UI_Accessibility", "Win32_Storage_EnhancedStorage", "Win32_Security", "Win32_System_ApplicationInstallationAndServicing"] }
 base64 = "0.22"
+toml = "0.9"
+# The clipboard dedupe key (CL-13). Pure Rust, no C dependency. Also the
+# entropy behind `snippets::uuid_v4`, which is why `uuid` is not a dependency.
+sha2 = "0.10"
+
+# SN-4's Espanso importer, and only that. Espanso's format is YAML, YAML has
+# real syntax — block scalars, quoting rules, escapes — and a hand-rolled
+# subset parser would import most files correctly and silently mangle the rest,
+# which for a snippet body is a wrong expansion the user does not notice until
+# it is in an email. Pure Rust, no C dependency, and nothing else in Flux reads
+# YAML, so it is compiled for one function.
+#
+# `serde_norway` rather than `serde_yaml`: `serde_yaml` was archived and marked
+# deprecated by its author in 2024 and takes no fixes. `serde_norway` is the
+# maintained fork, same crate, same API surface.
+serde_norway = "0.9"
+
+# Changing the default audio device (spec 04, AU-2). There is no public API for
+# it; `IPolicyConfig` is what Windows' own Settings page uses and what every
+# tool in this category has used for fifteen years. Taken as a crate rather than
+# hand-declared because the vtable has twelve entries whose order is the whole
+# contract, and getting one wrong is a wild call rather than a compile error.
+com-policy-config = "0.6.0"
+# The bindings above are built against `windows` 0.61 and its `ERole`/`PCWSTR`
+# are, to the type system, different types from 0.62's. Rather than pin the
+# whole crate back a version for one COM call, both are present: 0.62 for all of
+# Flux, this alias for the four lines that talk to `IPolicyConfig`. Only the
+# features that call needs are enabled, so the second copy compiles to very
+# little. See `audio_devices::live` for the single crossing point.
+windows_pc = { package = "windows", version = "0.61", features = ["Win32_Media_Audio", "Win32_System_Com"] }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter", "registry"] }
+# PA-51's "Save diagnostics bundle (.zip)". Pure Rust, no C dependency, and the
+# bar PA-61 sets for a new dependency is met the way `image` met it: this adds
+# two crates to the tree (`zip` and `typed-path`) and nothing else, because
+# `deflate-flate2` compresses through `flate2`, which is already here as a
+# transitive dependency. Default features are off deliberately — they pull
+# bzip2, zstd, lzma and AES, none of which a diagnostics bundle needs.
+zip = { version = "8.6.0", default-features = false, features = ["deflate-flate2"] }
+
+# PA-62's profile half of reproducibility, so the shipped build and the
+# `reproducible` job agree without either passing a flag the other does not.
+#
+# `debug = 0` is already the release default and is written down so that a build
+# quietly gaining debug info is a line in a diff rather than a silent change of
+# what ships. The link half is `.cargo/config.toml`, which is where a `/Brepro`
+# can be said.
+#
+# *Corrected by measurement (T20).* This comment used to say `debug = 0` was
+# load-bearing for reproducibility, because "the PDB signature is a fresh GUID
+# per link and the image's debug directory points at it". The first release
+# build taken in a worktree shows otherwise: `debug = 0` suppresses rustc's
+# debug info and the MSVC linker still writes `flux.pdb` (4,780,032 bytes at
+# 0.2.0), with an `RSDS` record in the image naming it. The signature does not
+# vary between links because `/Brepro` derives it from content, so `/Brepro` is
+# what holds this, not this line. `debug = 0` still buys a smaller binary and a
+# smaller PDB, and turning it up has not been measured against the gate.
+#
+# `trim-paths` would be the third and is not here: it is still unstable in the
+# cargo the toolchain pins (1.98), and an unstable key in this file is a build
+# that does not parse rather than a build that ignores it.
+[dev-dependencies]
+# For one `#[ignore]` test, `notices::a_live_balloon_reaches_the_action_centre`,
+# which is the only way to find out whether this machine and this session will
+# show a toast at all. The plugin's own entry point wants an `AppHandle` and the
+# unit-test harness has no Tauri runtime to build one from; `notify-rust` is the
+# crate the plugin shows a desktop notification *with*, so the test exercises
+# the same code and adds no crates to the tree — the bar `image` set.
+notify-rust = "4"
+
+[profile.release]
+debug = 0
+# The third setting PA-62 needs, and the one that took a measurement to find.
+#
+# The release default is 16 codegen units. rustc splits this crate — 42k lines —
+# across all of them and codegens them in parallel; `flux-testwin`, 622 lines
+# beside it in the same package, is small enough to be one unit. That is exactly
+# the pair the recorded symptom describes: five clean links produced three
+# distinct `flux.exe` and a byte-identical `flux-testwin.exe` every time.
+#
+# Reproduced at adebb59 with `scripts/repro-check.ps1`: eight clean links on the
+# default sixteen units gave three distinct binaries, 5/2/1, differing in 4,478
+# to 11,700 bytes with the image size unchanged. Eight more with this key gave
+# one binary. Two links that do *not* clean the package were always identical
+# either way, because the object files survive and only `link.exe` runs again,
+# and `/Brepro` already makes that deterministic given identical inputs. It is
+# the inputs that varied.
+#
+# The cost was measured rather than assumed: the steady-state clean link goes
+# from about 95s to about 210s, and the binary is 1,809,920 B smaller
+# (17,201,152 to 15,391,232), which spends build time and returns footprint.
+codegen-units = 1
+# Already the release default. Written down because incremental compilation keys
+# codegen units to a cache that a clean build does not have, so a profile that
+# quietly gained it would reintroduce exactly the nondeterminism above, and the
+# gate would fail for a reason nobody would think to look for.
+incremental = false
 

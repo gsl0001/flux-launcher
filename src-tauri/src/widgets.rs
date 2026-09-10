@@ -46,7 +46,7 @@ pub const WIDGETS_CHANGED_EVENT: &str = "flux:widgets-changed";
 /// broadcast is cheaper than a watcher and lands in the same tick as the save.
 pub fn announce_change(app: &AppHandle) {
     if let Err(e) = app.emit(WIDGETS_CHANGED_EVENT, ()) {
-        eprintln!("flux: could not tell the widgets the config changed: {e}");
+        tracing::warn!("flux: could not tell the widgets the config changed: {e}");
     }
 }
 
@@ -153,7 +153,7 @@ fn sync_layer(app: &AppHandle, layer: Option<bool>) -> Result<(), String> {
         };
         if !wanted.iter().any(|w| w == card) {
             if let Err(e) = window.close() {
-                eprintln!("flux: could not close the {card} widget: {e}");
+                tracing::warn!("flux: could not close the {card} widget: {e}");
             }
         }
     }
@@ -163,7 +163,7 @@ fn sync_layer(app: &AppHandle, layer: Option<bool>) -> Result<(), String> {
             continue;
         }
         if let Err(e) = open_card(app, card, slot, &cfg) {
-            eprintln!("flux: could not open the {card} widget: {e}");
+            tracing::warn!("flux: could not open the {card} widget: {e}");
         }
     }
 
@@ -182,7 +182,11 @@ fn sync_layer(app: &AppHandle, layer: Option<bool>) -> Result<(), String> {
 ///
 /// Treating a stale spot as no spot puts the card back in the column instead,
 /// which is at least somewhere the user can find it.
-fn placed_at(window: &tauri::WebviewWindow, cfg: &config::FluxConfig, card: &str) -> Option<[f64; 2]> {
+fn placed_at(
+    window: &tauri::WebviewWindow,
+    cfg: &config::FluxConfig,
+    card: &str,
+) -> Option<[f64; 2]> {
     let [x, y] = cfg.widget_pos.get(card).copied()?;
 
     // A monitor list we cannot read is not evidence the spot is bad.
@@ -194,7 +198,10 @@ fn placed_at(window: &tauri::WebviewWindow, cfg: &config::FluxConfig, card: &str
         let corner = monitor.position();
         let size = monitor.size();
         let (left, top) = (f64::from(corner.x), f64::from(corner.y));
-        x >= left && x < left + f64::from(size.width) && y >= top && y < top + f64::from(size.height)
+        x >= left
+            && x < left + f64::from(size.width)
+            && y >= top
+            && y < top + f64::from(size.height)
     });
 
     lands_on_a_screen.then_some([x, y])
@@ -259,11 +266,15 @@ fn open_card(
     match placed_at(&window, cfg, card) {
         Some([x, y]) => {
             if let Err(e) = window.set_position(tauri::PhysicalPosition::new(x, y)) {
-                eprintln!("flux: could not place the {card} widget ({e}); leaving it where it landed");
+                tracing::warn!(
+                    "flux: could not place the {card} widget ({e}); leaving it where it landed"
+                );
             }
         }
         None if cfg.widget_pos.contains_key(card) => {
-            eprintln!("flux: the {card} widget's saved spot is off every screen; stacking it instead");
+            tracing::warn!(
+                "flux: the {card} widget's saved spot is off every screen; stacking it instead"
+            );
         }
         None => {}
     }
@@ -314,7 +325,7 @@ fn reflow(app: &AppHandle) {
             - MARGIN * scale;
 
         if let Err(e) = window.set_position(tauri::PhysicalPosition::new(x, top)) {
-            eprintln!("flux: could not stack the {card} widget: {e}");
+            tracing::warn!("flux: could not stack the {card} widget: {e}");
         }
         y = Some(top + f64::from(size.height) + GAP * scale);
     }

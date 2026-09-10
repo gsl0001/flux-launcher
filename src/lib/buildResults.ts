@@ -1,20 +1,47 @@
-import { fuzzyScored, type Scored } from "./fuzzy";
-import { rankByFrecency, type Usage, appKey } from "./frecency";
+import { words } from "./fuzzy";
+import { boost, type Usage } from "./frecency";
 import {
-  allCommands,
-  expand,
-  matchCommands,
-  parseSlash,
-  takesArguments,
-  FLUX_SETTINGS,
-  type CustomCommand,
-} from "./customCommands";
-import type { AppEntry, RecentFile } from "./commands";
+  KIND_TIEBREAK,
+  MAX_PER_KIND,
+  WEB_KEY,
+  kindPrior,
+  type ResultKind,
+  type RowGlyph,
+} from "./kinds";
+import { allCommands, matchCommands, parseSlash, type CustomCommand } from "./customCommands";
+import { recordSourceLatency, recordSyncTotal } from "./perf/sources";
+import { POOL_CANDIDATES, rowFromSpec, scoreItems } from "./scorePool";
+import { commandSource } from "./sources/customCommands";
+import { copyRowText, searchPrivately } from "./sources/shell";
+import type {
+  Alternates,
+  AnySource,
+  ClipRowFacts,
+  Frecency,
+  ScoredRow,
+  WindowRowFacts,
+} from "./sources/types";
+
+export { dirname } from "./paths";
+
+/**
+ * The scoring half, re-exported so that a consumer of the pool does not have to
+ * know which of the two files a name lives in (`sources/clips.ts` runs its own
+ * mode through `bestFieldScore` and `rowFromSpec`).
+ */
+export {
+  POOL_CANDIDATES,
+  bestFieldScore,
+  resetSearchCaches,
+  rowFromSpec,
+  weigh,
+  type FieldScore,
+} from "./scorePool";
 
 /** One row of the search dropdown, whatever source it was built from. */
 export interface Result {
   key: string;
-  kind: "app" | "file" | "tool";
+  kind: ResultKind;
   name: string;
   /** Dim second line: a containing folder for apps and files, a category for
    *  tools. Never the full path — the row above it already names the file, so a
@@ -25,35 +52,68 @@ export interface Result {
   title?: string;
   icon: string | null;
   /** Rows that are not apps and have no image draw this instead of a letter
-   *  avatar: `folder` for a recent folder (still `kind: "file"` for ranking —
-   *  see `KIND_ORDER`), `command` for a `/command` row. */
-  glyph?: "folder" | "command";
+   *  avatar: `folder` for a recent folder, `command` for a `/command` row, or a
+   *  `setting` row's category glyph (SI-11). */
+  glyph?: RowGlyph;
   /** Set on apps only — the value stored in `config.pins`. */
   pinPath?: string;
+  /** KB-6: what `Ctrl+C` copies, where the key is not it — a setting's URI,
+   *  the web row's URL. `lib/resultName.ts` defines the rest per kind. */
+  copyText?: string;
   run: () => void | Promise<void>;
+  /** The alternate verbs, named by the modifier that reaches them (KB-8): the
+   *  matrix has "—" cells, so a named shape lets a kind leave one out rather
+   *  than pad a list. T11 owns the full key model; this is the data it binds. */
+  alternates?: Alternates;
   /** Flux Settings swaps the view instead of launching, so the overlay stays. */
   keepOpen?: boolean;
   /** A status row, not an action: picking it must do nothing at all. */
   hint?: boolean;
+  /** SI-75: the thing this row points at is gone. Dimmed, kept in place, and
+   *  reported rather than launched — removing it would shift every row below it
+   *  under a cursor already sitting on one of them. */
+  stale?: boolean;
+  /** SI-70: an exact-name match that collapsed the list; how many candidates
+   *  the query actually had, for the `1 of 14 — press → for all` footer. */
+  collapsedOf?: number;
+  /** SI-16: strings other than `name` that count as typing this row in full,
+   *  which for a snippet is its trigger. Read only by the collapse. */
+  exact?: string[];
+  /** SI-10: where this row's usage boost comes from, when it is not its own
+   *  key, and the key a launch from it is recorded under. */
+  frecency?: Frecency;
+  /** SI-25: window rows only — z, group, handle and the collapse's own state. */
+  window?: WindowRowFacts;
+  /** CL-17: clipboard rows only — the pinned / partial / unavailable badges. */
+  clip?: ClipRowFacts;
+  /** The score of the row's *first* search field alone, before its weight.
+   *
+   *  The pool computes it because only the pool has the query; SI-26 is the one
+   *  rule that needs it, because a promotion has to be earned by the window's
+   *  own title rather than by the app name every sibling shares. */
+  leadFieldScore?: number;
 }
 
-/**
- * "D:\vids\gola\mini-ready\foo.m4v" → "D:\vids\gola\mini-ready".
- *
- * A path with no separator — a Store app's AUMID — is its own answer, and a file
- * sitting in a drive root keeps the trailing slash so it reads as "C:\" and not
- * as the drive letter on its own.
- */
-export const dirname = (path: string) => {
-  const cut = Math.max(path.lastIndexOf("\\"), path.lastIndexOf("/"));
-  if (cut <= 0) return path;
-  const dir = path.slice(0, cut);
-  return dir.endsWith(":") ? `${dir}\\` : dir;
-};
-
-/** How many rows survive into the dropdown. One pool, so one cap: per-kind
- *  limits would re-impose the grouping the frecency merge exists to remove. */
+/** How many rows survive into the dropdown (SI-69, PS-6). */
 export const LIMITS = { total: 8 };
+
+/**
+ * The usage key a row's boost is read from and its launch recorded under.
+ *
+ * Its own key for everything but a window: SI-7 is explicit that no `win:` key
+ * ever reaches `record_launch`, because handles recycle within minutes and the
+ * store would be write-only garbage. `null` means there is nothing to inherit
+ * and nothing to write.
+ */
+export const usageKeyOf = (row: Result): string | null =>
+  row.frecency ? row.frecency.key : row.key;
+
+/** SI-10: the inherited boost, damped and topped up, or the ordinary one. */
+function rowBoost(row: Result, usage: Usage, now: number): number {
+  const key = usageKeyOf(row);
+  const base = key ? boost(usage[key], now) : 0;
+  return base * (row.frecency?.scale ?? 1) + (row.frecency?.bonus ?? 0);
+}
 
 /**
  * The web-search fallback row.
@@ -68,13 +128,34 @@ export const webSearch = (
   query: string,
   openPath: (path: string) => void | Promise<void>,
 ): Result => ({
-  key: "web",
+  key: WEB_KEY,
   kind: "tool",
   name: `Search the web for "${query.trim()}"`,
   detail: "google.com",
   icon: null,
-  run: () => openPath(`https://www.google.com/search?q=${encodeURIComponent(query.trim())}`),
+  run: () => openPath(webSearchUrl(query)),
+  // KB-8's web row: `Shift+Enter` runs the same search in a private window and
+  // `Ctrl+Enter` copies the link. The private window is two facts Rust reads
+  // and this row spends — the default browser's program, and its own switch —
+  // and a browser whose switch Flux does not know falls back to the ordinary
+  // open and says so, because a private window that is quietly not private is
+  // the one failure worth interrupting for. See `searchPrivately`.
+  copyText: webSearchUrl(query),
+  alternates: {
+    shift: {
+      label: "Search in a private window",
+      run: async () => {
+        await searchPrivately(webSearchUrl(query), openPath);
+      },
+    },
+    ctrl: { label: "Copy the search link", run: () => copyRowText(webSearchUrl(query)) },
+  },
 });
+
+/** The one place the query becomes a URL, so the row's verb and the text it
+ *  copies cannot drift apart. */
+export const webSearchUrl = (query: string) =>
+  `https://www.google.com/search?q=${encodeURIComponent(query.trim())}`;
 
 /**
  * The stand-in for the web fallback while the Start Menu scan is still running.
@@ -117,6 +198,9 @@ export interface BuildCommandResultsInput {
  * Slash mode is exclusive on purpose. A mode that also offered apps and files
  * would make `/` a hint rather than a switch, and the value of a command prefix
  * is that you know exactly what you are looking at before you finish typing.
+ *
+ * Synchronous, unlike `buildResults`: every command is already in memory, and a
+ * mode that answers from a config array has nothing to cancel.
  */
 export function buildCommandResults({
   query,
@@ -128,151 +212,444 @@ export function buildCommandResults({
   const parsed = parseSlash(query);
   if (!parsed) return null;
 
-  const rows = matchCommands(parsed.name, allCommands(commands)).map<Scored<Result>>(
-    (command) => {
-      const wanted = takesArguments(command);
-      const detail = wanted || !parsed.args
-        ? (command.description ?? expand(command.target, parsed.args, { encode: false }))
-        : // Typing arguments at a command with nowhere to put them would
-          // otherwise look like it was working.
-          "Takes no arguments";
+  const source = commandSource(commands, parsed, run);
+  // `matchCommands` has already ordered them, so every match scores 0 and
+  // frecency alone decides — which puts the command you actually use at the top
+  // of a bare `/`.
+  const rows = matchCommands(parsed.name, allCommands(commands)).map((command) => ({
+    row: rowFromSpec(source.toResult(command)),
+    score: 0,
+  }));
 
-      return {
-        // Every match is equally good — `matchCommands` has already ordered
-        // them — so frecency alone decides, which puts the command you actually
-        // use at the top of a bare `/`.
-        score: 0,
-        item: {
-          key: `cmd:${command.id}`,
-          kind: "tool",
-          name: wanted && parsed.args ? `/${command.name} ${parsed.args}` : `/${command.name}`,
-          detail,
-          icon: null,
-          glyph: "command" as const,
-          // Settings swaps the view; hiding would close the overlay it opens in.
-          keepOpen: command.kind === "action" && command.target === FLUX_SETTINGS,
-          run: () => run(command, parsed.args),
-        },
-      };
-    },
-  );
+  return rank(rows, usage, now).slice(0, LIMITS.total);
+}
 
-  return rankByFrecency(rows, (result) => result.key, usage, now).slice(0, LIMITS.total);
+type Candidate = ScoredRow;
+
+/**
+ * Final ordering: match quality, plus a capped usage boost, plus the kind prior
+ * (SI-65). Kind breaks a genuine tie and nothing more (SI-67).
+ *
+ * The suppression pass runs *inside* the ranking rather than after it, because
+ * SI-20's margin is stated in the same units — a window row that is within six
+ * points of its own app row takes that row's place.
+ */
+function rank(candidates: Candidate[], usage: Usage, now: number): Result[] {
+  const totals = candidates.map((candidate) => ({
+    row: candidate.row,
+    score: candidate.score,
+    total: candidate.score + rowBoost(candidate.row, usage, now) + kindPrior(candidate.row.kind),
+  }));
+  return suppressLaunchable(totals)
+    .sort(
+      (a, b) =>
+        b.total - a.total || KIND_TIEBREAK[a.row.kind] - KIND_TIEBREAK[b.row.kind],
+    )
+    .map((entry) => entry.row);
+}
+
+/** SI-20: how far behind its app row a window may be and still take its place. */
+export const SWITCH_MARGIN = 6;
+
+/**
+ * Switch, don't launch (SI-20, SI-21).
+ *
+ * When a query matches both an installed app and one or more of its open
+ * windows, the window wins and the app row is *suppressed* — one Chrome row,
+ * of kind `window`, whose Enter focuses the window you already have rather
+ * than starting a second copy. `Shift+Enter` on that row is how you launch
+ * anyway (SI-28).
+ *
+ * The margin exists for the case where the app name matches well and the
+ * window title does not; at six — a little less than one word-boundary bonus —
+ * an app row survives only when it is matching something its windows genuinely
+ * are not. Suppression is per-app, never global: an app with no open window
+ * keeps its ordinary row at its ordinary rank (SI-21).
+ */
+function suppressLaunchable<T extends { row: Result; score: number }>(entries: T[]): T[] {
+  const bestWindow = new Map<string, number>();
+  for (const entry of entries) {
+    if (entry.row.kind !== "window") continue;
+    const key = entry.row.frecency?.key;
+    if (!key) continue;
+    bestWindow.set(key, Math.max(bestWindow.get(key) ?? -Infinity, entry.score));
+  }
+  if (bestWindow.size === 0) return entries;
+  return entries.filter((entry) => {
+    if (entry.row.kind !== "app") return true;
+    const window = bestWindow.get(entry.row.key);
+    return window === undefined || window < entry.score - SWITCH_MARGIN;
+  });
+}
+
+/**
+ * The diversity quota (SI-68), applied after ranking by dropping the
+ * lowest-ranked surplus, then the one shared cap (SI-69).
+ *
+ * The file cap lifts when the query carries a file filter token or when nothing
+ * but files matched: a quota that hid the file index from a query that was
+ * plainly about files would be the "files only when nothing else matched" rule
+ * SI-68 rejects, wearing a cap.
+ */
+export function applyQuota(ranked: Result[], fileFilter = false): Result[] {
+  const onlyFiles = ranked.every((row) => row.kind === "file");
+  const lifted = fileFilter || onlyFiles;
+  const seen = new Map<ResultKind, number>();
+  const out: Result[] = [];
+  for (const row of ranked) {
+    if (out.length >= LIMITS.total) break;
+    const cap = lifted && row.kind === "file" ? undefined : MAX_PER_KIND[row.kind];
+    const used = seen.get(row.kind) ?? 0;
+    if (cap !== undefined && used >= cap) continue;
+    seen.set(row.kind, used + 1);
+    out.push(row);
+  }
+  return out;
+}
+
+/**
+ * The single-result collapse (SI-70).
+ *
+ * When exactly one candidate's display name equals the trimmed query, that row
+ * is the whole list: typing `notepad` means the thing called Notepad. Ambiguity
+ * is handled by not collapsing (SI-71) — two rows both named `Settings` produce
+ * the ordinary list, because a collapse that guesses is worse than no collapse.
+ */
+export function collapseExact(
+  ranked: Result[],
+  query: string,
+  fileFilter = false,
+): Result[] | null {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return null;
+  // SI-70's "the query is exactly this row's name", widened by SI-16 to the
+  // other strings a row says name it in full — a snippet's trigger. Still one
+  // row or nothing: two rows claiming the same string is an ambiguity, and
+  // collapsing to either of them would be picking one at random.
+  const matchesExactly = (row: Result) =>
+    row.name.trim().toLowerCase() === needle ||
+    (row.exact ?? []).some((alias) => alias.trim().toLowerCase() === needle);
+  const exact = ranked.filter(matchesExactly);
+  if (exact.length !== 1) return null;
+  // What `→` will actually show, not how deep the pool was: the footer promises
+  // a list, and a promise of 41 rows that opens onto 8 is a lie the user can
+  // see. The expansion runs the same quota and cap, so this counts it.
+  return [{ ...exact[0], collapsedOf: applyQuota(ranked, fileFilter).length }];
 }
 
 export interface BuildResultsInput {
   query: string;
-  apps: AppEntry[];
-  recents: RecentFile[];
-  /** Already-built rows, because a tool's `run` is a closure the component owns. */
-  tools: Result[];
+  /** Every source the pool asks — see `sources/index.ts` (SI-4). */
+  sources: AnySource[];
   /** Launch history from `get_usage`; `{}` ranks by match score alone. */
   usage: Usage;
+  now: number;
   /** While true, only apps are offered — the only thing that can be pinned. */
-  addMode: boolean;
+  addMode?: boolean;
   /** True until the app index has come back. An index in flight is not an index
    *  that matched nothing, so the fallbacks below must not treat it as one. */
-  indexing: boolean;
-  now: number;
+  indexing?: boolean;
+  /** SI-70: `→` has expanded a collapsed exact match, one-way for this query. */
+  expanded?: boolean;
+  /** SI-68: the query carries a file filter token, so the file quota lifts. */
+  fileFilter?: boolean;
+  /**
+   * ST-4 §4.2's web-fallback switch.
+   *
+   * It cannot live in `defaultSources` with the other four, because the web row
+   * is not a source: it is the one row offered when the pool came back empty.
+   * Off, an empty pool stays empty — which is the honest answer to "nothing on
+   * this machine matched" for a user who said they did not want the web offered.
+   */
+  webFallback?: boolean;
   /** Injected so this stays pure and testable without a Tauri bridge. */
-  launchApp: (path: string) => void | Promise<void>;
   openPath: (path: string) => void | Promise<void>;
+  /**
+   * CL-16's single clipboard row, or `null` when there is nothing to offer.
+   *
+   * Injected rather than built here for two reasons: counting the matches is a
+   * round trip to the clipboard store, and the row is absent entirely while
+   * capture is off (SI-13) — a disabled source is not registered at all rather
+   * than registered and returning nothing. It is asked only on the path below
+   * where every other source returned nothing, so an ordinary query never pays
+   * for it.
+   */
+  clipFallback?: (query: string) => Promise<Result | null>;
+  /** PA-33/SI-76: aborted the moment a newer keystroke starts an epoch. */
+  signal?: AbortSignal;
+  /** Called with the ranked pool each time a source answers, so a slow source
+   *  appends rather than holding back the rows that are already good (SI-73). */
+  onPartial?: (rows: Result[]) => void;
+}
+
+/** What `withDeadline` resolves to when the source did not answer in time. */
+const PAST_DEADLINE = Symbol("past deadline");
+
+/**
+ * SI-84's per-source deadline.
+ *
+ * `Promise.race` subscribes to `work`, so a rejection that arrives after the
+ * deadline is still handled and does not surface as an unhandled rejection.
+ * A source with no deadline is returned unchanged rather than wrapped: a source
+ * that answers from memory has nothing to time out of, and a timer per source
+ * per keystroke is a cost the pool should not pay for nothing.
+ *
+ * No shipped source sets `deadlineMs` yet: every one of them answers from
+ * memory. The first that will is the file index (SI-45–SI-59), at SI-84's
+ * 120 ms, and this is here so that it is one field rather than a change to the
+ * pool.
+ */
+function withDeadline<T>(
+  work: Promise<T>,
+  deadlineMs?: number,
+): Promise<T | typeof PAST_DEADLINE> {
+  if (deadlineMs === undefined) return work;
+  let timer: ReturnType<typeof setTimeout>;
+  return Promise.race([
+    work,
+    new Promise<typeof PAST_DEADLINE>((resolve) => {
+      timer = setTimeout(() => resolve(PAST_DEADLINE), deadlineMs);
+    }),
+  ]).finally(() => clearTimeout(timer));
 }
 
 /**
- * Turns the query and the three sources into the ranked rows the dropdown shows.
+ * SI-87's warm-before-the-first-hotkey, over every source that declares one.
  *
- * One pool, ranked by match score plus a capped usage boost: the old
- * apps-then-tools-then-files order was an artifact of the three sources being
- * built separately, not a decision about what you meant. Adding a fourth source
- * means adding its `Scored<Result>[]` to the merge and nothing else.
+ * Called from `RefreshProvider` when a showing is announced, so the round trips
+ * a source needs — the action source's two COM calls (SI-19), the file index
+ * when it lands — happen while the overlay is drawing rather than under the
+ * first keystroke. `allSettled`, because one source that will not warm is that
+ * source's problem: the pool asks it anyway and it answers with what it has.
  */
-export function buildResults({
+export async function warmSources(sources: AnySource[]): Promise<void> {
+  await Promise.allSettled(
+    sources.map(async (source) => {
+      if (!source.warm) return;
+      try {
+        await source.warm();
+      } catch (e) {
+        console.error("flux: could not warm a search source", source.kind, e);
+      }
+    }),
+  );
+}
+
+/** Thrown, not returned, so a superseded epoch cannot be mistaken for "nothing
+ *  matched" and render an empty list or a web fallback. */
+export class QueryAborted extends Error {
+  constructor() {
+    super("query aborted");
+    this.name = "AbortError";
+  }
+}
+
+
+/**
+ * Turns the query and the registered sources into the ranked rows the dropdown
+ * shows.
+ *
+ * One pool, ranked by match score plus a capped usage boost plus the one kind
+ * prior: the old apps-then-tools-then-files order was an artifact of the sources
+ * being built separately, not a decision about what you meant. Adding a source
+ * means pushing it into the array in `sources/index.ts` and nothing else.
+ */
+export async function buildResults({
   query,
-  apps,
-  recents,
-  tools,
+  sources,
   usage,
-  addMode,
-  indexing,
   now,
-  launchApp,
+  addMode = false,
+  indexing = false,
+  expanded = false,
+  fileFilter = false,
+  webFallback = true,
   openPath,
-}: BuildResultsInput): Result[] {
-  if (!query.trim()) return [];
+  clipFallback,
+  signal,
+  onPartial,
+}: BuildResultsInput): Promise<Result[]> {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return [];
+  // Tokenised once per epoch rather than once per row: the word-anchored
+  // settings source tests every one of ~700 rows against these (SI-38).
+  const queryWords = words(needle);
 
-  const appRows = fuzzyScored(query, apps, (a) => a.name).map<Scored<Result>>((scored) => ({
-    score: scored.score,
-    item: {
-      key: appKey(scored.item.path),
-      kind: "app",
-      name: scored.item.name,
-      // A packaged app's target is just its AUMID again, so it says nothing.
-      detail:
-        scored.item.kind === "packaged" ? "Store app" : dirname(scored.item.target),
-      title:
-        scored.item.kind === "packaged"
-          ? scored.item.name
-          : `${scored.item.name}\n${scored.item.target}`,
-      icon: scored.item.icon,
-      pinPath: scored.item.path,
-      run: () => launchApp(scored.item.path),
-    },
-  }));
+  // Add-mode can only pin apps, so every other kind would be a dead row.
+  const asked = sources.filter(
+    (source) =>
+      (!addMode || source.kind === "app") && needle.length >= (source.minQueryLength ?? 0),
+  );
 
-  /** Kind is the only tiebreak outside the scorer, and deliberately the weakest
-   *  signal in the stack.
-   *
-   *  The single-pool merge here replaced an apps-then-tools-then-files order
-   *  that was an artifact of three sources being built separately. A hard tier
-   *  would put that back. Applying kind only when score and boost are level
-   *  gives apps-first without letting a barely-matching app beat a file the
-   *  user plainly meant. */
-  const KIND_ORDER: Record<Result["kind"], number> = { app: 0, tool: 1, file: 2 };
+  const gathered = new Map<AnySource, Candidate[]>();
+  // SI-88: this epoch's per-source `load()` cost, so SI-85's sum is one frame's
+  // total rather than three different queries' worst cases added together.
+  const elapsed = new Map<AnySource, number>();
 
-  const rank = (rows: Scored<Result>[]) =>
-    rankByFrecency(
-      rows,
-      (result) => result.key,
-      usage,
-      now,
-      (result) => KIND_ORDER[result.kind],
-    ).slice(0, LIMITS.total);
+  const compose = () => {
+    // Source order, not arrival order, so a slow source cannot change the
+    // ordering of the rows a fast one already produced.
+    const pool: Candidate[] = [];
+    for (const source of asked) pool.push(...(gathered.get(source) ?? []));
+    return rank(pool, usage, now);
+  };
 
-  // Add-mode can only pin apps, so the other kinds would be dead rows. An empty
-  // list mid-scan reads as "you own no apps by that name", which is a lie.
+  // `allSettled`, not `all`: a source that throws is one source's problem. Every
+  // source but the tools reaches out of process — `settingsSource.load` is a
+  // Tauri `invoke` — and one rejecting `invoke` used to take the whole epoch
+  // down, so a settings backend that failed to start meant no apps either.
+  const settled = await Promise.allSettled(
+    asked.map(async (source) => {
+      // SI-88's sample is the time this source itself occupied the thread, not
+      // the wall clock from its dispatch to its result. The pool dispatches
+      // every source into one epoch at once and they all run on the webview's
+      // single thread, so wall clock per source is the *epoch's* wall clock
+      // reported once per source: a tool source with one row would be recorded
+      // at the same 5 ms as the 5,000-app source it was queued behind, and
+      // SI-84's per-source table would say nothing about any source. So the
+      // clock runs across this source's own synchronous stretches — the
+      // prologue of `load` and the scoring below — and stops while it is
+      // suspended.
+      const dispatched = performance.now();
+      const pending = source.load(signal, POOL_CANDIDATES);
+      const prologue = performance.now() - dispatched;
+      // `mark` is set before the await rather than after it, so that a throw out
+      // of `load` still has a stretch to measure. It is moved forward the
+      // moment the await returns, because what is between them is other
+      // sources' work.
+      let mark = performance.now();
+      /**
+       * The sample, recorded once, on whichever way this source leaves.
+       *
+       * Every exit records: an answer that was scored, an answer that arrived
+       * past its deadline or into a superseded epoch, and a rejection. A source
+       * that answered and was then abandoned still paid for the answer, and
+       * dropping the sample would hide exactly the source that caused the
+       * supersession; a source that *rejected* spent time too, and leaving it
+       * out meant a settings backend that failed slowly measured as never
+       * having run.
+       *
+       * The three exits that are not the scored one record a load-only sample:
+       * there were no rows to score. That makes them smaller than an ordinary
+       * epoch's, which is honest, because they did less, and it is why the ring is
+       * read beside `samples` rather than alone.
+       */
+      let recorded = false;
+      const record = () => {
+        if (recorded) return;
+        recorded = true;
+        const cpu = prologue + (performance.now() - mark);
+        // The round trip, for the sources that make one. An in-memory source's
+        // wall clock is everybody else's work and says nothing about it; an
+        // out-of-process one's is the thing SI-84 budgets at 25 ms, and its own
+        // CPU cost is nearly nil. So the sample is the larger of the two,
+        // chosen by what the source says it is rather than by which happened to
+        // be bigger this epoch.
+        const wall = performance.now() - dispatched;
+        const took = source.synchronous ? cpu : Math.max(cpu, wall);
+        elapsed.set(source, took);
+        recordSourceLatency(source.kind, took, source.synchronous === true);
+      };
+      try {
+        const items = await withDeadline(pending, source.deadlineMs);
+        mark = performance.now();
+        // SI-84: past its deadline, the source is painted without. Its own
+        // answer is not cancelled — the abort signal is what does that — it is
+        // simply not waited for, so one slow source cannot hold back eight good
+        // rows.
+        if (items === PAST_DEADLINE || signal?.aborted) return;
+        const candidates = scoreItems(source, items, needle, queryWords);
+        gathered.set(source, candidates.slice(0, POOL_CANDIDATES));
+        // SI-84 measures a source "from the keystroke that starts the epoch", so
+        // the sample is the whole of what this source cost the epoch — its load,
+        // its rows, their scoring and its `refine` — not just the call that
+        // fetched the items. For an in-memory source the fetch is a return
+        // statement, and a ring full of those would report every synchronous
+        // source at zero and SI-85's frame budget as permanently met.
+        record();
+
+        // A partial pool with nothing in it is not an answer — the web fallback
+        // and the indexing row belong to the finished list, not to a source that
+        // has not spoken yet.
+        if (!onPartial || signal?.aborted) return;
+        const partial = compose();
+        if (partial.length > 0) onPartial(finish(partial, query, { expanded, fileFilter }));
+      } finally {
+        record();
+      }
+    }),
+  );
+
+  // SI-85: the synchronous sources' total for this epoch, which is the number
+  // the 16 ms budget is about. The asynchronous ones are excluded by what they
+  // are, not by how long they took: a fast helper round trip is still not on
+  // the keystroke path.
+  let syncTotal = 0;
+  for (const source of asked) {
+    if (source.synchronous) syncTotal += elapsed.get(source) ?? 0;
+  }
+  recordSyncTotal(syncTotal);
+
+  // A superseded epoch is not a failure and has nothing to report: the sources
+  // that rejected did so because they were told to stop, and logging them
+  // would print one error per source on every keystroke.
+  if (signal?.aborted) throw new QueryAborted();
+
+  // Named, and named once per failure: a source that is quietly contributing
+  // nothing looks exactly like a source that matched nothing, and the two need
+  // to be told apart from a log.
+  settled.forEach((outcome, i) => {
+    if (outcome.status === "rejected") {
+      console.error("flux: search source failed", asked[i].kind, outcome.reason);
+    }
+  });
+
+  const ranked = compose();
+
   if (addMode) {
-    const pinnable = rank(appRows);
+    const pinnable = ranked.slice(0, LIMITS.total);
+    // An empty list mid-scan reads as "you own no apps by that name", which is
+    // a lie.
     if (pinnable.length === 0 && indexing) return [indexingRow()];
     return pinnable;
   }
-
-  const toolRows = fuzzyScored(query, tools, (t) => t.name);
-
-  const fileRows = fuzzyScored(query, recents, (f) => f.name).map<Scored<Result>>((scored) => ({
-    score: scored.score,
-    item: {
-      key: `file:${scored.item.path}`,
-      kind: "file",
-      name: scored.item.name,
-      detail: dirname(scored.item.path),
-      title: `${scored.item.name}\n${scored.item.path}`,
-      // The scan already cached the type icon; dropping it here was why every
-      // file in the dropdown wore a letter avatar.
-      icon: scored.item.icon,
-      glyph: scored.item.kind === "folder" ? ("folder" as const) : undefined,
-      run: () => openPath(scored.item.path),
-    },
-  }));
-
-  const merged = rank([...appRows, ...toolRows, ...fileRows]);
 
   // Only when nothing else matched: a permanent row at the bottom of every
   // result list would be clutter, and this is a fallback, not a feature. And
   // only once the index has genuinely answered — offering the web while the
   // scan is still running sends people off to Google for an app they have.
-  if (merged.length === 0) {
-    return [indexing ? indexingRow() : webSearch(query, openPath)];
+  if (ranked.length === 0) {
+    if (indexing) return [indexingRow()];
+    // CL-16: exactly one clipboard row, above the web row and on the same
+    // shown-only-when-empty rule. It is asked here and nowhere else, so a
+    // history of every string the user has copied never dilutes a query that
+    // matched something. A failure is not worth losing the web row over.
+    const clip = clipFallback
+      ? await clipFallback(query).catch((e) => {
+          console.error("flux: the clipboard fallback row failed", e);
+          return null;
+        })
+      : null;
+    if (signal?.aborted) throw new QueryAborted();
+    // ST-4 §4.2's web switch applies to the web row alone. The clipboard row
+    // is CL-16's and follows the capture flag, so a user who turned the web
+    // fallback off still gets the row that is about their own machine —
+    // dropping both would make one switch govern two unrelated sources.
+    const web = webFallback ? [webSearch(query, openPath)] : [];
+    return clip ? [clip, ...web] : web;
   }
-  return merged;
+  return finish(ranked, query, { expanded, fileFilter });
+}
+
+/** Collapse, then quota, then the shared cap — the order SI-68/SI-70 specify. */
+function finish(
+  ranked: Result[],
+  query: string,
+  { expanded, fileFilter }: { expanded: boolean; fileFilter: boolean },
+): Result[] {
+  if (!expanded) {
+    const collapsed = collapseExact(ranked, query, fileFilter);
+    if (collapsed) return collapsed;
+  }
+  return applyQuota(ranked, fileFilter);
 }

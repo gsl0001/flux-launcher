@@ -6,6 +6,15 @@ use tauri::{AppHandle, Manager};
 
 const CONFIG_FILE: &str = "flux.config.json";
 
+/// The shape this build writes (PA-40).
+///
+/// 1 — everything before the `schema` key existed.
+/// 2 — the accent aliases (`orange`, `purple`) normalised on disk.
+///
+/// Moving this means adding a step to `MIGRATIONS`, a fixture test for that
+/// step, and a `CHANGELOG.md` line (PA-22).
+pub const CURRENT_SCHEMA: u32 = 2;
+
 /// The range the dim slider offers, enforced here as well as there.
 ///
 /// `opacity` is the alpha of the full-screen dim, and the config file is
@@ -22,15 +31,26 @@ const OPACITY_MAX: f32 = 1.0;
 const COLUMNS_MIN: usize = 3;
 const COLUMNS_MAX: usize = 15;
 
+// The clipboard history's byte budget and the range Settings offers, CL-11.
+// Imported from the store rather than restated here, so the clamp the config
+// applies on load and the clamp the store applies on write cannot drift apart.
+use crate::clipboard_store::{
+    DEFAULT_BUDGET_BYTES as CLIPBOARD_BUDGET_DEFAULT, MAX_BUDGET_BYTES as CLIPBOARD_BUDGET_MAX,
+    MIN_BUDGET_BYTES as CLIPBOARD_BUDGET_MIN,
+};
+
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(default)]
 pub struct FluxConfig {
+    /// Which shape this file is in (PA-40). A file with no `schema` key is
+    /// schema 1 — every file in the wild before this field existed. `load`
+    /// runs the migration chain up to `CURRENT_SCHEMA` before deserialising,
+    /// so by the time this struct exists the number is always the current one
+    /// *or* higher, and higher means a downgrade that must never be written
+    /// back.
+    pub schema: u32,
     pub onboarded: bool,
     pub hotkey: String,
-    /// The Mission Control combo. `#[serde(default)]` on the struct means a
-    /// config written before this field existed gains it on load rather than
-    /// being rejected, so there is no migration to write.
-    pub mission_hotkey: String,
     pub accent: String,
     /// How panels are drawn: "glass" | "solid" | "minimal". Unknown values
     /// resolve to glass in the frontend rather than rendering untokenised.
@@ -44,6 +64,16 @@ pub struct FluxConfig {
     /// existed — an existing install moves identically until it is changed.
     pub motion: String,
     pub autostart: bool,
+    /// Whether window previews keep refreshing while the overlay is up.
+    ///
+    /// Off by default (PA-24). Windows draws a yellow capture border around
+    /// anything Windows.Graphics.Capture has a session open on, and suppressing
+    /// it needs a restricted capability an unpackaged app cannot have — so the
+    /// default is one still per showing, where the border is a flash rather
+    /// than a frame left painted on every previewed window. Turning this on
+    /// restores continuous capture at 1 Hz, and the Settings copy says plainly
+    /// what that costs.
+    pub live_window_previews: bool,
     /// Whether the desktop widget layer is up. Off by default: it is furniture
     /// on the user's desktop, and furniture nobody asked for is clutter.
     pub widgets: bool,
@@ -89,6 +119,145 @@ pub struct FluxConfig {
     /// `customCommands.ts` and need no storage, so this file holds only what
     /// somebody actually wrote.
     pub commands: Vec<CustomCommand>,
+
+    // Clipboard history — section 04, CL-8 through CL-12 --------------------
+    /// Whether Flux keeps a clipboard history at all. **Off until the user
+    /// says otherwise** (CL-9 / OB-7): the listener is not installed while this
+    /// is false, so a fresh profile records nothing.
+    pub clipboard_enabled: bool,
+    /// The byte budget the history is kept under (CL-12). Clamped to
+    /// 128 MiB..=8 GiB on load as well as in the UI.
+    pub clipboard_budget_bytes: u64,
+    /// An optional age limit, applied on startup and hourly. `None` — the
+    /// default — is "until I delete it".
+    pub clipboard_max_age_days: Option<u32>,
+    /// Exe base names whose copies are never recorded (CL-8). Case-insensitive,
+    /// no paths, no globs.
+    pub clipboard_exclude: Vec<String>,
+    /// The global shortcut that opens the clipboard view directly — section
+    /// 05's KB-1 row.
+    pub clipboard_hotkey: String,
+
+    // Audio devices — section 04, AU-3 and AU-5 -----------------------------
+    /// Keeps the communications role on whatever device already has it, so a
+    /// headset stays the meeting device while everything else moves (AU-3).
+    /// False — the default — sets all three roles, which is what makes a switch
+    /// look like a switch rather than leaving system sounds behind.
+    pub audio_keep_comms_device: bool,
+    /// Endpoint ids the cycle hotkey walks, in order (AU-5). Empty means every
+    /// active render endpoint in enumeration order. An id that is not currently
+    /// connected is skipped rather than dropped — the device may be a dock the
+    /// user plugs in every morning — which is why nothing here prunes.
+    pub audio_favourites: Vec<String>,
+    /// The combo that moves the default output to the next device — section
+    /// 05's KB-1 row for this action.
+    pub audio_cycle_hotkey: String,
+
+    // Quick toggles — section 04, QT-1 and QT-2 -----------------------------
+    /// Which toggles the card draws, in the order it draws them. An unknown id
+    /// is skipped rather than rejected, the same rule `widget_tools` follows:
+    /// a config from a newer build loses a tile instead of failing to load.
+    pub quick_toggles: Vec<String>,
+    /// Night light and Focus assist (QT-2). Off by default and labelled
+    /// experimental, because both depend on undocumented Windows internals and
+    /// may stop working after an update.
+    pub quick_toggles_experimental: bool,
+    /// Writes only `AppsUseLightTheme`, leaving the taskbar light (QT-1).
+    pub dark_mode_apps_only: bool,
+
+    /// Quick Look's opt-out from KB-9's disambiguation (04, QL-1).
+    ///
+    /// Off by default, which is the rule: Space types a space unless it cannot
+    /// be part of the query. On, Space always previews — for users who never
+    /// type multi-word queries and would rather not press it twice.
+    pub quicklook_space_always: bool,
+
+    // Snippets — section 04, SN-8 and SN-11 ---------------------------------
+    /// Whether the trigger hook is installed at all (SN-8). **`false`, and the
+    /// default is not negotiable**: the overlay path (SN-9) is a complete
+    /// feature without it, and PA-19 sanctions the one `WH_KEYBOARD_LL` in the
+    /// product only on the condition that the user turned it on knowing what it
+    /// is. Nothing installs a hook while this is false.
+    pub snippets_expand_enabled: bool,
+    /// Exe base names expansion never fires in (SN-11). Case-insensitive, no
+    /// paths, no globs — the same rule `clipboard_exclude` follows.
+    /// Terminals are **not** here by default; Settings offers the one-click
+    /// "Disable in terminals" preset instead.
+    pub snippets_exclude: Vec<String>,
+    /// Flips the list above into an allow-list: expand *only* in the exes it
+    /// names (SN-11 step 3). An empty allow-list therefore means nowhere, which
+    /// is the only reading that is not a trap.
+    pub snippets_exclude_is_allowlist: bool,
+
+    /// High contrast (ST-14, AX-6): `"auto"` — follow the OS — or `"always"`.
+    ///
+    /// A string rather than a bool or an enum for `widget_theme`'s reason: a
+    /// third mode (`"never"`, say) must lose the setting rather than the file,
+    /// and the frontend resolves an unknown value to `auto`.
+    pub high_contrast: String,
+
+    /// Whether images are kept in the clipboard history at all (05, §4.4).
+    /// On by default; off makes `choose_formats` never ask for a bitmap, so a
+    /// screenshot is not read into process memory and then discarded.
+    pub clipboard_store_images: bool,
+    /// The same switch for `CF_HDROP` file lists.
+    pub clipboard_store_files: bool,
+    /// CL-11's item ceiling, editable 100..=10_000 (ST-4 §4.4). Clamped here as
+    /// well as in the UI, and the store's `MAX_ITEMS` is the upper bound.
+    pub clipboard_max_items: usize,
+
+    /// PA-38's opt-out from the exclusive-fullscreen guard.
+    ///
+    /// Off, which is the guard on: a full-screen always-on-top window over an
+    /// exclusive-fullscreen D3D app forces a display-mode switch that can
+    /// minimise the game and lose the session. On, the overlay shows anyway,
+    /// for the user who wants it there and accepts that. Borderless fullscreen,
+    /// which is what most modern games actually use, reports neither state and
+    /// is unaffected either way.
+    ///
+    /// A new field with a default needs no migration: the struct is
+    /// `#[serde(default)]`, so a file written before this key existed loads as
+    /// the shipped default.
+    pub show_over_fullscreen: bool,
+
+    /// ST-4 §4.2's per-source switches, keyed by `SOURCE_KINDS`.
+    ///
+    /// A map rather than five bools so a source added later is a key rather
+    /// than a schema change, and a missing key means on — SI-13 turns a source
+    /// off only when the user said so.
+    pub sources: BTreeMap<String, bool>,
+}
+
+/// The sources ST-4 §4.2 gives a switch, in the order Settings draws them.
+///
+/// Files and Clipboard are not here: the file index is Horizon 1's T5 and the
+/// clipboard follows the capture flag (CL-16), which is the Clipboard page's
+/// switch rather than a second one that could disagree with it.
+pub const SOURCE_KINDS: &[&str] = &["apps", "windows", "settings", "snippets", "web"];
+
+/// Every source on, which is what an install with no `sources` key means.
+pub fn default_sources() -> BTreeMap<String, bool> {
+    SOURCE_KINDS.iter().map(|k| (k.to_string(), true)).collect()
+}
+
+/// The password managers CL-8 ships excluded by default. Not a security
+/// boundary — the markers in CL-5 are — but the list costs nothing and covers
+/// the apps whose whole job is holding the thing that must never be recorded.
+pub fn default_clipboard_exclude() -> Vec<String> {
+    [
+        "bitwarden.exe",
+        "1password.exe",
+        "keepass.exe",
+        "keepassxc.exe",
+        "dashlane.exe",
+        "lastpass.exe",
+        "enpass.exe",
+        "nordpass.exe",
+        "protonpass.exe",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect()
 }
 
 /// One `/command` the user wrote.
@@ -123,14 +292,19 @@ pub struct Workspace {
 impl Default for FluxConfig {
     fn default() -> Self {
         Self {
+            schema: CURRENT_SCHEMA,
             onboarded: false,
             hotkey: "Ctrl+Space".into(),
-            mission_hotkey: "Ctrl+Alt+Space".into(),
-            accent: "orange".into(),
+            // The canonical name since the palette grew to six. `orange` still
+            // *reads* as this (see `resolveAccent`), and migration 1→2 rewrites
+            // it on disk, so nothing new is ever written saying `orange`.
+            accent: "amber".into(),
             surface: "glass".into(),
             layout: "workbench".into(),
             motion: "subtle".into(),
             autostart: false,
+            // Off: see the field. The border is the reason, not performance.
+            live_window_previews: false,
             widgets: false,
             widget_pos: BTreeMap::new(),
             widget_scale: BTreeMap::new(),
@@ -152,6 +326,33 @@ impl Default for FluxConfig {
             pins: Vec::new(),
             commands: Vec::new(),
             workspaces: Vec::new(),
+            clipboard_enabled: false,
+            clipboard_budget_bytes: CLIPBOARD_BUDGET_DEFAULT,
+            clipboard_max_age_days: None,
+            clipboard_exclude: default_clipboard_exclude(),
+            clipboard_hotkey: "Ctrl+Alt+V".into(),
+            audio_keep_comms_device: false,
+            audio_favourites: Vec::new(),
+            audio_cycle_hotkey: "Ctrl+Alt+O".into(),
+            // The three that are documented APIs and that everybody wants; the
+            // power-plan picker is drawn from the machine's own schemes rather
+            // than being named here.
+            quick_toggles: vec!["wifi".into(), "bluetooth".into(), "dark_mode".into()],
+            quick_toggles_experimental: false,
+            dark_mode_apps_only: false,
+            // KB-9 is the default rule; this removes its condition (QL-1).
+            quicklook_space_always: false,
+            snippets_expand_enabled: false,
+            snippets_exclude: crate::inject::default_exclude(),
+            snippets_exclude_is_allowlist: false,
+            // Follow Windows. `always` is for a user who wants the treatment
+            // without turning the whole OS over to it.
+            high_contrast: "auto".into(),
+            clipboard_store_images: true,
+            clipboard_store_files: true,
+            clipboard_max_items: crate::clipboard_store::MAX_ITEMS,
+            show_over_fullscreen: false,
+            sources: default_sources(),
         }
     }
 }
@@ -173,10 +374,35 @@ pub fn load(path: &Path) -> Result<FluxConfig, String> {
     // fix a typo would come back "corrupt" and be replaced by defaults.
     let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(&bytes);
 
-    match serde_json::from_slice::<FluxConfig>(bytes) {
-        Ok(cfg) => Ok(sanitize(cfg)),
+    match serde_json::from_slice::<serde_json::Value>(bytes) {
+        Ok(value) => {
+            let was = schema_of(&value);
+            let value = migrate(value);
+            // PA-40: the pre-migration file is kept once per schema, before the
+            // first migration writes anything. Timestamp-free and one-per-schema,
+            // so unlike the corruption backup it cannot accumulate.
+            if was < CURRENT_SCHEMA && was < schema_of(&value) {
+                back_up_schema(path, was);
+                if let Ok(json) = serde_json::to_string_pretty(&value) {
+                    if let Err(e) = write_atomic(path, json.as_bytes()) {
+                        // The migration still applies in memory; the file is
+                        // simply migrated again next time. Losing the settings
+                        // over an unwritable disk would be the worse trade.
+                        tracing::warn!("flux: could not write the migrated config: {e}");
+                    }
+                }
+            }
+            match serde_json::from_value::<FluxConfig>(value) {
+                Ok(cfg) => Ok(sanitize(cfg)),
+                Err(e) => {
+                    tracing::warn!("flux: the config does not fit ({e}); using defaults");
+                    back_up_corrupt(path);
+                    Ok(FluxConfig::default())
+                }
+            }
+        }
         Err(e) => {
-            eprintln!(
+            tracing::warn!(
                 "flux: {} is not valid config JSON (it must be UTF-8; a UTF-16 \
                  save from an editor will not parse): {e}",
                 path.display()
@@ -184,6 +410,107 @@ pub fn load(path: &Path) -> Result<FluxConfig, String> {
             back_up_corrupt(path);
             Ok(FluxConfig::default())
         }
+    }
+}
+
+/// The migration chain (PA-40).
+///
+/// Each entry takes a config *at* its index's schema and returns it at the next
+/// one. Pure functions over `serde_json::Value`: no I/O, no clock, no config
+/// struct — so a migration can be unit-tested against a captured real file and
+/// cannot be silently broken by a later field rename.
+///
+/// `MIGRATIONS[0]` is 1→2. Field *addition* needs no migration and must not get
+/// one; `#[serde(default)]` covers it and always will.
+type Migration = fn(serde_json::Value) -> serde_json::Value;
+const MIGRATIONS: &[Migration] = &[migrate_1_to_2];
+
+/// Bumping `CURRENT_SCHEMA` without adding the step is a compile error rather
+/// than an index panic on the first user's config that is one version behind.
+const _: () = assert!(
+    MIGRATIONS.len() == CURRENT_SCHEMA as usize - 1,
+    "every schema bump needs a migration: MIGRATIONS is indexed by `schema - 1` \
+     and must reach CURRENT_SCHEMA"
+);
+
+/// What schema a file claims. A missing or non-numeric key is 1: every file
+/// written before the key existed, plus anything hand-edited into nonsense,
+/// which is safest treated as the oldest shape rather than the newest.
+pub fn schema_of(value: &serde_json::Value) -> u32 {
+    value
+        .get("schema")
+        .and_then(|v| v.as_u64())
+        .and_then(|v| u32::try_from(v).ok())
+        .unwrap_or(1)
+        .max(1)
+}
+
+/// Runs every migration between the file's schema and this build's.
+///
+/// A file from the future is returned untouched — serde's defaults will fill in
+/// whatever this build does not understand, and `set_config` refuses to write it
+/// back (PA-40). Silently overwriting it with a lossy downgrade is the worse
+/// failure.
+pub fn migrate(mut value: serde_json::Value) -> serde_json::Value {
+    let mut at = schema_of(&value);
+    if !value.is_object() || at > CURRENT_SCHEMA {
+        return value;
+    }
+    while at < CURRENT_SCHEMA {
+        value = MIGRATIONS[(at - 1) as usize](value);
+        at += 1;
+        if let Some(obj) = value.as_object_mut() {
+            obj.insert("schema".into(), at.into());
+        }
+    }
+    value
+}
+
+/// 1→2: the accent aliases, normalised on disk.
+///
+/// `orange` shipped as the default name and `purple` as a palette entry, and
+/// both were renamed when the palette grew to six. The read-time aliases in
+/// `resolveAccent` stay forever regardless — a hand-edited file is a supported
+/// input — but every file Flux itself writes should say the current name.
+fn migrate_1_to_2(mut value: serde_json::Value) -> serde_json::Value {
+    let Some(obj) = value.as_object_mut() else {
+        return value;
+    };
+    if let Some(accent) = obj.get("accent").and_then(|v| v.as_str()) {
+        let renamed = match accent {
+            "orange" => Some("amber"),
+            "purple" => Some("violet"),
+            _ => None,
+        };
+        if let Some(renamed) = renamed {
+            obj.insert("accent".into(), renamed.into());
+        }
+    }
+    value
+}
+
+/// PA-40's one-per-schema pre-migration backup.
+///
+/// Never overwritten: the first time a schema is migrated is the only time the
+/// file is in that shape, so the first copy is the one worth keeping.
+///
+/// `exists()` then `copy()` is a TOCTOU, and deliberately left as one: two Flux
+/// processes migrating the same file at the same moment would both be copying
+/// the identical pre-migration bytes, so the loser overwrites the winner with
+/// what the winner wrote. The atomic alternative buys nothing and costs the
+/// clarity of the two lines above.
+fn back_up_schema(path: &Path, from: u32) {
+    let mut name = path.as_os_str().to_owned();
+    name.push(format!(".v{from}.bak"));
+    let backup = PathBuf::from(name);
+    if backup.exists() {
+        return;
+    }
+    if let Err(e) = std::fs::copy(path, &backup) {
+        tracing::warn!(
+            "flux: could not keep a pre-migration copy at {}: {e}",
+            backup.display()
+        );
     }
 }
 
@@ -201,7 +528,82 @@ fn sanitize(mut cfg: FluxConfig) -> FluxConfig {
     };
     // A hand-edited 0 here would divide the strip's width by nothing.
     cfg.launch_columns = cfg.launch_columns.clamp(COLUMNS_MIN, COLUMNS_MAX);
+    // A hand-edited 0 budget would mean the history evicts everything it is
+    // handed; the clamp is the same one the store applies (CL-11).
+    cfg.clipboard_budget_bytes = cfg
+        .clipboard_budget_bytes
+        .clamp(CLIPBOARD_BUDGET_MIN, CLIPBOARD_BUDGET_MAX);
+    // Base names only: a path or a glob here would silently match nothing, and
+    // the user would think a password manager was excluded when it was not.
+    cfg.clipboard_exclude = cfg
+        .clipboard_exclude
+        .into_iter()
+        .map(|e| e.trim().to_lowercase())
+        .filter(|e| !e.is_empty() && !e.contains(['\\', '/', '*', '?']))
+        .collect();
+    // A blank entry in either of these would be an id nothing matches, drawn
+    // as a missing tile or silently skipped in the cycle. Dropped on load so
+    // the file the user reads back says what Flux actually does. Duplicates go
+    // the same way: a favourite listed twice would make the cycle stutter.
+    cfg.audio_favourites = dedup_non_empty(cfg.audio_favourites);
+    cfg.quick_toggles = dedup_non_empty(cfg.quick_toggles);
+    // SN-11: exe base names, same rule and same reason as `clipboard_exclude`.
+    // A path or a glob here would match nothing and the user would believe an
+    // app was excluded when it was not — which on this list means a snippet
+    // typed into somewhere it should never have been typed.
+    cfg.snippets_exclude = dedup_non_empty(
+        cfg.snippets_exclude
+            .into_iter()
+            .map(|e| e.trim().to_lowercase())
+            .filter(|e| !e.contains(['\\', '/', '*', '?']))
+            .collect(),
+    );
+    // ST-4 §4.4: 100 is the floor a history stops being one below, and CL-11's
+    // 10,000 is the ceiling the store enforces regardless of what is written
+    // here — so clamping to it keeps the number on screen honest.
+    cfg.clipboard_max_items = cfg
+        .clipboard_max_items
+        .clamp(CLIPBOARD_MIN_ITEMS, crate::clipboard_store::MAX_ITEMS);
+    // PA-29's owner ruling. Settings refuses the seventh switch, and this is
+    // the other way in: a hand-edited file naming all nine cards would put the
+    // tree at about 240 MB against a 200 MB hard fail, and a config cannot be
+    // allowed to spend memory the release gate would fail the build over.
+    if cfg.widget_cards.len() > MAX_WIDGET_CARDS {
+        tracing::warn!(
+            "flux: config asks for {} widget cards; keeping the first {} (PA-29's memory budget)",
+            cfg.widget_cards.len(),
+            MAX_WIDGET_CARDS
+        );
+        cfg.widget_cards.truncate(MAX_WIDGET_CARDS);
+    }
+    // An unknown key is dropped rather than kept: `sources` is read by kind
+    // name, and a key nothing asks about is a setting that appears to do
+    // something and does not.
+    cfg.sources
+        .retain(|k, _| SOURCE_KINDS.contains(&k.as_str()));
     cfg
+}
+
+/// How many widget cards may be drawn at once (PA-29).
+///
+/// The widget layer costs about 11.4 MB resident per card, so all nine read
+/// around 240 MB against PA-29's 200 MB hard fail; six is about 183 MB. The
+/// same number is in `src/components/settings/General.tsx`, which is where a
+/// person meets it.
+pub const MAX_WIDGET_CARDS: usize = 6;
+
+/// ST-4 §4.4's floor for the entry cap.
+pub const CLIPBOARD_MIN_ITEMS: usize = 100;
+
+/// Trims, drops the empties and keeps the first of any repeat, preserving order
+/// — both lists above are draw or visit orders, so order is the content.
+fn dedup_non_empty(values: Vec<String>) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    values
+        .into_iter()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty() && seen.insert(v.clone()))
+        .collect()
 }
 
 fn back_up_corrupt(path: &Path) {
@@ -213,7 +615,7 @@ fn back_up_corrupt(path: &Path) {
     // overwriting the first. Upgrade path: timestamped backups if this ever
     // needs history.
     if backup.exists() {
-        eprintln!(
+        tracing::warn!(
             "flux: keeping existing {}; corrupt config left in place",
             backup.display()
         );
@@ -221,7 +623,7 @@ fn back_up_corrupt(path: &Path) {
     }
 
     if let Err(e) = std::fs::rename(path, &backup) {
-        eprintln!(
+        tracing::warn!(
             "flux: failed to back up corrupt config to {}: {e}",
             backup.display()
         );
@@ -265,16 +667,47 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     })
 }
 
+/// The message Settings shows when the file on disk was written by a newer
+/// build. Held here so the wording PA-40 specifies lives beside the rule.
+pub const NEWER_SCHEMA_MESSAGE: &str =
+    "This settings file was written by a newer version of Flux; changes will not be saved.";
+
+/// Whether the file at `path` was written by a build newer than this one.
+///
+/// Read rather than remembered from `load`, because the two are minutes apart
+/// and a user who upgraded in between should not have this build's memory of an
+/// old file authorise a write over the new one.
+fn is_from_the_future(path: &Path) -> bool {
+    let Ok(bytes) = std::fs::read(path) else {
+        return false;
+    };
+    let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(&bytes);
+    serde_json::from_slice::<serde_json::Value>(bytes)
+        .map(|v| schema_of(&v) > CURRENT_SCHEMA)
+        .unwrap_or(false)
+}
+
 /// Writes via a temp file and renames over the target, so an interrupted write
 /// cannot leave a truncated config behind.
+///
+/// Refuses outright when the file on disk claims a newer schema (PA-40): a user
+/// who ran a newer build and then downgraded keeps their settings, and Settings
+/// says so rather than the downgrade quietly eating them.
 pub fn save(path: &Path, cfg: &FluxConfig) -> Result<(), String> {
-    let json = serde_json::to_string_pretty(cfg).map_err(|e| e.to_string())?;
+    if is_from_the_future(path) {
+        return Err(NEWER_SCHEMA_MESSAGE.to_string());
+    }
+    let mut cfg = cfg.clone();
+    // Whatever the frontend round-tripped, what lands on disk is this build's
+    // shape — it is the only shape this build can actually have written.
+    cfg.schema = CURRENT_SCHEMA;
+    let json = serde_json::to_string_pretty(&cfg).map_err(|e| e.to_string())?;
     write_atomic(path, json.as_bytes())
 }
 
 /// Where the config lives. Also read at startup by `lib.rs`, which needs the
 /// hotkey before any window or command exists.
-pub fn config_path(app: &AppHandle) -> Result<PathBuf, String> {
+pub fn config_path<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<PathBuf, String> {
     app.path()
         .app_data_dir()
         .map(|dir| dir.join(CONFIG_FILE))
@@ -293,6 +726,28 @@ pub fn set_config(app: AppHandle, cfg: FluxConfig) -> Result<(), String> {
     // once when they open. Without this, changing the theme there would restyle
     // nothing until the next restart.
     crate::widgets::announce_change(&app);
+
+    // The backend's own copies of the audio and toggle settings (AU-3, AU-5,
+    // QT-1, QT-2). They are read into process state at startup so that neither
+    // a keystroke nor a hotkey has to touch the disk, which means a save has to
+    // hand them the new values — otherwise turning a toggle on in Settings
+    // would take a restart to do anything. Re-seeding also drops the caches
+    // those settings feed.
+    crate::audio_devices::init(cfg.audio_keep_comms_device, cfg.audio_favourites.clone());
+    crate::toggles::init(
+        cfg.quick_toggles_experimental,
+        cfg.dark_mode_apps_only,
+        cfg.quick_toggles.clone(),
+    );
+
+    // SN-8 and PA-19 together: the low-level keyboard hook exists only while
+    // the user has expansion on. Without this pair the flag would be honoured
+    // for *expanding* — the worker reads `EXPAND_ENABLED` — while
+    // `WH_KEYBOARD_LL` stayed installed until the next restart, which is
+    // precisely the state PA-19 says Flux may never be in. `refresh` re-reads
+    // the snippet set and reconciles, so turning the flag off uninstalls now.
+    crate::keyhook::set_expand_enabled(cfg.snippets_expand_enabled);
+    crate::keyhook::refresh(&app);
     Ok(())
 }
 
@@ -315,12 +770,12 @@ mod tests {
         FluxConfig {
             onboarded: true,
             hotkey: "Alt+Space".into(),
-            mission_hotkey: "Alt+Shift+Space".into(),
             accent: "purple".into(),
             surface: "solid".into(),
             layout: "sheet".into(),
             motion: "cinematic".into(),
             autostart: true,
+            live_window_previews: true,
             widgets: true,
             widget_pos: BTreeMap::from([("clock".to_string(), [120.0, 80.0])]),
             widget_scale: BTreeMap::from([("clock".to_string(), 1.25)]),
@@ -345,6 +800,9 @@ mod tests {
                 icon: "code".into(),
                 apps: vec!["C:\\code.exe".into()],
             }],
+            // The clipboard settings are not what this fixture is about, and a
+            // field added there should not mean editing every test here.
+            ..FluxConfig::default()
         }
     }
 
@@ -354,8 +812,7 @@ mod tests {
         let cfg = load(&dir.join("flux.config.json")).unwrap();
 
         assert_eq!(cfg.hotkey, "Ctrl+Space");
-        assert_eq!(cfg.mission_hotkey, "Ctrl+Alt+Space");
-        assert_eq!(cfg.accent, "orange");
+        assert_eq!(cfg.accent, "amber");
         assert_eq!(cfg.surface, "glass");
         assert_eq!(cfg.motion, "subtle");
         assert_eq!(cfg.opacity, 0.85);
@@ -378,11 +835,11 @@ mod tests {
 
         assert_eq!(loaded.onboarded, original.onboarded);
         assert_eq!(loaded.hotkey, original.hotkey);
-        assert_eq!(loaded.mission_hotkey, original.mission_hotkey);
         assert_eq!(loaded.accent, original.accent);
         assert_eq!(loaded.surface, original.surface);
         assert_eq!(loaded.motion, original.motion);
         assert_eq!(loaded.autostart, original.autostart);
+        assert_eq!(loaded.live_window_previews, original.live_window_previews);
         assert_eq!(loaded.opacity, original.opacity);
         // The whole command, not just its count: `kind` and `target` are what a
         // stricter reader would have choked on, and `args: None` must survive a
@@ -418,6 +875,12 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// PA-38 ships the guard on, and the setting is what turns it off.
+    #[test]
+    fn the_fullscreen_guard_is_on_by_default() {
+        assert!(!FluxConfig::default().show_over_fullscreen);
+    }
+
     #[test]
     fn partial_config_fills_missing_fields_from_defaults() {
         let dir = temp_dir("migrate");
@@ -428,15 +891,22 @@ mod tests {
 
         assert!(cfg.onboarded);
         assert_eq!(cfg.hotkey, "Ctrl+Space");
-        assert_eq!(cfg.mission_hotkey, "Ctrl+Alt+Space");
-        assert_eq!(cfg.accent, "orange");
+        assert_eq!(cfg.accent, "amber");
         // The two fields an existing install's file predates.
         assert_eq!(cfg.surface, "glass");
         assert_eq!(cfg.motion, "subtle");
         assert_eq!(cfg.opacity, 0.85);
         assert!(!cfg.autostart);
+        // A config predating the setting reads as off, which is the default the
+        // yellow capture border forces (PA-24).
+        assert!(!cfg.live_window_previews);
         assert!(cfg.pins.is_empty());
         assert!(cfg.workspaces.is_empty());
+        // PA-38's setting is off in a file that predates it, which is the guard
+        // on, and it arrived with no migration: the schema below is what this
+        // asserts as much as the value itself.
+        assert!(!cfg.show_over_fullscreen);
+        assert_eq!(cfg.schema, CURRENT_SCHEMA);
         assert!(
             !dir.join("flux.config.json.bak").exists(),
             "a partial config is valid, not corrupt"
@@ -469,6 +939,60 @@ mod tests {
             !dir.join("flux.config.json.bak").exists(),
             "an out-of-range value is clamped, not treated as corruption"
         );
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// PA-29's owner ruling: at most six cards on at once. Settings stops at
+    /// six, and a hand-edited file is the other way in — so the file is
+    /// truncated on load rather than trusted.
+    #[test]
+    fn hand_edited_widget_cards_are_capped() {
+        let dir = temp_dir("widget-cards");
+        let path = dir.join("flux.config.json");
+        std::fs::write(
+            &path,
+            r#"{"widget_cards": ["clock","weather","system","launch","recent","audio","tasks","workspace","tools"]}"#,
+        )
+        .unwrap();
+
+        let cfg = load(&path).unwrap();
+
+        assert_eq!(
+            cfg.widget_cards,
+            vec![
+                "clock".to_string(),
+                "weather".to_string(),
+                "system".to_string(),
+                "launch".to_string(),
+                "recent".to_string(),
+                "audio".to_string()
+            ],
+            "the first six survive, in the order they were written"
+        );
+        assert!(
+            !dir.join("flux.config.json.bak").exists(),
+            "too many cards is a value to trim, not corruption"
+        );
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The cap is a ceiling, not a setting: what Flux ships with is well inside
+    /// it and must come back untouched.
+    #[test]
+    fn the_two_default_cards_are_not_touched_by_the_cap() {
+        let dir = temp_dir("widget-cards-default");
+        let path = dir.join("flux.config.json");
+        std::fs::write(&path, r#"{"widget_cards": ["clock","system"]}"#).unwrap();
+
+        let cfg = load(&path).unwrap();
+
+        assert_eq!(
+            cfg.widget_cards,
+            vec!["clock".to_string(), "system".to_string()]
+        );
+        assert_eq!(FluxConfig::default().widget_cards.len(), 2);
 
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -562,5 +1086,199 @@ mod tests {
         assert_eq!(std::fs::read(&backup).unwrap(), b"first corruption");
 
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    // -- schema versioning and migration (PA-40) ---------------------------
+
+    /// A captured real 0.1.0 file: the shape every install in the wild has,
+    /// including the `orange` accent that migration 1->2 exists to rename.
+    const V1_FIXTURE: &str = r#"{
+  "onboarded": true,
+  "hotkey": "Ctrl+Alt+Space",
+  "accent": "orange",
+  "surface": "glass",
+  "layout": "workbench",
+  "motion": "subtle",
+  "autostart": true,
+  "live_window_previews": false,
+  "widgets": true,
+  "widget_pos": { "clock": [100.0, 200.0] },
+  "widget_scale": { "clock": 1.5 },
+  "widget_cards": ["clock", "system"],
+  "widget_theme": "slate",
+  "widget_tools": ["lock", "terminal"],
+  "launch_vertical": false,
+  "launch_columns": 6,
+  "weather_place": "Leeds",
+  "opacity": 0.75,
+  "pins": ["C:\\Users\\somebody\\notes.txt"],
+  "workspaces": [{ "name": "Work", "icon": "code", "apps": ["C:\\code.exe"] }],
+  "commands": []
+}"#;
+
+    /// A file with no `schema` key is schema 1, whatever else it says.
+    #[test]
+    fn a_file_without_a_schema_key_is_version_one() {
+        let value: serde_json::Value = serde_json::from_str(V1_FIXTURE).unwrap();
+        assert_eq!(schema_of(&value), 1);
+        assert_eq!(schema_of(&serde_json::json!({ "schema": 2 })), 2);
+        // Nonsense reads as the oldest shape rather than the newest: migrating
+        // a file that needs it is recoverable, skipping one is not.
+        assert_eq!(schema_of(&serde_json::json!({ "schema": "two" })), 1);
+        assert_eq!(schema_of(&serde_json::json!({ "schema": 0 })), 1);
+    }
+
+    /// Migration 1->2 in isolation: the accent is renamed and nothing else moves.
+    #[test]
+    fn migration_one_to_two_renames_the_accent_aliases() {
+        for (before, after) in [("orange", "amber"), ("purple", "violet")] {
+            let out = migrate_1_to_2(serde_json::json!({ "accent": before, "opacity": 0.7 }));
+            assert_eq!(out["accent"], after);
+            assert_eq!(out["opacity"], 0.7);
+        }
+        // A current name is left alone, and so is one nobody recognises - the
+        // read-time resolver deals with those and this must not guess.
+        for name in ["amber", "violet", "chartreuse"] {
+            let out = migrate_1_to_2(serde_json::json!({ "accent": name }));
+            assert_eq!(out["accent"], name);
+        }
+    }
+
+    /// The chain, end to end: a real v1 file comes out at the current schema
+    /// with every value preserved. PA-40's acceptance, spelled as a test.
+    #[test]
+    fn the_v1_fixture_migrates_and_round_trips() {
+        let dir = temp_dir("migrate-v1");
+        let path = dir.join("flux.config.json");
+        std::fs::write(&path, V1_FIXTURE).unwrap();
+
+        let cfg = load(&path).unwrap();
+
+        assert_eq!(cfg.schema, CURRENT_SCHEMA);
+        assert_eq!(cfg.accent, "amber");
+        assert_eq!(cfg.hotkey, "Ctrl+Alt+Space");
+        assert_eq!(cfg.opacity, 0.75);
+        assert_eq!(cfg.launch_columns, 6);
+        assert_eq!(cfg.weather_place, "Leeds");
+        assert!(cfg.onboarded && cfg.autostart && cfg.widgets);
+        assert_eq!(cfg.widget_tools, vec!["lock", "terminal"]);
+        assert_eq!(cfg.widget_pos.get("clock"), Some(&[100.0, 200.0]));
+        assert_eq!(cfg.workspaces[0].name, "Work");
+        assert_eq!(cfg.pins.len(), 1);
+
+        // Stamped on disk, so the next load is a no-op rather than a re-migration.
+        let on_disk: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(schema_of(&on_disk), CURRENT_SCHEMA);
+        assert_eq!(on_disk["accent"], "amber");
+
+        // And the pre-migration copy PA-40 asks for.
+        let backup = dir.join("flux.config.json.v1.bak");
+        assert_eq!(std::fs::read_to_string(&backup).unwrap(), V1_FIXTURE);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Every schema this build has ever written still loads. The loop is the
+    /// point: adding a schema without adding it here is the failure mode.
+    #[test]
+    fn a_config_from_every_past_schema_loads() {
+        for version in 1..=CURRENT_SCHEMA {
+            let dir = temp_dir(&format!("every-{version}"));
+            let path = dir.join("flux.config.json");
+            let mut value: serde_json::Value = serde_json::from_str(V1_FIXTURE).unwrap();
+            value["schema"] = version.into();
+            std::fs::write(&path, serde_json::to_string(&value).unwrap()).unwrap();
+
+            let cfg = load(&path).expect("every past schema should load");
+            assert_eq!(cfg.schema, CURRENT_SCHEMA, "schema {version}");
+            assert_eq!(cfg.hotkey, "Ctrl+Alt+Space", "schema {version}");
+
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+    }
+
+    /// A migration that has already run does not run again, and does not take a
+    /// second backup.
+    #[test]
+    fn an_already_current_file_is_not_rewritten() {
+        let dir = temp_dir("current");
+        let path = dir.join("flux.config.json");
+        let body = format!(r#"{{"schema": {CURRENT_SCHEMA}, "accent": "amber"}}"#);
+        std::fs::write(&path, &body).unwrap();
+
+        let cfg = load(&path).unwrap();
+        assert_eq!(cfg.accent, "amber");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), body);
+        assert!(!dir.join("flux.config.json.v1.bak").exists());
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// PA-40's downgrade rule: a file from the future loads with defaults for
+    /// what this build does not know, and `save` refuses rather than writing a
+    /// lossy downgrade over it.
+    #[test]
+    fn a_newer_schema_loads_but_is_never_written_back() {
+        let dir = temp_dir("future");
+        let path = dir.join("flux.config.json");
+        let body = r#"{"schema": 99, "hotkey": "Ctrl+Alt+F", "something_new": 5}"#;
+        std::fs::write(&path, body).unwrap();
+
+        let cfg = load(&path).unwrap();
+        assert_eq!(cfg.hotkey, "Ctrl+Alt+F");
+        assert_eq!(cfg.schema, 99);
+
+        let refused = save(&path, &cfg).unwrap_err();
+        assert_eq!(refused, NEWER_SCHEMA_MESSAGE);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), body);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// What this build writes always says this build's schema, whatever the
+    /// struct it was handed happened to be carrying.
+    #[test]
+    fn save_always_stamps_the_current_schema() {
+        let dir = temp_dir("stamp");
+        let path = dir.join("flux.config.json");
+        let cfg = FluxConfig {
+            schema: 1,
+            ..FluxConfig::default()
+        };
+        save(&path, &cfg).unwrap();
+        let on_disk: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(schema_of(&on_disk), CURRENT_SCHEMA);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    // -- semver single-sourcing (PA-22) ------------------------------------
+
+    /// `package.json`, `Cargo.toml` and `tauri.conf.json` must agree. Today all
+    /// three say the same thing and nothing enforced it; this does, and CI runs
+    /// the same check independently so a bad merge fails before a build.
+    #[test]
+    fn the_three_manifests_agree_on_the_version() {
+        let crate_version = env!("CARGO_PKG_VERSION");
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+
+        let tauri: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(root.join("tauri.conf.json")).unwrap())
+                .unwrap();
+        assert_eq!(
+            tauri["version"], crate_version,
+            "tauri.conf.json disagrees with Cargo.toml"
+        );
+
+        let package: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(root.parent().unwrap().join("package.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            package["version"], crate_version,
+            "package.json disagrees with Cargo.toml"
+        );
     }
 }

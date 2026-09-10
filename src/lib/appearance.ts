@@ -7,6 +7,77 @@ export const SURFACES = ["glass", "solid", "minimal"] as const;
 export type Surface = (typeof SURFACES)[number];
 
 /**
+ * ST-14 / AX-6's two modes.
+ *
+ * `auto` follows Windows, which the stylesheet does on its own through
+ * `@media (forced-colors: active)` — no JavaScript is involved and no repaint
+ * has to be scheduled, which is what makes AX-6's "repaints within one showing"
+ * true by construction. `always` applies the same token set through a root
+ * attribute, for a user who wants the treatment without turning the whole OS
+ * over to it.
+ *
+ * Anything else on disk resolves to `auto`, the rule accent, surface and motion
+ * already follow: an unknown value loses the setting, not the file.
+ */
+export const HIGH_CONTRAST_MODES = ["auto", "always"] as const;
+export type HighContrast = (typeof HIGH_CONTRAST_MODES)[number];
+
+export const HIGH_CONTRAST_LABELS: Record<HighContrast, string> = {
+  auto: "Follow Windows",
+  always: "Always on",
+};
+
+export const HIGH_CONTRAST_HINTS: Record<HighContrast, string> = {
+  auto: "On whenever Windows high contrast is",
+  always: "System colours, no glass, 2px borders",
+};
+
+export function resolveHighContrast(name: string | undefined): HighContrast {
+  return HIGH_CONTRAST_MODES.find((id) => id === name) ?? "auto";
+}
+
+/**
+ * Writes — or removes — the root attribute `theme.css` selects `always` on.
+ *
+ * A function rather than four lines inside App's effect so that "the attribute
+ * is set" is a thing a test can assert without standing up the whole app. Only
+ * `always` writes anything: `auto` is the stylesheet's own
+ * `@media (forced-colors: active)`, and an attribute for it would be a second
+ * mechanism that could disagree with the first.
+ */
+export function applyHighContrast(root: HTMLElement, name: string | undefined): void {
+  // `undefined` is "no config yet", not "auto": the attribute `preboot.js`
+  // painted from the stored value, and that value, both outlive the load.
+  if (name === undefined) return;
+  const always = resolveHighContrast(name) === "always";
+  if (always) {
+    root.dataset.highContrast = "always";
+  } else {
+    delete root.dataset.highContrast;
+  }
+  // AX-6: the config only arrives after `get_config` resolves, which is a
+  // frame or two after the window is on screen — long enough for a user who
+  // asked for system colours to be shown glass first. `preboot.js` reads this
+  // back and writes the attribute before the first paint. Per-origin, and it
+  // holds one of two words about a display preference.
+  try {
+    if (always) window.localStorage.setItem(HIGH_CONTRAST_KEY, "always");
+    else window.localStorage.removeItem(HIGH_CONTRAST_KEY);
+  } catch {
+    // A window with no storage still paints; it just pays the flash.
+  }
+}
+
+/**
+ * Where `applyHighContrast` leaves the last value for `preboot.js` to find.
+ *
+ * Both sides have to agree on it, and `preboot.js` is a classic script that
+ * cannot import — so the string is repeated there, and this test-visible
+ * constant is what keeps the two honest.
+ */
+export const HIGH_CONTRAST_KEY = "flux.high-contrast";
+
+/**
  * How much of itself the overlay shows while you use it.
  *
  * `workbench` is the shipped composition — search with the pinned grid, the
@@ -46,6 +117,47 @@ export function resolveSurface(name: string | undefined): Surface {
 export function resolveLayout(name: string | undefined): Layout {
   const key = name ?? "";
   return (LAYOUTS as readonly string[]).includes(key) ? (key as Layout) : "workbench";
+}
+
+/**
+ * The dim floor each surface treatment imposes (ST-13, AX-4).
+ *
+ * Surface and dim are offered as independent axes but they multiply: the dim is
+ * the only other thing between the text and the desktop, so the thinnest
+ * substrates fail AA at the bottom of the dim range. Rather than removing
+ * either control, the surface raises the floor of the other one.
+ *
+ * `glass` at **0.60** is AX-4's one known failure — tertiary text on glass at
+ * dim 0.5 over a pure white wallpaper, measured at 3.08:1 — resolved here
+ * rather than by lifting `--text-tertiary`, which would have to out-shine
+ * `--text-secondary` to work.
+ *
+ * `minimal` is **0.80** rather than the 0.75 it shipped with, and the matrix
+ * (`lib/a11y/contrastMatrix.ts`) is why: at 0.75 over a pure white wallpaper
+ * the same tertiary tier measures 4.33:1, the same failure one surface along.
+ * 0.80 measures 4.72:1. The floor moves rather than the tier, for ST-13's
+ * reason — a tertiary bright enough to fix this would have to out-shine
+ * secondary — and the two floors now have one derivation instead of two.
+ */
+export const SURFACE_DIM_FLOOR: Record<Surface, number> = {
+  glass: 0.6,
+  solid: 0.5,
+  minimal: 0.8,
+};
+
+/**
+ * The dim actually painted, given what is stored and which surface is on.
+ *
+ * Clamped **on read**, exactly the way accent, surface, layout and motion
+ * resolve on read rather than validate on write (ST-13). A config holding
+ * `{"opacity": 0.4, "surface": "glass"}` therefore renders at 0.60 without the
+ * file being rewritten: a user who switches back to `solid` gets their 0.5
+ * back, which a write-side clamp would have thrown away.
+ */
+export function resolveOpacity(opacity: number | undefined, surface: string | undefined): number {
+  const floor = SURFACE_DIM_FLOOR[resolveSurface(surface)];
+  const value = typeof opacity === "number" && Number.isFinite(opacity) ? opacity : 1;
+  return Math.min(Math.max(value, floor), 1);
 }
 
 /** Human labels for the settings UI, so the picker and the tokens cannot drift. */

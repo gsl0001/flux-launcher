@@ -157,6 +157,11 @@ describe("the cards the widget windows draw", () => {
     let swept = 0;
     for (const card of CARDS) {
       for (const control of (await render(card)).querySelectorAll("button, input")) {
+        // The grip itself is a control now — AX-8 needs something the keyboard
+        // can focus to move and size the card — and it is the one thing that
+        // *must* arm the flag. The rule this sweeps for is about every other
+        // control on the card, which is where the bug it exists for came from.
+        if (control.closest(DRAG_REGION)) continue;
         swept += 1;
         expect(
           startsADrag(deepest(control)),

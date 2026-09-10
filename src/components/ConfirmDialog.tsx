@@ -53,7 +53,18 @@ export function ConfirmDialog({
 
   // Cancel, not Confirm: the dialog only ever guards something you cannot undo,
   // so the button that lands under a stray Space is the harmless one.
-  useEffect(() => cancelRef.current?.focus(), []);
+  //
+  // AX-6: focus goes back where it came from when the dialog leaves, so a
+  // keyboard user who cancels is standing on the control they opened it with
+  // rather than at the top of the document. Captured here rather than passed
+  // in, so every caller gets it without keeping a ref of its own.
+  useEffect(() => {
+    const opener = document.activeElement;
+    cancelRef.current?.focus();
+    return () => {
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+    };
+  }, []);
 
   /**
    * The question is answered exactly once.

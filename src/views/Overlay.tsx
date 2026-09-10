@@ -1,31 +1,42 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import { motion } from "framer-motion";
 import { getVersion } from "@tauri-apps/api/app";
 
+import ClipboardNote from "../components/ClipboardNote";
 import Card from "../components/Card";
 import LiveWindows from "../components/LiveWindows";
 import PinStrip, { usePinHotkeys } from "../components/PinStrip";
 import QuickActions from "../components/QuickActions";
+import QuickLook, { type PreviewScroll } from "../components/QuickLook";
 import RecentFiles from "../components/RecentFiles";
 import SearchBar from "../components/SearchBar";
 import SystemRings from "../components/SystemRings";
 import ToolsGrid from "../components/ToolsGrid";
 import WorkspaceBar from "../components/WorkspaceBar";
 import { AllAppsView, FilesView, WorkspacesView } from "../components/WorkbenchTabs";
-import useVisiblePoll from "../lib/useVisiblePoll";
+import useWindowList, { useMonitorCount } from "../lib/useWindowList";
 import { resolveLayout } from "../lib/appearance";
+import { useFocusTrap } from "../lib/a11y/focus";
 import { useRefresh } from "../lib/RefreshProvider";
 import { useMotion } from "../lib/MotionProvider";
 import { MAX_PINS } from "../lib/limits";
+import { CLIPBOARD_PREFIX } from "../lib/customCommands";
+import type { PreviewTarget } from "../lib/preview";
 import type { UseConfig } from "../lib/useConfig";
 import {
-  getActiveApps,
   getRecentFiles,
   getUsage,
   indexApps,
-  type ActiveApp,
   type AppEntry,
   type FluxConfig,
+  type WindowInfo,
   type CustomCommand,
   type RecentFile,
   type Usage,
@@ -40,9 +51,6 @@ import {
  * two Start Menu scans per showing), and both the active-apps strip and the
  * workspace bar — which skips whatever is already up — want the window list.
  */
-
-/** How often the open-window list is re-read while the overlay is on screen. */
-const ACTIVE_APPS_POLL_MS = 4000;
 
 /** The workbench's sections. Settings is not one — it swaps the whole view. */
 export type WorkbenchTab = "workbench" | "apps" | "workspaces" | "files";
@@ -228,11 +236,40 @@ const CHIP = {
  * the field looks broken rather than minimal, and the last thing you opened is
  * the likeliest thing you want next.
  */
+/**
+ * Quick Look's state, owned here because the panel is a sibling of the search
+ * card rather than a child of the dropdown (PS-14).
+ *
+ * An array of targets, not one: multi-select preview is a v1 non-goal (QL-13)
+ * and the result list is single-select, so this is length 0 or 1 today — but
+ * the shape the panel takes is the n-up shape, so adding multi-select later is
+ * a change to what fills this array and to nothing else.
+ *
+ * The panel closes on every showing of the overlay: a preview left open from
+ * last time would be the first thing on screen, of a file the user has since
+ * stopped thinking about.
+ */
+function useQuickLook() {
+  const [targets, setTargets] = useState<PreviewTarget[]>([]);
+  const scrollRef = useRef<((cmd: PreviewScroll) => void) | null>(null);
+  const refreshKey = useRefresh();
+  useEffect(() => setTargets([]), [refreshKey]);
+  return {
+    targets,
+    scrollRef,
+    open: targets.length > 0,
+    change: useCallback((target: PreviewTarget | null) => setTargets(target ? [target] : []), []),
+    scroll: useCallback((cmd: PreviewScroll) => scrollRef.current?.(cmd), []),
+  };
+}
+
 function CommandSheet({
   apps,
   commands,
   recents,
   recentsLoaded,
+  windows,
+  monitors,
   usage,
   indexing,
   query,
@@ -242,11 +279,18 @@ function CommandSheet({
   pins,
   onOpenSettings,
   searchInput,
+  keepCommsDevice,
+  sourceSwitches,
+  quicklookSpaceAlways,
 }: {
   apps: AppEntry[];
   commands: CustomCommand[];
   recents: RecentFile[];
   recentsLoaded: boolean;
+  /** The sheet drops the windows *strip*, not the windows: switch-don't-launch
+   *  is the pool's, and typing a window's name is how the sheet reaches it. */
+  windows: WindowInfo[];
+  monitors: number;
   usage: Usage;
   indexing: boolean;
   query: string;
@@ -256,8 +300,15 @@ function CommandSheet({
   pins: string[];
   onOpenSettings: () => void;
   searchInput: RefObject<HTMLInputElement | null>;
+  /** AU-3, on its way to the action source. */
+  keepCommsDevice: boolean;
+  /** `FluxConfig.sources` (ST-4 §4.2), on its way to the pool. */
+  sourceSwitches: Record<string, boolean>;
+  /** `quicklook_space_always` (QL-1). */
+  quicklookSpaceAlways: boolean;
 }) {
   const { section } = useMotion();
+  const preview = useQuickLook();
 
   return (
     // Centred rather than top-anchored: with one column and no shelves there is
@@ -270,57 +321,83 @@ function CommandSheet({
     // and scrolls instead of hiding its head above scrollTop 0.
     <div className="flex min-h-full w-full flex-col items-center justify-center">
       <div className="flex w-full max-w-[620px] flex-col gap-3">
-      <motion.div variants={section} custom={0} className="relative z-30">
-        <SearchBar
-          apps={apps}
-          commands={commands}
-          recents={recents}
-          usage={usage}
-          indexing={indexing}
-          query={query}
-          onQueryChange={onQueryChange}
-          addMode={addMode}
-          onPin={onPin}
-          onOpenSettings={onOpenSettings}
-          inputRef={searchInput}
-        />
-      </motion.div>
+        {/* OB-8 is owed by the act of turning capture on and is paid on the next
+            showing, "in either overlay layout" — so it is here as well as in the
+            workbench. Above the field, because it is the first thing the user is
+            meant to see. */}
+        <ClipboardNote />
+        <motion.div variants={section} custom={0} className="relative z-30">
+          <SearchBar
+            apps={apps}
+            commands={commands}
+            recents={recents}
+            windows={windows}
+            monitors={monitors}
+            usage={usage}
+            indexing={indexing}
+            query={query}
+            onQueryChange={onQueryChange}
+            addMode={addMode}
+            onPin={onPin}
+            onOpenSettings={onOpenSettings}
+            inputRef={searchInput}
+            keepCommsDevice={keepCommsDevice}
+            sourceSwitches={sourceSwitches}
+            previewOpen={preview.open}
+            onPreviewChange={preview.change}
+            onPreviewScroll={preview.scroll}
+            quicklookSpaceAlways={quicklookSpaceAlways}
+          />
+        </motion.div>
 
-      {/* The picture of the Alt+1-9 shortcut the chrome strip below promises.
-          The sheet shipped without it, which left the footer naming a shortcut
-          nothing on screen showed. Beat 1 — the slot the workbench gives its
-          pins. Launch-only: managing pins stays a workbench/Settings job. */}
-      <motion.div variants={section} custom={1} className="relative z-20 shrink-0">
-        <PinStrip apps={apps} indexing={indexing} pins={pins} />
-      </motion.div>
+        {/* PS-14: one column has no room beside the results, so the sheet's
+            preview is the full-width layer under the field rather than a side
+            panel. `Esc` returns to the results either way (KB-10). */}
+        {preview.open && (
+          <motion.div
+            variants={section}
+            custom={1}
+            className="flex max-h-[min(46vh,520px)] min-h-0 flex-col"
+          >
+            <QuickLook targets={preview.targets} scrollRef={preview.scrollRef} />
+          </motion.div>
+        )}
 
-      <motion.div
-        variants={section}
-        custom={2}
-        className="flex max-h-[min(38vh,420px)] min-h-0 flex-col"
-      >
-        <RecentFiles files={recents} apps={apps} usage={usage} loaded={recentsLoaded} />
-      </motion.div>
+        {/* The picture of the Alt+1-9 shortcut the chrome strip below promises.
+            The sheet shipped without it, which left the footer naming a shortcut
+            nothing on screen showed. Beat 1 — the slot the workbench gives its
+            pins. Launch-only: managing pins stays a workbench/Settings job. */}
+        <motion.div variants={section} custom={1} className="relative z-20 shrink-0">
+          <PinStrip apps={apps} indexing={indexing} pins={pins} />
+        </motion.div>
 
-      {/* The sheet's whole chrome: what to press, and what the machine is
-          doing. Both at the quietest tier the palette allows — this strip is
-          the price of dropping the panels, not a replacement for them. */}
-      <motion.div
-        variants={section}
-        custom={3}
-        data-flux-surface=""
-        className="short:flex-col short:items-start short:gap-1 flex shrink-0 items-center justify-between gap-4 px-1 text-[length:var(--text-label)] text-[color:var(--text-tertiary)]"
-      >
-        <div className="flex items-center gap-4">
-          <span>
-            <kbd className="font-mono text-[var(--text-secondary)]">Alt+1-9</kbd> pinned
-          </span>
-          <span>
-            <kbd className="font-mono text-[var(--text-secondary)]">Esc</kbd> close
-          </span>
-        </div>
-        <SystemRings variant="line" />
-      </motion.div>
+        <motion.div
+          variants={section}
+          custom={2}
+          className="flex max-h-[min(38vh,420px)] min-h-0 flex-col"
+        >
+          <RecentFiles files={recents} apps={apps} usage={usage} loaded={recentsLoaded} />
+        </motion.div>
+
+        {/* The sheet's whole chrome: what to press, and what the machine is
+            doing. Both at the quietest tier the palette allows — this strip is
+            the price of dropping the panels, not a replacement for them. */}
+        <motion.div
+          variants={section}
+          custom={3}
+          data-flux-surface=""
+          className="short:flex-col short:items-start short:gap-1 flex shrink-0 items-center justify-between gap-4 px-1 text-[length:var(--text-label)] text-[color:var(--text-tertiary)]"
+        >
+          <div className="flex items-center gap-4">
+            <span>
+              <kbd className="font-mono text-[var(--text-secondary)]">Alt+1-9</kbd> pinned
+            </span>
+            <span>
+              <kbd className="font-mono text-[var(--text-secondary)]">Esc</kbd> close
+            </span>
+          </div>
+          <SystemRings variant="line" />
+        </motion.div>
       </div>
     </div>
   );
@@ -331,15 +408,23 @@ interface OverlayProps {
   /** `useConfig().update`; owned by App so there is one write queue. */
   onUpdate: UseConfig["update"];
   onOpenSettings: () => void;
+  /**
+   * What the field starts each showing with. `"//"` is CL-15's clipboard
+   * hotkey landing straight in the mode; everything else opens empty.
+   *
+   * A prop rather than state Overlay derives, because the view is App's: a
+   * showing is a fresh invocation and the query it starts from belongs to
+   * whatever asked for that showing.
+   */
+  initialQuery?: string;
 }
 
-export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
+export function Overlay({ config, onUpdate, onOpenSettings, initialQuery = "" }: OverlayProps) {
   const { section } = useMotion();
   const [version, setVersion] = useState("");
   const [apps, setApps] = useState<AppEntry[]>([]);
   // Whether each list has come back at all, as opposed to having come back
-  // empty — the same distinction MissionControl draws for its window list. An
-  // index in flight is not an index without your apps in it, and every consumer
+  // empty. An index in flight is not an index without your apps in it, and every consumer
   // below drew the wrong conclusion from the empty array: the pinned grid called
   // nine installed apps "missing" and the search bar offered the web instead of
   // Chrome, for the few hundred milliseconds the Start Menu scan takes.
@@ -347,12 +432,32 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
   const [recents, setRecents] = useState<RecentFile[]>([]);
   const [recentsLoaded, setRecentsLoaded] = useState(false);
   const [usage, setUsage] = useState<Usage>({});
-  const [activeApps, setActiveApps] = useState<ActiveApp[]>([]);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   const [addMode, setAddMode] = useState(false);
   const [tab, setTab] = useState<WorkbenchTab>("workbench");
+  const preview = useQuickLook();
   const searchInput = useRef<HTMLInputElement>(null);
   const refreshKey = useRefresh();
+  /** AX-2's container: everything the overlay draws is inside it, so "inside
+   *  this element" and "inside the overlay" are the same question. */
+  const shell = useRef<HTMLDivElement>(null);
+  useFocusTrap(shell);
+
+  /**
+   * AX-1: focus is in the search field the moment the overlay appears.
+   *
+   * A layout effect rather than an ordinary one, so it runs in the same commit
+   * that paints the showing rather than a frame later — a field that takes
+   * focus after the first frame drops whatever was typed into that frame, which
+   * on a hotkey-driven launcher is the first character of most queries.
+   *
+   * Keyed on the showing (`refreshKey`), not on mount: the window is hidden and
+   * shown rather than created and destroyed, so mount happens once and showings
+   * happen all day.
+   */
+  useLayoutEffect(() => {
+    searchInput.current?.focus();
+  }, [refreshKey]);
 
   useEffect(() => {
     // Outside a Tauri window (plain `npm run dev`) this rejects; the badge then
@@ -406,29 +511,39 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
   // reason), so neither a stale query, a half-finished add-mode nor a tab left
   // open last time survives it.
   useEffect(() => {
-    setQuery("");
+    // Not blindly "": CL-15's clipboard hotkey asks for a showing that starts
+    // in the mode, and that request arrives as `initialQuery` before this
+    // effect runs. A showing nobody named still lands on an empty field.
+    setQuery(initialQuery);
     setAddMode(false);
     setTab("workbench");
-  }, [refreshKey]);
+  }, [refreshKey, initialQuery]);
+
+  /**
+   * CL-21: what the Clipboard tiles now do — put the mode's prefix in the
+   * field and let the search bar be the clipboard view.
+   *
+   * The field is focused as well as filled, because a tile the user clicked
+   * with a pointer leaves the caret nowhere, and a clipboard view you cannot
+   * type a query into is half a feature.
+   */
+  const openClipboard = useCallback(() => {
+    setQuery(CLIPBOARD_PREFIX);
+    setTab("workbench");
+    searchInput.current?.focus();
+  }, []);
 
   // Armed here, above the tab switch, so Alt+1-9 works whichever tab is open —
   // the strip that pictures the shortcut only renders on the search tab.
   usePinHotkeys(config.pins, apps, indexing);
 
-  const refreshActiveApps = useCallback(async () => {
-    setActiveApps(await getActiveApps());
-  }, []);
-
-  const pollActiveApps = useCallback(async () => {
-    try {
-      await refreshActiveApps();
-    } catch (e) {
-      console.error("flux: active apps poll failed", e);
-      throw e; // rethrown on purpose: stops the loop until the next showing
-    }
-  }, [refreshActiveApps]);
-
-  useVisiblePoll(pollActiveApps, ACTIVE_APPS_POLL_MS);
+  // WS-21: the window store's `flux:windows-changed` event, not a poll. The
+  // 4 s sweep this replaces walked every top-level window on a clock whether or
+  // not anything had changed, was up to four seconds stale, and could not
+  // produce `last_focused_at` at all.
+  const { windows: activeApps, refresh: refreshActiveApps } = useWindowList();
+  // SI-32: the `Display 2` badge is drawn only on a multi-monitor desk.
+  const monitors = useMonitorCount();
 
   const toggleAdd = useCallback(() => {
     setAddMode((on) => !on);
@@ -480,12 +595,14 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
       // The same scroll shell as the workbench below, and for the same reason:
       // `body` has `overflow: hidden`, so without it a viewport too short for
       // the content cuts the bottom off instead of scrolling.
-      <div className="h-full overflow-y-auto p-6">
+      <div ref={shell} className="h-full overflow-y-auto p-6">
         <CommandSheet
           apps={apps}
           commands={config.commands ?? []}
           recents={recents}
           recentsLoaded={recentsLoaded}
+          windows={activeApps}
+          monitors={monitors}
           usage={usage}
           indexing={indexing}
           query={query}
@@ -495,6 +612,9 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
           pins={config.pins}
           onOpenSettings={onOpenSettings}
           searchInput={searchInput}
+          keepCommsDevice={config.audio_keep_comms_device}
+          sourceSwitches={config.sources}
+          quicklookSpaceAlways={config.quicklook_space_always}
         />
       </div>
     );
@@ -526,7 +646,11 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
     // to survive. `mt-auto` degrades correctly on its own — it resolves to zero
     // the moment there is no free space, so on the laptop the footer simply
     // follows the bottom row into the scroll.
-    <div className="mx-auto flex h-full min-h-0 w-full max-w-[1280px] flex-col gap-3 overflow-y-auto p-4">
+    <div
+      ref={shell}
+      className="mx-auto flex h-full min-h-0 w-full max-w-[1280px] flex-col gap-3 overflow-y-auto p-4"
+    >
+      <ClipboardNote />
       {/* `items-start` so neither column is stretched to the other's height: the
           right column has no growing member, so stretching only ever produced
           tall empty panels. Below the breakpoint the two columns stack, which is
@@ -548,12 +672,12 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
           <IconRail tab={tab} onTabChange={setTab} onOpenSettings={onOpenSettings} />
 
           {tab === "apps" && (
-            <motion.div variants={section} custom={0} className="flex max-h-[78vh] min-h-0 min-w-0 flex-1 flex-col">
+            <motion.div variants={section} initial="hidden" animate="show" custom={0} className="flex h-[78vh] min-h-0 min-w-0 flex-1 flex-col">
               <AllAppsView apps={apps} indexing={indexing} />
             </motion.div>
           )}
           {tab === "workspaces" && (
-            <motion.div variants={section} custom={0} className="flex max-h-[78vh] min-h-0 min-w-0 flex-1 flex-col">
+            <motion.div variants={section} initial="hidden" animate="show" custom={0} className="flex h-[78vh] min-h-0 min-w-0 flex-1 flex-col">
               <WorkspacesView
                 workspaces={config.workspaces}
                 apps={apps}
@@ -563,20 +687,24 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
             </motion.div>
           )}
           {tab === "files" && (
-            <motion.div variants={section} custom={0} className="flex max-h-[78vh] min-h-0 min-w-0 flex-1 flex-col">
+            <motion.div variants={section} initial="hidden" animate="show" custom={0} className="flex h-[78vh] min-h-0 min-w-0 flex-1 flex-col">
               <FilesView recents={recents} loaded={recentsLoaded} />
             </motion.div>
           )}
 
           {tab === "workbench" && (
           <div className="flex min-w-0 flex-1 flex-col gap-3">
-            {/* Above everything below it, so the results dropdown is never
-                painted over by the Pinned or Recent card. */}
-            <motion.div variants={section} custom={0} className="relative z-30">
+            {/* Every section in this block declares its own initial/animate:
+                the tab switch remounts them long after the root's entrance
+                controls fired, and a variants-only child mounted then stays
+                parked on "hidden" — the whole tab renders invisible. */}
+            <motion.div variants={section} initial="hidden" animate="show" custom={0} className="relative z-30">
               <SearchBar
                 apps={apps}
                 commands={config.commands ?? []}
                 recents={recents}
+                windows={activeApps}
+                monitors={monitors}
                 usage={usage}
                 indexing={indexing}
                 query={query}
@@ -585,6 +713,12 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
                 onPin={pin}
                 onOpenSettings={onOpenSettings}
                 inputRef={searchInput}
+                keepCommsDevice={config.audio_keep_comms_device}
+                sourceSwitches={config.sources}
+                previewOpen={preview.open}
+                onPreviewChange={preview.change}
+                onPreviewScroll={preview.scroll}
+                quicklookSpaceAlways={config.quicklook_space_always}
               />
             </motion.div>
 
@@ -595,6 +729,8 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
                 hiding it would trap an empty state with no way back. */}
             <motion.div
               variants={section}
+              initial="hidden"
+              animate="show"
               custom={1}
               className="relative z-20 flex shrink-0 items-stretch gap-3"
             >
@@ -647,6 +783,8 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
                 this card as empty glass. */}
             <motion.div
               variants={section}
+              initial="hidden"
+              animate="show"
               custom={2}
               className="flex max-h-[420px] min-h-0 shrink-0 flex-col"
             >
@@ -654,11 +792,11 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
             </motion.div>
 
             {/* The strip of live windows closes the column: what is open right
-                now, as pictures rather than a list — Mission Control's capture
-                path at a glance. */}
-            <motion.div variants={section} custom={2} className="shrink-0">
+                now, as pictures rather than a list. */}
+            <motion.div variants={section} initial="hidden" animate="show" custom={2} className="shrink-0">
               <LiveWindows
                 windows={activeApps}
+                live={config.live_window_previews}
                 onRefresh={() => {
                   refreshActiveApps().catch((e) =>
                     console.error("flux: active apps refresh failed", e),
@@ -667,6 +805,16 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
               />
             </motion.div>
           </div>
+          )}
+
+          {/* PS-14: the preview sits to the right of the result list at
+              ≥ 1100 px and covers the results below that, where there is no
+              room for two columns. It never opens a second OS window, and it
+              never takes focus — the search field keeps it (QL-14). */}
+          {preview.open && (
+            <div className="relative flex h-[78vh] min-h-0 w-[clamp(320px,26vw,520px)] shrink-0 flex-col max-[1099px]:absolute max-[1099px]:inset-0 max-[1099px]:z-40 max-[1099px]:w-auto">
+              <QuickLook targets={preview.targets} scrollRef={preview.scrollRef} />
+            </div>
           )}
         </div>
 
@@ -681,9 +829,15 @@ export function Overlay({ config, onUpdate, onOpenSettings }: OverlayProps) {
           custom={1}
           className="short:grid short:w-full short:grid-cols-2 flex w-[clamp(250px,22vw,300px)] shrink-0 flex-col gap-3"
         >
-          <ToolsGrid onOpenSettings={onOpenSettings} />
+          <ToolsGrid onOpenSettings={onOpenSettings} onOpenClipboard={openClipboard} />
           <SystemRings />
-          <QuickActions />
+          {/* QT-1: `quick_toggles` is the draw order, and it is passed rather
+              than read inside the card so a change in Settings redraws the
+              tiles without the card holding a second copy of the config. */}
+          <QuickActions
+            quickToggles={config.quick_toggles}
+            onOpenClipboard={openClipboard}
+          />
         </motion.div>
       </div>
 

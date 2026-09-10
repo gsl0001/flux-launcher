@@ -87,8 +87,13 @@ impl Gpu {
 
             let mut size = 0u32;
             let mut count = 0u32;
-            let status =
-                PdhGetFormattedCounterArrayW(self.counter, PDH_FMT_DOUBLE, &mut size, &mut count, None);
+            let status = PdhGetFormattedCounterArrayW(
+                self.counter,
+                PDH_FMT_DOUBLE,
+                &mut size,
+                &mut count,
+                None,
+            );
             // No instances at all is a legitimate answer — an idle adapter can
             // report none — and it is zero, not a failure.
             if status == ERROR_SUCCESS.0 {
@@ -165,4 +170,3 @@ mod tests {
         );
     }
 }
-

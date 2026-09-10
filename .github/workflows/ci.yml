@@ -1,0 +1,1139 @@
+name: CI
+
+# Windows only, and deliberately: the Rust half of Flux is `windows`-crate code
+# from top to bottom and does not build anywhere else, so a Linux job would be
+# testing a program nobody runs.
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      # PA-61: the pinned toolchain, read from `rust-toolchain.toml`, not
+      # whatever `stable` happens to be on the day the job runs.
+      #
+      # The action itself is pinned to a commit, not to `@master`. A mutable ref
+      # is a third party's ability to change what runs in a job that has the
+      # repository token, and PA-61's whole argument is that a supply chain is
+      # only as pinned as its least pinned link. This is `master` as of
+      # 2026-09-04; bump it deliberately.
+      - uses: dtolnay/rust-toolchain@d1031067263f94b142dd6c0ce24c5eb9d02d52a0
+        with:
+          toolchain: "1.98.0"
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npx tsc --noEmit
+
+      - name: Build the frontend (the bundle-size tests read dist/)
+        run: npm run build
+      - name: Frontend tests
+        run: npx vitest run
+
+      # SI-89's corpora are generated from a seeded PRNG and committed, so that
+      # a benchmark's numbers can be compared between two pull requests. That
+      # only holds if the generator is deterministic: a change to it that moved
+      # every fixture would otherwise be invisible until somebody wondered why a
+      # p99 had doubled. Regenerating and diffing is the check.
+      - name: Perf fixtures are deterministic (SI-89)
+        run: npm run perf:fixtures && git diff --exit-code src/lib/__fixtures__
+
+      # The generated half of `docs/a11y/` is written by a command, not by the
+      # suite, so a document that has drifted from the tokens it describes fails
+      # here instead of being quietly rewritten by the run that found it. Both
+      # halves: the contrast matrix, and the two screen-reader transcripts,
+      # which this drives through the test that renders them.
+      - name: Accessibility docs are current
+        run: npm run a11y:docs -- --check
+
+      # Also the settings-catalogue compile step: `build.rs` validates
+      # `resources/settings-index.toml` and regenerates `settings-index.json`,
+      # and a catalogue entry that fails validation fails this step (SI-36…SI-44).
+      - name: Build
+        run: cargo build --locked
+        working-directory: src-tauri
+
+      - name: Rust tests
+        run: cargo test --locked
+        working-directory: src-tauri
+
+      # The toolchain above installs `clippy` and `rustfmt`, and until now
+      # nothing ran either of them: two components fetched on every job to lint
+      # nothing. `-D warnings` rather than a report, because a lint nobody has
+      # to fix is a lint everybody scrolls past.
+      - name: Clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+        working-directory: src-tauri
+
+      - name: Rustfmt
+        run: cargo fmt --check
+        working-directory: src-tauri
+
+      # The drift gate. `perf-report.json` is tracked and `docs/perf-report.md`
+      # is generated from it, and a generated file that is committed is only
+      # worth committing if it is provably the generator's output: regenerating
+      # from the tracked report has to change nothing. Benchmarks and weigh-in
+      # steps write `perf-report.local.json`, which is ignored, so this reads
+      # the committed numbers and asserts the committed markdown is what they
+      # render to.
+      #
+      # PA-30's two weigh-in steps used to sit in this job. They are the
+      # `bundle` job's now: this job builds the debug profile and never produced
+      # an MSI, so both steps matched an empty glob and exited 0 on every run
+      # this project has ever had. See that job for the whole argument.
+      - name: The tracked report and its markdown agree (QA-40)
+        run: npm run perf:report && git diff --exit-code docs/perf-report.md perf-report.json
+
+      # SN-5's hook-procedure discipline, as a build step rather than a code
+      # review habit.
+      #
+      # The procedure runs on every keystroke on the desktop with a p99 budget
+      # of 0.05 ms, and Windows silently *removes* a hook that overruns
+      # `LowLevelHooksTimeout` — so a regression here does not look like lag,
+      # it looks like the feature quietly not working. None of the words below
+      # can appear between the two markers in `keyhook.rs`: they are the ones
+      # that mean an allocation, a lock, a COM call or a log.
+      - name: Hook procedure discipline (SN-5)
+        shell: bash
+        run: |
+          file=src-tauri/src/keyhook.rs
+          region=$(awk '/BEGIN HOOK PROC — CI-GREPPED REGION/,/END HOOK PROC — CI-GREPPED REGION/' "$file")
+          if [ -z "$region" ]; then
+            echo "::error file=$file::the hook-procedure markers are missing;"\
+          " SN-5's CI check cannot run and must not be silently skipped."
+            exit 1
+          fi
+          # `-w` so `Vec` does not match `Vector` and `lock` does not match
+          # `block`; the point is the identifier, not the substring.
+          if echo "$region" | grep -nwE 'Vec|String|Box|Mutex|lock|RwLock|format!|println!|eprintln!|dbg!|to_string|CoCreateInstance|ToUnicodeEx|invoke'; then
+            echo "::error file=$file::SN-5 — the WH_KEYBOARD_LL procedure must"\
+          " allocate nothing, take no lock, call no COM and log nothing."\
+          " Move the work to the worker thread."
+            exit 1
+          fi
+
+      # PA-19's acceptance, verbatim: the four API names that are
+      # indistinguishable from malware to a heuristic, each of which must be
+      # accompanied by an approved `// av-exempt:` justification. Today the only
+      # hit is section 04's snippet hook (SN-5), which PA-19 sanctions by name.
+      - name: Behavioural justification (PA-19)
+        shell: bash
+        run: |
+          status=0
+          for api in SetWindowsHookEx CreateRemoteThread WriteProcessMemory VirtualAllocEx; do
+            for hit in $(grep -rlE "\b$api" src-tauri/src || true); do
+              if ! grep -q 'av-exempt:' "$hit"; then
+                echo "::error file=$hit::$api needs an approved \`// av-exempt:\` justification (PA-19)."
+                status=1
+              fi
+            done
+          done
+          exit $status
+
+      # SI-39's drift guard, and the only thing that can actually be it.
+      #
+      # The Rust test `the_toml_compiles_to_what_the_loader_reads` cannot catch
+      # a stale committed JSON, because `build.rs` regenerates the file before
+      # the test binary is linked — it always compares the fresh output against
+      # itself. This step runs *after* that regeneration and asks git whether the
+      # committed file changed: if the author edited the TOML without committing
+      # the compiled JSON, the working tree is now dirty and this fails.
+      - name: Settings catalogue drift
+        shell: bash
+        run: |
+          git diff --exit-code -- src-tauri/resources/settings-index.json \
+            || {
+              echo "::error file=src-tauri/resources/settings-index.json::"\
+          "the committed catalogue does not match what settings-index.toml compiles to."\
+          " Run \`cargo build\` in src-tauri and commit the regenerated JSON."
+              exit 1
+            }
+
+      # CL-20: Flux never changes Windows' own clipboard history setting.
+      # Reading it is fine — Settings shows one line saying Win+V still works —
+      # so the guard is that the key's name appears exactly once in the Rust
+      # tree, in `clipboard.rs::windows_history_enabled`, which only ever calls
+      # `RegGetValueW`, and that the clipboard files contain no registry-write
+      # API at all. (`toggles.rs` does write the registry, for the dark-mode
+      # toggle QT-1 specifies; this guard is about the clipboard, not the
+      # tree.) This is the grep-level assertion CL-20 asks for by name.
+      - name: Windows clipboard history is never written
+        shell: bash
+        run: |
+          hits=$(grep -rn "EnableClipboardHistory" src-tauri/src | wc -l)
+          if [ "$hits" -ne 1 ]; then
+            echo "::error::EnableClipboardHistory is mentioned $hits times in src-tauri/src;"\
+              " CL-20 allows exactly one — the read in clipboard.rs::windows_history_enabled."
+            grep -rn "EnableClipboardHistory" src-tauri/src
+            exit 1
+          fi
+          if grep -rnE "RegSetValue|RegCreateKey|RegDeleteValue|RegSetKeyValue" \
+               src-tauri/src/clipboard.rs src-tauri/src/clipboard_store.rs; then
+            echo "::error::a registry write API appeared in the clipboard files."\
+              " CL-20 says Flux never changes Windows' clipboard settings; if this is"\
+              " deliberate, the requirement has to change first."
+            exit 1
+          fi
+
+      # PA-22. The three manifests must agree on the version. Also asserted by
+      # `the_three_manifests_agree_on_the_version` in `config.rs`; this runs it
+      # from outside the crate too, so a bad merge cannot be hidden by a build
+      # that does not get as far as the tests.
+      - name: Version agreement
+        shell: bash
+        run: |
+          pkg=$(node -p "require('./package.json').version")
+          conf=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          cargo=$(grep -m1 '^version = ' src-tauri/Cargo.toml | cut -d'"' -f2)
+          echo "package.json=$pkg  tauri.conf.json=$conf  Cargo.toml=$cargo"
+          if [ "$pkg" != "$conf" ] || [ "$pkg" != "$cargo" ]; then
+            echo "::error::PA-22: the three manifests disagree on the version."
+            exit 1
+          fi
+
+      # PA-52's dependency gate, from the side a lockfile cannot see.
+      #
+      # `Cargo.lock` is the union over every target, so `reqwest` and `hyper`
+      # appear in it as dependencies of `tauri` for platforms Flux does not
+      # build. What matters is whether one is linked into `flux.exe`, and
+      # `cargo tree -i --target x86_64-pc-windows-msvc` is the question that
+      # asks exactly that. The lockfile half of this gate — "no *new* client
+      # arrives" — is the Rust test `no_http_client_is_in_the_dependency_tree`.
+      - name: No HTTP client on the Windows target
+        shell: bash
+        working-directory: src-tauri
+        run: |
+          fail=0
+          for crate in reqwest hyper ureq tokio-tungstenite isahc; do
+            if cargo tree -i "$crate" --target x86_64-pc-windows-msvc 2>/dev/null | grep -q "^$crate"; then
+              echo "::error::PA-52: $crate is linked into the Windows build."
+              fail=1
+            fi
+          done
+          exit $fail
+
+      # WS-49. Flux ships no focus-stealing defence, and the mechanism it
+      # deliberately does not touch is a *system-wide user setting*: writing it
+      # would outlive Flux's process and be invisible in Flux's UI. The
+      # requirement's own acceptance is this grep, so this is the grep.
+      #
+      # The specs are excluded because that is where the reasoning is written
+      # down; the point is that no code path reaches the API.
+      #
+      # `0x2001` as well as the name: the `windows` crate exports the constant,
+      # but `SystemParametersInfoW` takes a plain `u32` and the number written
+      # out reaches the same API without the grep seeing it. Comment lines are
+      # excluded for the converse reason — the name has to be sayable in the
+      # sentence explaining why it is never called, and this file, the specs and
+      # `docs/threat-model.md` all say it. `build.rs` is searched too: it is
+      # code that runs, and it was the one Rust file in the crate outside the
+      # search.
+      - name: No focus-stealing defence (WS-49)
+        shell: bash
+        run: |
+          hits=$(grep -rnE "SPI_SETFOREGROUNDLOCKTIMEOUT|0x2001" \
+                   src src-tauri/src src-tauri/build.rs scripts 2>/dev/null \
+                 | grep -vE "^[^:]*:[0-9]+:[[:space:]]*(//|#|\*|<!--)" || true)
+          if [ -n "$hits" ]; then
+            echo "::error::WS-49: Flux never sets SPI_SETFOREGROUNDLOCKTIMEOUT."
+            echo "$hits"
+            exit 1
+          fi
+          echo "WS-49: no source file reaches SPI_SETFOREGROUNDLOCKTIMEOUT, by name or by number."
+
+      # SI-33's acceptance, which is a dependency-graph assertion and had
+      # nothing running it: "no `IVirtualDesktop`-family symbol outside
+      # `IVirtualDesktopManager`'s three documented methods is referenced
+      # anywhere in the tree — in particular nothing from
+      # `IVirtualDesktopManagerInternal`". The undocumented interfaces are the
+      # ones the report says break two to three times a year, and they break by
+      # changing their IID, so the failure is a silent one: the call stops
+      # working on a Windows update nobody chose.
+      #
+      # `IVirtualDesktopManager` itself is allowed and is erased from the line
+      # before the second grep looks at it, which is what lets
+      # `IVirtualDesktopManagerInternal` be caught by the same pattern that
+      # permits its prefix. `VirtualDesktopManager` (the CLSID) and
+      # `IsWindowOnCurrentVirtualDesktop` / `GetWindowDesktopId` (two of the
+      # three documented methods) carry no `IVirtualDesktop` token and are never
+      # matched. `MoveWindowToDesktop` is the third, and SI-33's amendment says
+      # it "remains unused", so it is named here rather than left to a reader.
+      #
+      # `Cargo.lock` and `Cargo.toml` are searched as well as `src`, because a
+      # crate that wraps the private interfaces — `winvd` is the usual one —
+      # would put the same call in the tree without any of these names appearing
+      # in a Flux source file. The specs are not searched: they are where the
+      # reasoning is written down, and comment lines are excluded here for the
+      # same reason.
+      - name: No private virtual-desktop interface (SI-33)
+        shell: bash
+        run: |
+          hits=$(grep -rnE "IVirtualDesktop|IApplicationView|MoveWindowToDesktop|winvd" \
+                   src-tauri/src src-tauri/Cargo.toml src-tauri/Cargo.lock 2>/dev/null \
+                 | grep -vE "^[^:]*:[0-9]+:[[:space:]]*(//|#|\*|<!--)" \
+                 | sed -E "s/\bIVirtualDesktopManager\b//g" \
+                 | grep -E "IVirtualDesktop|IApplicationView|MoveWindowToDesktop|winvd" || true)
+          if [ -n "$hits" ]; then
+            echo "::error::SI-33: only IVirtualDesktopManager's documented methods may be"\
+          " referenced. The undocumented virtual-desktop interfaces change IID with Windows"\
+          " and fail silently when they do."
+            echo "$hits"
+            exit 1
+          fi
+          echo "SI-33: nothing outside IVirtualDesktopManager reaches a virtual-desktop interface."
+
+      # PA-54. The capability files are the whole of what the webview is allowed
+      # to ask the backend for, and a permission added in passing is the kind of
+      # change that reviews well and reads badly a year later. So they are
+      # hashed into `src-tauri/capabilities.snapshot.json` and any difference
+      # fails — unless the pull request carries the `capabilities-reviewed`
+      # label, which is the explicit approval the requirement asks for.
+      #
+      # The snapshot lives beside the directory rather than inside it:
+      # `tauri-build` parses every `.json` under `capabilities/` as a capability
+      # and would reject a file of hashes.
+      #
+      # Every file under the directory, at any depth, needs a row: the gate used
+      # to list the top level and keep only `*.json`, so a capability in a
+      # subdirectory or written as `.json5` or `.toml` — all of which
+      # `tauri-build` reads — passed it without being looked at.
+      - name: Capability drift (PA-54)
+        shell: bash
+        env:
+          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: |
+          # Node rather than `sha256sum`, for one reason: git checks these files
+          # out with CRLF on Windows and LF elsewhere, so a hash of the raw bytes
+          # would change with the checkout and fail for a reason that has
+          # nothing to do with permissions. The snapshot records the hash of the
+          # content with carriage returns removed.
+          # `|| code=$?` rather than a bare call: the runner's shell is `set -e`,
+          # and the exit status is the message. 0 clean, 1 a file added or
+          # removed, 2 a file changed under a snapshot row that did not.
+          code=0
+          node -e '
+            const crypto = require("crypto");
+            const fs = require("fs");
+            const path = "src-tauri/capabilities.snapshot.json";
+            const snapshot = JSON.parse(fs.readFileSync(path, "utf8")).files;
+            const dir = "src-tauri/capabilities";
+            // Recursive, and every file counts. tauri-build reads .json,
+            // .json5 and .toml from anywhere under this directory, so a
+            // listing of the top level alone let a permission be added in a
+            // subdirectory without the gate ever seeing it; and a file of any
+            // other extension is still a change to the directory that decides
+            // what the webview may ask the backend for, so it needs a row too
+            // rather than being waved through as "not a capability".
+            //
+            // Rows are keyed on the path relative to `dir`, with forward
+            // slashes, so a key does not change with the checkout.
+            const walk = (rel) => {
+              const here = rel ? `${dir}/${rel}` : dir;
+              const out = [];
+              for (const entry of fs.readdirSync(here, { withFileTypes: true })) {
+                const child = rel ? `${rel}/${entry.name}` : entry.name;
+                if (entry.isDirectory()) out.push(...walk(child));
+                else out.push(child);
+              }
+              return out;
+            };
+            const live = walk("");
+            const hash = (f) =>
+              crypto
+                .createHash("sha256")
+                .update(fs.readFileSync(`${dir}/${f}`, "utf8").split("\r").join(""))
+                .digest("hex");
+            let drifted = false;
+            // A hash that no longer matches its row is kept apart from the
+            // other two drifts, because the label cannot excuse it: see below.
+            let stale = false;
+            for (const file of live) {
+              const want = snapshot[file];
+              const got = hash(file);
+              if (!want) {
+                console.log(`::error file=${dir}/${file}::PA-54: ${file} has no row in ${path}.`);
+                drifted = true;
+              } else if (want !== got) {
+                console.log(`::error file=${dir}/${file}::PA-54: ${file} changed (${want} -> ${got}).`);
+                drifted = true;
+                stale = true;
+              }
+            }
+            for (const file of Object.keys(snapshot)) {
+              if (!live.includes(file)) {
+                console.log(`::error file=${path}::PA-54: ${file} is in the snapshot and not on disk.`);
+                drifted = true;
+              }
+            }
+            if (!drifted) {
+              console.log("PA-54: the capability files match the reviewed snapshot.");
+            }
+            process.exit(stale ? 2 : drifted ? 1 : 0);
+          ' || code=$?
+
+          case "$code" in
+            0) exit 0 ;;
+            2)
+              # The label authorises a *reviewed and updated* snapshot, not a
+              # stale one. A row whose hash no longer matches its file is the
+              # one drift the label cannot mean: regenerating it is one command,
+              # and waving it through leaves the next pull request comparing
+              # against a snapshot that already lost. So this fails with the
+              # label as well as without it, and the label's own path below is
+              # reachable only for a file added or removed.
+              echo "::error file=src-tauri/capabilities.snapshot.json::PA-54: a"\
+          " capability file changed and its row in the snapshot did not. Commit"\
+          " the regenerated snapshot in this pull request; the"\
+          " \`capabilities-reviewed\` label authorises the new hashes, it does not"\
+          " authorise keeping the old ones."
+              exit 1
+              ;;
+          esac
+
+          if echo "$LABELS" | grep -q '"capabilities-reviewed"'; then
+            echo "::warning::PA-54: a capability file was added or removed, and"\
+          " this pull request carries the capabilities-reviewed label. Update the"\
+          " snapshot in it."
+            exit 0
+          fi
+          echo "::error::PA-54: a capability change needs the"\
+          " \`capabilities-reviewed\` label and an updated snapshot. Say in the PR"\
+          " what permission was added and why the window needs it."
+          exit 1
+
+  # PA-61's supply-chain gates, in their own job so a slow advisory fetch does
+  # not sit in front of the tests.
+  supply-chain:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      # PA-61: the pinned toolchain, read from `rust-toolchain.toml`, not
+      # whatever `stable` happens to be on the day the job runs.
+      #
+      # The action itself is pinned to a commit, not to `@master`. A mutable ref
+      # is a third party's ability to change what runs in a job that has the
+      # repository token, and PA-61's whole argument is that a supply chain is
+      # only as pinned as its least pinned link. This is `master` as of
+      # 2026-09-04; bump it deliberately.
+      - uses: dtolnay/rust-toolchain@d1031067263f94b142dd6c0ce24c5eb9d02d52a0
+        with:
+          toolchain: "1.98.0"
+          components: rustfmt, clippy
+
+      # All four checks PA-61 names. `src-tauri/deny.toml` is the configuration,
+      # and it already records the one deliberate duplicate in the tree.
+      - name: cargo deny
+        uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          manifest-path: src-tauri/Cargo.toml
+          command: check advisories bans licenses sources
+
+      - name: cargo audit
+        uses: rustsec/audit-check@v2
+        with:
+          working-directory: src-tauri
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install dependencies
+        run: npm ci
+
+      # PA-61: blocks on High or Critical. Production dependencies only — a
+      # dev-only advisory is a thing to fix, not a thing to block a release on.
+      - name: npm audit
+        run: npm audit --omit=dev --audit-level=high
+
+  # PA-30's two ceilings, and the job that makes them a gate rather than a
+  # sentence.
+  #
+  # *Why this job exists at all.* Both weigh-in steps used to live in `build`,
+  # on the argument that they would "arm themselves the moment" that job
+  # produced a bundle. It never did and it never could: `build` compiles the
+  # debug profile and runs no bundler, so `src-tauri/target/release/bundle/msi/
+  # *.msi` matched nothing on every run this repository has had, both steps took
+  # their "No MSI" branch and exited 0, and PA-30 was a gate that had never run
+  # in CI. A gate whose arming condition no job in the workflow can satisfy is
+  # not armed; it is a comment. So the bundle is built here, deliberately, and
+  # the ceilings are asserted against a real artefact.
+  #
+  # *Why a job of its own rather than folding the weigh-in into `perf`.* The
+  # `perf` job's whole argument is that a latency measured beside a compiler is
+  # a measurement of the compiler, and `npm run tauri build` is a full release
+  # link with `codegen-units = 1` in front of it. Keeping them apart also keeps
+  # the failure legible: an MSI over 12 MB turns *this* check red, under its own
+  # name, rather than reddening the job that reports keystroke latency. The cost
+  # is that `perf` waits on this one, because the promote below has to see the
+  # two size fields; that is a wall-clock cost, not a correctness one, and it
+  # buys a report in which PA-30's numbers are present rather than "absent".
+  #
+  # *How the two jobs share the numbers.* Through the artifact `build` already
+  # uploaded and nothing ever downloaded. `perf-field.mjs` merges into
+  # `perf-report.local.json`, `perf`'s benchmarks merge on top of whatever that
+  # file already holds, and `perf:promote` copies the merged result into the
+  # tracked report. `FLUX_PERF_RUNNER` is set here for the same reason it is set
+  # there: the first writer of the file stamps the runner, and a file seeded by
+  # a job that did not stamp it would tell the SI-95 comparison it came from a
+  # developer's desk.
+  bundle:
+    runs-on: windows-latest
+    # A release link of the crate at one codegen unit, plus WiX, plus the
+    # bundler. The `reproducible` job budgets 90 minutes for two such links from
+    # a cold cache; one link and a bundle is comfortably inside 60, and well
+    # over it means something is stuck rather than slow.
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@d1031067263f94b142dd6c0ce24c5eb9d02d52a0
+        with:
+          toolchain: "1.98.0"
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install dependencies
+        run: npm ci
+
+      # WiX is fetched by Tauri into `%LOCALAPPDATA%\tauri` on first use, from
+      # wixtoolset.org. Caching it keeps a third party off the critical path of
+      # every run and makes the download a once-per-cache-key event rather than
+      # a per-run one. A cache miss is not a failure: Tauri fetches it.
+      - name: Cache the WiX toolset Tauri fetches
+        uses: actions/cache@v4
+        with:
+          path: ~/AppData/Local/tauri
+          key: tauri-tools-${{ runner.os }}-v1
+
+      # `npm run tauri build`, not `cargo build`: the bundler is what produces
+      # the MSI, and PA-12's `default-run = "flux"` is what lets it pick a main
+      # binary out of a crate with two `[[bin]]` targets. The frontend is built
+      # by `beforeBuildCommand`.
+      - name: Build the release bundle (PA-12, PA-30)
+        run: npm run tauri build
+
+      # PA-30's installer ceiling, 12 MB.
+      #
+      # No "if there is one" branch any more. This job builds the bundle two
+      # steps up, so an absent MSI is a broken build and not a horizon that has
+      # not arrived: it fails.
+      - name: Weigh the MSI (PA-30)
+        shell: bash
+        run: |
+          shopt -s nullglob
+          msis=(src-tauri/target/release/bundle/msi/*.msi)
+          if [ ${#msis[@]} -eq 0 ]; then
+            echo "::error::PA-30: the build step above produced no MSI, so neither"\
+          " ceiling was asserted. RL-1: an unmeasured budget is not a pass."
+            exit 1
+          fi
+          # The version guard, which matters locally rather than here. A CI
+          # runner starts from an empty `target/`, so the glob can only match
+          # what the step above built. A developer's tree keeps every MSI it has
+          # ever produced: this repository was carrying an untracked
+          # `Flux_0.1.0_x64_en-US.msi` from August, and running these steps by
+          # hand weighed it and wrote its size down as the current build's. An
+          # MSI whose own `ProductVersion` is not `package.json`'s version is
+          # refused rather than weighed.
+          want=$(node -p "require('./package.json').version")
+          limit=$((12 * 1024 * 1024))
+          for msi in "${msis[@]}"; do
+            got=$(powershell -NoProfile -ExecutionPolicy Bypass \
+                    -File scripts/msi-payload.ps1 -Msi "$msi" -ProductVersionOnly | tr -d '\r')
+            if [ "$got" != "$want" ]; then
+              echo "::error::PA-30: $msi is version $got and package.json says"\
+          " $want. That is a stale bundle from an earlier build, not this one."\
+          " Delete it, or clean src-tauri/target/release/bundle/, and re-run."
+              exit 1
+            fi
+            size=$(stat -c%s "$msi")
+            echo "$msi: version $got, $size bytes (ceiling $limit)"
+            # §8.2 makes this a release gate, so the number goes where QA-2 says
+            # every gate's number goes rather than into this log alone.
+            node --experimental-strip-types scripts/perf-field.mjs installer_bytes "$size"
+            if [ "$size" -gt "$limit" ]; then
+              echo "::error::PA-30: $msi is over the 12 MB installer ceiling."
+              exit 1
+            fi
+          done
+        env:
+          FLUX_PERF_RUNNER: windows-latest (GitHub-hosted)
+
+      # PA-30's second ceiling: the installed footprint, 40 MB, "the sum of file
+      # sizes under `%ProgramFiles%\Flux\` after install".
+      #
+      # Weighed out of the MSI's own payload, which is the set of files the
+      # install writes, rather than out of `target/release`. Until the first MSI
+      # was ever built this step could only guess at that set, and both halves of
+      # the guess were wrong once the bundle existed to check them against:
+      #
+      #   * it excluded `flux-testwin.exe` on the stated grounds that WS-57's
+      #     harness "is never bundled". It is. `tauri build` bundles every
+      #     `[[bin]]` in the manifest, so the harness is inside the MSI and does
+      #     land in `%ProgramFiles%\Flux\`, and the exclusion charged the
+      #     ceiling 291 KB less than a machine actually receives. That the
+      #     harness ships at all is a separate defect, recorded against 03 §9.2
+      #     in `docs/KNOWN-ISSUES.md`; this step's job is to weigh what is there,
+      #     not to agree with the manifest about what ought to be.
+      #
+      #   * it counted everything under `target/release/resources`, which holds
+      #     `icon.ico` too. `bundle.resources` names only `settings-index.json`,
+      #     so the icon goes into the executable and the installer's chrome and
+      #     is not a file on disk afterwards.
+      #
+      # Reading the payload out of the bundle's own file table cannot drift from
+      # the install the way a hand-kept list of names did. Indexes and caches are
+      # excluded by construction, as before: they are written at runtime under
+      # `%LocalAppData%`, not shipped.
+      - name: Weigh the installed footprint (PA-30)
+        shell: bash
+        run: |
+          shopt -s nullglob
+          msis=(src-tauri/target/release/bundle/msi/*.msi)
+          if [ ${#msis[@]} -eq 0 ]; then
+            echo "::error::PA-30: no MSI to weigh; see the step above."
+            exit 1
+          fi
+          # The same version guard as the step above, for the same reason: this
+          # one weighs `${msis[0]}` alone, so a stale bundle sorting first would
+          # be the only thing it ever looked at.
+          want=$(node -p "require('./package.json').version")
+          got=$(powershell -NoProfile -ExecutionPolicy Bypass \
+                  -File scripts/msi-payload.ps1 -Msi "${msis[0]}" -ProductVersionOnly | tr -d '\r')
+          if [ "$got" != "$want" ]; then
+            echo "::error::PA-30: ${msis[0]} is version $got and package.json"\
+          " says $want; refusing to weigh a bundle from an earlier build."
+            exit 1
+          fi
+          # `scripts/msi-payload.ps1` reads the MSI's own `File` table through
+          # the Windows Installer API: no unpacking, no install, no elevation,
+          # and the name and size of every file the install writes. See the
+          # script for why neither `msiexec /a` nor 7-Zip is used.
+          total=$(powershell -NoProfile -ExecutionPolicy Bypass \
+                    -File scripts/msi-payload.ps1 -Msi "${msis[0]}" -TotalOnly | tr -d '\r')
+          powershell -NoProfile -ExecutionPolicy Bypass \
+            -File scripts/msi-payload.ps1 -Msi "${msis[0]}"
+          limit=$((40 * 1024 * 1024))
+          echo "installed footprint: $total bytes (ceiling $limit)"
+          # A blank or a zero is a reader that failed, not a footprint that was
+          # empty, and RL-1 says an unmeasured budget is never a pass.
+          case "$total" in
+            ''|*[!0-9]*)
+              echo "::error::PA-30: the MSI's file table did not read as a number, so the installed footprint was not measured."
+              exit 1 ;;
+          esac
+          if [ "$total" -le 0 ]; then
+            echo "::error::PA-30: the MSI's file table summed to zero, so the footprint was not measured."
+            exit 1
+          fi
+          node --experimental-strip-types scripts/perf-field.mjs installed_footprint_bytes "$total"
+          if [ "$total" -gt "$limit" ]; then
+            echo "::error::PA-30: the installed footprint is over the 40 MB ceiling."
+            exit 1
+          fi
+        env:
+          FLUX_PERF_RUNNER: windows-latest (GitHub-hosted)
+
+      # PA-48's symbol half, which needs no certificate: archive the PDB with
+      # the build that produced it and a crash file's addresses become names
+      # again.
+      #
+      # This was written expecting nothing to archive, because
+      # `[profile.release]` sets `debug = 0` for PA-62. That expectation was
+      # wrong, and the first release build in this workspace showed it: `debug =
+      # 0` turns off *rustc's* debug info, and the MSVC linker still writes a
+      # PDB of public symbols out of the object files. This build produced a
+      # 4,780,032-byte `flux.pdb`, and the image carries an `RSDS` record
+      # naming it. Reproducibility survives that because `/Brepro` makes the
+      # linker derive the PDB signature from content rather than minting a
+      # fresh GUID, which is why the `reproducible` job has been green with a
+      # PDB beside it all along.
+      #
+      # So an absent PDB fails rather than shrugs: it would mean the profile or
+      # `src-tauri/.cargo/config.toml` changed under this step, and crash files
+      # from that build would carry addresses nothing could resolve.
+      - name: Archive the PDB with this build (PA-48)
+        shell: bash
+        run: |
+          if [ ! -f src-tauri/target/release/flux.pdb ]; then
+            echo "::error::PA-48: no flux.pdb was linked. \`debug = 0\` does not"\
+          " suppress one, so something changed in [profile.release] or in"\
+          " src-tauri/.cargo/config.toml, and this build's crash files would be"\
+          " unresolvable."
+            exit 1
+          fi
+          echo "flux.pdb: $(stat -c%s src-tauri/target/release/flux.pdb) bytes"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flux-pdb
+          path: src-tauri/target/release/flux.pdb
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flux-msi
+          path: src-tauri/target/release/bundle/msi/*.msi
+
+      # QA-2: "every gate above is asserted by an automated run whose output is
+      # attached to the release". The partial report the two steps above wrote
+      # travels as its own artifact, and the `perf` job downloads it as the seed
+      # for its own so that `perf:promote` writes a tracked report carrying
+      # PA-30's two numbers rather than reporting them absent.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: perf-report-sizes
+          path: perf-report.local.json
+
+  # SI-95's performance gate: "the benchmarks behind SI-50, SI-84, SI-85 and
+  # SI-87 run on every pull request against the synthetic corpus, and a ceiling
+  # breach fails the build."
+  #
+  # *Why this is its own job on a named runner, and why that matters.* Every
+  # number here is a latency or a memory figure, and both are properties of the
+  # machine as much as of the code. `windows-latest` is a fixed GitHub-hosted
+  # spec — the same vCPU count, the same memory, the same disk on every run —
+  # which is what makes a comparison between two pull requests mean anything and
+  # what PA-29's acceptance asks for by name ("a CI job on a fixed runner spec").
+  # Sharing the `build` job would put these measurements behind a cargo build and
+  # beside a bundle weigh-in, and a benchmark that runs while something else on
+  # the box is compiling measures the compiler.
+  #
+  # What this job cannot measure is written down rather than quietly skipped:
+  # PA-28's cold invoke and PA-29's memory figure need a built, installed app and
+  # a desktop session, so they are `scripts/verify-release.ps1`'s and are listed
+  # in `docs/KNOWN-ISSUES.md`. `perf-report.json` says which fields a run
+  # actually measured, and no number that is not in it may be published (QA-3).
+  perf:
+    runs-on: windows-latest
+    # For PA-30's two fields, and for nothing else. The gate below names
+    # `ci-bundle` among the harnesses this run had, so an absent
+    # `installer_bytes` fails it; without the dependency the promote would write
+    # a tracked report that reported PA-30 unmeasured on a run that measured it.
+    needs: bundle
+    # The benchmarks are eight minutes of measuring on a machine that has done
+    # nothing but `npm ci` and one release compile. Well past this is a wedged
+    # bench, not a slow one.
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@d1031067263f94b142dd6c0ce24c5eb9d02d52a0
+        with:
+          toolchain: "1.98.0"
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install dependencies
+        run: npm ci
+
+      # The seed, before any benchmark writes: `perf-report.local.json` as the
+      # `bundle` job left it, carrying PA-30's two weighed sizes. Every writer
+      # of this file merges into what is already there, so the benchmarks below
+      # add their fields to these rather than replacing them, and `perf:promote`
+      # copies the whole merged result.
+      - uses: actions/download-artifact@v4
+        with:
+          name: perf-report-sizes
+
+      - name: The two PA-30 sizes arrived (RL-1)
+        shell: bash
+        run: |
+          if [ ! -f perf-report.local.json ]; then
+            echo "::error::PA-30: the bundle job's partial report did not arrive,"\
+          " so this run would promote a report with both sizes absent."
+            exit 1
+          fi
+          node -e "const f=require('./perf-report.local.json').fields||{};for(const k of ['installer_bytes','installed_footprint_bytes'])if(!f[k]){console.log('::error::PA-30: '+k+' is missing from the bundle job'\''s report.');process.exit(1)}console.log('PA-30: installer_bytes='+f.installer_bytes.value+' installed_footprint_bytes='+f.installed_footprint_bytes.value)"
+
+      # SI-84, SI-85, PA-27. `--no-file-parallelism` because two benchmark files
+      # running at once on four vCPUs measure each other.
+      - name: Frontend benchmarks (PA-27, SI-84, SI-85)
+        run: npm run perf:bench
+        env:
+          FLUX_BENCH: "1"
+          FLUX_PERF_RUNNER: windows-latest (GitHub-hosted)
+
+      # WS-20, WS-59 and the cost of PA-29's reading. Release profile: a debug
+      # build's enumeration is several times the shipped one's, and a budget
+      # asserted against it is a budget asserted against a build nobody runs.
+      # `FLUX_BENCH_REQUIRED` is the fail-closed half: without it `flux_bench`
+      # returns early and *passes* when `FLUX_BENCH` is unset, so a job that lost
+      # the variable — or a benchmark renamed out from under the test filter —
+      # was green having measured nothing. With it the test panics instead.
+      - name: Rust benchmark (WS-20, WS-59, PA-29)
+        run: cargo test --locked --release flux_bench -- --nocapture
+        working-directory: src-tauri
+        env:
+          FLUX_BENCH: "1"
+          FLUX_BENCH_REQUIRED: "1"
+          FLUX_PERF_RUNNER: windows-latest (GitHub-hosted)
+
+      # SI-95's baseline, kept before the promote overwrites it: the tracked
+      # report as it was committed is the previously promoted run's numbers, and
+      # after `perf:promote` it is this run's. The gate below reads this copy.
+      - name: Keep the promoted report as the regression baseline (SI-95)
+        shell: bash
+        run: cp perf-report.json perf-baseline.json
+
+      # The benchmarks above wrote `perf-report.local.json`, which is ignored, so
+      # that running one on a laptop leaves no modified files behind. This is
+      # the one step that makes those numbers the tracked report and the
+      # markdown generated from it, and everything below reads what it wrote.
+      #
+      # *On the first hosted run, expect a runner mismatch and no comparison.*
+      # The committed `perf-report.json` was measured on a developer machine and
+      # says `"runner": "local"` on its face; this run says `windows-latest`.
+      # A latency from one machine is not a baseline for another, so both the
+      # promote and the gate below skip the SI-95 doubling comparison and print
+      # one `::warning::` naming the two runners. That is expected, not a
+      # failure: the ceilings still apply, and this promote is what establishes
+      # the hosted baseline. From the next hosted run on, both reports carry the
+      # same runner and the comparison runs.
+      - name: Promote this run's measurements, establishing the hosted baseline (QA-2, QA-40)
+        run: npm run perf:promote
+
+      # The gate itself. It re-reads the written file rather than trusting the
+      # benchmarks' own assertions, so a budget that is breached in a field the
+      # harness wrote but no test asserted still fails the build.
+      #
+      # `--measured-by` names the harnesses this job ran, and the gate takes
+      # every field they produce out of `PERF_FIELDS` and fails on an absent
+      # one. That is RL-1 made mechanical: the two benchmark steps above cannot
+      # silently measure nothing. `ci-bundle` is named too, because the `bundle`
+      # job this one depends on measured PA-30's two sizes and handed them over:
+      # naming it is what makes a lost artifact or a skipped weigh-in a red run
+      # rather than two fields quietly reported as absent. The harnesses no CI
+      # job runs are not named, so their fields stay reported as unmeasured
+      # rather than counted as passes: `verify-release` for PA-28's cold invoke,
+      # PA-29's memory figure, PA-31's process-start time and SI-50's helper and
+      # index sizes.
+      # `--baseline` is the other half of SI-95. Its acceptance is a *2x
+      # regression*, not a ceiling breach, and the sources sit one to two orders
+      # of magnitude inside their budgets, so every measured field and
+      # per-source p99 is compared against the previously promoted numbers as
+      # well, and a rise of 2x or more where the baseline is above the 0.25 ms
+      # noise floor fails the build. `sync_sources_p99` is a sum of seven
+      # sources and carries all seven spreads, so it is held to 3x instead. Two
+      # reports from different runners are not compared at all; see the promote
+      # step above.
+      - name: Fail on a budget breach, a regression or an absent measurement (SI-95, RL-1)
+        run: npm run perf:gate -- --measured-by=vitest-bench,rust-bench,ci-bundle --baseline perf-baseline.json
+
+      - name: Publish the report to the job summary
+        if: always()
+        shell: bash
+        run: cat docs/perf-report.md >> "$GITHUB_STEP_SUMMARY" || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: perf-report
+          path: |
+            perf-report.local.json
+            perf-report.json
+            docs/perf-report.md
+
+  # PA-30's frontend-bundle tracking: reported per-PR as a delta, "without a hard
+  # gate, so growth is visible before it is a problem". Deliberately not a gate —
+  # a number somebody reads on every PR catches the slow drift that a threshold
+  # only catches once it is already too late.
+  bundle-size:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build the frontend
+        run: npm run build
+
+      - name: Report dist size
+        shell: bash
+        run: |
+          raw=$(find dist -type f -printf '%s\n' | awk '{s+=$1} END {print s+0}')
+          gzip_total=0
+          while IFS= read -r f; do
+            g=$(gzip -c "$f" | wc -c)
+            gzip_total=$((gzip_total + g))
+          done < <(find dist -type f)
+          {
+            echo "### Frontend bundle (PA-30)"
+            echo ""
+            echo "| | bytes | KiB |"
+            echo "| --- | ---: | ---: |"
+            echo "| raw | $raw | $((raw / 1024)) |"
+            echo "| gzip | $gzip_total | $((gzip_total / 1024)) |"
+            echo ""
+            echo "No gate. Compare against the base branch's run to see the delta."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # WS-58's integration rows, in a job of their own because they need a real
+  # interactive desktop: a window station with a visible desktop, a foreground
+  # queue and a compositor. A GitHub-hosted `windows-latest` runner does give
+  # one — the agent runs as a service but in an interactive session, which is
+  # why the existing `#[ignore]`d `lists_the_real_desktop` and
+  # `switches_to_a_real_notepad_window` work there — so the job is *not* gated
+  # on a self-hosted label. If it turns out to be flaky on hosted runners, the
+  # fallback is `runs-on: [self-hosted, windows, interactive]` and a line in
+  # `docs/KNOWN-ISSUES.md`; that is recorded there already so the decision does
+  # not have to be rediscovered.
+  #
+  # Single-threaded, deliberately: every row either takes the foreground or
+  # counts what is on the desktop, and two of those at once is one test
+  # measuring the other's windows.
+  integration:
+    runs-on: windows-latest
+    # A row here drives real windows, and a real window can stop pumping
+    # messages. `Harness::command` has its own ten-second deadline so the
+    # failure names the command that stalled; this is the backstop for
+    # everything else on the way there, and is roughly three times the job's
+    # ordinary length.
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@d1031067263f94b142dd6c0ce24c5eb9d02d52a0
+        with:
+          toolchain: "1.98.0"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # `tauri-build`'s codegen reads `frontendDist` (`../dist`), so the bundle
+      # has to exist before the crate compiles. `beforeBuildCommand` only runs
+      # under `cargo tauri build`, not under a plain `cargo build`.
+      - name: Build the frontend
+        run: npm run build
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      # WS-57's harness. The integration rows find it beside their own test
+      # binary, so it has to exist before they run.
+      - name: Build the window harness (WS-57)
+        run: cargo build --bin flux-testwin --locked
+        working-directory: src-tauri
+
+      # `--nocapture` so the skips are visible, and one of them is read rather
+      # than left to be scrolled past. SI-94's elevated row is vacuous on a
+      # hosted runner by construction — nothing there runs elevated, so it finds
+      # no restricted window and asserts nothing — and a green row that tests
+      # nothing is worse than a red one. The annotation says so on every run, so
+      # the fact is on the summary page rather than in `docs/KNOWN-ISSUES.md`
+      # alone.
+      - name: WS-58 integration rows
+        shell: bash
+        env:
+          FLUX_INTEGRATION: "1"
+        run: |
+          # `|| status=$?` rather than a bare pipeline: the runner's shell is
+          # `set -eo pipefail`, and a failing test run must still reach the
+          # annotation below before the step reports it.
+          status=0
+          cargo test --locked integration:: -- --test-threads=1 --nocapture \
+            2>&1 | tee ../integration.log || status=$?
+
+          # A filter that selects nothing runs nothing and reports success, so
+          # a renamed module or a mistyped `integration::` would have left this
+          # job green having tested no window at all. The floor is the number of
+          # rows that exist; adding one means raising it, which is a line in the
+          # diff rather than a silent loss.
+          expected=15
+          passed=$(awk '/test result:/ {
+            for (i = 1; i < NF; i++) if ($(i + 1) == "passed;") total += $i
+          } END { print total + 0 }' ../integration.log)
+          if [ "$passed" -lt "$expected" ]; then
+            echo "::error::WS-58: $passed integration rows passed, expected at least"\
+          " $expected. A filter that matches nothing is a green job that tested"\
+          " nothing; if a row was deliberately removed, lower the floor in this step."
+            status=1
+          else
+            echo "WS-58: $passed integration rows passed (floor $expected)."
+          fi
+
+          if grep -q 'skipped: no elevated window' ../integration.log; then
+            echo "::warning::SI-94:"\
+          " an_elevated_window_is_kept_and_marked_rather_than_dropped found no"\
+          " elevated window on this runner and asserted nothing. Expected on a"\
+          " hosted runner; the deliberate case is row 1 of WS-60's manual matrix."\
+          " See docs/KNOWN-ISSUES.md."
+          fi
+          exit "$status"
+        working-directory: src-tauri
+
+  # PA-62. Two clean builds of the same commit, same pinned toolchain, and the
+  # unsigned binaries compared by SHA-256.
+  #
+  # No `SOURCE_DATE_EPOCH`: it was exported here and nothing read it. Neither
+  # cargo nor rustc nor the MSVC linker consults it, and the timestamp it was
+  # meant to pin is pinned by `/Brepro` instead. An export that looks like the
+  # thing making the build reproducible, and is not, is worse than no export:
+  # it invites the real setting to be removed as redundant.
+  #
+  # The three settings that make it work are load-bearing and were found by
+  # measuring rather than by reading: `/Brepro` (the MSVC linker writes a
+  # wall-clock timestamp into the PE header otherwise), `debug = 0` (the PDB
+  # signature is a fresh GUID per link, and the debug directory in the image
+  # points at it), and `codegen-units = 1`.
+  #
+  # The third is the one this job used to pass and fail on at random. With the
+  # default sixteen units rustc codegens a 42k-line crate in parallel and the
+  # object files it hands the linker are not the same twice: eight clean links
+  # at adebb59 produced three distinct binaries. `flux-testwin`, small enough to
+  # be one unit, was identical every time, which is what pointed at the units
+  # rather than at the linker. Eight clean links with one unit produced one
+  # binary. `scripts/repro-check.ps1` is that measurement on a desk, and takes a
+  # pass count, because two links agreeing was the old gate's whole problem.
+  #
+  # None of the three is set here. They live in `src-tauri/.cargo/
+  # config.toml` and `[profile.release]`, so `cargo tauri build` links exactly
+  # the binary this job hashes — a flag only the gate passed would have made the
+  # gate prove a binary nobody ships. This job must therefore leave `RUSTFLAGS`
+  # unset: cargo replaces the configured `rustflags` with the environment
+  # variable rather than merging them, so one export here silently drops
+  # `/Brepro` and the gate starts failing on a timestamp.
+  #
+  # That is also why the old `--remap-path-prefix=$PWD=/flux` is gone. It cannot
+  # be written in the config (there is no `$PWD` there) and `trim-paths`, which
+  # can, is unstable in the pinned cargo. It was not what made the two builds
+  # equal either: both run in the same workspace, so the same absolute path is
+  # embedded in both. Making the *binary* path-independent is a separate job
+  # from making two builds of it identical, and it comes back with `trim-paths`.
+  #
+  # Scope, stated rather than implied: this gates `flux.exe`. `flux-testwin.exe`
+  # is deliberately not compared, and not because nobody receives it — `tauri
+  # build` bundles every `[[bin]]` in the manifest, so WS-57's harness is inside
+  # the MSI and does land in `%ProgramFiles%\Flux\` (recorded against 03 §9.2 in
+  # `docs/KNOWN-ISSUES.md`). It is left out because comparing it proves nothing:
+  # 622 lines is one codegen unit, and a one-unit binary was already identical
+  # across eight clean links at adebb59 while `flux.exe` was not. It would pass
+  # this gate on a day the gate was broken. `flux-indexer.exe` does not exist
+  # in 0.2 — the helper is Horizon 2 — and the MSI is not built here for the
+  # same reason, so PA-62's other artefacts and its packaging are residuals
+  # recorded in `docs/KNOWN-ISSUES.md`. The frontend bundle is covered by the
+  # `build` job producing it from content-hashed assets; a second `npm run
+  # build` here would compare Vite against itself on the same machine, which
+  # proves nothing about a fresh container.
+  reproducible:
+    runs-on: windows-latest
+    # Two release links of the crate with a cold dependency cache in front of
+    # them; well over that means something is stuck rather than slow. Raised
+    # from 60 with `codegen-units = 1`, which more than doubles a clean link of
+    # the crate — about 95s to about 210s on the desk this was measured on, and
+    # a hosted runner is slower than that desk.
+    timeout-minutes: 90
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@d1031067263f94b142dd6c0ce24c5eb9d02d52a0
+        with:
+          toolchain: "1.98.0"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # `tauri-build`'s codegen reads `frontendDist` (`../dist`), so the bundle
+      # has to exist before the crate compiles. `beforeBuildCommand` only runs
+      # under `cargo tauri build`, not under a plain `cargo build`.
+      - name: Build the frontend
+        run: npm run build
+
+      - name: Build twice and compare (PA-62)
+        shell: bash
+        working-directory: src-tauri
+        run: |
+          # Deliberately no RUSTFLAGS: see the comment above the job.
+          if [ -n "${RUSTFLAGS:-}" ]; then
+            echo "::error::PA-62: RUSTFLAGS is set ($RUSTFLAGS), which replaces"\
+          " src-tauri/.cargo/config.toml rather than adding to it. The gate would"\
+          " then hash a binary the shipped build does not produce."
+            exit 1
+          fi
+
+          # Before the *first* build too, and for the same reason the second
+          # one is cleaned: `actions/checkout` gives a fresh tree, but a cached
+          # or restored `target/` would let the first build be a copy of an
+          # earlier link that no step here produced. Then the gate compares one
+          # build against a stranger, and a difference has nowhere to be
+          # attributed. Two links from the same known state is the whole test.
+          cargo clean --release -p flux
+
+          cargo build --release --locked --bin flux
+          mkdir -p ../first
+          cp target/release/flux.exe ../first/
+
+          # A clean rebuild of Flux's own crate. The dependency artefacts are
+          # bit-identical inputs either way, and rebuilding the whole graph
+          # twice buys nothing but twenty minutes of runner time.
+          cargo clean --release -p flux
+          cargo build --release --locked --bin flux
+
+          a=$(sha256sum ../first/flux.exe | cut -d' ' -f1)
+          b=$(sha256sum target/release/flux.exe | cut -d' ' -f1)
+          echo "flux.exe: $a / $b"
+          if [ "$a" != "$b" ]; then
+            echo "::error::PA-62: flux.exe is not reproducible. Check first that"\
+          " [profile.release] still has codegen-units = 1 and incremental ="\
+          " false: sixteen units is what made this job fail at random before."\
+          " An embedded absolute path or build timestamp is a bug to fix, not a"\
+          " reason to relax the rule."
+            exit 1
+          fi

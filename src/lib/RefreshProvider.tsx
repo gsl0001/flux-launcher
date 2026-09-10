@@ -8,10 +8,22 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
+import * as perf from "./perf";
+import { warmSources } from "./buildResults";
 import { HIDE_SETTLED_EVENT, VISIBILITY_EVENT } from "./hide";
+import { defaultSources, type SourceDeps } from "./sources";
+
+/**
+ * What Rust puts on `flux:visibility`.
+ *
+ * It was a bare `true` and is now a struct carrying the microsecond the invoke
+ * began (PA-28). Both shapes are accepted for as long as anything can still
+ * send the old one — a widget window from a build mid-upgrade, or a hand-rolled
+ * emit in a test.
+ */
+type VisibilityPayload = boolean | { visible: boolean; at_us?: number };
 
 /**
  * Where the rest of the app learns whether the overlay is on screen.
@@ -100,6 +112,25 @@ export function useRecheckVisibility(): () => void {
   return useContext(RefreshContext).recheck;
 }
 
+/**
+ * The deps `defaultSources` is built with for SI-87's warm, and nothing else.
+ *
+ * The registry is asked rather than a hand-picked array, so a source that grows
+ * a `warm` is warmed by being registered and by nothing further. Warming is
+ * about the round trips a source takes before the first keystroke, never about
+ * the rows it would build, so the data the view holds is not needed here and
+ * the empty lists below are the honest arguments: `warmSources` skips every
+ * source that declares no `warm`, and the ones that do read the machine, not
+ * these.
+ */
+const WARM_DEPS: SourceDeps = {
+  apps: [],
+  recents: [],
+  tools: [],
+  launchApp: () => {},
+  openPath: () => {},
+};
+
 export function RefreshProvider({ children }: { children: ReactNode }) {
   // The window is created hidden (`visible: false` in tauri.conf), so this is
   // the honest starting point even though the webview mounts at app start.
@@ -125,6 +156,14 @@ export function RefreshProvider({ children }: { children: ReactNode }) {
     const apply = (next: boolean) => {
       if (!live || showing.current === next) return;
       showing.current = next;
+      // PA-27's timer is disarmed by the hide rather than left to the staleness
+      // floor: a keystroke typed just before a dismissal never paints, and an
+      // armed one would be closed by the next showing's first paint and land in
+      // the ring as a keystroke that took as long as the user was away.
+      if (!next) perf.hidden();
+      // SI-87 and SI-19: the sources that need a round trip take it now,
+      // while the overlay is drawing, rather than under the first keystroke.
+      if (next) void warmSources(defaultSources(WARM_DEPS));
       // Every showing is a fresh invocation of Flux, so it bumps the key; a
       // hide changes visibility alone and refetches nothing.
       setState((prev) => ({
@@ -133,10 +172,17 @@ export function RefreshProvider({ children }: { children: ReactNode }) {
       }));
     };
 
-    // Rust's half. Only ever `true`: the hotkeys and both tray items all reach
-    // the window through `request_view`, which shows and never hides.
+    // Rust's half. Listened on *this window's* channel rather than globally:
+    // Rust addresses the main window with `emit_to`, and a global listener
+    // would hand the widget windows its showings too. Rust only ever sends
+    // `true`; every hide is announced by `lib/hide.ts`.
     let unlisten: (() => void) | undefined;
-    listen<boolean>(VISIBILITY_EVENT, ({ payload }) => apply(payload))
+    getCurrentWindow()
+      .listen<VisibilityPayload>(VISIBILITY_EVENT, ({ payload }) => {
+        const visible = typeof payload === "boolean" ? payload : payload.visible;
+        if (visible && typeof payload !== "boolean") perf.invoked(payload.at_us);
+        apply(visible);
+      })
       .then((fn) => {
         if (live) unlisten = fn;
         else fn();
@@ -193,6 +239,11 @@ export function RefreshProvider({ children }: { children: ReactNode }) {
     };
     probe.current = ask;
     ask();
+
+    // PA-28's one-time clock handshake. Fire and forget: a failure leaves the
+    // cold-invoke number unmeasured, which is a gap in Diagnostics rather than
+    // anything the user can feel.
+    void perf.handshake();
 
     return () => {
       live = false;

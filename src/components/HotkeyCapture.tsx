@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { chordFromEvent, formatHotkey } from "../lib/hotkey";
-import { setHotkey, type HotkeySlot } from "../lib/commands";
+import { setHotkey, setNamedHotkey, type HotkeySlot } from "../lib/commands";
 
 /**
  * The rebind control: a button showing the current combo that, once armed,
@@ -37,43 +37,55 @@ const HINT_MS = 3000;
 type Status = { tone: "ok" | "error"; text: string } | null;
 
 interface HotkeyCaptureProps {
-  /** Which of Flux's two shortcuts this control rebinds. */
-  slot: HotkeySlot;
   /**
    * What this shortcut is called, for the button's accessible name and for the
-   * verdict it reports — "launcher shortcut", "Mission Control shortcut".
-   *
-   * Passed in rather than derived from `slot`, because the control has no
-   * business knowing what "mission" means. Two of these on one Settings page
-   * sharing an accessible name would be indistinguishable to a screen reader,
-   * and one of the two names would be wrong.
+   * verdict it reports — "launcher shortcut".
    */
   label: string;
   /** The line beside the button saying what this shortcut does. */
   hint: string;
   /** The combo in the config, in plugin format ("Ctrl+Space"). */
   hotkey: string;
+  /**
+   * Which of KB-1's rows this is. Omitted means the launcher, which keeps its
+   * own `set_hotkey` path — the one registration whose loss costs the user the
+   * way into the app, and the only one with a restore-on-failure guarantee.
+   *
+   * A slot routes through `set_named_hotkey`, which additionally refuses a
+   * combination another Flux shortcut already holds and names it (ST-2).
+   */
+  slot?: HotkeySlot;
+  /**
+   * PA-37's pre-commit check: returns why this chord may not be used, or
+   * `null` to let it through.
+   *
+   * Runs before anything is released, which is the point of it — a reserved
+   * combination that reaches Rust is refused there too, but by then the field
+   * has already asked for a rebind and the warning is about something that has
+   * happened rather than something about to.
+   */
+  guard?: (hotkey: string) => string | null;
   /** Persists the accepted combo; `false` means the write did not land. */
   onCommit: (hotkey: string) => Promise<boolean>;
   /**
    * Called once Rust has finished deciding, whatever it decided.
    *
    * Named for the moment rather than the outcome, because an attempt can change
-   * which slots hold a registration *in either direction* and a caller showing
+   * whether a registration is held *in either direction* and a caller showing
    * what is live has to re-read after any of them. Re-picking a combo startup
-   * lost repairs that slot without changing the config. A rebind that fails and
-   * then cannot put the old combo back leaves the slot holding nothing — a
-   * shortcut that just went dead, reported as an error. Neither is visible
-   * through `onCommit`.
+   * lost repairs it without changing the config. A rebind that fails and then
+   * cannot put the old combo back leaves the shortcut holding nothing — dead,
+   * reported as an error. Neither is visible through `onCommit`.
    */
   onSettled?: () => void;
 }
 
 export function HotkeyCapture({
-  slot,
   label,
   hint,
   hotkey,
+  slot,
+  guard,
   onCommit,
   onSettled,
 }: HotkeyCaptureProps) {
@@ -102,6 +114,16 @@ export function HotkeyCapture({
   const apply = useCallback(
     async (next: string) => {
       setArming(false);
+
+      // PA-37, and before the old combo is released: a reserved chord is
+      // refused here, so the working shortcut the user already has stays in
+      // force and the field says which chord it will not take.
+      const refused = guard?.(next);
+      if (refused) {
+        setStatus({ tone: "error", text: `${formatHotkey(next)} — ${refused}` });
+        return;
+      }
+
       // Picking the combo already in the config still goes to Rust. Rust treats
       // "already registered" as a no-op that costs microseconds, but it checks
       // the plugin rather than the config — so when startup lost the combo to
@@ -112,7 +134,7 @@ export function HotkeyCapture({
 
       setBusy(true);
       try {
-        await setHotkey(slot, next);
+        await (slot ? setNamedHotkey(slot, next) : setHotkey(next));
       } catch (e) {
         // The old shortcut is still registered (Rust puts it back), so the
         // display is already correct — there is nothing to revert but the
@@ -127,10 +149,9 @@ export function HotkeyCapture({
       } finally {
         setBusy(false);
         // In the `finally` and not after the `try`, so the refusals reach it
-        // too: `set_hotkey` can change what a slot holds on its way to
-        // reporting failure, and a slot that just went dead is the one thing a
-        // readout must not miss. On the paths that changed nothing — a
-        // malformed combo, the other slot's combo — it is a wasted read.
+        // too: `set_hotkey` can change what is held on its way to reporting
+        // failure, and a shortcut that just went dead is the one thing a
+        // readout must not miss. On a malformed combo it is a wasted read.
         onSettled?.();
       }
 
@@ -155,7 +176,7 @@ export function HotkeyCapture({
             },
       );
     },
-    [slot, label, hotkey, onCommit, onSettled],
+    [label, hotkey, slot, guard, onCommit, onSettled],
   );
 
   useEffect(() => {

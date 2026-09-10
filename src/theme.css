@@ -117,7 +117,7 @@
    * target should be unmistakable before any colour is applied.
    */
   --text-input: 1.125rem; /* 18px — the search field, and only the search field */
-  --text-title: 1.125rem; /* 18px — a view's name: Settings, Mission Control */
+  --text-title: 1.125rem; /* 18px — a view's name: Settings */
   --text-body: 0.875rem; /* 14px — names, values, anything you read */
   --text-label: 0.75rem; /* 12px — secondary lines, paths, hints */
   --text-eyebrow: 0.6875rem; /* 11px — the caps section headings */
@@ -310,6 +310,168 @@
   color: var(--text-secondary);
 }
 
+/* AX-6 / ST-14 — high contrast.
+ *
+ * "Flux drops glass and blur entirely, paints on system colours, and draws a
+ * 2px border on every interactive element. The accent is replaced by the system
+ * highlight colour."
+ *
+ * Written once and selected two ways: `@media (forced-colors: active)`, which
+ * is Windows high-contrast mode and needs no JavaScript at all — so AX-6's
+ * "repaints within one showing" is true because nothing has to notice — and
+ * `:root[data-high-contrast="always"]`, which App writes from the config for a
+ * user who wants the treatment without turning the OS over to it. The two
+ * selectors carry the same declarations rather than one `@import`-ing the
+ * other, because a media query cannot be nested inside an attribute selector
+ * and a shared class would have to be threaded through every component.
+ *
+ * The values are Windows' own system colour keywords. Under forced colours the
+ * browser substitutes the user's theme for them; under `always` on an ordinary
+ * desktop they resolve to the CSS system palette, which is the same set of
+ * roles at default values. Either way nothing here names a hue.
+ */
+@media (forced-colors: active) {
+  /* The three selectors are one rule, and the two attribute ones are why it
+     works. App writes `data-accent` and `data-surface` on `<html>`, and
+     `:root[data-accent="amber"]` outranks a bare `:root` however far down the
+     file it sits — so measured against the running app under forced colours
+     the accent stayed `#f59e0b` and `--panel-blur` stayed at glass's 8px,
+     which is the one thing this block exists to prevent. Matching their
+     specificity and coming after them settles it. The `always` block below
+     never had the problem: it is already an attribute selector. */
+  :root,
+  :root[data-accent],
+  :root[data-surface] {
+    --panel-bg: Canvas;
+    --panel-border: CanvasText;
+    /* The whole point: no translucent surface survives, because a system
+       colour composited over a wallpaper is no longer a system colour. */
+    --panel-blur: 0px;
+    --popover: Canvas;
+    --void: Canvas;
+    --dim-rgb: 0 0 0;
+    /* `!important` because App writes `--dim` inline on `<html>` from the
+       opacity setting, and an inline declaration outranks any selector. Under
+       high contrast the backdrop must be the system colour and not the system
+       colour with 15% of a wallpaper showing through it. */
+    --dim: 1 !important;
+    --rule: CanvasText;
+    --text-primary: CanvasText;
+    --text-secondary: CanvasText;
+    --text-tertiary: CanvasText;
+    --accent: Highlight;
+    --accent-soft: Highlight;
+    --accent-glow: Highlight;
+    --accent-text: LinkText;
+    --focus: Highlight;
+    --danger: CanvasText;
+    --danger-soft: Canvas;
+    --danger-text: CanvasText;
+    --nominal: CanvasText;
+    --caution: CanvasText;
+    --warning: CanvasText;
+  }
+
+  /* A colour-only distinction is not a distinction here (AX-6's acceptance:
+     "no invisible control, no colour-only distinction"), so every interactive
+     element carries a border of its own. */
+  button,
+  a,
+  input,
+  select,
+  textarea,
+  [role="button"],
+  [role="option"],
+  [role="tab"],
+  [role="switch"] {
+    border: 2px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+
+  /* Forced colours already remove `backdrop-filter`'s effect in most engines;
+     naming it keeps the panel honest where they do not. */
+  [data-flux-surface],
+  .flux-sheet {
+    backdrop-filter: none;
+    background: Canvas;
+    border-color: CanvasText;
+  }
+
+  /* The selected one of a set, which the rule above would otherwise erase.
+     Every chosen state in Settings is a tinted background over the same
+     border — the rail's current page, the accent, surface, motion and
+     high-contrast option groups, a switch that is on — and painting every
+     button `Canvas` flattened all of them, so the running app under high
+     contrast showed ten rail entries and four motion presets with nothing to
+     say which was in force. `Highlight`/`HighlightText` is the system's own
+     answer, and it survives being read with the hue taken out (AX-10). */
+  [aria-pressed="true"],
+  [aria-current="page"],
+  [aria-selected="true"],
+  [aria-checked="true"] {
+    background: Highlight;
+    color: HighlightText;
+  }
+}
+
+:root[data-high-contrast="always"] {
+  --panel-bg: Canvas;
+  --panel-border: CanvasText;
+  --panel-blur: 0px;
+  --popover: Canvas;
+  --void: Canvas;
+  --dim-rgb: 0 0 0;
+  /* Same reason as the forced-colours block: the inline `--dim` App writes
+     on `<html>` outranks this selector without it. */
+  --dim: 1 !important;
+  --rule: CanvasText;
+  --text-primary: CanvasText;
+  --text-secondary: CanvasText;
+  --text-tertiary: CanvasText;
+  --accent: Highlight;
+  --accent-soft: Highlight;
+  --accent-glow: Highlight;
+  --accent-text: LinkText;
+  --focus: Highlight;
+  --danger: CanvasText;
+  --danger-soft: Canvas;
+  --danger-text: CanvasText;
+  --nominal: CanvasText;
+  --caution: CanvasText;
+  --warning: CanvasText;
+}
+
+:root[data-high-contrast="always"] button,
+:root[data-high-contrast="always"] a,
+:root[data-high-contrast="always"] input,
+:root[data-high-contrast="always"] select,
+:root[data-high-contrast="always"] textarea,
+:root[data-high-contrast="always"] [role="button"],
+:root[data-high-contrast="always"] [role="option"],
+:root[data-high-contrast="always"] [role="tab"],
+:root[data-high-contrast="always"] [role="switch"] {
+  border: 2px solid CanvasText;
+  background: Canvas;
+  color: CanvasText;
+}
+
+:root[data-high-contrast="always"] [data-flux-surface],
+:root[data-high-contrast="always"] .flux-sheet {
+  backdrop-filter: none;
+  background: Canvas;
+  border-color: CanvasText;
+}
+
+/* Same job as the forced-colours rule above it. */
+:root[data-high-contrast="always"] [aria-pressed="true"],
+:root[data-high-contrast="always"] [aria-current="page"],
+:root[data-high-contrast="always"] [aria-selected="true"],
+:root[data-high-contrast="always"] [aria-checked="true"] {
+  background: Highlight;
+  color: HighlightText;
+}
+
 /* Destructive affordances, as a recipe rather than utilities, because one of
    the three states is selected on an ancestor attribute.
  *
@@ -337,4 +499,129 @@
 
 :root[data-accent="rose"] .danger-action:hover:not(:disabled) {
   background: #b91c1c;
+}
+
+/**
+ * Quick Look's two rendered surfaces: the Markdown document and the
+ * highlighter's spans (04, QL-6, QL-7).
+ *
+ * Both are drawn entirely from the tokens above — no palette of its own. A
+ * highlighter theme is a second colour system by definition, and the one thing
+ * the overlay cannot afford is a panel that answers to a different set of hues
+ * than the rest of it. Four roles is enough to read code by: names, literals,
+ * keywords, and the quiet tier for anything that is not the code itself.
+ */
+.flux-markdown h1,
+.flux-markdown h2,
+.flux-markdown h3 {
+  font-family: var(--font-title);
+  font-weight: 600;
+  margin: 0.8em 0 0.4em;
+}
+
+.flux-markdown h1 {
+  font-size: var(--text-title);
+}
+
+.flux-markdown h2,
+.flux-markdown h3 {
+  font-size: var(--text-body);
+  color: var(--text-secondary);
+}
+
+.flux-markdown p,
+.flux-markdown ul,
+.flux-markdown ol,
+.flux-markdown blockquote {
+  margin: 0.5em 0;
+}
+
+.flux-markdown ul,
+.flux-markdown ol {
+  padding-left: 1.4em;
+  list-style: disc;
+}
+
+.flux-markdown ol {
+  list-style: decimal;
+}
+
+.flux-markdown a {
+  color: var(--accent-text);
+  text-decoration: underline;
+}
+
+.flux-markdown blockquote {
+  border-left: 2px solid var(--rule);
+  padding-left: 0.8em;
+  color: var(--text-secondary);
+}
+
+.flux-markdown code,
+.flux-markdown pre {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: var(--text-label);
+}
+
+.flux-markdown pre {
+  overflow-x: auto;
+  padding: 0.6em;
+  border-radius: 8px;
+  background: rgb(255 255 255 / 0.04);
+}
+
+.flux-markdown hr {
+  border: 0;
+  border-top: 1px solid var(--rule);
+  margin: 1em 0;
+}
+
+.flux-markdown table {
+  border-collapse: collapse;
+}
+
+.flux-markdown th,
+.flux-markdown td {
+  border: 1px solid var(--rule);
+  padding: 0.2em 0.5em;
+}
+
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-built_in,
+.hljs-literal,
+.hljs-doctag {
+  color: var(--accent-text);
+}
+
+.hljs-string,
+.hljs-number,
+.hljs-regexp,
+.hljs-symbol,
+.hljs-attr,
+.hljs-addition {
+  color: var(--nominal);
+}
+
+.hljs-title,
+.hljs-section,
+.hljs-name,
+.hljs-type,
+.hljs-attribute {
+  color: var(--text-primary);
+}
+
+.hljs-comment,
+.hljs-quote,
+.hljs-meta,
+.hljs-deletion {
+  color: var(--text-tertiary);
+}
+
+.hljs-emphasis {
+  font-style: italic;
+}
+
+.hljs-strong {
+  font-weight: 600;
 }

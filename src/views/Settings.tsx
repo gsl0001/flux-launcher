@@ -1,11 +1,16 @@
 import { useEffect, useState } from "react";
 
 import About from "../components/settings/About";
-import Commands from "../components/settings/Commands";
 import Appearance from "../components/settings/Appearance";
+import Clipboard from "../components/settings/Clipboard";
+import Commands from "../components/settings/Commands";
+import Diagnostics from "../components/settings/Diagnostics";
 import General from "../components/settings/General";
-import Pins from "../components/settings/Pins";
-import Workspaces from "../components/settings/Workspaces";
+import Privacy from "../components/settings/Privacy";
+import Search from "../components/settings/Search";
+import Snippets from "../components/settings/Snippets";
+import { peekSettingsSnippet } from "../lib/openView";
+import Windows from "../components/settings/Windows";
 import { indexApps, type AppEntry, type FluxConfig } from "../lib/commands";
 import type { UseConfig } from "../lib/useConfig";
 
@@ -25,12 +30,37 @@ import type { UseConfig } from "../lib/useConfig";
  * before App's listener ever sees it.
  */
 
-const SECTIONS = [
+/**
+ * ST-1's rail, in this order — as amended.
+ *
+ * **The amendment, recorded because ST-1 is a list and this changes it.** ST-1
+ * names nine pages ending in Advanced. This rail has ten and ends in
+ * Diagnostics, and the difference is two deliberate decisions:
+ *
+ *   - **Commands** is here because it already was, before this section was
+ *     written. A `/command` is authored content the user owns, exactly like a
+ *     snippet, and there is no other page it belongs on; folding it into
+ *     General would put a list editor beside the shortcut rows. ST-1's stated
+ *     reason for capping the rail is that it must fit a 768 px-tall laptop at
+ *     125% scaling — ten rows at 36 px plus padding is ~380 px, so the cap is
+ *     not what nine was protecting and the tenth row does not breach it.
+ *   - **Diagnostics** is ST-1's Advanced, renamed. It carries §4.8's read-outs
+ *     *and* §4.7's three actions, and calling it Advanced would send a user
+ *     looking for "why is Flux slow" past a word that means "here be dragons".
+ *
+ * Pins and Workspaces are groups inside General rather than top-level pages,
+ * for ST-1's own reason.
+ */
+export const SECTIONS = [
   { id: "general", label: "General" },
-  { id: "appearance", label: "Appearance" },
-  { id: "pins", label: "Pins" },
-  { id: "workspaces", label: "Workspaces" },
+  { id: "search", label: "Search" },
+  { id: "windows", label: "Windows" },
+  { id: "clipboard", label: "Clipboard" },
+  { id: "snippets", label: "Snippets" },
   { id: "commands", label: "Commands" },
+  { id: "appearance", label: "Appearance" },
+  { id: "privacy", label: "Privacy" },
+  { id: "diagnostics", label: "Diagnostics" },
   { id: "about", label: "About" },
 ] as const;
 
@@ -41,10 +71,18 @@ interface SettingsProps {
   /** `useConfig().update`; owned by App so there is one write queue. */
   onUpdate: UseConfig["update"];
   onBack: () => void;
+  /** ST-17's "Re-run onboarding". App owns the branch, so App owns the flip. */
+  onRerunOnboarding?: () => void;
 }
 
-export function Settings({ config, onUpdate, onBack }: SettingsProps) {
-  const [section, setSection] = useState<SectionId>("general");
+export function Settings({ config, onUpdate, onBack, onRerunOnboarding }: SettingsProps) {
+  // SI-17: a snippet row's `Shift+Enter` stages an id and swaps to this view,
+  // so the page it opens on is decided by whether one is waiting. Read rather
+  // than taken — the Snippets page itself consumes the id, and taking it here
+  // would leave that page with nothing to scroll to.
+  const [section, setSection] = useState<SectionId>(() =>
+    peekSettingsSnippet() ? "snippets" : "general",
+  );
   const [apps, setApps] = useState<AppEntry[]>([]);
 
   useEffect(() => {
@@ -70,11 +108,10 @@ export function Settings({ config, onUpdate, onBack }: SettingsProps) {
           <span aria-hidden="true">←</span>
           Back
         </button>
-        {/* The page title, in Mission Control's treatment rather than a caps
-            eyebrow. Caps eyebrows are the *section* rank — the Card headings
-            below are the same idea — so a page announcing itself in the same
-            style at 2px larger left the two ranks indistinguishable, and made
-            the app's two full-screen views look like two products. */}
+        {/* The page title, not a caps eyebrow. Caps eyebrows are the *section*
+            rank — the Card headings below are the same idea — so a page
+            announcing itself in the same style at 2px larger left the two ranks
+            indistinguishable. */}
         <h1
           className="shrink-0 font-medium text-[var(--text-primary)]"
           style={{ fontSize: "var(--text-title)" }}
@@ -103,7 +140,14 @@ export function Settings({ config, onUpdate, onBack }: SettingsProps) {
         <nav
           aria-label="Settings sections"
           data-flux-surface=""
-          className="flex w-44 shrink-0 self-start flex-col gap-1 rounded-2xl border p-2"
+          // `max-h-full` with its own scroll is AX-11's half: at 200 % text on
+          // a 1366×768 screen the ten entries are taller than the row, and
+          // `self-start` let them run off the bottom of a page whose body does
+          // not scroll — Diagnostics and About were reachable by Tab, which
+          // scrolls focus into view, and by nothing a mouse could do. The rail
+          // still sizes to its content whenever it fits, so the corners the
+          // comment above is about stay on screen.
+          className="flux-scroll flex max-h-full w-44 shrink-0 self-start flex-col gap-1 overflow-y-auto rounded-2xl border p-2"
           style={{
             background: "var(--panel-bg)",
             borderColor: "var(--panel-border)",
@@ -129,13 +173,21 @@ export function Settings({ config, onUpdate, onBack }: SettingsProps) {
 
         {/* The pane scrolls on its own so the nav and the Back button stay put. */}
         <div className="flux-scroll min-w-0 flex-1 overflow-y-auto pr-1">
-          {section === "general" && <General config={config} update={onUpdate} />}
-          {section === "appearance" && <Appearance config={config} update={onUpdate} />}
-          {section === "pins" && <Pins config={config} update={onUpdate} apps={apps} />}
-          {section === "workspaces" && (
-            <Workspaces config={config} update={onUpdate} apps={apps} />
-          )}
+          {section === "general" && <General config={config} update={onUpdate} apps={apps} />}
+          {section === "search" && <Search config={config} update={onUpdate} />}
+          {section === "windows" && <Windows config={config} update={onUpdate} />}
+          {section === "clipboard" && <Clipboard config={config} update={onUpdate} />}
+          {section === "snippets" && <Snippets config={config} update={onUpdate} />}
           {section === "commands" && <Commands config={config} update={onUpdate} />}
+          {section === "appearance" && <Appearance config={config} update={onUpdate} />}
+          {section === "privacy" && <Privacy update={onUpdate} />}
+          {section === "diagnostics" && (
+            <Diagnostics
+              config={config}
+              update={onUpdate}
+              onRerunOnboarding={onRerunOnboarding}
+            />
+          )}
           {section === "about" && <About update={onUpdate} />}
         </div>
       </div>

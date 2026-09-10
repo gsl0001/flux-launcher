@@ -26,3 +26,25 @@ src-tauri/gen/schemas/
 *.njsproj
 *.sln
 *.sw?
+
+# Parallel build worktrees
+.claude/worktrees/
+
+# What a benchmark on this machine measured. Ignored, and the benches' only
+# target: `perf-report.json` is tracked and `docs/perf-report.md` is generated
+# from it, so a bench that wrote the tracked file left two modified files behind
+# on every run and made `git status` after one meaningless. `npm run
+# perf:promote` is the one step that turns these numbers into tracked ones.
+perf-report.local.json
+
+# The `perf` job's copy of the tracked report, taken before `perf:promote`
+# overwrites it, so SI-95's gate still has the previously promoted numbers to
+# compare this run against.
+perf-baseline.json
+
+# `perf-report.json` is tracked, deliberately: it is the source `docs/
+# perf-report.md` is generated from, and a tracked rendering of an untracked
+# input is a set of numbers nobody can review and a generator nobody can check
+# for drift. Every field carries the runner, the commit and the moment it was
+# written, so a number from somebody's laptop says so on its face, and RL-1
+# already forbids publishing what a fixed runner did not measure.

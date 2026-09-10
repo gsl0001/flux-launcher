@@ -1,0 +1,1640 @@
+[
+ {
+  "hwnd": 65536,
+  "pid": 2000,
+  "exe": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+  "exe_name": "chrome",
+  "aumid": null,
+  "title": "New Tab - Google Chrome",
+  "class_name": "Chrome_WidgetWin_1",
+  "monitor_id": "\\\\.\\DISPLAY1",
+  "rect": [
+   120,
+   80,
+   1280,
+   800
+  ],
+  "window_rect": [
+   113,
+   80,
+   1294,
+   807
+  ],
+  "monitor": [
+   0,
+   0,
+   1920,
+   1080
+  ],
+  "off_screen": false,
+  "minimized": false,
+  "maximized": false,
+  "cloaked": false,
+  "on_current_desktop": true,
+  "desktop_id": null,
+  "restricted": false,
+  "last_focused_at": 1787600000000,
+  "z_order": 0,
+  "identity_key": "c:\\program files\\google\\chrome\\application\\chrome.exe|Chrome_WidgetWin_1",
+  "icon": null
+ },
+ {
+  "hwnd": 65540,
+  "pid": 2001,
+  "exe": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+  "exe_name": "chrome",
+  "aumid": null,
+  "title": "Inbox (12) - Gmail - Google Chrome",
+  "class_name": "Chrome_WidgetWin_1",
+  "monitor_id": "\\\\.\\DISPLAY1",
+  "rect": [
+   120,
+   80,
+   1280,
+   800
+  ],
+  "window_rect": [
+   113,
+   80,
+   1294,
+   807
+  ],
+  "monitor": [
+   0,
+   0,
+   1920,
+   1080
+  ],
+  "off_screen": false,
+  "minimized": false,
+  "maximized": false,
+  "cloaked": false,
+  "on_current_desktop": true,
+  "desktop_id": null,
+  "restricted": false,
+  "last_focused_at": 1787599999000,
+  "z_order": 1,
+  "identity_key": "c:\\program files\\google\\chrome\\application\\chrome.exe|Chrome_WidgetWin_1",
+  "icon": null
+ },
+ {
+  "hwnd": 65544,
+  "pid": 2002,
+  "exe": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+  "exe_name": "chrome",
+  "aumid": null,
+  "title": "Flux - GitHub - Google Chrome",
+  "class_name": "Chrome_WidgetWin_1",
+  "monitor_id": "\\\\.\\DISPLAY1",
+  "rect": [
+   120,
+   80,
+   1280,
+   800
+  ],
+  "window_rect": [
+   113,
+   80,
+   1294,
+   807
+  ],
+  "monitor": [
+   0,
+   0,
+   1920,
+   1080
+  ],
+  "off_screen": false,
+  "minimized": false,
+  "maximized": false,
+  "cloaked": false,
+  "on_current_desktop": true,
+  "desktop_id": null,
+  "restricted": false,
+  "last_focused_at": 1787599998000,
+  "z_order": 2,
+  "identity_key": "c:\\program files\\google\\chrome\\application\\chrome.exe|Chrome_WidgetWin_1",
+  "icon": null
+ },
+ {
+  "hwnd": 65548,
+  "pid": 2003,
+  "exe": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+  "exe_name": "chrome",
+  "aumid": null,
+  "title": "Docs - Google Chrome",
+  "class_name": "Chrome_WidgetWin_1",
+  "monitor_id": "\\\\.\\DISPLAY1",
+  "rect": [
+   120,
+   80,
+   1280,
+   800
+  ],
+  "window_rect": [
+   113,
+   80,
+   1294,
+   807
+  ],
+  "monitor": [
+   0,
+   0,
+   1920,
+   1080
+  ],
+  "off_screen": false,
+  "minimized": false,
+  "maximized": false,
+  "cloaked": false,
+  "on_current_desktop": true,
+  "desktop_id": null,
+  "restricted": false,
+  "last_focused_at": 1787599997000,
+  "z_order": 3,
+  "identity_key": "c:\\program files\\google\\chrome\\application\\chrome.exe|Chrome_WidgetWin_1",
+  "icon": null
+ },
+ {
+  "hwnd": 65552,
+  "pid": 2004,
+  "exe": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+  "exe_name": "chrome",
+  "aumid": null,
+  "title": "Maps - Google Chrome",
+  "class_name": "Chrome_WidgetWin_1",
+  "monitor_id": "\\\\.\\DISPLAY1",
+  "rect": [
+   120,
+   80,
+   1280,
+   800
+  ],
+  "window_rect": [
+   113,
+   80,
+   1294,
+   807
+  ],
+  "monitor": [
+   0,
+   0,
+   1920,
+   1080
+  ],
+  "off_screen": false,
+  "minimized": false,
+  "maximized": false,
+  "cloaked": false,
+  "on_current_desktop": true,
+  "desktop_id": null,
+  "restricted": false,
+  "last_focused_at": 1787599996000,
+  "z_order": 4,
+  "identity_key": "c:\\program files\\google\\chrome\\application\\chrome.exe|Chrome_WidgetWin_1",
+  "icon": null
+ },
+ {
+  "hwnd": 65556,
+  "pid": 2005,
+  "exe": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+  "exe_name": "chrome",
+  "aumid": null,
+  "title": "Calendar - Google Chrome",
+  "class_name": "Chrome_WidgetWin_1",
+  "monitor_id": "\\\\.\\DISPLAY1",
+  "rect": [
+   120,
+   80,
+   1280,
+   800
+  ],
+  "window_rect": [
+   113,
+   80,
+   1294,
+   807
+  ],
+  "monitor": [
+   0,
+   0,
+   1920,
+   1080
+  ],
+  "off_screen": false,
+  "minimized": false,
+  "maximized": false,
+  "cloaked": false,
+  "on_current_desktop": true,
+  "desktop_id": null,
+  "restricted": false,
+  "last_focused_at": 1787599995000,
+  "z_order": 5,
+  "identity_key": "c:\\program files\\google\\chrome\\application\\chrome.exe|Chrome_WidgetWin_1",
+  "icon": null
+ },
+ {
+  "hwnd": 65560,
+  "pid": 2006,
+  "exe": "C:\\Windows\\explorer.exe",
+  "exe_name": "explorer",
+  "aumid": null,
+  "title": "Downloads",
+  "class_name": "CabinetWClass",
+  "monitor_id": "\\\\.\\DISPLAY1",
+  "rect": [
+   120,
+   80,
+   1280,
+   800
+  ],
+  "window_rect": [
+   113,
+   80,
+   1294,
+   807
+  ],
+  "monitor": [
+   0,
+   0,
+   1920,
+   1080
+  ],
+  "off_screen": false,
+  "minimized": false,
+  "maximized": false,
+  "cloaked": false,
+  "on_current_desktop": true,
+  "desktop_id": null,
+  "restricted": false,
+  "last_focused_at": 1787599994000,
+  "z_order": 6,
+  "identity_key": "c:\\windows\\explorer.exe|CabinetWClass",
+  "icon": null
+ },
+ {
+  "hwnd": 65564,
+  "pid": 2007,
+  "exe": "C:\\Windows\\explorer.exe",
+  "exe_name": "explorer",
+  "aumid": null,
+  "title": "C:\\Projects\\flux",
+  "class_name": "CabinetWClass",
+  "monitor_id": "\\\\.\\DISPLAY1",
+  "rect": [
+   120,
+   80,
+   1280,
+   800
+  ],
+  "window_rect": [
+   113,
+   80,
+   1294,
+   807
+  ],
+  "monitor": [
+   0,
+   0,
+   1920,
+   1080
+  ],
+  "off_screen": false,
+  "minimized": false,
+  "maximized": false,
+  "cloaked": false,
+  "on_current_desktop": true,
+  "desktop_id": null,
+  "restricted": false,
+  "last_focused_at": 1787599993000,
+  "z_order": 7,
+  "identity_key": "c:\\windows\\explorer.exe|CabinetWClass",
+  "icon": null
+ },
+ {
+  "hwnd": 65568,
+  "pid": 2008,
+  "exe": "C:\\Users\\ada\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe",
+  "exe_name": "code",
+  "aumid": null,
+  "title": "buildResults.ts - flux - Visual Studio Code",
+  "class_name": "Chrome_WidgetWin_1",
+  "monitor_id": "\\\\.\\DISPLAY1",
+  "rect": [
+   120,
+   80,
+   1280,
+   800
+  ],
+  "window_rect": [
+   113,
+   80,
+   1294,
+   807
+  ],
+  "monitor": [
+   0,
+   0,
+   1920,
+   1080
+  ],
+  "off_screen": false,
+  "minimized": false,
+  "maximized": false,
+  "cloaked": false,
+  "on_current_desktop": true,
+  "desktop_id": null,
+  "restricted": false,
+  "last_focused_at": 1787599992000,
+  "z_order": 8,
+  "identity_key": "c:\\users\\ada\\appdata\\local\\programs\\microsoft vs code\\code.exe|Chrome_WidgetWin_1",
+  "icon": null
+ },
+ {
+  "hwnd": 65572,
+  "pid": 2009,
+  "exe": "C:\\Users\\ada\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe",
+  "exe_name": "code",
+  "aumid": null,
+  "title": "perf.ts - flux - Visual Studio Code",
+  "class_name": "Chrome_WidgetWin_1",
+  "monitor_id": "\\\\.\\DISPLAY1",
+  "rect": [
+   120,
+   80,
+   1280,
+   800
+  ],
+  "window_rect": [
+   113,
+   80,
+   1294,
+   807
+  ],
+  "monitor": [
+   0,
+   0,
+   1920,
+   1080
+  ],
+  "off_screen": false,
+  "minimized": false,
+  "maximized": false,
+  "cloaked": false,
+  "on_current_desktop": true,
+  "desktop_id": null,
+  "restricted": false,
+  "last_focused_at": 1787599991000,
+  "z_order": 9,
+  "identity_key": "c:\\users\\ada\\appdata\\local\\programs\\microsoft vs code\\code.exe|Chrome_WidgetWin_1",
+  "icon": null
+ },
+ {
+  "hwnd": 65576,
+  "pid": 2010,
+  "exe": "C:\\Program Files\\WindowsApps\\Microsoft.WindowsTerminal\\wt.exe",
+  "exe_name": "wt",
+  "aumid": null,
+  "title": "PowerShell",
+  "class_name": "CASCADIA_HOSTING_WINDOW_CLASS",
+  "monitor_id": "\\\\.\\DISPLAY1",
+  "rect": [
+   120,
+   80,
+   1280,
+   800
+  ],
+  "window_rect": [
+   113,
+   80,
+   1294,
+   807
+  ],
+  "monitor": [
+   0,
+   0,
+   1920,
+   1080
+  ],
+  "off_screen": false,
+  "minimized": false,
+  "maximized": false,
+  "cloaked": false,
+  "on_current_desktop": true,
+  "desktop_id": null,
+  "restricted": false,
+  "last_focused_at": 1787599990000,
+  "z_order": 10,
+  "identity_key": "c:\\program files\\windowsapps\\microsoft.windowsterminal\\wt.exe|CASCADIA_HOSTING_WINDOW_CLASS",
+  "icon": null
+ },
+ {
+  "hwnd": 65580,
+  "pid": 2011,
+  "exe": "C:\\Users\\ada\\AppData\\Local\\slack\\slack.exe",
+  "exe_name": "slack",
+  "aumid": null,
+  "title": "general (flux) - Slack",
+  "class_name": "Chrome_WidgetWin_1",
+  "monitor_id": "\\\\.\\DISPLAY1",
+  "rect": [
+   120,
+   80,
+   1280,
+   800
+  ],
+  "window_rect": [
+   113,
+   80,
+   1294,
+   807
+  ],
+  "monitor": [
+   0,
+   0,
+   1920,
+   1080
+  ],
+  "off_screen": false,
+  "minimized": false,
+  "maximized": false,
+  "cloaked": false,
+  "on_current_desktop": true,
+  "desktop_id": null,
+  "restricted": false,
+  "last_focused_at": 1787599989000,
+  "z_order": 11,
+  "identity_key": "c:\\users\\ada\\appdata\\local\\slack\\slack.exe|Chrome_WidgetWin_1",
+  "icon": null
+ },
+ {
+  "hwnd": 65584,
+  "pid": 2012,
+  "exe": "C:\\Windows\\System32\\notepad.exe",
+  "exe_name": "notepad",
+  "aumid": null,
+  "title": "notes.txt - Notepad",
+  "class_name": "Notepad",
+  "monitor_id": "\\\\.\\DISPLAY1",
+  "rect": [
+   120,
+   80,
+   1280,
+   800
+  ],
+  "window_rect": [
+   113,
+   80,
+   1294,
+   807
+  ],
+  "monitor": [
+   0,
+   0,
+   1920,
+   1080
+  ],
+  "off_screen": false,
+  "minimized": false,
+  "maximized": false,
+  "cloaked": false,
+  "on_current_desktop": true,
+  "desktop_id": null,
+  "restricted": false,
+  "last_focused_at": 1787599988000,
+  "z_order": 12,
+  "identity_key": "c:\\windows\\system32\\notepad.exe|Notepad",
+  "icon": null
+ },
+ {
+  "hwnd": 65588,
+  "pid": 2013,
+  "exe": "C:\\Users\\ada\\AppData\\Roaming\\Spotify\\Spotify.exe",
+  "exe_name": "spotify",
+  "aumid": null,
+  "title": "Spotify Premium",
+  "class_name": "Chrome_WidgetWin_0",
+  "monitor_id": "\\\\.\\DISPLAY1",
+  "rect": [
+   120,
+   80,
+   1280,
+   800
+  ],
+  "window_rect": [
+   113,
+   80,
+   1294,
+   807
+  ],
+  "monitor": [
+   0,
+   0,
+   1920,
+   1080
+  ],
+  "off_screen": false,
+  "minimized": false,
+  "maximized": false,
+  "cloaked": false,
+  "on_current_desktop": true,
+  "desktop_id": null,
+  "restricted": false,
+  "last_focused_at": 1787599987000,
+  "z_order": 13,
+  "identity_key": "c:\\users\\ada\\appdata\\roaming\\spotify\\spotify.exe|Chrome_WidgetWin_0",
+  "icon": null
+ },
+ {
+  "hwnd": 65592,
+  "pid": 2014,
+  "exe": "C:\\Program Files\\Microsoft Office\\root\\Office16\\OUTLOOK.EXE",
+  "exe_name": "outlook",
+  "aumid": null,
+  "title": "Inbox - ada@example.com - Outlook",
+  "class_name": "rctrl_renwnd32",
+  "monitor_id": "\\\\.\\DISPLAY1",
+  "rect": [
+   120,
+   80,
+   1280,
+   800
+  ],
+  "window_rect": [
+   113,
+   80,
+   1294,
+   807
+  ],
+  "monitor": [
+   0,
+   0,
+   1920,
+   1080
+  ],
+  "off_screen": false,
+  "minimized": false,
+  "maximized": false,
+  "cloaked": false,
+  "on_current_desktop": true,
+  "desktop_id": null,
+  "restricted": false,
+  "last_focused_at": 1787599986000,
+  "z_order": 14,
+  "identity_key": "c:\\program files\\microsoft office\\root\\office16\\outlook.exe|rctrl_renwnd32",
+  "icon": null
+ },
+ {
+  "hwnd": 65596,
+  "pid": 2015,
+  "exe": "C:\\Program Files\\Microsoft Office\\root\\Office16\\EXCEL.EXE",
+  "exe_name": "excel",
+  "aumid": null,
+  "title": "budget-2026.xlsx - Excel",
+  "class_name": "XLMAIN",
+  "monitor_id": "\\\\.\\DISPLAY1",
+  "rect": [
+   120,
+   80,
+   1280,
+   800
+  ],
+  "window_rect": [
+   113,
+   80,
+   1294,
+   807
+  ],
+  "monitor": [
+   0,
+   0,
+   1920,
+   1080
+  ],
+  "off_screen": false,
+  "minimized": false,
+  "maximized": false,
+  "cloaked": false,
+  "on_current_desktop": true,
+  "desktop_id": null,
+  "restricted": false,
+  "last_focused_at": 1787599985000,
+  "z_order": 15,
+  "identity_key": "c:\\program files\\microsoft office\\root\\office16\\excel.exe|XLMAIN",
+  "icon": null
+ },
+ {
+  "hwnd": 65600,
+  "pid": 2016,
+  "exe": "C:\\Users\\ada\\AppData\\Local\\Figma\\Figma.exe",
+  "exe_name": "figma",
+  "aumid": null,
+  "title": "Flux overlay - Figma",
+  "class_name": "Chrome_WidgetWin_1",
+  "monitor_id": "\\\\.\\DISPLAY1",
+  "rect": [
+   120,
+   80,
+   1280,
+   800
+  ],
+  "window_rect": [
+   113,
+   80,
+   1294,
+   807
+  ],
+  "monitor": [
+   0,
+   0,
+   1920,
+   1080
+  ],
+  "off_screen": false,
+  "minimized": false,
+  "maximized": false,
+  "cloaked": false,
+  "on_current_desktop": true,
+  "desktop_id": null,
+  "restricted": false,
+  "last_focused_at": 1787599984000,
+  "z_order": 16,
+  "identity_key": "c:\\users\\ada\\appdata\\local\\figma\\figma.exe|Chrome_WidgetWin_1",
+  "icon": null
+ },
+ {
+  "hwnd": 65604,
+  "pid": 2017,
+  "exe": "C:\\Users\\ada\\AppData\\Local\\Discord\\Discord.exe",
+  "exe_name": "discord",
+  "aumid": null,
+  "title": "#general | Flux - Discord",
+  "class_name": "Chrome_WidgetWin_1",
+  "monitor_id": "\\\\.\\DISPLAY1",
+  "rect": [
+   120,
+   80,
+   1280,
+   800
+  ],
+  "window_rect": [
+   113,
+   80,
+   1294,
+   807
+  ],
+  "monitor": [
+   0,
+   0,
+   1920,
+   1080
+  ],
+  "off_screen": false,
+  "minimized": false,
+  "maximized": false,
+  "cloaked": false,
+  "on_current_desktop": true,
+  "desktop_id": null,
+  "restricted": false,
+  "last_focused_at": 1787599983000,
+  "z_order": 17,
+  "identity_key": "c:\\users\\ada\\appdata\\local\\discord\\discord.exe|Chrome_WidgetWin_1",
+  "icon": null
+ },
+ {
+  "hwnd": 65608,
+  "pid": 2018,
+  "exe": "C:\\Users\\ada\\AppData\\Local\\Postman\\Postman.exe",
+  "exe_name": "postman",
+  "aumid": null,
+  "title": "Postman",
+  "class_name": "Chrome_WidgetWin_1",
+  "monitor_id": "\\\\.\\DISPLAY1",
+  "rect": [
+   120,
+   80,
+   1280,
+   800
+  ],
+  "window_rect": [
+   113,
+   80,
+   1294,
+   807
+  ],
+  "monitor": [
+   0,
+   0,
+   1920,
+   1080
+  ],
+  "off_screen": false,
+  "minimized": false,
+  "maximized": false,
+  "cloaked": false,
+  "on_current_desktop": true,
+  "desktop_id": null,
+  "restricted": false,
+  "last_focused_at": 1787599982000,
+  "z_order": 18,
+  "identity_key": "c:\\users\\ada\\appdata\\local\\postman\\postman.exe|Chrome_WidgetWin_1",
+  "icon": null
+ },
+ {
+  "hwnd": 65612,
+  "pid": 2019,
+  "exe": "C:\\Users\\ada\\AppData\\Local\\Obsidian\\Obsidian.exe",
+  "exe_name": "obsidian",
+  "aumid": null,
+  "title": "Daily - vault - Obsidian",
+  "class_name": "Chrome_WidgetWin_1",
+  "monitor_id": "\\\\.\\DISPLAY1",
+  "rect": [
+   120,
+   80,
+   1280,
+   800
+  ],
+  "window_rect": [
+   113,
+   80,
+   1294,
+   807
+  ],
+  "monitor": [
+   0,
+   0,
+   1920,
+   1080
+  ],
+  "off_screen": false,
+  "minimized": false,
+  "maximized": false,
+  "cloaked": false,
+  "on_current_desktop": true,
+  "desktop_id": null,
+  "restricted": false,
+  "last_focused_at": 1787599981000,
+  "z_order": 19,
+  "identity_key": "c:\\users\\ada\\appdata\\local\\obsidian\\obsidian.exe|Chrome_WidgetWin_1",
+  "icon": null
+ },
+ {
+  "hwnd": 65616,
+  "pid": 2020,
+  "exe": "C:\\Users\\ada\\AppData\\Roaming\\Zoom\\bin\\Zoom.exe",
+  "exe_name": "zoom",
+  "aumid": null,
+  "title": "Zoom",
+  "class_name": "ZPContentViewWndClass",
+  "monitor_id": "\\\\.\\DISPLAY1",
+  "rect": [
+   120,
+   80,
+   1280,
+   800
+  ],
+  "window_rect": [
+   113,
+   80,
+   1294,
+   807
+  ],
+  "monitor": [
+   0,
+   0,
+   1920,
+   1080
+  ],
+  "off_screen": false,
+  "minimized": false,
+  "maximized": false,
+  "cloaked": false,
+  "on_current_desktop": true,
+  "desktop_id": null,
+  "restricted": false,
+  "last_focused_at": 1787599980000,
+  "z_order": 20,
+  "identity_key": "c:\\users\\ada\\appdata\\roaming\\zoom\\bin\\zoom.exe|ZPContentViewWndClass",
+  "icon": null
+ },
+ {
+  "hwnd": 65620,
+  "pid": 2021,
+  "exe": "C:\\Program Files\\Docker\\Docker\\Docker Desktop.exe",
+  "exe_name": "docker desktop",
+  "aumid": null,
+  "title": "Docker Desktop",
+  "class_name": "Chrome_WidgetWin_1",
+  "monitor_id": "\\\\.\\DISPLAY1",
+  "rect": [
+   120,
+   80,
+   1280,
+   800
+  ],
+  "window_rect": [
+   113,
+   80,
+   1294,
+   807
+  ],
+  "monitor": [
+   0,
+   0,
+   1920,
+   1080
+  ],
+  "off_screen": false,
+  "minimized": false,
+  "maximized": false,
+  "cloaked": false,
+  "on_current_desktop": true,
+  "desktop_id": null,
+  "restricted": false,
+  "last_focused_at": 1787599979000,
+  "z_order": 21,
+  "identity_key": "c:\\program files\\docker\\docker\\docker desktop.exe|Chrome_WidgetWin_1",
+  "icon": null
+ },
+ {
+  "hwnd": 65624,
+  "pid": 2022,
+  "exe": "C:\\Users\\ada\\AppData\\Local\\1Password\\app\\8\\1Password.exe",
+  "exe_name": "1password",
+  "aumid": null,
+  "title": "1Password",
+  "class_name": "Chrome_WidgetWin_1",
+  "monitor_id": "\\\\.\\DISPLAY1",
+  "rect": [
+   120,
+   80,
+   1280,
+   800
+  ],
+  "window_rect": [
+   113,
+   80,
+   1294,
+   807
+  ],
+  "monitor": [
+   0,
+   0,
+   1920,
+   1080
+  ],
+  "off_screen": false,
+  "minimized": false,
+  "maximized": false,
+  "cloaked": false,
+  "on_current_desktop": true,
+  "desktop_id": null,
+  "restricted": false,
+  "last_focused_at": 1787599978000,
+  "z_order": 22,
+  "identity_key": "c:\\users\\ada\\appdata\\local\\1password\\app\\8\\1password.exe|Chrome_WidgetWin_1",
+  "icon": null
+ },
+ {
+  "hwnd": 65628,
+  "pid": 2023,
+  "exe": "C:\\Program Files (x86)\\Steam\\steam.exe",
+  "exe_name": "steam",
+  "aumid": null,
+  "title": "Steam",
+  "class_name": "SDL_app",
+  "monitor_id": "\\\\.\\DISPLAY1",
+  "rect": [
+   120,
+   80,
+   1280,
+   800
+  ],
+  "window_rect": [
+   113,
+   80,
+   1294,
+   807
+  ],
+  "monitor": [
+   0,
+   0,
+   1920,
+   1080
+  ],
+  "off_screen": false,
+  "minimized": false,
+  "maximized": false,
+  "cloaked": false,
+  "on_current_desktop": true,
+  "desktop_id": null,
+  "restricted": false,
+  "last_focused_at": 1787599977000,
+  "z_order": 23,
+  "identity_key": "c:\\program files (x86)\\steam\\steam.exe|SDL_app",
+  "icon": null
+ },
+ {
+  "hwnd": 65632,
+  "pid": 2024,
+  "exe": "C:\\Program Files\\Adobe\\Adobe Photoshop 2026\\Photoshop.exe",
+  "exe_name": "photoshop",
+  "aumid": null,
+  "title": "hero.psd @ 100% - Photoshop",
+  "class_name": "Photoshop",
+  "monitor_id": "\\\\.\\DISPLAY1",
+  "rect": [
+   120,
+   80,
+   1280,
+   800
+  ],
+  "window_rect": [
+   113,
+   80,
+   1294,
+   807
+  ],
+  "monitor": [
+   0,
+   0,
+   1920,
+   1080
+  ],
+  "off_screen": false,
+  "minimized": false,
+  "maximized": false,
+  "cloaked": false,
+  "on_current_desktop": true,
+  "desktop_id": null,
+  "restricted": false,
+  "last_focused_at": 1787599976000,
+  "z_order": 24,
+  "identity_key": "c:\\program files\\adobe\\adobe photoshop 2026\\photoshop.exe|Photoshop",
+  "icon": null
+ },
+ {
+  "hwnd": 65636,
+  "pid": 2025,
+  "exe": "C:\\Program Files\\Blender Foundation\\Blender\\blender.exe",
+  "exe_name": "blender",
+  "aumid": null,
+  "title": "Blender",
+  "class_name": "GHOST_WindowClass",
+  "monitor_id": "\\\\.\\DISPLAY1",
+  "rect": [
+   120,
+   80,
+   1280,
+   800
+  ],
+  "window_rect": [
+   113,
+   80,
+   1294,
+   807
+  ],
+  "monitor": [
+   0,
+   0,
+   1920,
+   1080
+  ],
+  "off_screen": false,
+  "minimized": false,
+  "maximized": false,
+  "cloaked": false,
+  "on_current_desktop": true,
+  "desktop_id": null,
+  "restricted": false,
+  "last_focused_at": 1787599975000,
+  "z_order": 25,
+  "identity_key": "c:\\program files\\blender foundation\\blender\\blender.exe|GHOST_WindowClass",
+  "icon": null
+ },
+ {
+  "hwnd": 65640,
+  "pid": 2026,
+  "exe": "C:\\Program Files\\Mozilla Firefox\\firefox.exe",
+  "exe_name": "firefox",
+  "aumid": null,
+  "title": "Flux docs - Mozilla Firefox",
+  "class_name": "MozillaWindowClass",
+  "monitor_id": "\\\\.\\DISPLAY1",
+  "rect": [
+   120,
+   80,
+   1280,
+   800
+  ],
+  "window_rect": [
+   113,
+   80,
+   1294,
+   807
+  ],
+  "monitor": [
+   0,
+   0,
+   1920,
+   1080
+  ],
+  "off_screen": false,
+  "minimized": false,
+  "maximized": false,
+  "cloaked": false,
+  "on_current_desktop": true,
+  "desktop_id": null,
+  "restricted": false,
+  "last_focused_at": 1787599974000,
+  "z_order": 26,
+  "identity_key": "c:\\program files\\mozilla firefox\\firefox.exe|MozillaWindowClass",
+  "icon": null
+ },
+ {
+  "hwnd": 65644,
+  "pid": 2027,
+  "exe": "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+  "exe_name": "msedge",
+  "aumid": null,
+  "title": "Settings - Edge",
+  "class_name": "Chrome_WidgetWin_1",
+  "monitor_id": "\\\\.\\DISPLAY1",
+  "rect": [
+   120,
+   80,
+   1280,
+   800
+  ],
+  "window_rect": [
+   113,
+   80,
+   1294,
+   807
+  ],
+  "monitor": [
+   0,
+   0,
+   1920,
+   1080
+  ],
+  "off_screen": false,
+  "minimized": false,
+  "maximized": false,
+  "cloaked": false,
+  "on_current_desktop": true,
+  "desktop_id": null,
+  "restricted": false,
+  "last_focused_at": 1787599973000,
+  "z_order": 27,
+  "identity_key": "c:\\program files (x86)\\microsoft\\edge\\application\\msedge.exe|Chrome_WidgetWin_1",
+  "icon": null
+ },
+ {
+  "hwnd": 65648,
+  "pid": 2028,
+  "exe": "C:\\Windows\\System32\\Taskmgr.exe",
+  "exe_name": "taskmgr",
+  "aumid": null,
+  "title": "Task Manager",
+  "class_name": "TaskManagerWindow",
+  "monitor_id": "\\\\.\\DISPLAY1",
+  "rect": [
+   120,
+   80,
+   1280,
+   800
+  ],
+  "window_rect": [
+   113,
+   80,
+   1294,
+   807
+  ],
+  "monitor": [
+   0,
+   0,
+   1920,
+   1080
+  ],
+  "off_screen": false,
+  "minimized": false,
+  "maximized": false,
+  "cloaked": false,
+  "on_current_desktop": true,
+  "desktop_id": null,
+  "restricted": false,
+  "last_focused_at": 1787599972000,
+  "z_order": 28,
+  "identity_key": "c:\\windows\\system32\\taskmgr.exe|TaskManagerWindow",
+  "icon": null
+ },
+ {
+  "hwnd": 65652,
+  "pid": 2029,
+  "exe": "C:\\Program Files\\WindowsApps\\Microsoft.WindowsCalculator\\CalculatorApp.exe",
+  "exe_name": "calculatorapp",
+  "aumid": "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App",
+  "title": "Calculator",
+  "class_name": "ApplicationFrameWindow",
+  "monitor_id": "\\\\.\\DISPLAY1",
+  "rect": [
+   120,
+   80,
+   1280,
+   800
+  ],
+  "window_rect": [
+   113,
+   80,
+   1294,
+   807
+  ],
+  "monitor": [
+   0,
+   0,
+   1920,
+   1080
+  ],
+  "off_screen": false,
+  "minimized": false,
+  "maximized": false,
+  "cloaked": false,
+  "on_current_desktop": true,
+  "desktop_id": null,
+  "restricted": false,
+  "last_focused_at": 1787599971000,
+  "z_order": 29,
+  "identity_key": "c:\\program files\\windowsapps\\microsoft.windowscalculator\\calculatorapp.exe|ApplicationFrameWindow",
+  "icon": null
+ },
+ {
+  "hwnd": 65656,
+  "pid": 2030,
+  "exe": "C:\\Windows\\ImmersiveControlPanel\\SystemSettings.exe",
+  "exe_name": "systemsettings",
+  "aumid": "windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel",
+  "title": "Settings",
+  "class_name": "ApplicationFrameWindow",
+  "monitor_id": "\\\\.\\DISPLAY1",
+  "rect": [
+   120,
+   80,
+   1280,
+   800
+  ],
+  "window_rect": [
+   113,
+   80,
+   1294,
+   807
+  ],
+  "monitor": [
+   0,
+   0,
+   1920,
+   1080
+  ],
+  "off_screen": false,
+  "minimized": false,
+  "maximized": false,
+  "cloaked": false,
+  "on_current_desktop": true,
+  "desktop_id": null,
+  "restricted": false,
+  "last_focused_at": 1787599970000,
+  "z_order": 30,
+  "identity_key": "c:\\windows\\immersivecontrolpanel\\systemsettings.exe|ApplicationFrameWindow",
+  "icon": null
+ },
+ {
+  "hwnd": 65660,
+  "pid": 2031,
+  "exe": "C:\\Program Files\\JetBrains\\IntelliJ IDEA\\bin\\idea64.exe",
+  "exe_name": "idea64",
+  "aumid": null,
+  "title": "flux - Main.java",
+  "class_name": "SunAwtFrame",
+  "monitor_id": "\\\\.\\DISPLAY1",
+  "rect": [
+   120,
+   80,
+   1280,
+   800
+  ],
+  "window_rect": [
+   113,
+   80,
+   1294,
+   807
+  ],
+  "monitor": [
+   0,
+   0,
+   1920,
+   1080
+  ],
+  "off_screen": false,
+  "minimized": false,
+  "maximized": false,
+  "cloaked": false,
+  "on_current_desktop": true,
+  "desktop_id": null,
+  "restricted": false,
+  "last_focused_at": 1787599969000,
+  "z_order": 31,
+  "identity_key": "c:\\program files\\jetbrains\\intellij idea\\bin\\idea64.exe|SunAwtFrame",
+  "icon": null
+ },
+ {
+  "hwnd": 65664,
+  "pid": 2032,
+  "exe": "C:\\Program Files\\Sublime Text\\sublime_text.exe",
+  "exe_name": "sublime_text",
+  "aumid": null,
+  "title": "notes - Sublime Text",
+  "class_name": "PX_WINDOW_CLASS",
+  "monitor_id": "\\\\.\\DISPLAY1",
+  "rect": [
+   120,
+   80,
+   1280,
+   800
+  ],
+  "window_rect": [
+   113,
+   80,
+   1294,
+   807
+  ],
+  "monitor": [
+   0,
+   0,
+   1920,
+   1080
+  ],
+  "off_screen": false,
+  "minimized": false,
+  "maximized": false,
+  "cloaked": false,
+  "on_current_desktop": true,
+  "desktop_id": null,
+  "restricted": false,
+  "last_focused_at": 1787599968000,
+  "z_order": 32,
+  "identity_key": "c:\\program files\\sublime text\\sublime_text.exe|PX_WINDOW_CLASS",
+  "icon": null
+ },
+ {
+  "hwnd": 65668,
+  "pid": 2033,
+  "exe": "C:\\Program Files\\VideoLAN\\VLC\\vlc.exe",
+  "exe_name": "vlc",
+  "aumid": null,
+  "title": "demo.mp4 - VLC",
+  "class_name": "Qt5152QWindowIcon",
+  "monitor_id": "\\\\.\\DISPLAY1",
+  "rect": [
+   120,
+   80,
+   1280,
+   800
+  ],
+  "window_rect": [
+   113,
+   80,
+   1294,
+   807
+  ],
+  "monitor": [
+   0,
+   0,
+   1920,
+   1080
+  ],
+  "off_screen": false,
+  "minimized": false,
+  "maximized": false,
+  "cloaked": false,
+  "on_current_desktop": true,
+  "desktop_id": null,
+  "restricted": false,
+  "last_focused_at": 1787599967000,
+  "z_order": 33,
+  "identity_key": "c:\\program files\\videolan\\vlc\\vlc.exe|Qt5152QWindowIcon",
+  "icon": null
+ },
+ {
+  "hwnd": 65672,
+  "pid": 2034,
+  "exe": "C:\\Program Files\\7-Zip\\7zFM.exe",
+  "exe_name": "7zfm",
+  "aumid": null,
+  "title": "C:\\Downloads\\ - 7-Zip",
+  "class_name": "FM",
+  "monitor_id": "\\\\.\\DISPLAY1",
+  "rect": [
+   120,
+   80,
+   1280,
+   800
+  ],
+  "window_rect": [
+   113,
+   80,
+   1294,
+   807
+  ],
+  "monitor": [
+   0,
+   0,
+   1920,
+   1080
+  ],
+  "off_screen": false,
+  "minimized": false,
+  "maximized": false,
+  "cloaked": false,
+  "on_current_desktop": true,
+  "desktop_id": null,
+  "restricted": false,
+  "last_focused_at": 1787599966000,
+  "z_order": 34,
+  "identity_key": "c:\\program files\\7-zip\\7zfm.exe|FM",
+  "icon": null
+ },
+ {
+  "hwnd": 65676,
+  "pid": 2035,
+  "exe": "C:\\Windows\\System32\\mspaint.exe",
+  "exe_name": "mspaint",
+  "aumid": null,
+  "title": "Untitled - Paint",
+  "class_name": "MSPaintApp",
+  "monitor_id": "\\\\.\\DISPLAY1",
+  "rect": [
+   120,
+   80,
+   1280,
+   800
+  ],
+  "window_rect": [
+   113,
+   80,
+   1294,
+   807
+  ],
+  "monitor": [
+   0,
+   0,
+   1920,
+   1080
+  ],
+  "off_screen": false,
+  "minimized": false,
+  "maximized": false,
+  "cloaked": false,
+  "on_current_desktop": true,
+  "desktop_id": null,
+  "restricted": false,
+  "last_focused_at": 1787599965000,
+  "z_order": 35,
+  "identity_key": "c:\\windows\\system32\\mspaint.exe|MSPaintApp",
+  "icon": null
+ },
+ {
+  "hwnd": 65680,
+  "pid": 2036,
+  "exe": "C:\\Program Files\\obs-studio\\bin\\64bit\\obs64.exe",
+  "exe_name": "obs64",
+  "aumid": null,
+  "title": "OBS 30.0 - Profile: Untitled",
+  "class_name": "Qt5152QWindowIcon",
+  "monitor_id": "\\\\.\\DISPLAY1",
+  "rect": [
+   120,
+   80,
+   1280,
+   800
+  ],
+  "window_rect": [
+   113,
+   80,
+   1294,
+   807
+  ],
+  "monitor": [
+   0,
+   0,
+   1920,
+   1080
+  ],
+  "off_screen": false,
+  "minimized": false,
+  "maximized": false,
+  "cloaked": false,
+  "on_current_desktop": true,
+  "desktop_id": null,
+  "restricted": false,
+  "last_focused_at": 1787599964000,
+  "z_order": 36,
+  "identity_key": "c:\\program files\\obs-studio\\bin\\64bit\\obs64.exe|Qt5152QWindowIcon",
+  "icon": null
+ },
+ {
+  "hwnd": 65684,
+  "pid": 2037,
+  "exe": "C:\\Program Files\\Mozilla Thunderbird\\thunderbird.exe",
+  "exe_name": "thunderbird",
+  "aumid": null,
+  "title": "Inbox - Thunderbird",
+  "class_name": "MozillaWindowClass",
+  "monitor_id": "\\\\.\\DISPLAY1",
+  "rect": [
+   120,
+   80,
+   1280,
+   800
+  ],
+  "window_rect": [
+   113,
+   80,
+   1294,
+   807
+  ],
+  "monitor": [
+   0,
+   0,
+   1920,
+   1080
+  ],
+  "off_screen": false,
+  "minimized": false,
+  "maximized": false,
+  "cloaked": false,
+  "on_current_desktop": true,
+  "desktop_id": null,
+  "restricted": false,
+  "last_focused_at": 1787599963000,
+  "z_order": 37,
+  "identity_key": "c:\\program files\\mozilla thunderbird\\thunderbird.exe|MozillaWindowClass",
+  "icon": null
+ },
+ {
+  "hwnd": 65688,
+  "pid": 2038,
+  "exe": "C:\\Windows\\System32\\notepad.exe",
+  "exe_name": "notepad",
+  "aumid": null,
+  "title": "Ledger 2026 - Notepad",
+  "class_name": "Notepad",
+  "monitor_id": "\\\\.\\DISPLAY1",
+  "rect": [
+   -32000,
+   -32000,
+   0,
+   0
+  ],
+  "window_rect": [
+   113,
+   80,
+   1294,
+   807
+  ],
+  "monitor": [
+   0,
+   0,
+   1920,
+   1080
+  ],
+  "off_screen": false,
+  "minimized": true,
+  "maximized": false,
+  "cloaked": false,
+  "on_current_desktop": true,
+  "desktop_id": null,
+  "restricted": false,
+  "last_focused_at": 1787599962000,
+  "z_order": 38,
+  "identity_key": "c:\\windows\\system32\\notepad.exe|Notepad",
+  "icon": null
+ },
+ {
+  "hwnd": 65692,
+  "pid": 2039,
+  "exe": "C:\\Windows\\regedit.exe",
+  "exe_name": "regedit",
+  "aumid": null,
+  "title": "Registry Editor",
+  "class_name": "RegEdit_RegEdit",
+  "monitor_id": "\\\\.\\DISPLAY1",
+  "rect": [
+   120,
+   80,
+   1280,
+   800
+  ],
+  "window_rect": [
+   113,
+   80,
+   1294,
+   807
+  ],
+  "monitor": [
+   0,
+   0,
+   1920,
+   1080
+  ],
+  "off_screen": false,
+  "minimized": false,
+  "maximized": false,
+  "cloaked": false,
+  "on_current_desktop": true,
+  "desktop_id": null,
+  "restricted": true,
+  "last_focused_at": 1787599961000,
+  "z_order": 39,
+  "identity_key": "c:\\windows\\regedit.exe|RegEdit_RegEdit",
+  "icon": null
+ },
+ {
+  "hwnd": 65696,
+  "pid": 2040,
+  "exe": "C:\\Windows\\System32\\StikyNot.exe",
+  "exe_name": "stikynot",
+  "aumid": null,
+  "title": "Sticky Notes",
+  "class_name": "PNIDUI",
+  "monitor_id": "\\\\.\\DISPLAY1",
+  "rect": [
+   -4200,
+   300,
+   400,
+   500
+  ],
+  "window_rect": [
+   113,
+   80,
+   1294,
+   807
+  ],
+  "monitor": [
+   0,
+   0,
+   1920,
+   1080
+  ],
+  "off_screen": true,
+  "minimized": false,
+  "maximized": false,
+  "cloaked": false,
+  "on_current_desktop": true,
+  "desktop_id": null,
+  "restricted": false,
+  "last_focused_at": 1787599960000,
+  "z_order": 40,
+  "identity_key": "c:\\windows\\system32\\stikynot.exe|PNIDUI",
+  "icon": null
+ },
+ {
+  "hwnd": 65700,
+  "pid": 2041,
+  "exe": "",
+  "exe_name": "",
+  "aumid": null,
+  "title": "Elevated helper console",
+  "class_name": "ConsoleWindowClass",
+  "monitor_id": "\\\\.\\DISPLAY1",
+  "rect": [
+   120,
+   80,
+   1280,
+   800
+  ],
+  "window_rect": [
+   113,
+   80,
+   1294,
+   807
+  ],
+  "monitor": [
+   0,
+   0,
+   1920,
+   1080
+  ],
+  "off_screen": false,
+  "minimized": false,
+  "maximized": false,
+  "cloaked": false,
+  "on_current_desktop": true,
+  "desktop_id": null,
+  "restricted": true,
+  "last_focused_at": 1787599959000,
+  "z_order": 41,
+  "identity_key": "|ConsoleWindowClass",
+  "icon": null
+ }
+]

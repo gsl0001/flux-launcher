@@ -1,5 +1,7 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
+import { clearPriorWindow } from "./commands";
+
 /**
  * The name Rust emits on every show it performs (see `lib.rs`), reused here as a
  * DOM event so both directions arrive through one subscription. Rust only ever
@@ -16,8 +18,14 @@ export const VISIBILITY_EVENT = "flux:visibility";
  * not. Nothing draws from it; it exists so `RefreshProvider`'s visibility probe
  * can tell a hide it is still waiting on — during which the window honestly
  * reports itself visible — from the lost signal the probe is there to heal.
+ *
+ * `detail` is the id of the `hide()` that settled, so a waiter can tell its own
+ * hide from somebody else's (see `hideAndSettle`).
  */
 export const HIDE_SETTLED_EVENT = "flux:hide-settled";
+
+/** Distinguishes one hide from the next. Never reset; `!==` is the whole use. */
+let lastHideId = 0;
 
 /** Announce a locally initiated visibility change; payload matches Rust's. */
 const announce = (visible: boolean) => {
@@ -53,8 +61,25 @@ const announce = (visible: boolean) => {
  * cheap trade rather than a path worth tuning.
  */
 export const hide = () => {
+  const id = ++lastHideId;
   announce(false);
-  const settled = () => window.dispatchEvent(new Event(HIDE_SETTLED_EVENT));
+  // FR-1: the recorded paste target belongs to one showing, and this is where
+  // every showing ends. Leaving it behind would let a later path that reads it
+  // without a showing of its own type into whatever window the user was in the
+  // *last* time the overlay came up.
+  //
+  // This is why every injection path **reads the target before it hides**, in
+  // the same tick that initiates the hide, and passes the handle down rather
+  // than having Rust look it up afterwards: FR-2 step 1 is hide-first, so by
+  // the time focus is returned the record is already gone. See
+  // `clips.ts`'s paste effect and `snippets.ts`'s expand effect, which are the
+  // same four steps in the same order.
+  //
+  // Not awaited and never thrown from: a hide is a UI event handler, and a
+  // stale word in an atomic is not a reason to leave the overlay up.
+  void clearPriorWindow().catch((e) => console.error("flux: could not clear the paste target", e));
+  const settled = () =>
+    window.dispatchEvent(new CustomEvent(HIDE_SETTLED_EVENT, { detail: id }));
   getCurrentWindow()
     .hide()
     .then(settled, (e) => {
@@ -62,6 +87,57 @@ export const hide = () => {
       announce(true);
       settled();
     });
+  return id;
 };
+
+/** Far past a `hide()` round trip, and short enough that a paste the user asked
+ *  for does not appear to hang. */
+const SETTLE_TIMEOUT_MS = 600;
+
+/**
+ * `hide()`, awaited until the window has actually gone (FR-2 step 1).
+ *
+ * The paste path is the one caller that needs this. `hide()` announces the
+ * intent and returns immediately, which is right for every launch — nothing
+ * afterwards depends on the window being down — but a synthetic `Ctrl+V` sent
+ * while the overlay still holds the foreground lands in the overlay. So this
+ * waits for `HIDE_SETTLED_EVENT`, which fires whether the hide worked or not:
+ * a hide that failed is reported by the focus chain refusing to verify, which
+ * is a better error than a paste that silently went nowhere.
+ *
+ * Resolves at most once, and removes its listener on the way out — the mode is
+ * entered and left many times per showing.
+ *
+ * It waits for *its own* hide, by id: any hide anywhere in the app settles on
+ * this channel, and a paste that resolved on somebody else's would be back to
+ * typing into a window that is still on screen.
+ */
+export const hideAndSettle = (): Promise<void> =>
+  new Promise((resolve, reject) => {
+    let mine = 0;
+    const finish = () => {
+      window.removeEventListener(HIDE_SETTLED_EVENT, onSettled);
+      clearTimeout(timer);
+      resolve();
+    };
+    const onSettled = (e: Event) => {
+      if ((e as CustomEvent<number>).detail === mine) finish();
+    };
+    window.addEventListener(HIDE_SETTLED_EVENT, onSettled);
+    // A settle that never arrives — a `hide()` whose promise neither resolves
+    // nor rejects, which is what a torn-down webview bridge looks like — would
+    // otherwise leave the paste path waiting forever, with the overlay already
+    // announced hidden. Resolving anyway is safe because it only *permits* the
+    // paste: `return_to_prior` verifies the foreground window itself and
+    // refuses in FR-2 step 4's words if the overlay is somehow still there.
+    const timer = setTimeout(finish, SETTLE_TIMEOUT_MS);
+    try {
+      mine = hide();
+    } catch (e) {
+      window.removeEventListener(HIDE_SETTLED_EVENT, onSettled);
+      clearTimeout(timer);
+      reject(e);
+    }
+  });
 
 export default hide;

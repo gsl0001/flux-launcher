@@ -15,7 +15,8 @@ import "./index.css";
  * the stylesheet already carries. Reading the query string here keeps that
  * split at the door rather than threading a mode through the whole tree.
  */
-const isWidget = new URLSearchParams(window.location.search).get("view") === "widget";
+const windowView = new URLSearchParams(window.location.search).get("view");
+const isWidget = windowView === "widget";
 
 // The provider sits above App so App itself can read the show signal (it uses
 // it to reset the view), not just the panels below it.

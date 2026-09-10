@@ -7,6 +7,42 @@
   </head>
 
   <body>
+    <!--
+      PA-32's pre-hydration keystroke buffer.
+
+      The overlay is shown by the OS the moment the hotkey fires, which can be
+      before React has mounted — so without this the first keystroke, sometimes
+      the first three, lands in a document with no input in it and is lost.
+      PA-32 is explicit that a single drop is a failure.
+
+      It has to be here, in the HTML, rather than in a module: a module is
+      fetched and evaluated, and the gap this closes is the one before that
+      happens. It is off-screen rather than hidden, because a `display: none` or
+      `hidden` input cannot hold the keyboard focus.
+
+      The script below it is a *file* and a *classic* script, not inline and not
+      a module. Inline would be blocked by PA-53's `script-src 'self'` — Tauri
+      only nonces scripts whose `src` is an http URL — and a module would be
+      deferred to exactly the moment this exists to get ahead of.
+
+      `src/lib/preboot.ts` drains it into the real search field on mount.
+
+      `maxlength` bounds what an undrained buffer can accumulate. Nothing else
+      caps it: if the mount never happens, or a key repeats against a stalled
+      one, this input is the only thing holding the text, and a search query
+      longer than 256 characters is not a search query.
+    -->
+    <input
+      id="flux-preboot"
+      type="text"
+      aria-hidden="true"
+      tabindex="-1"
+      autocomplete="off"
+      maxlength="256"
+      style="position: fixed; top: 0; left: -9999px; width: 1px; height: 1px; opacity: 0"
+    />
+    <script src="/preboot.js"></script>
+
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

@@ -339,7 +339,9 @@ function WorkspaceCard({
                 type="button"
                 aria-label={`Remove ${name} from ${workspace.name}`}
                 onClick={() => onRemoveApp(path)}
-                className="rounded-md px-2 py-0.5 text-xs text-[var(--text-secondary)] transition hover:bg-red-500/20 hover:text-red-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                // `min-h-6` is AX-9's floor: `py-0.5` on a 12 px line drew a
+                // 20 px box against the running app.
+                className="inline-flex min-h-6 items-center rounded-md px-2 py-0.5 text-xs text-[var(--text-secondary)] transition hover:bg-red-500/20 hover:text-red-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
               >
                 Remove
               </button>

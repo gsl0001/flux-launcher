@@ -1,0 +1,27 @@
+# PA-62's link flag, at the level the shipped build reads it.
+#
+# Cargo discovers this file from its *working directory*, not the manifest:
+# `cargo tauri build` and CI both run with cwd `src-tauri`, so it applies; a
+# `cargo build --manifest-path src-tauri/Cargo.toml` from the repo root links
+# without it.
+#
+# `/Brepro` was found by measuring: without it the MSVC linker writes a
+# wall-clock timestamp into the PE header, so two builds of the same commit
+# differ in four bytes and the reproducibility gate fails on nothing.
+#
+# It lives here rather than in the `reproducible` job's `RUSTFLAGS` because a
+# flag only the gate sets makes the gate prove a binary nobody ships. With it
+# here, `cargo tauri build`, a developer's `cargo build --release` and CI all
+# link the same way, and the job inherits it instead of re-declaring it. Note
+# that a `RUSTFLAGS` in the environment *replaces* this list rather than adding
+# to it, which is why the job now sets none and checks that nothing else did.
+#
+# The other half, `-Cdebuginfo=0`, is `[profile.release] debug = 0` in
+# `Cargo.toml`: cargo has a key for it, and a profile key beats a compiler flag
+# because it cannot be lost to an environment variable.
+#
+# Under `[target.<triple>]` rather than `[build]` so it applies to the binary
+# and not to build scripts and proc macros, which are host tools whose bytes
+# never ship.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-Clink-arg=/Brepro"]

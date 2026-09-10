@@ -1,7 +1,33 @@
 // ponytail: hand-rolled scorer, swap for fzf-for-js if ranking feels off
 
-const isBoundary = (hay: string, i: number) =>
-  i === 0 || /[\s\-_./\\]/.test(hay[i - 1]);
+/** What separates one word from the next, for anything outside ASCII. */
+const SEPARATOR = /[\s\-_./\\]/;
+
+/**
+ * Whether position `i` starts a word.
+ *
+ * The ASCII arm is the same set `SEPARATOR` matches, decided on a character
+ * code rather than by cutting a one-character string out of the haystack and
+ * running a regex over it. This is the innermost thing in the pool: SI-85 asks
+ * for every field of every one of five thousand corpus items to be scored
+ * inside one frame, and each field asks this once per candidate position.
+ */
+const isBoundary = (hay: string, i: number): boolean => {
+  if (i === 0) return true;
+  const c = hay.charCodeAt(i - 1);
+  if (c < 0x80) {
+    return (
+      c === 0x20 || // space
+      (c >= 0x09 && c <= 0x0d) || // tab, newline, vertical tab, form feed, CR
+      c === 0x2d || // -
+      c === 0x5f || // _
+      c === 0x2e || // .
+      c === 0x2f || // /
+      c === 0x5c // \
+    );
+  }
+  return SEPARATOR.test(hay[i - 1]);
+};
 
 /** First occurrence of `char` at/after `from` that starts a word, or -1. */
 function boundaryIndexOf(hay: string, char: string, from: number): number {
@@ -29,6 +55,28 @@ const GAP_CAP = 6;
  *  match wins by a margin of exactly 1, and no launch history backs it up. */
 const START_BONUS = 4;
 
+/**
+ * The query's code points, split once per query rather than once per field.
+ *
+ * `for (const c of query)` builds a string iterator and a one-code-point string
+ * per character, and the pool walks one query across tens of thousands of
+ * fields between keystrokes (SI-85). The query itself is the same string for
+ * all of them, so the split is memoised on it.
+ *
+ * The initial pair is the empty query and its own answer, so the first call
+ * for "" returns the right thing without a sentinel value standing in for one.
+ */
+let splitQuery = "";
+let splitChars: string[] = [];
+
+function codePoints(query: string): string[] {
+  if (query !== splitQuery) {
+    splitQuery = query;
+    splitChars = [...query];
+  }
+  return splitChars;
+}
+
 /** One greedy pass; `preferBoundary` skips ahead to a word start when there is one. */
 function walk(query: string, hay: string, preferBoundary: boolean): number | null {
   let total = 0;
@@ -36,7 +84,9 @@ function walk(query: string, hay: string, preferBoundary: boolean): number | nul
   let previous = -1;
   let first = -1;
 
-  for (const char of query) {
+  const chars = codePoints(query);
+  for (let k = 0; k < chars.length; k += 1) {
+    const char = chars[k];
     const boundary = preferBoundary ? boundaryIndexOf(hay, char, at) : -1;
     const found = boundary === -1 ? hay.indexOf(char, at) : boundary;
     if (found === -1) return null;
@@ -74,14 +124,112 @@ const LENGTH_CAP = 5;
  * Ordering must never fall through to input position again: that is what let
  * an alphabetical index decide which of three tied apps won.
  */
-function score(query: string, haystack: string): number | null {
-  const hay = haystack.toLowerCase();
-  const preferred = walk(query, hay, true);
+export function score(query: string, haystack: string): number | null {
+  return scoreLower(query, haystack.toLowerCase());
+}
+
+/**
+ * `score` for a haystack that has already been lower-cased.
+ *
+ * The pool lower-cases a source's search fields once per item and scores them
+ * on every keystroke after that (SI-85). Folding the case conversion into the
+ * scorer meant allocating a lower-cased copy of every field of every one of
+ * five thousand corpus items per keystroke, which is a string the query never
+ * changes.
+ */
+export function scoreLower(query: string, hay: string): number | null {
+  // The greedy pass first, and alone when it fails. It takes the earliest
+  // occurrence of every character, so it succeeds whenever the query is a
+  // subsequence of the field at all; the boundary-preferring pass can only skip
+  // further ahead, so a field the greedy pass could not match has nothing for it
+  // to find. Most of a corpus does not match most queries, and this is the half
+  // of the work those fields no longer pay for.
   const greedy = walk(query, hay, false);
-  if (preferred === null && greedy === null) return null;
-  const best = Math.max(preferred ?? -Infinity, greedy ?? -Infinity);
+  if (greedy === null) return null;
+  const preferred = walk(query, hay, true);
+  const best = preferred === null || greedy > preferred ? greedy : preferred;
   return best - Math.min(LENGTH_CAP, Math.floor(hay.length / 8));
 }
+
+/**
+ * The words of a field or a query: maximal runs of letters, digits and the
+ * combining marks that belong to them, lower-cased. Everything else separates
+ * (SI-38).
+ *
+ * `&`, `(`, `)`, `—` and `›` separate as surely as a space does, which is what
+ * keeps the `(applet)` and `(Control Panel)` suffixes — the things that tell a
+ * `cpl-canonical` row from its `cpl-file` twin — matchable as their own words.
+ *
+ * `\p{M}` is in the class so a decomposed `é` (`e` + U+0301) stays one word
+ * rather than splitting in two; without it a NFD-normalised title would break
+ * into pieces no query could anchor to.
+ *
+ * Known limitation: scripts that do not delimit words with punctuation — Han,
+ * Japanese, Thai — yield one word per run, so word-anchoring degrades to
+ * "prefix of the whole run" there. That is acceptable because the rule exists
+ * for one corpus, the English settings catalogue (SI-38), and it is the only
+ * kind that opts in. If a localised catalogue ever ships, this is the line that
+ * needs a segmenter.
+ */
+export const words = (text: string): string[] =>
+  text.toLowerCase().match(/[\p{L}\p{N}\p{M}]+/gu) ?? [];
+
+/**
+ * A predicate that tests fields against one query, **word-anchored** (SI-38).
+ *
+ * Every query token must be a prefix of a whole word of the field, with the
+ * tokens consuming words strictly left to right. Words may be skipped, so
+ * `power adv` matches `Power Options (advanced)`. Tokens are the query's own
+ * words by the same decomposition the field uses — every non-alphanumeric
+ * character separates, not only whitespace — so `power(adv` tokenises the same
+ * way `power adv` does.
+ *
+ * This decides *whether* a field is matched, never how well: a field that
+ * passes is scored by `score` exactly as before. It exists because the settings
+ * catalogue puts ~325 rows of short, generic English into a pool that also
+ * holds a 230-app corpus, and under ordinary subsequence matching that English
+ * out-scored the app the user meant — `chr` reached `change my resolution` and
+ * `code` reached `Connected devices`, taking two of SI-89's four anchors.
+ *
+ * Returned as a closure over the tokenised query so a caller testing many
+ * fields tokenises the query once rather than once per field.
+ *
+ * Greedy left-to-right assignment finds an embedding whenever one exists:
+ * taking the earliest word a token can sit on never rules out a placement for
+ * the tokens after it.
+ */
+export function wordAnchoredMatcher(query: string): (haystack: string) => boolean {
+  const tokens = words(query);
+  // An empty query matches every field, as it does today.
+  if (tokens.length === 0) return () => true;
+
+  return (haystack: string) => wordAnchoredWords(tokens, words(haystack));
+}
+
+/**
+ * `wordAnchoredMatcher`'s decision over a field that is already tokenised.
+ *
+ * Same reason `scoreLower` exists: a field's words do not change between
+ * keystrokes, and re-running the regex over every field of every corpus item
+ * per keystroke is the settings source's whole SI-84 budget.
+ */
+export function wordAnchoredWords(
+  tokens: readonly string[],
+  hay: readonly string[],
+): boolean {
+  let at = 0;
+  for (const token of tokens) {
+    while (at < hay.length && !hay[at].startsWith(token)) at += 1;
+    if (at === hay.length) return false;
+    at += 1;
+  }
+  return true;
+}
+
+/** `wordAnchoredMatcher` for a single field — the readable form, for tests and
+ *  for callers with one field to test. */
+export const wordAnchored = (query: string, haystack: string): boolean =>
+  wordAnchoredMatcher(query)(haystack);
 
 export interface Scored<T> {
   item: T;

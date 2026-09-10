@@ -5,8 +5,10 @@ import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import Card from "../components/Card";
 import {
   AppearanceStep,
+  ClipboardStep,
   HotkeyStep,
   PinsStep,
+  SearchStep,
   Welcome,
   WorkspaceStep,
   type WorkspaceDraft,
@@ -15,7 +17,13 @@ import { resolveAccent, resolveMotionName } from "../lib/appearance";
 import { buildMotion, resolveMotion } from "../lib/motion";
 import { DEFAULT_WORKSPACE_ICON } from "../lib/workspaceIcons";
 import { suggestPins } from "../lib/suggestPins";
-import { indexApps, type AppEntry, type FluxConfig } from "../lib/commands";
+import {
+  clipboardSetCapture,
+  indexApps,
+  snippetsImport,
+  type AppEntry,
+  type FluxConfig,
+} from "../lib/commands";
 import type { UseConfig } from "../lib/useConfig";
 
 /**
@@ -53,15 +61,36 @@ const SLIDE_PX = 28;
  * a names-only list would leave the button reading `undefined` — the sort of
  * break nothing catches until it is on screen.
  */
-const STEPS = [
+export const STEPS = [
   // Sentence case, like every other button in the product. `Get Started` was
   // the one Title-Case label in Flux, on the first button a new user presses.
   { title: "Welcome", next: "Get started" },
   { title: "Appearance", next: "Next" },
   { title: "Shortcut", next: "Next" },
   { title: "Pins", next: "Next" },
-  { title: "Workspace", next: "Finish" },
+  { title: "Workspace", next: "Next" },
+  // OB-1's two new steps. Clipboard is its own screen because OB-7 requires the
+  // question be asked once, plainly, with nothing else on the page competing
+  // for the decision.
+  { title: "Clipboard", next: "Next" },
+  { title: "Search & speed", next: "Finish" },
 ] as const;
+
+/** Which step carries the "Launch Flux at startup" checkbox. */
+const STARTUP_STEP = 4;
+
+/** Which step picks the pinned apps. */
+const PINS_STEP = 3;
+
+/**
+ * OB-11's "Set these up": the two steps OB-1 added, as a flow of their own.
+ *
+ * Indices into `STEPS`, not a second list of screens — the upgrade flow and the
+ * first-run wizard have to ask the clipboard question in exactly the same words
+ * with exactly the same two equally-weighted buttons (OB-7), and two components
+ * drawing that screen is one that can drift from the requirement.
+ */
+export const WHATS_NEW_STEPS = [5, 6] as const;
 
 /**
  * The pane slides in from the side it is arriving from and leaves towards the
@@ -139,10 +168,32 @@ interface OnboardingProps {
    * re-snapshotting hands over to the overlay in place.
    */
   onFinished: () => void;
+  /**
+   * Which of `STEPS` to run, in order. Omitted, it is the whole wizard.
+   *
+   * OB-11's "Set these up" passes `WHATS_NEW_STEPS`, which is how an upgraded
+   * install is offered the two new screens without being walked through the
+   * four it already answered years ago — and without Settings, which is a page
+   * of controls rather than the question OB-7 requires be asked once, plainly.
+   */
+  steps?: readonly number[];
 }
 
-export function Onboarding({ config, onUpdate, onFinished }: OnboardingProps) {
-  const [step, setStep] = useState(0);
+export function Onboarding({ config, onUpdate, onFinished, steps }: OnboardingProps) {
+  /**
+   * `cursor` indexes `order`; `step` indexes `STEPS`.
+   *
+   * Two numbers rather than one because a subset flow has to count "step 1 of
+   * 2" against what it is showing while still rendering — and titling, and
+   * labelling Back with — the real screen. Collapsing them would make a subset
+   * flow either mis-count or render the wrong pane.
+   */
+  const order = useMemo(
+    () => steps ?? STEPS.map((_, i) => i),
+    [steps],
+  );
+  const [cursor, setCursor] = useState(0);
+  const step = order[cursor] ?? 0;
   // Which way the next pane travels. -1 after Back, so the slide reads as
   // going back rather than as another page forward.
   const [direction, setDirection] = useState(1);
@@ -152,13 +203,28 @@ export function Onboarding({ config, onUpdate, onFinished }: OnboardingProps) {
   const [accent, setAccent] = useState(() => resolveAccent(config.accent));
   // `motionName`, not `motion`: framer-motion's `motion` is imported above.
   const [motionName, setMotionName] = useState(() => resolveMotionName(config.motion));
-  const [pins, setPins] = useState<string[]>([]);
+  /**
+   * Seeded from what is already pinned, so a flow that never shows the Pins
+   * step — OB-11's "Set these up" — carries the user's own strip through the
+   * finish write instead of an empty list.
+   */
+  const [pins, setPins] = useState<string[]>(() => config.pins ?? []);
   const [draft, setDraft] = useState<WorkspaceDraft>({
     name: "",
     icon: DEFAULT_WORKSPACE_ICON,
     apps: [],
   });
   const [startup, setStartup] = useState(true);
+  /**
+   * OB-7's answer. `null` until the user presses one of the two buttons, and it
+   * stays `null` through a run that never reaches the step — which is how
+   * "abandoned before this step leaves capture off" is expressed: the field is
+   * only written when the answer is not null, so an unanswered run does not
+   * write `false` over anything either.
+   */
+  const [clipboard, setClipboard] = useState<boolean | null>(null);
+  /** What the snippet import on the last step reported, if one happened. */
+  const [importReport, setImportReport] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   // Set when Windows disagreed with the startup checkbox. The setup is saved by
@@ -209,15 +275,16 @@ export function Onboarding({ config, onUpdate, onFinished }: OnboardingProps) {
         setApps(list);
         // Seeded from the index in the tick it arrives. The pins step cannot
         // have been touched yet, so there is no user choice to overwrite and no
-        // second effect that could clobber one later.
-        setPins(suggestPins(list));
+        // second effect that could clobber one later. A flow without that step
+        // keeps what is already pinned.
+        if (order.includes(PINS_STEP)) setPins(suggestPins(list));
       },
       (e) => console.error("flux: app index failed", e),
     );
     return () => {
       live = false;
     };
-  }, []);
+  }, [order]);
 
   /**
    * Catches focus when the step change took the focused control with it.
@@ -242,10 +309,46 @@ export function Onboarding({ config, onUpdate, onFinished }: OnboardingProps) {
   // change and no pane exit — the one focus drop the other two hooks miss.
   useEffect(catchFocus, [step, startupRefused, catchFocus]);
 
+  /** Moves by position in `order`, so a subset flow skips what it left out. */
   const go = (to: number) => {
-    setDirection(to > step ? 1 : -1);
+    if (to < 0 || to >= order.length) return;
+    setDirection(to > cursor ? 1 : -1);
     setProblem(null);
-    setStep(to);
+    setCursor(to);
+  };
+
+  /**
+   * OB-9: snippet import, and only snippet import.
+   *
+   * It writes to the snippet store immediately rather than waiting for Finish,
+   * unlike everything else the wizard collects. The store is not the config —
+   * an abandoned run leaves `onboarded` false and the config untouched, which
+   * is the promise the single-write rule actually makes — and holding a file's
+   * worth of snippets in React state so they could be written twenty seconds
+   * later would risk losing them to a step that never finished.
+   */
+  const importFile = async (chosen: File) => {
+    let text: string;
+    try {
+      text = await chosen.text();
+    } catch (e) {
+      console.error("flux: could not read the import file", e);
+      setImportReport("That file could not be read.");
+      return;
+    }
+    try {
+      const report = await snippetsImport(text);
+      setImportReport(
+        `Added ${report.imported}${report.skipped ? `, skipped ${report.skipped} that collided` : ""}.`,
+      );
+    } catch (e) {
+      // Reported here rather than through the strip: the wizard is the whole
+      // window, and Rust's reason names the actual problem with the file.
+      console.error("flux: snippet import failed", e);
+      setImportReport(
+        typeof e === "string" ? e : "That is not an Espanso or Flux snippet export.",
+      );
+    }
   };
 
   const finish = async (withWorkspace: boolean) => {
@@ -275,19 +378,53 @@ export function Onboarding({ config, onUpdate, onFinished }: OnboardingProps) {
     // asks Windows for whatever the config already says rather than for the
     // checkbox's default: a user who left at step 2 never saw the question, and
     // answering it for them is how a launcher ends up in the run key uninvited.
-    const wanted = step === STEPS.length - 1 ? startup : config.autostart;
+    // Against "has this user seen the checkbox", not "is this the last step":
+    // the startup question lives on the Workspace step, which stopped being the
+    // last one when OB-1 added two after it. Skipping out at step 2 must still
+    // ask Windows for what the config already says.
+    // "Has this user seen the checkbox", not "is this the last step" — and in
+    // a subset flow that never includes the Workspace step, they have not.
+    const sawStartup =
+      order.includes(STARTUP_STEP) && order.indexOf(STARTUP_STEP) <= cursor;
+    const wanted = sawStartup ? startup : config.autostart;
     const autostart = await reconcileAutostart(wanted, config.autostart);
 
     // One write for the whole wizard: a failure here leaves `onboarded` false,
     // so the user comes back to setup rather than to a half-built Flux.
+    //
+    // OB-7: `clipboard_enabled` is included only when the question was actually
+    // answered. A run that skipped out before the clipboard step writes nothing
+    // for it, so capture stays off — which is what the config already said, and
+    // what an unanswered question has to mean.
+    // Same shape as `sawStartup`: a flow that never showed the Pins step has
+    // no answer for it, and writing one would replace the strip the user built
+    // with whatever the suggester happened to like.
+    const sawPins = order.includes(PINS_STEP);
+
     const saved = await onUpdate({
       onboarded: true,
-      pins,
+      ...(sawPins ? { pins } : {}),
       workspaces,
       autostart,
       accent,
       motion: motionName,
+      ...(clipboard === null ? {} : { clipboard_enabled: clipboard }),
     });
+
+    // The capture listener is installed or torn down by Rust, not by the config
+    // write: CL-9 requires the change to take effect within one event-loop turn,
+    // and the config is only the record of it. Ordered after the save so a
+    // failed write does not leave a listener running that nothing remembers.
+    if (saved && clipboard !== null) {
+      try {
+        await clipboardSetCapture(clipboard, false);
+      } catch (e) {
+        // Logged rather than held on: the setting is saved and correct, and
+        // Settings → Clipboard is where a listener that would not start is
+        // visible and fixable.
+        console.error("flux: could not apply the clipboard choice", e);
+      }
+    }
     setSaving(false);
     if (!saved) {
       setProblem("Your setup could not be saved — the reason is at the top of the window.");
@@ -309,7 +446,7 @@ export function Onboarding({ config, onUpdate, onFinished }: OnboardingProps) {
   };
 
   const dx = reduceMotion ? 0 : SLIDE_PX;
-  const last = step === STEPS.length - 1;
+  const last = cursor === order.length - 1;
   /**
    * The pane slide, taken from the vocabulary and built from the *pending*
    * preset rather than from `config.motion`.
@@ -375,6 +512,10 @@ export function Onboarding({ config, onUpdate, onFinished }: OnboardingProps) {
                   onStartup={setStartup}
                 />
               )}
+              {step === 5 && <ClipboardStep answer={clipboard} onAnswer={setClipboard} />}
+              {step === 6 && (
+                <SearchStep importReport={importReport} onPickFile={(file) => void importFile(file)} />
+              )}
             </motion.div>
           </AnimatePresence>
         </div>
@@ -402,11 +543,11 @@ export function Onboarding({ config, onUpdate, onFinished }: OnboardingProps) {
 
         <footer className="mt-5 flex items-center gap-3 border-t border-white/10 pt-4">
           <div aria-hidden="true" className="flex items-center gap-1.5">
-            {STEPS.map((s, i) => (
+            {order.map((index, i) => (
               <span
-                key={s.title}
+                key={STEPS[index].title}
                 className={`h-1.5 rounded-full transition-all ${
-                  i === step ? "w-5 bg-[var(--accent)]" : "w-1.5 bg-white/20"
+                  i === cursor ? "w-5 bg-[var(--accent)]" : "w-1.5 bg-white/20"
                 }`}
               />
             ))}
@@ -418,7 +559,7 @@ export function Onboarding({ config, onUpdate, onFinished }: OnboardingProps) {
             user moving between steps hears nothing about where they landed.
           */}
           <span aria-live="polite" className="text-xs text-[var(--text-tertiary)]">
-            Step {step + 1} of {STEPS.length} — {STEPS[step].title}
+            Step {cursor + 1} of {order.length} — {STEPS[step].title}
           </span>
 
           <div className="ml-auto flex items-center gap-2">
@@ -431,9 +572,9 @@ export function Onboarding({ config, onUpdate, onFinished }: OnboardingProps) {
             */}
             <button
               type="button"
-              aria-label={step > 0 ? `Back to ${STEPS[step - 1].title}` : "Back"}
-              disabled={saving || step === 0 || startupRefused}
-              onClick={() => go(step - 1)}
+              aria-label={cursor > 0 ? `Back to ${STEPS[order[cursor - 1]].title}` : "Back"}
+              disabled={saving || cursor === 0 || startupRefused}
+              onClick={() => go(cursor - 1)}
               className="rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-[var(--text-secondary)] transition hover:bg-white/10 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
             >
               Back
@@ -469,11 +610,11 @@ export function Onboarding({ config, onUpdate, onFinished }: OnboardingProps) {
                   ? "Close setup"
                   : last
                     ? "Finish setup"
-                    : `Continue to ${STEPS[step + 1].title}`
+                    : `Continue to ${STEPS[order[cursor + 1]].title}`
               }
               disabled={saving}
               onClick={() =>
-                startupRefused ? onFinished() : last ? void finish(true) : go(step + 1)
+                startupRefused ? onFinished() : last ? void finish(true) : go(cursor + 1)
               }
               className="rounded-lg border border-[var(--accent)] bg-[var(--accent-soft)] px-4 py-1.5 text-xs text-[var(--text-primary)] transition hover:bg-[var(--accent-glow)] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
             >

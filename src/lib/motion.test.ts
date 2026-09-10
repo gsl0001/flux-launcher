@@ -1,4 +1,7 @@
+/// <reference types="node" />
 import { describe, expect, it } from "vitest";
+
+import { writeBenchFields } from "./perf/benchOutput";
 import {
   MOTION_NAMES,
   MOTION_PRESETS,
@@ -78,9 +81,21 @@ describe("motion presets", () => {
   it("keeps every preset inside the entrance budget", () => {
     // Derived from SECTION_BEATS, not from a copy of the section count: a fifth
     // beat has to be paid for here rather than silently spending the budget.
+    let slowest = 0;
     for (const name of MOTION_NAMES) {
       const { duration, delay } = lastBeat(buildMotion(MOTION_PRESETS[name]));
-      expect((delay + duration) * 1000, `${name} entrance`).toBeLessThanOrEqual(BUDGET_MS);
+      const total = (delay + duration) * 1000;
+      expect(total, `${name} entrance`).toBeLessThanOrEqual(BUDGET_MS);
+      slowest = Math.max(slowest, total);
+    }
+    // §8.2's "Overlay entrance, end to end ≤ 500 ms" is a release gate, so the
+    // number this test already computes is written where the gate reads it
+    // (QA-2). Only under `FLUX_BENCH`, because writing a file from the ordinary
+    // suite would have every `vitest run` rewrite the release report.
+    if (process.env.FLUX_BENCH === "1") {
+      writeBenchFields({
+        overlay_entrance_ms: { value: slowest, samples: MOTION_NAMES.length },
+      });
     }
   });
 

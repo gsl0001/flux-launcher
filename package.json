@@ -1,13 +1,19 @@
 {
   "name": "flux",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
     "test": "vitest run",
+    "perf:bench": "vitest run --no-file-parallelism src/lib/perf/sources.bench.test.ts src/lib/perf/keystroke.bench.test.ts src/lib/motion.test.ts",
+    "perf:report": "node --experimental-strip-types scripts/perf-report.mjs",
+    "perf:promote": "node --experimental-strip-types scripts/perf-promote.mjs",
+    "perf:gate": "node --experimental-strip-types scripts/perf-gate.mjs",
+    "perf:fixtures": "node scripts/gen-perf-fixtures.mjs",
+    "a11y:docs": "node scripts/gen-a11y-docs.mjs",
     "tauri": "tauri"
   },
   "dependencies": {
@@ -21,6 +27,8 @@
     "@tauri-apps/plugin-global-shortcut": "^2.3.2",
     "@tauri-apps/plugin-opener": "^2",
     "framer-motion": "^13.1.1",
+    "highlight.js": "^11.12.0",
+    "markdown-it": "^14.3.1",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "tailwindcss": "^4.3.3"
@@ -29,9 +37,12 @@
     "@tauri-apps/cli": "^2",
     "@testing-library/react": "^16.3.2",
     "@testing-library/user-event": "^14.6.6",
+    "@types/markdown-it": "^14.2.0",
+    "@types/node": "^26.4.1",
     "@types/react": "^19.1.8",
     "@types/react-dom": "^19.1.6",
     "@vitejs/plugin-react": "^4.6.0",
+    "axe-core": "^4.13.0",
     "jsdom": "^29.1.1",
     "typescript": "~5.8.3",
     "vite": "^7.0.4",

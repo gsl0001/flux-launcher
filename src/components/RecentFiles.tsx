@@ -32,7 +32,7 @@ const EXPANDED = 20;
 /**
  * The card while the scan is in flight.
  *
- * Rows rather than nothing at all, unlike MissionControl's blank: the card's
+ * Rows rather than nothing at all: the card's
  * height is fixed by the layout either way, so an empty one is a hole that the
  * files then drop into, while these are already the right shape and say
  * "coming". Decorative — the list they stand in for is announced when it lands.
@@ -57,7 +57,7 @@ interface RecentFilesProps {
   usage: Usage;
   /** Whether the scan has come back at all, as opposed to having come back
    *  empty. Without it "Nothing recent." is on screen for the length of every
-   *  scan, on every showing — the same trap MissionControl's `loaded` avoids. */
+   *  scan, on every showing. */
   loaded: boolean;
 }
 
@@ -97,7 +97,10 @@ export function RecentFiles({ files, apps, usage, loaded }: RecentFilesProps) {
             onClick={() => setExpanded((e) => !e)}
             aria-expanded={expanded}
             style={{ fontSize: "var(--text-label)" }}
-            className="rounded px-1 text-[var(--text-secondary)] transition hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            // `min-h-6` and the flex centring are AX-9's 24 px floor: the label
+            // alone measured 17.7 px tall against the running app, so the box
+            // is set rather than left to the line height.
+            className="inline-flex min-h-6 items-center rounded px-1 text-[var(--text-secondary)] transition hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
           >
             {expanded ? "Show less" : "View all"}
           </button>

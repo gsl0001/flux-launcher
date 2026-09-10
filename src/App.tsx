@@ -11,22 +11,39 @@ import { motion, useAnimationControls } from "framer-motion";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import Card from "./components/Card";
-import { resolveAccent, resolveSurface } from "./lib/appearance";
+import {
+  applyHighContrast,
+  resolveAccent,
+  resolveOpacity,
+  resolveSurface,
+} from "./lib/appearance";
 import { MotionProvider, useMotion } from "./lib/MotionProvider";
-import MissionControl from "./views/MissionControl";
-import Onboarding from "./views/Onboarding";
+import Onboarding, { WHATS_NEW_STEPS } from "./views/Onboarding";
+import WhatsNew, {
+  markWhatsNewSeen,
+  shouldShowWhatsNew,
+} from "./components/onboarding/WhatsNew";
 import Overlay from "./views/Overlay";
 import Settings from "./views/Settings";
 import hide from "./lib/hide";
 import {
+  rememberView,
   resolveViewRequest,
+  stageIsConsumed,
+  stageSnippet,
   useOpenView,
   type FluxBranch,
   type FluxView,
 } from "./lib/openView";
 import { NotifyProvider, NotifyStrip } from "./lib/notify";
-import { useIsShowing, useRecheckVisibility, useRefresh } from "./lib/RefreshProvider";
+import { CLIPBOARD_PREFIX } from "./lib/customCommands";
+import {
+  useIsShowing,
+  useRecheckVisibility,
+  useRefresh,
+} from "./lib/RefreshProvider";
 import { useConfig } from "./lib/useConfig";
+import useShotSweep from "./lib/useShotSweep";
 
 /**
  * Esc and losing focus dismiss the overlay. Clicking the dimmed background is
@@ -176,7 +193,20 @@ function Entrance({ controls, children }: { controls: EntranceControls; children
 
 function App() {
   const { config, error, update } = useConfig();
-  const [view, setView] = useState<FluxView>("overlay");
+  const [view, setViewState] = useState<FluxView>("overlay");
+
+  /**
+   * PA-49: every in-app navigation tells Rust where the user is.
+   *
+   * The only way `view` is written, deliberately — Rust's record of the current
+   * view exists so a webview crash comes back to the page that was open, and a
+   * setter that could be called directly would be a navigation Rust never
+   * heard about and a recovery onto the wrong page.
+   */
+  const setView = useCallback((next: FluxView) => {
+    setViewState(next);
+    rememberView(next);
+  }, []);
   const refreshKey = useRefresh();
   const isShowing = useIsShowing();
   const recheckVisibility = useRecheckVisibility();
@@ -249,8 +279,12 @@ function App() {
     branchRef.current = branch;
   }, [branch]);
 
-  const openSettings = useCallback(() => setView("settings"), []);
-  const back = useCallback(() => setView("overlay"), []);
+  // While Flux idles in the tray, keep photographing the desktop so minimized
+  // windows always have a last picture to show.
+  useShotSweep();
+
+  const openSettings = useCallback(() => setView("settings"), [setView]);
+  const back = useCallback(() => setView("overlay"), [setView]);
 
   // The one place the latch is deliberately re-taken mid-showing. Onboarding
   // calls this after its setup is on disk: the flag it just wrote would
@@ -266,15 +300,53 @@ function App() {
   const finishOnboarding = useCallback(() => {
     setOnboarded(true);
     setView("overlay");
+    // A run that just finished has seen every new step, so the upgrade sheet
+    // would be a summary of what the user was reading a second ago.
+    markWhatsNewSeen();
   }, []);
+
+  /**
+   * OB-11: whether the upgrade sheet is still owed.
+   *
+   * Latched once, the moment the config first arrives, rather than read live —
+   * `shouldShowWhatsNew` reads `localStorage`, and marking it seen has to make
+   * the sheet go away on the same commit rather than on the next config change.
+   */
+  const [whatsNew, setWhatsNew] = useState(false);
+  const whatsNewChecked = useRef(false);
+  /**
+   * OB-11's "Set these up": the two new onboarding steps as a standalone flow.
+   *
+   * A third branch rather than `setView("settings")`, which is what it used to
+   * do and what the requirement explicitly does not say. Settings is a page of
+   * controls; OB-7 requires the clipboard question be asked once, plainly, on
+   * its own screen with two equally-weighted buttons, and sending an upgrader
+   * to a switch on a settings page is not that question.
+   */
+  const [catchUp, setCatchUp] = useState(false);
+
+  /**
+   * ST-17's "Re-run onboarding" row.
+   *
+   * Writes `onboarded: false` and returns to the overlay. It does *not* flip
+   * the branch here: `onboarded` is latched at show time precisely so that this
+   * button cannot swap the view out from under the pointer that pressed it, and
+   * the row's own copy says setup opens next time Flux does.
+   */
+  const rerunOnboarding = useCallback(() => {
+    void update({ onboarded: false }).then((saved) => {
+      if (saved) setView("overlay");
+    });
+  }, [update, setView]);
+  useEffect(() => {
+    if (whatsNewChecked.current || !config) return;
+    whatsNewChecked.current = true;
+    setWhatsNew(shouldShowWhatsNew(config));
+  }, [config]);
 
   // Esc puts Flux away everywhere except Settings, which is genuinely a sub-view
   // of the launcher — reached from inside it, and with a "Back" of its own — so
-  // there Esc means "back to the overlay" instead. Mission Control is *not* a
-  // sub-view: it is a peer of the launcher, reached by its own hotkey, so Esc
-  // keeps its usual meaning there. The way between peers is the "Back to
-  // launcher" button, deliberately, rather than overloading Esc with a third
-  // meaning that depends on how you arrived. Settled; please do not re-open it.
+  // there Esc means "back to the overlay" instead.
   useDismiss(view === "settings" ? back : hide);
 
   // What the next showing should draw. Rust emits the requested view *before* it
@@ -283,12 +355,17 @@ function App() {
   // still lands where Ctrl+Space has always landed.
   const pendingView = useRef<FluxView>("overlay");
 
-  useOpenView((requested) => {
+  useOpenView((requested, stage) => {
     // `isShowing()` rather than the `visible` state: a request can arrive in the
     // gap between a dismissal and the re-render that reports it, and acting on a
     // render-old answer would hide a window already on its way down, eating the
     // keypress. The decision itself is `resolveViewRequest`, which is tested.
     const action = resolveViewRequest(requested, branchRef.current, isShowing());
+    // SN-10 step 2, and only for an action that actually leads to a showing.
+    // `hide` and `ignore` consume nothing, so a stage written on one of those
+    // would wait in the module cell and surface at the next unrelated
+    // Ctrl+Space as a question nobody just asked.
+    if (stage?.snippet && stageIsConsumed(action)) stageSnippet(stage.snippet);
     switch (action.kind) {
       case "pending":
         // Only stored when there is a showing coming to consume it. Writing it
@@ -351,15 +428,21 @@ function App() {
     const root = document.documentElement;
     root.dataset.accent = resolveAccent(config?.accent);
     root.dataset.surface = resolveSurface(config?.surface);
-  }, [config?.accent, config?.surface]);
+    // ST-14 / AX-6. Only `always` writes an attribute: `auto` is the
+    // stylesheet's `@media (forced-colors: active)` doing the work, which needs
+    // nothing from here and cannot lag a change by a frame.
+    applyHighContrast(root, config?.high_contrast);
+  }, [config?.accent, config?.surface, config?.high_contrast]);
 
   // Dim strength is the user's overlay opacity; until the config loads, the
-  // stylesheet default holds.
+  // stylesheet default holds. Resolved rather than read raw, because ST-13's
+  // per-surface floor is a read-side clamp: the stored value is left alone and
+  // what gets painted is the one that clears AA on that treatment.
   useEffect(() => {
-    const opacity = config?.opacity;
-    if (opacity === undefined) return;
-    document.documentElement.style.setProperty("--dim", String(opacity));
-  }, [config?.opacity]);
+    if (config?.opacity === undefined) return;
+    const dim = resolveOpacity(config.opacity, config.surface);
+    document.documentElement.style.setProperty("--dim", String(dim));
+  }, [config?.opacity, config?.surface]);
 
   return (
     // An absent or unknown preset falls back to `subtle` inside the provider,
@@ -390,12 +473,54 @@ function App() {
                 </Alerts>
                 {!onboarded ? (
                   <Onboarding config={config} onUpdate={update} onFinished={finishOnboarding} />
+                ) : whatsNew ? (
+                  // OB-11. In front of the overlay rather than beside it,
+                  // because it is a one-screen sheet an upgraded install sees
+                  // exactly once and then never again — and behind the
+                  // `onboarded` branch, so a fresh install never meets it.
+                  <WhatsNew
+                    config={config}
+                    onSetUp={() => {
+                      markWhatsNewSeen();
+                      setWhatsNew(false);
+                      setCatchUp(true);
+                    }}
+                    onDismiss={() => {
+                      markWhatsNewSeen();
+                      setWhatsNew(false);
+                    }}
+                  />
+                ) : catchUp ? (
+                  // The same wizard, running only OB-1's two new steps. It
+                  // writes `onboarded: true` again on the way out, which it
+                  // already was, and hands over to the overlay.
+                  <Onboarding
+                    config={config}
+                    onUpdate={update}
+                    onFinished={() => setCatchUp(false)}
+                    steps={WHATS_NEW_STEPS}
+                  />
                 ) : view === "settings" ? (
-                  <Settings config={config} onUpdate={update} onBack={back} />
-                ) : view === "mission" ? (
-                  <MissionControl onBack={back} />
+                  <Settings
+                    config={config}
+                    onUpdate={update}
+                    onBack={back}
+                    onRerunOnboarding={rerunOnboarding}
+                  />
                 ) : (
-                  <Overlay config={config} onUpdate={update} onOpenSettings={openSettings} />
+                  // CL-15: `Ctrl+Alt+V` is the launcher, opened straight into
+                  // clipboard mode. It is a view of its own only so that a
+                  // second press toggles the overlay away rather than
+                  // re-opening it (see `openView.ts`); what it draws is the
+                  // launcher with its query seeded, because the whole point of
+                  // the mode is that it is "the same field, the same list, the
+                  // same keys" (05's wireframe (f)).
+                  <Overlay
+                    config={config}
+                    onUpdate={update}
+                    onOpenSettings={openSettings}
+                    initialQuery={view === "clipboard" ? CLIPBOARD_PREFIX : ""}
+                  />
                 )}
               </>
             )}

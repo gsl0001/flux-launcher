@@ -1,0 +1,2935 @@
+# The Settings & Control Panel catalogue — SI-35 … SI-44.
+#
+# Authored here, hand-editable and reviewable in a diff; compiled to
+# `settings-index.json` beside it by `build.rs`, which is what ships and what
+# `settings_index.rs` reads. Editing the JSON by hand is pointless: the next
+# build overwrites it.
+#
+# Fields, per SI-37. Only `id`, `type`, `invoke`, `title` and `group` are
+# required; every other field has a default and is omitted when it takes it, so
+# that the ~300 ordinary entries stay readable and the interesting ones stand
+# out. The compiler fills the defaults in, so the shipped JSON always carries
+# every field explicitly.
+#
+#   id        stable slug, unique, `set:<id>` is the usage key. Never changes,
+#             even if `invoke` does — the ranking history is keyed on it.
+#   type      ms-settings | cpl-canonical | cpl-file | shell-folder
+#   invoke    the URI, canonical name, `.cpl[,,tab]`, or `shell:` path
+#   title     the human title, and the row's name
+#   group     one of the 14 groups in GROUPS (src/catalogue.rs); picks the glyph
+#   path      breadcrumb for the subtitle; defaults to [group, title]
+#   aliases   full alternative titles, matched at FULL weight (SI-38)
+#   keywords  single words, matched at KEYWORD_WEIGHT = 0.7 (SI-38)
+#   minBuild  inclusive OS build floor; default 0 = every supported build
+#   maxBuild  exclusive OS build ceiling; omitted = no upper bound
+#   requires  capability predicates from PREDICATES (src/catalogue.rs), SI-41
+#
+# Build numbers used here: 17763 = Windows 10 1809, 19045 = Windows 10 22H2,
+# 22000 = Windows 11 21H2 (the first Windows 11 build), 22621/22631 = 22H2/23H2,
+# 26100 = 24H2, 26200 = 25H2. A page the documentation calls deprecated or
+# removed in Windows 11 carries `maxBuild = 22000`; one it calls deprecated as
+# of Windows 10 1809 carries `maxBuild = 17763`.
+
+schema = 1
+generated = "2026-09-03"
+
+# ---------------------------------------------------------------- Accounts --
+
+[[entry]]
+id = "ms-settings.workplace"
+type = "ms-settings"
+invoke = "ms-settings:workplace"
+title = "Access work or school"
+group = "Accounts"
+aliases = ["work or school account", "connect to work or school"]
+keywords = ["azure", "entra", "mdm", "enterprise", "join"]
+
+[[entry]]
+id = "ms-settings.emailandaccounts"
+type = "ms-settings"
+invoke = "ms-settings:emailandaccounts"
+title = "Email & accounts"
+group = "Accounts"
+aliases = ["email and app accounts", "add an email account"]
+keywords = ["mail", "outlook", "account"]
+
+[[entry]]
+id = "ms-settings.otherusers"
+type = "ms-settings"
+invoke = "ms-settings:otherusers"
+title = "Other users"
+group = "Accounts"
+aliases = ["family & other people", "add a user", "add someone else to this pc"]
+keywords = ["user", "family", "account", "child"]
+
+[[entry]]
+id = "ms-settings.provisioning"
+type = "ms-settings"
+invoke = "ms-settings:provisioning"
+title = "Provisioning"
+group = "Accounts"
+keywords = ["provisioning", "package", "enterprise"]
+
+[[entry]]
+id = "ms-settings.workplace-provisioning"
+type = "ms-settings"
+invoke = "ms-settings:workplace-provisioning"
+title = "Workplace provisioning"
+group = "Accounts"
+keywords = ["provisioning", "package", "enterprise"]
+
+[[entry]]
+id = "ms-settings.workplace-repairtoken"
+type = "ms-settings"
+invoke = "ms-settings:workplace-repairtoken"
+title = "Repair token"
+group = "Accounts"
+keywords = ["token", "repair", "enterprise"]
+
+[[entry]]
+id = "ms-settings.assignedaccess"
+type = "ms-settings"
+invoke = "ms-settings:assignedaccess"
+title = "Set up a kiosk"
+group = "Accounts"
+aliases = ["assigned access", "kiosk mode"]
+keywords = ["kiosk", "single", "app"]
+
+[[entry]]
+id = "ms-settings.signinoptions"
+type = "ms-settings"
+invoke = "ms-settings:signinoptions"
+title = "Sign-in options"
+group = "Accounts"
+aliases = ["change my pin", "windows hello", "change password"]
+keywords = ["pin", "password", "hello", "login", "signin", "biometric"]
+
+[[entry]]
+id = "ms-settings.signinoptions-dynamiclock"
+type = "ms-settings"
+invoke = "ms-settings:signinoptions-dynamiclock"
+title = "Dynamic lock"
+group = "Accounts"
+aliases = ["lock when i walk away"]
+keywords = ["lock", "bluetooth", "phone", "away"]
+
+[[entry]]
+id = "ms-settings.sync"
+type = "ms-settings"
+invoke = "ms-settings:sync"
+title = "Sync your settings"
+group = "Accounts"
+aliases = ["windows backup", "sync settings across devices"]
+keywords = ["sync", "backup", "roaming"]
+
+[[entry]]
+id = "ms-settings.backup"
+type = "ms-settings"
+invoke = "ms-settings:backup"
+title = "Backup"
+group = "Accounts"
+keywords = ["backup", "restore", "sync"]
+maxBuild = 22000
+
+[[entry]]
+id = "ms-settings.windowsanywhere"
+type = "ms-settings"
+invoke = "ms-settings:windowsanywhere"
+title = "Windows Anywhere"
+group = "Accounts"
+keywords = ["anywhere", "roaming"]
+
+[[entry]]
+id = "ms-settings.signinoptions-launchfaceenrollment"
+type = "ms-settings"
+invoke = "ms-settings:signinoptions-launchfaceenrollment"
+title = "Set up Windows Hello face"
+group = "Accounts"
+aliases = ["face recognition setup", "windows hello face"]
+keywords = ["face", "hello", "camera", "biometric", "enroll"]
+
+[[entry]]
+id = "ms-settings.signinoptions-launchfingerprintenrollment"
+type = "ms-settings"
+invoke = "ms-settings:signinoptions-launchfingerprintenrollment"
+title = "Set up Windows Hello fingerprint"
+group = "Accounts"
+aliases = ["fingerprint setup", "windows hello fingerprint"]
+keywords = ["fingerprint", "hello", "biometric", "enroll"]
+
+[[entry]]
+id = "ms-settings.yourinfo"
+type = "ms-settings"
+invoke = "ms-settings:yourinfo"
+title = "Your info"
+group = "Accounts"
+aliases = ["account picture", "microsoft account"]
+keywords = ["profile", "picture", "account", "name"]
+
+# -------------------------------------------------------------------- Apps --
+
+[[entry]]
+id = "ms-settings.appsfeatures"
+type = "ms-settings"
+invoke = "ms-settings:appsfeatures"
+title = "Installed apps"
+group = "Apps"
+aliases = ["apps & features", "uninstall a program"]
+keywords = ["uninstall", "remove", "programs", "apps"]
+
+[[entry]]
+id = "ms-settings.appsfeatures-app"
+type = "ms-settings"
+invoke = "ms-settings:appsfeatures-app"
+title = "Advanced app options"
+group = "Apps"
+aliases = ["app features", "reset an app", "background app permissions"]
+keywords = ["reset", "repair", "addon", "advanced"]
+
+[[entry]]
+id = "ms-settings.appsforwebsites"
+type = "ms-settings"
+invoke = "ms-settings:appsforwebsites"
+title = "Apps for websites"
+group = "Apps"
+keywords = ["links", "website", "handler"]
+
+[[entry]]
+id = "ms-settings.defaultapps"
+type = "ms-settings"
+invoke = "ms-settings:defaultapps"
+title = "Default apps"
+group = "Apps"
+aliases = ["change default browser", "choose default apps by file type"]
+keywords = ["default", "browser", "association", "open", "with"]
+
+[[entry]]
+id = "ms-settings.defaultbrowsersettings"
+type = "ms-settings"
+invoke = "ms-settings:defaultbrowsersettings"
+title = "Default browser settings"
+group = "Apps"
+keywords = ["browser", "default"]
+maxBuild = 22000
+
+[[entry]]
+id = "ms-settings.optionalfeatures"
+type = "ms-settings"
+invoke = "ms-settings:optionalfeatures"
+title = "Optional features"
+group = "Apps"
+aliases = ["manage optional features", "add a feature"]
+keywords = ["feature", "install", "rsat", "wordpad"]
+
+[[entry]]
+id = "ms-settings.maps"
+type = "ms-settings"
+invoke = "ms-settings:maps"
+title = "Offline maps"
+group = "Apps"
+keywords = ["maps", "offline", "download"]
+
+[[entry]]
+id = "ms-settings.maps-downloadmaps"
+type = "ms-settings"
+invoke = "ms-settings:maps-downloadmaps"
+title = "Download maps"
+group = "Apps"
+keywords = ["maps", "download", "offline"]
+
+[[entry]]
+id = "ms-settings.startupapps"
+type = "ms-settings"
+invoke = "ms-settings:startupapps"
+title = "Startup apps"
+group = "Apps"
+aliases = ["apps that run at startup", "disable startup programs"]
+keywords = ["startup", "boot", "autostart", "login"]
+
+[[entry]]
+id = "ms-settings.videoplayback"
+type = "ms-settings"
+invoke = "ms-settings:videoplayback"
+title = "Video playback"
+group = "Apps"
+aliases = ["hdr video streaming"]
+keywords = ["video", "hdr", "streaming", "playback"]
+
+# ---------------------------------------------------------- Control Center --
+
+[[entry]]
+id = "ms-settings.controlcenter"
+type = "ms-settings"
+invoke = "ms-settings:controlcenter"
+title = "Control center"
+group = "Personalization"
+aliases = ["quick settings"]
+keywords = ["quick", "toggles", "flyout"]
+minBuild = 26100
+
+# ----------------------------------------------------------------- Devices --
+
+[[entry]]
+id = "ms-settings.autoplay"
+type = "ms-settings"
+invoke = "ms-settings:autoplay"
+title = "AutoPlay"
+group = "Devices"
+aliases = ["what happens when i insert a usb drive"]
+keywords = ["autoplay", "usb", "removable", "insert"]
+
+[[entry]]
+id = "ms-settings.bluetooth"
+type = "ms-settings"
+invoke = "ms-settings:bluetooth"
+title = "Bluetooth & devices"
+group = "Devices"
+aliases = ["add a bluetooth device", "pair a device"]
+keywords = ["bluetooth", "pair", "device", "wireless"]
+requires = ["bluetooth"]
+
+[[entry]]
+id = "ms-settings.connecteddevices"
+type = "ms-settings"
+invoke = "ms-settings:connecteddevices"
+title = "Connected devices"
+group = "Devices"
+keywords = ["device", "connected", "pair"]
+
+[[entry]]
+id = "ms-settings.camera"
+type = "ms-settings"
+invoke = "ms-settings:camera"
+title = "Cameras"
+group = "Devices"
+aliases = ["camera settings", "connected cameras"]
+keywords = ["camera", "webcam"]
+minBuild = 22000
+
+[[entry]]
+id = "ms-settings.mousetouchpad"
+type = "ms-settings"
+invoke = "ms-settings:mousetouchpad"
+title = "Mouse & touchpad"
+group = "Devices"
+keywords = ["mouse", "touchpad", "pointer", "cursor"]
+
+[[entry]]
+id = "ms-settings.pen"
+type = "ms-settings"
+invoke = "ms-settings:pen"
+title = "Pen & Windows Ink"
+group = "Devices"
+keywords = ["pen", "stylus", "ink", "handwriting"]
+requires = ["pen"]
+
+[[entry]]
+id = "ms-settings.pen-button"
+type = "ms-settings"
+invoke = "ms-settings:pen-button"
+title = "Pen shortcut button"
+group = "Devices"
+keywords = ["pen", "button", "shortcut"]
+requires = ["pen"]
+
+[[entry]]
+id = "ms-settings.printers"
+type = "ms-settings"
+invoke = "ms-settings:printers"
+title = "Printers & scanners"
+group = "Devices"
+aliases = ["add a printer", "add a scanner"]
+keywords = ["printer", "scanner", "print", "queue"]
+
+[[entry]]
+id = "ms-settings.devices-touch"
+type = "ms-settings"
+invoke = "ms-settings:devices-touch"
+title = "Touch"
+group = "Devices"
+keywords = ["touch", "screen", "digitizer"]
+requires = ["touch"]
+
+[[entry]]
+id = "ms-settings.devices-touchpad"
+type = "ms-settings"
+invoke = "ms-settings:devices-touchpad"
+title = "Touchpad"
+group = "Devices"
+aliases = ["touchpad gestures", "turn off touchpad"]
+keywords = ["touchpad", "trackpad", "gesture", "scroll"]
+
+[[entry]]
+id = "ms-settings.devicestyping-hwkbtextsuggestions"
+type = "ms-settings"
+invoke = "ms-settings:devicestyping-hwkbtextsuggestions"
+title = "Text suggestions"
+group = "Devices"
+keywords = ["typing", "suggestion", "autocorrect", "keyboard"]
+
+[[entry]]
+id = "ms-settings.typing"
+type = "ms-settings"
+invoke = "ms-settings:typing"
+title = "Typing"
+group = "Devices"
+aliases = ["autocorrect", "spell check"]
+keywords = ["typing", "spelling", "keyboard"]
+
+[[entry]]
+id = "ms-settings.usb"
+type = "ms-settings"
+invoke = "ms-settings:usb"
+title = "USB"
+group = "Devices"
+aliases = ["usb notifications", "connection notifications"]
+keywords = ["usb", "notification", "battery", "charging"]
+
+[[entry]]
+id = "ms-settings.wheel"
+type = "ms-settings"
+invoke = "ms-settings:wheel"
+title = "Wheel"
+group = "Devices"
+aliases = ["surface dial"]
+keywords = ["dial", "wheel", "surface"]
+
+[[entry]]
+id = "ms-settings.mobile-devices"
+type = "ms-settings"
+invoke = "ms-settings:mobile-devices"
+title = "Mobile devices"
+group = "Devices"
+aliases = ["your phone", "link your phone"]
+keywords = ["phone", "android", "iphone", "link"]
+
+# ----------------------------------------------------------- Accessibility --
+
+[[entry]]
+id = "ms-settings.easeofaccess-audio"
+type = "ms-settings"
+invoke = "ms-settings:easeofaccess-audio"
+title = "Audio (accessibility)"
+group = "Accessibility"
+aliases = ["mono audio", "turn on mono audio"]
+keywords = ["mono", "audio", "hearing", "accessibility"]
+
+[[entry]]
+id = "ms-settings.easeofaccess-closedcaptioning"
+type = "ms-settings"
+invoke = "ms-settings:easeofaccess-closedcaptioning"
+title = "Captions"
+group = "Accessibility"
+aliases = ["closed captions", "caption style"]
+keywords = ["caption", "subtitle", "hearing"]
+
+[[entry]]
+id = "ms-settings.easeofaccess-colorfilter"
+type = "ms-settings"
+invoke = "ms-settings:easeofaccess-colorfilter"
+title = "Color filters"
+group = "Accessibility"
+aliases = ["colour filters", "colour blindness filter", "grayscale"]
+keywords = ["color", "filter", "colorblind", "invert"]
+
+[[entry]]
+id = "ms-settings.easeofaccess-colorfilter-adaptivecolorlink"
+type = "ms-settings"
+invoke = "ms-settings:easeofaccess-colorfilter-adaptivecolorlink"
+title = "Adaptive color"
+group = "Accessibility"
+keywords = ["color", "adaptive"]
+
+[[entry]]
+id = "ms-settings.easeofaccess-colorfilter-bluelightlink"
+type = "ms-settings"
+invoke = "ms-settings:easeofaccess-colorfilter-bluelightlink"
+title = "Blue light (from color filters)"
+group = "Accessibility"
+keywords = ["blue", "light", "night"]
+
+[[entry]]
+id = "ms-settings.easeofaccess-display"
+type = "ms-settings"
+invoke = "ms-settings:easeofaccess-display"
+title = "Text size"
+group = "Accessibility"
+aliases = ["make text bigger", "make everything bigger"]
+keywords = ["text", "size", "scale", "bigger", "font"]
+
+[[entry]]
+id = "ms-settings.easeofaccess-eyecontrol"
+type = "ms-settings"
+invoke = "ms-settings:easeofaccess-eyecontrol"
+title = "Eye control"
+group = "Accessibility"
+keywords = ["eye", "gaze", "tracker"]
+
+[[entry]]
+id = "ms-settings.easeofaccess-hearingaids"
+type = "ms-settings"
+invoke = "ms-settings:easeofaccess-hearingaids"
+title = "Hearing devices"
+group = "Accessibility"
+aliases = ["hearing aids"]
+keywords = ["hearing", "aid", "bluetooth"]
+minBuild = 26100
+
+[[entry]]
+id = "ms-settings.easeofaccess-highcontrast"
+type = "ms-settings"
+invoke = "ms-settings:easeofaccess-highcontrast"
+title = "Contrast themes"
+group = "Accessibility"
+aliases = ["high contrast", "high contrast mode"]
+keywords = ["contrast", "theme", "vision"]
+
+[[entry]]
+id = "ms-settings.easeofaccess-keyboard"
+type = "ms-settings"
+invoke = "ms-settings:easeofaccess-keyboard"
+title = "Keyboard (accessibility)"
+group = "Accessibility"
+aliases = ["sticky keys", "filter keys", "toggle keys", "on-screen keyboard"]
+keywords = ["sticky", "filter", "toggle", "keyboard"]
+
+[[entry]]
+id = "ms-settings.easeofaccess-magnifier"
+type = "ms-settings"
+invoke = "ms-settings:easeofaccess-magnifier"
+title = "Magnifier"
+group = "Accessibility"
+aliases = ["zoom the screen", "screen magnifier"]
+keywords = ["magnifier", "zoom", "vision"]
+
+[[entry]]
+id = "ms-settings.easeofaccess-mouse"
+type = "ms-settings"
+invoke = "ms-settings:easeofaccess-mouse"
+title = "Mouse (accessibility)"
+group = "Accessibility"
+aliases = ["mouse keys", "control the mouse with the keypad"]
+keywords = ["mouse", "keys", "numpad"]
+
+[[entry]]
+id = "ms-settings.easeofaccess-mousepointer"
+type = "ms-settings"
+invoke = "ms-settings:easeofaccess-mousepointer"
+title = "Mouse pointer & touch"
+group = "Accessibility"
+aliases = ["make the pointer bigger", "change the cursor colour"]
+keywords = ["pointer", "cursor", "size", "colour", "color"]
+
+[[entry]]
+id = "ms-settings.easeofaccess-narrator"
+type = "ms-settings"
+invoke = "ms-settings:easeofaccess-narrator"
+title = "Narrator"
+group = "Accessibility"
+aliases = ["screen reader"]
+keywords = ["narrator", "reader", "speech", "voice"]
+
+[[entry]]
+id = "ms-settings.easeofaccess-narrator-isautostartenabled"
+type = "ms-settings"
+invoke = "ms-settings:easeofaccess-narrator-isautostartenabled"
+title = "Start Narrator automatically"
+group = "Accessibility"
+keywords = ["narrator", "autostart", "signin"]
+
+[[entry]]
+id = "ms-settings.easeofaccess-speechrecognition"
+type = "ms-settings"
+invoke = "ms-settings:easeofaccess-speechrecognition"
+title = "Speech (accessibility)"
+group = "Accessibility"
+aliases = ["voice access", "voice typing"]
+keywords = ["speech", "voice", "dictation"]
+
+[[entry]]
+id = "ms-settings.easeofaccess-cursor"
+type = "ms-settings"
+invoke = "ms-settings:easeofaccess-cursor"
+title = "Text cursor"
+group = "Accessibility"
+aliases = ["text cursor indicator", "caret thickness"]
+keywords = ["cursor", "caret", "indicator", "thickness"]
+
+[[entry]]
+id = "ms-settings.easeofaccess-visualeffects"
+type = "ms-settings"
+invoke = "ms-settings:easeofaccess-visualeffects"
+title = "Visual effects"
+group = "Accessibility"
+aliases = ["turn off animations", "transparency effects", "always show scrollbars"]
+keywords = ["animation", "transparency", "scrollbar", "effects"]
+
+# ------------------------------------------------------------------ Extras --
+
+[[entry]]
+id = "ms-settings.extras"
+type = "ms-settings"
+invoke = "ms-settings:extras"
+title = "Extras"
+group = "System"
+keywords = ["extras", "third", "party"]
+
+[[entry]]
+id = "ms-settings.family-group"
+type = "ms-settings"
+invoke = "ms-settings:family-group"
+title = "Family group"
+group = "Accounts"
+aliases = ["family settings", "child account settings", "parental controls"]
+keywords = ["family", "child", "parental", "safety"]
+
+# ------------------------------------------------------------------ Gaming --
+
+[[entry]]
+id = "ms-settings.gaming-gamebar"
+type = "ms-settings"
+invoke = "ms-settings:gaming-gamebar"
+title = "Game Bar"
+group = "Gaming"
+aliases = ["xbox game bar"]
+keywords = ["game", "bar", "overlay", "xbox"]
+
+[[entry]]
+id = "ms-settings.gaming-gamedvr"
+type = "ms-settings"
+invoke = "ms-settings:gaming-gamedvr"
+title = "Captures"
+group = "Gaming"
+aliases = ["game dvr", "record game clips", "background recording"]
+keywords = ["record", "capture", "clip", "dvr"]
+
+[[entry]]
+id = "ms-settings.gaming-gamemode"
+type = "ms-settings"
+invoke = "ms-settings:gaming-gamemode"
+title = "Game Mode"
+group = "Gaming"
+keywords = ["game", "mode", "performance"]
+
+[[entry]]
+id = "ms-settings.quietmomentsgame"
+type = "ms-settings"
+invoke = "ms-settings:quietmomentsgame"
+title = "Playing a game full screen"
+group = "Gaming"
+keywords = ["focus", "quiet", "game", "fullscreen"]
+
+[[entry]]
+id = "ms-settings.gaming-trueplay"
+type = "ms-settings"
+invoke = "ms-settings:gaming-trueplay"
+title = "TruePlay"
+group = "Gaming"
+keywords = ["trueplay", "anticheat"]
+maxBuild = 17763
+
+# --------------------------------------------------------- Mixed reality ---
+
+[[entry]]
+id = "ms-settings.holographic-audio"
+type = "ms-settings"
+invoke = "ms-settings:holographic-audio"
+title = "Audio and speech (mixed reality)"
+group = "Devices"
+keywords = ["mixed", "reality", "audio", "headset"]
+
+[[entry]]
+id = "ms-settings.privacy-holographic-environment"
+type = "ms-settings"
+invoke = "ms-settings:privacy-holographic-environment"
+title = "Environment (mixed reality)"
+group = "Privacy"
+keywords = ["mixed", "reality", "environment"]
+
+[[entry]]
+id = "ms-settings.holographic-headset"
+type = "ms-settings"
+invoke = "ms-settings:holographic-headset"
+title = "Headset display"
+group = "Devices"
+keywords = ["mixed", "reality", "headset", "display"]
+
+[[entry]]
+id = "ms-settings.holographic-management"
+type = "ms-settings"
+invoke = "ms-settings:holographic-management"
+title = "Uninstall mixed reality"
+group = "Devices"
+keywords = ["mixed", "reality", "uninstall"]
+
+[[entry]]
+id = "ms-settings.holographic-startupandesktop"
+type = "ms-settings"
+invoke = "ms-settings:holographic-startupandesktop"
+title = "Startup and desktop (mixed reality)"
+group = "Devices"
+keywords = ["mixed", "reality", "startup", "desktop"]
+
+# ---------------------------------------------------- Network and internet --
+
+[[entry]]
+id = "ms-settings.network-status"
+type = "ms-settings"
+invoke = "ms-settings:network-status"
+title = "Network & internet"
+group = "Network"
+aliases = ["network status", "network settings"]
+keywords = ["network", "internet", "status", "connection"]
+
+[[entry]]
+id = "ms-settings.network-advancedsettings"
+type = "ms-settings"
+invoke = "ms-settings:network-advancedsettings"
+title = "Advanced network settings"
+group = "Network"
+aliases = ["network adapter options", "more network adapter options"]
+keywords = ["adapter", "advanced", "reset", "nic"]
+
+[[entry]]
+id = "ms-settings.network-airplanemode"
+type = "ms-settings"
+invoke = "ms-settings:network-airplanemode"
+title = "Airplane mode"
+group = "Network"
+aliases = ["flight mode"]
+keywords = ["airplane", "flight", "radio", "offline"]
+
+[[entry]]
+id = "ms-settings.proximity"
+type = "ms-settings"
+invoke = "ms-settings:proximity"
+title = "Proximity"
+group = "Network"
+keywords = ["proximity", "nfc", "tap"]
+
+[[entry]]
+id = "ms-settings.network-cellular"
+type = "ms-settings"
+invoke = "ms-settings:network-cellular"
+title = "Cellular & SIM"
+group = "Network"
+aliases = ["mobile data", "sim card"]
+keywords = ["cellular", "sim", "mobile", "data", "lte", "5g"]
+
+[[entry]]
+id = "ms-settings.network-dialup"
+type = "ms-settings"
+invoke = "ms-settings:network-dialup"
+title = "Dial-up"
+group = "Network"
+keywords = ["dialup", "modem"]
+
+[[entry]]
+id = "ms-settings.network-directaccess"
+type = "ms-settings"
+invoke = "ms-settings:network-directaccess"
+title = "DirectAccess"
+group = "Network"
+keywords = ["directaccess", "corporate", "vpn"]
+requires = ["domain-joined"]
+
+[[entry]]
+id = "ms-settings.network-ethernet"
+type = "ms-settings"
+invoke = "ms-settings:network-ethernet"
+title = "Ethernet"
+group = "Network"
+aliases = ["wired network"]
+keywords = ["ethernet", "wired", "lan", "cable"]
+
+[[entry]]
+id = "ms-settings.network-wifisettings"
+type = "ms-settings"
+invoke = "ms-settings:network-wifisettings"
+title = "Manage known networks"
+group = "Network"
+aliases = ["forget a wifi network", "saved wifi networks"]
+keywords = ["wifi", "known", "forget", "saved", "password"]
+
+[[entry]]
+id = "ms-settings.network-mobilehotspot"
+type = "ms-settings"
+invoke = "ms-settings:network-mobilehotspot"
+title = "Mobile hotspot"
+group = "Network"
+aliases = ["share my internet connection", "tethering"]
+keywords = ["hotspot", "tether", "share", "wifi"]
+
+[[entry]]
+id = "ms-settings.network-proxy"
+type = "ms-settings"
+invoke = "ms-settings:network-proxy"
+title = "Proxy"
+group = "Network"
+aliases = ["proxy server settings", "manual proxy setup"]
+keywords = ["proxy", "pac", "server"]
+
+[[entry]]
+id = "ms-settings.network-vpn"
+type = "ms-settings"
+invoke = "ms-settings:network-vpn"
+title = "VPN"
+group = "Network"
+aliases = ["add a vpn connection"]
+keywords = ["vpn", "tunnel", "remote"]
+
+[[entry]]
+id = "ms-settings.network-wifi"
+type = "ms-settings"
+invoke = "ms-settings:network-wifi"
+title = "Wi-Fi"
+group = "Network"
+aliases = ["wifi", "wireless network"]
+keywords = ["wireless", "network", "connect"]
+
+[[entry]]
+id = "ms-settings.wifi-provisioning"
+type = "ms-settings"
+invoke = "ms-settings:wifi-provisioning"
+title = "Wi-Fi provisioning"
+group = "Network"
+keywords = ["wifi", "provisioning"]
+
+# --------------------------------------------------------- Personalization --
+
+[[entry]]
+id = "ms-settings.personalization-background"
+type = "ms-settings"
+invoke = "ms-settings:personalization-background"
+title = "Background"
+group = "Personalization"
+aliases = ["change my wallpaper", "desktop background", "wallpaper"]
+keywords = ["background", "desktop", "picture", "slideshow"]
+
+[[entry]]
+id = "ms-settings.personalization-start-places"
+type = "ms-settings"
+invoke = "ms-settings:personalization-start-places"
+title = "Choose which folders appear on Start"
+group = "Personalization"
+aliases = ["folders on start"]
+keywords = ["start", "folder", "menu"]
+
+[[entry]]
+id = "ms-settings.personalization-colors"
+type = "ms-settings"
+invoke = "ms-settings:personalization-colors"
+title = "Colors"
+group = "Personalization"
+aliases = ["dark mode", "light mode", "accent colour", "colours"]
+keywords = ["dark", "light", "accent", "theme", "transparency"]
+
+[[entry]]
+id = "ms-settings.colors"
+type = "ms-settings"
+invoke = "ms-settings:colors"
+title = "Colors (short URI)"
+group = "Personalization"
+keywords = ["dark", "light", "accent"]
+
+[[entry]]
+id = "ms-settings.personalization-textinput-copilot-hardwarekey"
+type = "ms-settings"
+invoke = "ms-settings:personalization-textinput-copilot-hardwarekey"
+title = "Customize Copilot key"
+group = "Personalization"
+aliases = ["remap the copilot key"]
+keywords = ["copilot", "key", "keyboard", "remap"]
+minBuild = 26100
+
+[[entry]]
+id = "ms-settings.personalization-lighting"
+type = "ms-settings"
+invoke = "ms-settings:personalization-lighting"
+title = "Dynamic Lighting"
+group = "Personalization"
+aliases = ["rgb lighting"]
+keywords = ["rgb", "lighting", "led"]
+minBuild = 22621
+
+[[entry]]
+id = "ms-settings.fonts"
+type = "ms-settings"
+invoke = "ms-settings:fonts"
+title = "Fonts"
+group = "Personalization"
+aliases = ["install a font"]
+keywords = ["font", "typeface", "install"]
+
+[[entry]]
+id = "ms-settings.personalization-glance"
+type = "ms-settings"
+invoke = "ms-settings:personalization-glance"
+title = "Glance"
+group = "Personalization"
+keywords = ["glance", "screen"]
+maxBuild = 17763
+
+[[entry]]
+id = "ms-settings.lockscreen"
+type = "ms-settings"
+invoke = "ms-settings:lockscreen"
+title = "Lock screen"
+group = "Personalization"
+aliases = ["change the lock screen picture", "screen timeout"]
+keywords = ["lock", "screen", "picture", "timeout", "screensaver"]
+
+[[entry]]
+id = "ms-settings.personalization-navbar"
+type = "ms-settings"
+invoke = "ms-settings:personalization-navbar"
+title = "Navigation bar"
+group = "Personalization"
+keywords = ["navigation", "bar"]
+maxBuild = 17763
+
+[[entry]]
+id = "ms-settings.personalization"
+type = "ms-settings"
+invoke = "ms-settings:personalization"
+title = "Personalization"
+group = "Personalization"
+keywords = ["personalize", "theme", "appearance"]
+
+[[entry]]
+id = "ms-settings.personalization-start"
+type = "ms-settings"
+invoke = "ms-settings:personalization-start"
+title = "Start"
+group = "Personalization"
+aliases = ["start menu settings", "recently added apps"]
+keywords = ["start", "menu", "recommended", "pinned"]
+
+[[entry]]
+id = "ms-settings.taskbar"
+type = "ms-settings"
+invoke = "ms-settings:taskbar"
+title = "Taskbar"
+group = "Personalization"
+aliases = ["taskbar settings", "hide the taskbar", "align the taskbar left"]
+keywords = ["taskbar", "tray", "align", "hide", "corner"]
+
+[[entry]]
+id = "ms-settings.personalization-textinput"
+type = "ms-settings"
+invoke = "ms-settings:personalization-textinput"
+title = "Text input"
+group = "Personalization"
+keywords = ["text", "input", "ime", "theme"]
+
+[[entry]]
+id = "ms-settings.personalization-touchkeyboard"
+type = "ms-settings"
+invoke = "ms-settings:personalization-touchkeyboard"
+title = "Touch keyboard"
+group = "Personalization"
+keywords = ["touch", "keyboard", "onscreen"]
+
+[[entry]]
+id = "ms-settings.themes"
+type = "ms-settings"
+invoke = "ms-settings:themes"
+title = "Themes"
+group = "Personalization"
+aliases = ["desktop icon settings", "change my theme", "mouse cursor scheme"]
+keywords = ["theme", "desktop", "icons", "cursor", "sounds"]
+
+# ------------------------------------------------------------------- Phone --
+
+[[entry]]
+id = "ms-settings.mobile-devices-addphone"
+type = "ms-settings"
+invoke = "ms-settings:mobile-devices-addphone"
+title = "Add a phone"
+group = "Devices"
+aliases = ["link a phone", "phone link"]
+keywords = ["phone", "link", "android", "iphone"]
+
+[[entry]]
+id = "ms-settings.mobile-devices-addphone-direct"
+type = "ms-settings"
+invoke = "ms-settings:mobile-devices-addphone-direct"
+title = "Open Phone Link"
+group = "Devices"
+keywords = ["phone", "link", "open"]
+
+[[entry]]
+id = "ms-settings.deviceusage"
+type = "ms-settings"
+invoke = "ms-settings:deviceusage"
+title = "Device usage"
+group = "System"
+keywords = ["usage", "device", "recommendation"]
+minBuild = 22621
+
+# ----------------------------------------------------------------- Privacy --
+
+[[entry]]
+id = "ms-settings.privacy-accessoryapps"
+type = "ms-settings"
+invoke = "ms-settings:privacy-accessoryapps"
+title = "Accessory apps"
+group = "Privacy"
+keywords = ["accessory", "apps"]
+maxBuild = 17763
+
+[[entry]]
+id = "ms-settings.privacy-accountinfo"
+type = "ms-settings"
+invoke = "ms-settings:privacy-accountinfo"
+title = "Account info privacy"
+group = "Privacy"
+keywords = ["account", "info", "privacy", "permission"]
+
+[[entry]]
+id = "ms-settings.privacy-activityhistory"
+type = "ms-settings"
+invoke = "ms-settings:privacy-activityhistory"
+title = "Activity history"
+group = "Privacy"
+aliases = ["clear my activity history", "timeline"]
+keywords = ["activity", "history", "clear"]
+
+[[entry]]
+id = "ms-settings.privacy-advertisingid"
+type = "ms-settings"
+invoke = "ms-settings:privacy-advertisingid"
+title = "Advertising ID"
+group = "Privacy"
+keywords = ["advertising", "id", "tracking"]
+maxBuild = 17763
+
+[[entry]]
+id = "ms-settings.privacy-appdiagnostics"
+type = "ms-settings"
+invoke = "ms-settings:privacy-appdiagnostics"
+title = "App diagnostics"
+group = "Privacy"
+keywords = ["diagnostics", "app", "permission"]
+
+[[entry]]
+id = "ms-settings.privacy-automaticfiledownloads"
+type = "ms-settings"
+invoke = "ms-settings:privacy-automaticfiledownloads"
+title = "Automatic file downloads"
+group = "Privacy"
+keywords = ["download", "automatic", "ondemand"]
+
+[[entry]]
+id = "ms-settings.privacy-backgroundapps"
+type = "ms-settings"
+invoke = "ms-settings:privacy-backgroundapps"
+title = "Background apps"
+group = "Privacy"
+aliases = ["stop apps running in the background"]
+keywords = ["background", "apps", "battery"]
+maxBuild = 22000
+
+[[entry]]
+id = "ms-settings.privacy-backgroundspatialperception"
+type = "ms-settings"
+invoke = "ms-settings:privacy-backgroundspatialperception"
+title = "Background spatial perception"
+group = "Privacy"
+keywords = ["spatial", "perception", "mixed", "reality"]
+
+[[entry]]
+id = "ms-settings.privacy-calendar"
+type = "ms-settings"
+invoke = "ms-settings:privacy-calendar"
+title = "Calendar privacy"
+group = "Privacy"
+keywords = ["calendar", "permission", "privacy"]
+
+[[entry]]
+id = "ms-settings.privacy-callhistory"
+type = "ms-settings"
+invoke = "ms-settings:privacy-callhistory"
+title = "Call history privacy"
+group = "Privacy"
+keywords = ["call", "history", "permission"]
+
+[[entry]]
+id = "ms-settings.privacy-webcam"
+type = "ms-settings"
+invoke = "ms-settings:privacy-webcam"
+title = "Camera privacy"
+group = "Privacy"
+aliases = ["let apps use my camera", "camera permissions", "turn off the camera"]
+keywords = ["camera", "webcam", "permission", "privacy"]
+
+[[entry]]
+id = "ms-settings.privacy-contacts"
+type = "ms-settings"
+invoke = "ms-settings:privacy-contacts"
+title = "Contacts privacy"
+group = "Privacy"
+keywords = ["contacts", "permission", "privacy"]
+
+[[entry]]
+id = "ms-settings.privacy-documents"
+type = "ms-settings"
+invoke = "ms-settings:privacy-documents"
+title = "Documents library privacy"
+group = "Privacy"
+keywords = ["documents", "permission", "library"]
+
+[[entry]]
+id = "ms-settings.privacy-downloadsfolder"
+type = "ms-settings"
+invoke = "ms-settings:privacy-downloadsfolder"
+title = "Downloads folder privacy"
+group = "Privacy"
+keywords = ["downloads", "permission", "folder"]
+
+[[entry]]
+id = "ms-settings.privacy-email"
+type = "ms-settings"
+invoke = "ms-settings:privacy-email"
+title = "Email privacy"
+group = "Privacy"
+keywords = ["email", "permission", "privacy"]
+
+[[entry]]
+id = "ms-settings.privacy-eyetracker"
+type = "ms-settings"
+invoke = "ms-settings:privacy-eyetracker"
+title = "Eye tracker privacy"
+group = "Privacy"
+keywords = ["eye", "tracker", "permission"]
+
+[[entry]]
+id = "ms-settings.privacy-feedback"
+type = "ms-settings"
+invoke = "ms-settings:privacy-feedback"
+title = "Diagnostics & feedback"
+group = "Privacy"
+aliases = ["telemetry", "diagnostic data", "feedback frequency"]
+keywords = ["diagnostic", "feedback", "data"]
+
+[[entry]]
+id = "ms-settings.privacy-broadfilesystemaccess"
+type = "ms-settings"
+invoke = "ms-settings:privacy-broadfilesystemaccess"
+title = "File system privacy"
+group = "Privacy"
+aliases = ["let apps access my whole file system"]
+keywords = ["file", "system", "permission", "access"]
+
+[[entry]]
+id = "ms-settings.privacy"
+type = "ms-settings"
+invoke = "ms-settings:privacy"
+title = "Privacy"
+group = "Privacy"
+keywords = ["privacy", "permission"]
+
+[[entry]]
+id = "ms-settings.privacy-general"
+type = "ms-settings"
+invoke = "ms-settings:privacy-general"
+title = "General privacy"
+group = "Privacy"
+aliases = ["turn off personalised ads"]
+keywords = ["privacy", "general", "advertising", "tracking"]
+
+[[entry]]
+id = "ms-settings.privacy-graphicscaptureprogrammatic"
+type = "ms-settings"
+invoke = "ms-settings:privacy-graphicscaptureprogrammatic"
+title = "Graphics capture (programmatic)"
+group = "Privacy"
+keywords = ["capture", "graphics", "screen", "permission"]
+
+[[entry]]
+id = "ms-settings.privacy-graphicscapturewithoutborder"
+type = "ms-settings"
+invoke = "ms-settings:privacy-graphicscapturewithoutborder"
+title = "Graphics capture without border"
+group = "Privacy"
+keywords = ["capture", "graphics", "border"]
+
+[[entry]]
+id = "ms-settings.privacy-speechtyping"
+type = "ms-settings"
+invoke = "ms-settings:privacy-speechtyping"
+title = "Inking & typing personalization"
+group = "Privacy"
+aliases = ["custom dictionary", "clear my typing history"]
+keywords = ["inking", "typing", "dictionary", "personalization"]
+
+[[entry]]
+id = "ms-settings.privacy-location"
+type = "ms-settings"
+invoke = "ms-settings:privacy-location"
+title = "Location privacy"
+group = "Privacy"
+aliases = ["turn off location", "location services", "let apps use my location"]
+keywords = ["location", "gps", "permission", "privacy"]
+
+[[entry]]
+id = "ms-settings.privacy-messaging"
+type = "ms-settings"
+invoke = "ms-settings:privacy-messaging"
+title = "Messaging privacy"
+group = "Privacy"
+keywords = ["messaging", "sms", "permission"]
+
+[[entry]]
+id = "ms-settings.privacy-microphone"
+type = "ms-settings"
+invoke = "ms-settings:privacy-microphone"
+title = "Microphone privacy"
+group = "Privacy"
+aliases = ["let apps use my microphone", "microphone permissions", "turn off the microphone"]
+keywords = ["microphone", "mic", "permission", "privacy"]
+
+[[entry]]
+id = "ms-settings.privacy-motion"
+type = "ms-settings"
+invoke = "ms-settings:privacy-motion"
+title = "Motion privacy"
+group = "Privacy"
+keywords = ["motion", "sensor", "permission"]
+
+[[entry]]
+id = "ms-settings.privacy-musiclibrary"
+type = "ms-settings"
+invoke = "ms-settings:privacy-musiclibrary"
+title = "Music library privacy"
+group = "Privacy"
+keywords = ["music", "library", "permission"]
+
+[[entry]]
+id = "ms-settings.privacy-notifications"
+type = "ms-settings"
+invoke = "ms-settings:privacy-notifications"
+title = "Notifications privacy"
+group = "Privacy"
+keywords = ["notification", "permission", "privacy"]
+
+[[entry]]
+id = "ms-settings.privacy-customdevices"
+type = "ms-settings"
+invoke = "ms-settings:privacy-customdevices"
+title = "Other devices privacy"
+group = "Privacy"
+keywords = ["devices", "permission", "pairing"]
+
+[[entry]]
+id = "ms-settings.privacy-phonecalls"
+type = "ms-settings"
+invoke = "ms-settings:privacy-phonecalls"
+title = "Phone calls privacy"
+group = "Privacy"
+keywords = ["phone", "call", "permission"]
+
+[[entry]]
+id = "ms-settings.privacy-pictures"
+type = "ms-settings"
+invoke = "ms-settings:privacy-pictures"
+title = "Pictures library privacy"
+group = "Privacy"
+keywords = ["pictures", "library", "permission"]
+
+[[entry]]
+id = "ms-settings.privacy-radios"
+type = "ms-settings"
+invoke = "ms-settings:privacy-radios"
+title = "Radios privacy"
+group = "Privacy"
+keywords = ["radio", "bluetooth", "permission"]
+
+[[entry]]
+id = "ms-settings.privacy-speech"
+type = "ms-settings"
+invoke = "ms-settings:privacy-speech"
+title = "Speech privacy"
+group = "Privacy"
+aliases = ["online speech recognition"]
+keywords = ["speech", "recognition", "voice", "privacy"]
+
+[[entry]]
+id = "ms-settings.privacy-tasks"
+type = "ms-settings"
+invoke = "ms-settings:privacy-tasks"
+title = "Tasks privacy"
+group = "Privacy"
+keywords = ["tasks", "permission"]
+
+[[entry]]
+id = "ms-settings.privacy-videos"
+type = "ms-settings"
+invoke = "ms-settings:privacy-videos"
+title = "Videos library privacy"
+group = "Privacy"
+keywords = ["videos", "library", "permission"]
+
+[[entry]]
+id = "ms-settings.privacy-voiceactivation"
+type = "ms-settings"
+invoke = "ms-settings:privacy-voiceactivation"
+title = "Voice activation"
+group = "Privacy"
+aliases = ["wake word"]
+keywords = ["voice", "activation", "wake", "cortana"]
+
+# ------------------------------------------------------------------ Search --
+
+[[entry]]
+id = "ms-settings.search"
+type = "ms-settings"
+invoke = "ms-settings:search"
+title = "Search"
+group = "Search"
+aliases = ["searching windows", "search settings"]
+keywords = ["search", "index", "find"]
+
+[[entry]]
+id = "ms-settings.search-moredetails"
+type = "ms-settings"
+invoke = "ms-settings:search-moredetails"
+title = "Searching Windows — advanced"
+group = "Search"
+aliases = ["advanced indexing options", "search indexing"]
+keywords = ["index", "indexing", "advanced", "search"]
+
+[[entry]]
+id = "ms-settings.search-permissions"
+type = "ms-settings"
+invoke = "ms-settings:search-permissions"
+title = "Search permissions"
+group = "Search"
+aliases = ["safe search", "cloud content search"]
+keywords = ["safe", "search", "permission", "cloud"]
+
+# ------------------------------------------------------------------- Sound --
+
+[[entry]]
+id = "ms-settings.apps-volume"
+type = "ms-settings"
+invoke = "ms-settings:apps-volume"
+title = "Volume mixer"
+group = "Sound"
+aliases = ["per-app volume", "app volume and device preferences"]
+keywords = ["volume", "mixer", "app", "audio"]
+
+[[entry]]
+id = "ms-settings.sound"
+type = "ms-settings"
+invoke = "ms-settings:sound"
+title = "Sound"
+group = "Sound"
+aliases = ["audio settings", "change my output device"]
+keywords = ["sound", "audio", "output", "input", "speaker"]
+
+[[entry]]
+id = "ms-settings.sound-devices"
+type = "ms-settings"
+invoke = "ms-settings:sound-devices"
+title = "All sound devices"
+group = "Sound"
+keywords = ["sound", "device", "speaker", "microphone"]
+
+[[entry]]
+id = "ms-settings.sound-defaultinputproperties"
+type = "ms-settings"
+invoke = "ms-settings:sound-defaultinputproperties"
+title = "Default microphone properties"
+group = "Sound"
+keywords = ["microphone", "input", "default", "properties"]
+
+[[entry]]
+id = "ms-settings.sound-defaultoutputproperties"
+type = "ms-settings"
+invoke = "ms-settings:sound-defaultoutputproperties"
+title = "Default audio output properties"
+group = "Sound"
+keywords = ["speaker", "output", "default", "properties"]
+
+[[entry]]
+id = "ms-settings.sound-properties"
+type = "ms-settings"
+invoke = "ms-settings:sound-properties"
+title = "Audio device properties"
+group = "Sound"
+keywords = ["audio", "device", "properties"]
+
+# ------------------------------------------------------------------ System --
+
+[[entry]]
+id = "ms-settings.about"
+type = "ms-settings"
+invoke = "ms-settings:about"
+title = "About this PC"
+group = "System"
+aliases = ["system information", "rename this pc", "windows specifications"]
+keywords = ["about", "spec", "version", "ram", "processor", "rename"]
+
+[[entry]]
+id = "ms-settings.display-advanced"
+type = "ms-settings"
+invoke = "ms-settings:display-advanced"
+title = "Advanced display"
+group = "System"
+aliases = ["refresh rate", "change the refresh rate"]
+keywords = ["refresh", "rate", "hz", "display", "advanced"]
+
+[[entry]]
+id = "ms-settings.batterysaver"
+type = "ms-settings"
+invoke = "ms-settings:batterysaver"
+title = "Battery"
+group = "System"
+aliases = ["battery saver"]
+keywords = ["battery", "power", "saver"]
+requires = ["battery"]
+
+[[entry]]
+id = "ms-settings.batterysaver-settings"
+type = "ms-settings"
+invoke = "ms-settings:batterysaver-settings"
+title = "Battery saver settings"
+group = "System"
+keywords = ["battery", "saver", "threshold"]
+requires = ["battery"]
+
+[[entry]]
+id = "ms-settings.batterysaver-usagedetails"
+type = "ms-settings"
+invoke = "ms-settings:batterysaver-usagedetails"
+title = "Battery usage by app"
+group = "System"
+aliases = ["what is draining my battery"]
+keywords = ["battery", "usage", "drain", "app"]
+requires = ["battery"]
+
+[[entry]]
+id = "ms-settings.clipboard"
+type = "ms-settings"
+invoke = "ms-settings:clipboard"
+title = "Clipboard"
+group = "System"
+aliases = ["clipboard history", "clear clipboard history", "sync across devices"]
+keywords = ["clipboard", "history", "paste", "sync"]
+
+[[entry]]
+id = "ms-settings.savelocations"
+type = "ms-settings"
+invoke = "ms-settings:savelocations"
+title = "Where new content is saved"
+group = "System"
+aliases = ["default save locations"]
+keywords = ["save", "location", "default", "drive"]
+
+[[entry]]
+id = "ms-settings.display"
+type = "ms-settings"
+invoke = "ms-settings:display"
+title = "Display"
+group = "System"
+aliases = ["screen resolution", "change my resolution", "scaling", "multiple displays"]
+keywords = ["display", "resolution", "monitor", "scale", "screen"]
+
+[[entry]]
+id = "ms-settings.screenrotation"
+type = "ms-settings"
+invoke = "ms-settings:screenrotation"
+title = "Screen rotation"
+group = "System"
+aliases = ["rotation lock"]
+keywords = ["rotate", "rotation", "orientation", "lock"]
+
+[[entry]]
+id = "ms-settings.quietmomentspresentation"
+type = "ms-settings"
+invoke = "ms-settings:quietmomentspresentation"
+title = "While duplicating my display"
+group = "System"
+keywords = ["focus", "quiet", "presentation", "duplicate"]
+
+[[entry]]
+id = "ms-settings.quietmomentsscheduled"
+type = "ms-settings"
+invoke = "ms-settings:quietmomentsscheduled"
+title = "During these hours"
+group = "System"
+keywords = ["focus", "quiet", "schedule", "hours"]
+
+[[entry]]
+id = "ms-settings.deviceencryption"
+type = "ms-settings"
+invoke = "ms-settings:deviceencryption"
+title = "Device encryption"
+group = "System"
+aliases = ["bitlocker", "turn on device encryption"]
+keywords = ["encryption", "device", "drive"]
+
+[[entry]]
+id = "ms-settings.energyrecommendations"
+type = "ms-settings"
+invoke = "ms-settings:energyrecommendations"
+title = "Energy recommendations"
+group = "System"
+keywords = ["energy", "power", "carbon", "recommendation"]
+minBuild = 22621
+
+[[entry]]
+id = "ms-settings.quiethours"
+type = "ms-settings"
+invoke = "ms-settings:quiethours"
+title = "Focus assist"
+group = "System"
+aliases = ["do not disturb", "focus", "quiet hours"]
+keywords = ["disturb", "quiet", "notification"]
+
+[[entry]]
+id = "ms-settings.display-advancedgraphics"
+type = "ms-settings"
+invoke = "ms-settings:display-advancedgraphics"
+title = "Graphics settings"
+group = "System"
+aliases = ["gpu preference for an app", "hardware accelerated gpu scheduling"]
+keywords = ["graphics", "gpu", "performance", "scheduling"]
+
+[[entry]]
+id = "ms-settings.display-advancedgraphics-default"
+type = "ms-settings"
+invoke = "ms-settings:display-advancedgraphics-default"
+title = "Default graphics settings"
+group = "System"
+keywords = ["graphics", "gpu", "default"]
+
+[[entry]]
+id = "ms-settings.multitasking"
+type = "ms-settings"
+invoke = "ms-settings:multitasking"
+title = "Multitasking"
+group = "System"
+aliases = ["snap windows", "turn off snap assist", "alt tab settings"]
+keywords = ["snap", "multitasking", "alttab", "desktop", "window"]
+
+[[entry]]
+id = "ms-settings.multitasking-sgupdate"
+type = "ms-settings"
+invoke = "ms-settings:multitasking-sgupdate"
+title = "Multitasking — Snap groups"
+group = "System"
+keywords = ["snap", "group", "multitasking"]
+
+[[entry]]
+id = "ms-settings.nightlight"
+type = "ms-settings"
+invoke = "ms-settings:nightlight"
+title = "Night light settings"
+group = "System"
+aliases = ["blue light filter", "warm screen at night"]
+keywords = ["night", "light", "blue", "warm", "colour"]
+
+[[entry]]
+id = "ms-settings.project"
+type = "ms-settings"
+invoke = "ms-settings:project"
+title = "Projecting to this PC"
+group = "System"
+aliases = ["wireless display receiver"]
+keywords = ["project", "miracast", "wireless", "display"]
+
+[[entry]]
+id = "ms-settings.crossdevice"
+type = "ms-settings"
+invoke = "ms-settings:crossdevice"
+title = "Shared experiences"
+group = "System"
+aliases = ["nearby sharing"]
+keywords = ["shared", "nearby", "share", "crossdevice"]
+
+[[entry]]
+id = "ms-settings.tabletmode"
+type = "ms-settings"
+invoke = "ms-settings:tabletmode"
+title = "Tablet mode"
+group = "System"
+keywords = ["tablet", "mode", "touch"]
+maxBuild = 22000
+
+[[entry]]
+id = "ms-settings.notifications"
+type = "ms-settings"
+invoke = "ms-settings:notifications"
+title = "Notifications"
+group = "System"
+aliases = ["notifications & actions", "turn off notifications", "notification settings"]
+keywords = ["notification", "toast", "banner", "action"]
+
+[[entry]]
+id = "ms-settings.remotedesktop"
+type = "ms-settings"
+invoke = "ms-settings:remotedesktop"
+title = "Remote Desktop"
+group = "System"
+aliases = ["enable remote desktop", "rdp"]
+keywords = ["remote", "desktop", "connection"]
+
+[[entry]]
+id = "ms-settings.phone"
+type = "ms-settings"
+invoke = "ms-settings:phone"
+title = "Phone"
+group = "System"
+keywords = ["phone", "link"]
+maxBuild = 17763
+
+[[entry]]
+id = "ms-settings.powersleep"
+type = "ms-settings"
+invoke = "ms-settings:powersleep"
+title = "Power & sleep"
+group = "System"
+aliases = ["when to turn off the screen", "when the pc goes to sleep", "power mode"]
+keywords = ["power", "sleep", "screen", "timeout", "hibernate"]
+
+[[entry]]
+id = "ms-settings.presence"
+type = "ms-settings"
+invoke = "ms-settings:presence"
+title = "Presence sensing"
+group = "System"
+aliases = ["wake on approach", "lock on leave"]
+keywords = ["presence", "sensor", "wake", "lock"]
+minBuild = 22621
+
+[[entry]]
+id = "ms-settings.storagesense"
+type = "ms-settings"
+invoke = "ms-settings:storagesense"
+title = "Storage"
+group = "System"
+aliases = ["free up space", "what is using my disk"]
+keywords = ["storage", "disk", "space", "free", "cleanup"]
+
+[[entry]]
+id = "ms-settings.storagepolicies"
+type = "ms-settings"
+invoke = "ms-settings:storagepolicies"
+title = "Storage Sense"
+group = "System"
+aliases = ["automatic disk cleanup", "delete temporary files automatically"]
+keywords = ["storage", "sense", "cleanup", "temporary"]
+
+[[entry]]
+id = "ms-settings.storagerecommendations"
+type = "ms-settings"
+invoke = "ms-settings:storagerecommendations"
+title = "Cleanup recommendations"
+group = "System"
+keywords = ["cleanup", "storage", "recommendation"]
+
+[[entry]]
+id = "ms-settings.disksandvolumes"
+type = "ms-settings"
+invoke = "ms-settings:disksandvolumes"
+title = "Disks & volumes"
+group = "System"
+aliases = ["manage disks", "partition a drive"]
+keywords = ["disk", "volume", "partition", "drive", "format"]
+
+# -------------------------------------------------------- Time and language --
+
+[[entry]]
+id = "ms-settings.dateandtime"
+type = "ms-settings"
+invoke = "ms-settings:dateandtime"
+title = "Date & time"
+group = "Time & language"
+aliases = ["change the time zone", "set the clock", "sync the clock"]
+keywords = ["date", "time", "clock", "timezone", "ntp"]
+
+[[entry]]
+id = "ms-settings.regionlanguage-jpnime"
+type = "ms-settings"
+invoke = "ms-settings:regionlanguage-jpnime"
+title = "Japanese IME settings"
+group = "Time & language"
+keywords = ["japanese", "ime", "input"]
+
+[[entry]]
+id = "ms-settings.regionformatting"
+type = "ms-settings"
+invoke = "ms-settings:regionformatting"
+title = "Region"
+group = "Time & language"
+aliases = ["regional format", "change the date format", "first day of the week"]
+keywords = ["region", "format", "locale", "country"]
+
+[[entry]]
+id = "ms-settings.keyboard"
+type = "ms-settings"
+invoke = "ms-settings:keyboard"
+title = "Typing — keyboard"
+group = "Time & language"
+aliases = ["keyboard layout", "input language"]
+keywords = ["keyboard", "layout", "language", "input"]
+
+[[entry]]
+id = "ms-settings.keyboard-advanced"
+type = "ms-settings"
+invoke = "ms-settings:keyboard-advanced"
+title = "Advanced keyboard settings"
+group = "Time & language"
+aliases = ["override the input method", "language bar options"]
+keywords = ["keyboard", "advanced", "input", "override"]
+
+[[entry]]
+id = "ms-settings.regionlanguage"
+type = "ms-settings"
+invoke = "ms-settings:regionlanguage"
+title = "Language"
+group = "Time & language"
+aliases = ["add a display language", "change the display language"]
+keywords = ["language", "display", "pack", "translate"]
+
+[[entry]]
+id = "ms-settings.regionlanguage-bpmfime"
+type = "ms-settings"
+invoke = "ms-settings:regionlanguage-bpmfime"
+title = "Bopomofo IME settings"
+group = "Time & language"
+keywords = ["bopomofo", "ime", "chinese"]
+
+[[entry]]
+id = "ms-settings.regionlanguage-cangjieime"
+type = "ms-settings"
+invoke = "ms-settings:regionlanguage-cangjieime"
+title = "Cangjie IME settings"
+group = "Time & language"
+keywords = ["cangjie", "ime", "chinese"]
+
+[[entry]]
+id = "ms-settings.regionlanguage-chsime-wubi-udp"
+type = "ms-settings"
+invoke = "ms-settings:regionlanguage-chsime-wubi-udp"
+title = "Wubi IME user dictionary"
+group = "Time & language"
+keywords = ["wubi", "ime", "dictionary"]
+
+[[entry]]
+id = "ms-settings.regionlanguage-quickime"
+type = "ms-settings"
+invoke = "ms-settings:regionlanguage-quickime"
+title = "Quick IME settings"
+group = "Time & language"
+keywords = ["quick", "ime", "chinese"]
+
+[[entry]]
+id = "ms-settings.regionlanguage-korime"
+type = "ms-settings"
+invoke = "ms-settings:regionlanguage-korime"
+title = "Korean IME settings"
+group = "Time & language"
+keywords = ["korean", "ime", "input"]
+
+[[entry]]
+id = "ms-settings.regionlanguage-chsime-pinyin"
+type = "ms-settings"
+invoke = "ms-settings:regionlanguage-chsime-pinyin"
+title = "Pinyin IME settings"
+group = "Time & language"
+keywords = ["pinyin", "ime", "chinese"]
+
+[[entry]]
+id = "ms-settings.regionlanguage-chsime-pinyin-domainlexicon"
+type = "ms-settings"
+invoke = "ms-settings:regionlanguage-chsime-pinyin-domainlexicon"
+title = "Pinyin IME domain lexicon"
+group = "Time & language"
+keywords = ["pinyin", "lexicon", "ime"]
+
+[[entry]]
+id = "ms-settings.regionlanguage-chsime-pinyin-keyconfig"
+type = "ms-settings"
+invoke = "ms-settings:regionlanguage-chsime-pinyin-keyconfig"
+title = "Pinyin IME key configuration"
+group = "Time & language"
+keywords = ["pinyin", "key", "ime"]
+
+[[entry]]
+id = "ms-settings.regionlanguage-chsime-pinyin-udp"
+type = "ms-settings"
+invoke = "ms-settings:regionlanguage-chsime-pinyin-udp"
+title = "Pinyin IME user dictionary"
+group = "Time & language"
+keywords = ["pinyin", "dictionary", "ime"]
+
+[[entry]]
+id = "ms-settings.speech"
+type = "ms-settings"
+invoke = "ms-settings:speech"
+title = "Speech"
+group = "Time & language"
+aliases = ["speech language", "speech voice speed"]
+keywords = ["speech", "voice", "language", "tts"]
+
+[[entry]]
+id = "ms-settings.regionlanguage-chsime-wubi"
+type = "ms-settings"
+invoke = "ms-settings:regionlanguage-chsime-wubi"
+title = "Wubi IME settings"
+group = "Time & language"
+keywords = ["wubi", "ime", "chinese"]
+
+# ------------------------------------------------------- Update and security --
+
+[[entry]]
+id = "ms-settings.activation"
+type = "ms-settings"
+invoke = "ms-settings:activation"
+title = "Activation"
+group = "Update & security"
+aliases = ["change the product key", "is windows activated"]
+keywords = ["activation", "licence", "license", "product", "key"]
+
+[[entry]]
+id = "ms-settings.delivery-optimization"
+type = "ms-settings"
+invoke = "ms-settings:delivery-optimization"
+title = "Delivery optimization"
+group = "Update & security"
+aliases = ["downloads from other pcs"]
+keywords = ["delivery", "optimization", "bandwidth", "peer"]
+
+[[entry]]
+id = "ms-settings.delivery-optimization-activity"
+type = "ms-settings"
+invoke = "ms-settings:delivery-optimization-activity"
+title = "Delivery optimization activity"
+group = "Update & security"
+keywords = ["delivery", "activity", "bandwidth"]
+
+[[entry]]
+id = "ms-settings.delivery-optimization-advanced"
+type = "ms-settings"
+invoke = "ms-settings:delivery-optimization-advanced"
+title = "Delivery optimization — advanced"
+group = "Update & security"
+aliases = ["limit update download bandwidth"]
+keywords = ["delivery", "bandwidth", "limit", "advanced"]
+
+[[entry]]
+id = "ms-settings.findmydevice"
+type = "ms-settings"
+invoke = "ms-settings:findmydevice"
+title = "Find my device"
+group = "Update & security"
+keywords = ["find", "device", "lost", "locate"]
+
+[[entry]]
+id = "ms-settings.developers"
+type = "ms-settings"
+invoke = "ms-settings:developers"
+title = "For developers"
+group = "Update & security"
+aliases = ["developer mode", "turn on developer mode", "enable sideloading"]
+keywords = ["developer", "mode", "sideload", "ssh", "terminal"]
+
+[[entry]]
+id = "ms-settings.recovery"
+type = "ms-settings"
+invoke = "ms-settings:recovery"
+title = "Recovery"
+group = "Update & security"
+aliases = ["reset this pc", "advanced startup", "go back to the previous version"]
+keywords = ["recovery", "reset", "reinstall", "startup", "restore"]
+
+[[entry]]
+id = "ms-settings.signinoptions-launchsecuritykeyenrollment"
+type = "ms-settings"
+invoke = "ms-settings:signinoptions-launchsecuritykeyenrollment"
+title = "Set up a security key"
+group = "Update & security"
+aliases = ["fido key enrollment", "yubikey setup"]
+keywords = ["security", "key", "fido", "enroll", "passkey"]
+
+[[entry]]
+id = "ms-settings.troubleshoot"
+type = "ms-settings"
+invoke = "ms-settings:troubleshoot"
+title = "Troubleshoot"
+group = "Update & security"
+aliases = ["run a troubleshooter", "other troubleshooters"]
+keywords = ["troubleshoot", "fix", "repair", "diagnose"]
+
+[[entry]]
+id = "ms-settings.windowsdefender"
+type = "ms-settings"
+invoke = "ms-settings:windowsdefender"
+title = "Windows Security"
+group = "Update & security"
+aliases = ["windows defender", "virus & threat protection", "antivirus"]
+keywords = ["defender", "security", "virus", "firewall"]
+
+[[entry]]
+id = "ms-settings.windowsinsider"
+type = "ms-settings"
+invoke = "ms-settings:windowsinsider"
+title = "Windows Insider Program"
+group = "Update & security"
+keywords = ["insider", "preview", "beta", "dev", "channel"]
+
+[[entry]]
+id = "ms-settings.windowsinsider-optin"
+type = "ms-settings"
+invoke = "ms-settings:windowsinsider-optin"
+title = "Join the Windows Insider Program"
+group = "Update & security"
+keywords = ["insider", "join", "optin"]
+
+[[entry]]
+id = "ms-settings.windowsupdate"
+type = "ms-settings"
+invoke = "ms-settings:windowsupdate"
+title = "Windows Update"
+group = "Update & security"
+aliases = ["check for updates", "install updates"]
+keywords = ["update", "windows", "patch", "check"]
+
+[[entry]]
+id = "ms-settings.windowsupdate-action"
+type = "ms-settings"
+invoke = "ms-settings:windowsupdate-action"
+title = "Check for updates now"
+group = "Update & security"
+aliases = ["check for updates"]
+keywords = ["update", "check", "scan"]
+
+[[entry]]
+id = "ms-settings.windowsupdate-activehours"
+type = "ms-settings"
+invoke = "ms-settings:windowsupdate-activehours"
+title = "Active hours"
+group = "Update & security"
+aliases = ["stop windows restarting while i work"]
+keywords = ["active", "hours", "restart", "update"]
+
+[[entry]]
+id = "ms-settings.windowsupdate-options"
+type = "ms-settings"
+invoke = "ms-settings:windowsupdate-options"
+title = "Windows Update — advanced options"
+group = "Update & security"
+aliases = ["pause updates", "metered connection updates"]
+keywords = ["update", "advanced", "pause", "option"]
+
+[[entry]]
+id = "ms-settings.windowsupdate-optionalupdates"
+type = "ms-settings"
+invoke = "ms-settings:windowsupdate-optionalupdates"
+title = "Optional updates"
+group = "Update & security"
+aliases = ["driver updates"]
+keywords = ["optional", "driver", "update"]
+
+[[entry]]
+id = "ms-settings.windowsupdate-restartoptions"
+type = "ms-settings"
+invoke = "ms-settings:windowsupdate-restartoptions"
+title = "Update restart options"
+group = "Update & security"
+aliases = ["schedule a restart"]
+keywords = ["restart", "schedule", "update"]
+
+[[entry]]
+id = "ms-settings.windowsupdate-seekerondemand"
+type = "ms-settings"
+invoke = "ms-settings:windowsupdate-seekerondemand"
+title = "Updates on demand"
+group = "Update & security"
+keywords = ["update", "seeker", "demand"]
+
+[[entry]]
+id = "ms-settings.windowsupdate-history"
+type = "ms-settings"
+invoke = "ms-settings:windowsupdate-history"
+title = "Update history"
+group = "Update & security"
+aliases = ["view update history", "uninstall an update"]
+keywords = ["update", "history", "uninstall", "kb"]
+
+# ================================================ Control Panel — canonical ==
+#
+# `control.exe /name <canonical>`. Every canonical name in the Microsoft Learn
+# reference "Canonical Names of Control Panel Items" that is not on its
+# deprecated list. No availability probe (SI-41 clause 4): `control.exe /name`
+# fails visibly and rarely, and enumerating canonical names at runtime is a
+# shell round-trip per entry.
+
+[[entry]]
+id = "cpl.actioncenter"
+type = "cpl-canonical"
+invoke = "Microsoft.ActionCenter"
+title = "Security and Maintenance"
+group = "Control Panel"
+aliases = ["action center", "problem reports", "reliability monitor"]
+keywords = ["action", "maintenance", "security", "reliability"]
+
+[[entry]]
+id = "cpl.administrativetools"
+type = "cpl-canonical"
+invoke = "Microsoft.AdministrativeTools"
+title = "Windows Tools"
+group = "Control Panel"
+aliases = ["administrative tools", "windows administrative tools"]
+keywords = ["admin", "tools", "services", "eventvwr"]
+
+[[entry]]
+id = "cpl.autoplay"
+type = "cpl-canonical"
+invoke = "Microsoft.AutoPlay"
+title = "AutoPlay (Control Panel)"
+group = "Control Panel"
+keywords = ["autoplay", "removable", "media"]
+
+[[entry]]
+id = "cpl.biometricdevices"
+type = "cpl-canonical"
+invoke = "Microsoft.BiometricDevices"
+title = "Biometric Devices"
+group = "Control Panel"
+aliases = ["fingerprint reader"]
+keywords = ["biometric", "fingerprint", "device"]
+
+[[entry]]
+id = "cpl.bitlocker"
+type = "cpl-canonical"
+invoke = "Microsoft.BitLockerDriveEncryption"
+title = "BitLocker Drive Encryption"
+group = "Control Panel"
+aliases = ["manage bitlocker", "suspend bitlocker", "recovery key"]
+keywords = ["bitlocker", "encryption", "drive", "recovery"]
+
+[[entry]]
+id = "cpl.colormanagement"
+type = "cpl-canonical"
+invoke = "Microsoft.ColorManagement"
+title = "Color Management"
+group = "Control Panel"
+aliases = ["icc profile", "monitor colour profile"]
+keywords = ["color", "colour", "profile", "icc", "calibrate"]
+
+[[entry]]
+id = "cpl.credentialmanager"
+type = "cpl-canonical"
+invoke = "Microsoft.CredentialManager"
+title = "Credential Manager"
+group = "Control Panel"
+aliases = ["saved passwords", "windows credentials", "web credentials"]
+keywords = ["credential", "password", "vault", "saved"]
+
+[[entry]]
+id = "cpl.dateandtime"
+type = "cpl-canonical"
+invoke = "Microsoft.DateAndTime"
+title = "Date and Time (Control Panel)"
+group = "Control Panel"
+aliases = ["additional clocks", "internet time"]
+keywords = ["date", "time", "clock", "timezone"]
+
+[[entry]]
+id = "cpl.defaultprograms"
+type = "cpl-canonical"
+invoke = "Microsoft.DefaultPrograms"
+title = "Default Programs"
+group = "Control Panel"
+aliases = ["set associations", "set default programs", "file associations"]
+keywords = ["default", "program", "association", "open"]
+
+[[entry]]
+id = "cpl.devicemanager"
+type = "cpl-canonical"
+invoke = "Microsoft.DeviceManager"
+title = "Device Manager"
+group = "Control Panel"
+aliases = ["update a driver", "devmgmt"]
+keywords = ["device", "manager", "driver", "hardware"]
+
+[[entry]]
+id = "cpl.devicesandprinters"
+type = "cpl-canonical"
+invoke = "Microsoft.DevicesAndPrinters"
+title = "Devices and Printers"
+group = "Control Panel"
+keywords = ["device", "printer", "add", "hardware"]
+
+[[entry]]
+id = "cpl.display"
+type = "cpl-canonical"
+invoke = "Microsoft.Display"
+title = "Display (Control Panel)"
+group = "Control Panel"
+keywords = ["display", "screen", "resolution"]
+
+[[entry]]
+id = "cpl.easeofaccesscenter"
+type = "cpl-canonical"
+invoke = "Microsoft.EaseOfAccessCenter"
+title = "Ease of Access Center"
+group = "Control Panel"
+aliases = ["make the keyboard easier to use", "make the mouse easier to use"]
+keywords = ["ease", "access", "accessibility"]
+
+[[entry]]
+id = "cpl.parentalcontrols"
+type = "cpl-canonical"
+invoke = "Microsoft.ParentalControls"
+title = "Family Safety"
+group = "Control Panel"
+keywords = ["family", "parental", "child", "safety"]
+# The Control Panel item was retired with the move to the Microsoft Family
+# Safety service; `parental controls` moved to ms-settings.family-group, which
+# is where it still resolves.
+maxBuild = 19041
+
+[[entry]]
+id = "cpl.filehistory"
+type = "cpl-canonical"
+invoke = "Microsoft.FileHistory"
+title = "File History"
+group = "Control Panel"
+aliases = ["backup and restore", "restore previous versions"]
+keywords = ["file", "history", "backup", "restore"]
+
+[[entry]]
+id = "cpl.folderoptions"
+type = "cpl-canonical"
+invoke = "Microsoft.FolderOptions"
+title = "File Explorer Options"
+group = "Control Panel"
+aliases = ["folder options", "show hidden files", "show file extensions"]
+keywords = ["folder", "explorer", "hidden", "extension", "view"]
+
+[[entry]]
+id = "cpl.fonts"
+type = "cpl-canonical"
+invoke = "Microsoft.Fonts"
+title = "Fonts (Control Panel)"
+group = "Control Panel"
+keywords = ["font", "typeface", "install"]
+
+[[entry]]
+id = "cpl.homegroup"
+type = "cpl-canonical"
+invoke = "Microsoft.HomeGroup"
+title = "HomeGroup"
+group = "Control Panel"
+keywords = ["homegroup", "share", "network"]
+# Removed in Windows 10 1803; 19045 was wrong and offered it on every
+# supported build.
+maxBuild = 17134
+
+[[entry]]
+id = "cpl.indexingoptions"
+type = "cpl-canonical"
+invoke = "Microsoft.IndexingOptions"
+title = "Indexing Options"
+group = "Control Panel"
+aliases = ["which folders are indexed", "rebuild the search index"]
+keywords = ["index", "indexing", "search", "rebuild"]
+
+[[entry]]
+id = "cpl.infrared"
+type = "cpl-canonical"
+invoke = "Microsoft.Infrared"
+title = "Infrared"
+group = "Control Panel"
+keywords = ["infrared", "irda"]
+
+[[entry]]
+id = "cpl.internetoptions"
+type = "cpl-canonical"
+invoke = "Microsoft.InternetOptions"
+title = "Internet Options"
+group = "Control Panel"
+aliases = ["internet properties", "lan settings", "proxy settings"]
+keywords = ["internet", "proxy", "security", "zone", "certificate"]
+
+[[entry]]
+id = "cpl.iscsiinitiator"
+type = "cpl-canonical"
+invoke = "Microsoft.iSCSIInitiator"
+title = "iSCSI Initiator"
+group = "Control Panel"
+keywords = ["iscsi", "storage", "target"]
+
+[[entry]]
+id = "cpl.isnsserver"
+type = "cpl-canonical"
+invoke = "Microsoft.iSNSServer"
+title = "iSNS Server"
+group = "Control Panel"
+keywords = ["isns", "storage", "server"]
+
+[[entry]]
+id = "cpl.keyboard"
+type = "cpl-canonical"
+invoke = "Microsoft.Keyboard"
+title = "Keyboard Properties"
+group = "Control Panel"
+aliases = ["key repeat rate", "cursor blink rate"]
+keywords = ["keyboard", "repeat", "blink", "delay"]
+
+[[entry]]
+id = "cpl.locationsettings"
+type = "cpl-canonical"
+invoke = "Microsoft.LocationSettings"
+title = "Location Settings"
+group = "Control Panel"
+keywords = ["location", "sensor", "gps"]
+
+[[entry]]
+id = "cpl.mouse"
+type = "cpl-canonical"
+invoke = "Microsoft.Mouse"
+title = "Mouse Properties"
+group = "Control Panel"
+aliases = ["pointer speed", "swap mouse buttons", "double click speed"]
+keywords = ["mouse", "pointer", "button", "wheel", "speed"]
+
+[[entry]]
+id = "cpl.mpioconfiguration"
+type = "cpl-canonical"
+invoke = "Microsoft.MPIOConfiguration"
+title = "MPIO Configuration"
+group = "Control Panel"
+keywords = ["mpio", "multipath", "storage"]
+
+[[entry]]
+id = "cpl.networkandsharingcenter"
+type = "cpl-canonical"
+invoke = "Microsoft.NetworkAndSharingCenter"
+title = "Network and Sharing Center"
+group = "Control Panel"
+aliases = ["advanced sharing settings", "change adapter settings"]
+keywords = ["network", "sharing", "adapter", "discovery"]
+
+[[entry]]
+id = "cpl.notificationareaicons"
+type = "cpl-canonical"
+invoke = "Microsoft.NotificationAreaIcons"
+title = "Notification Area Icons"
+group = "Control Panel"
+aliases = ["system tray icons", "which icons appear on the taskbar"]
+keywords = ["tray", "notification", "icon", "taskbar"]
+
+[[entry]]
+id = "cpl.penandtouch"
+type = "cpl-canonical"
+invoke = "Microsoft.PenAndTouch"
+title = "Pen and Touch"
+group = "Control Panel"
+aliases = ["flicks", "handwriting settings"]
+keywords = ["pen", "touch", "flick", "handwriting"]
+requires = ["touch"]
+
+[[entry]]
+id = "cpl.personalization"
+type = "cpl-canonical"
+invoke = "Microsoft.Personalization"
+title = "Personalization (Control Panel)"
+group = "Control Panel"
+aliases = ["classic personalization", "color and appearance"]
+keywords = ["personalize", "theme", "wallpaper", "colour"]
+
+[[entry]]
+id = "cpl.phoneandmodem"
+type = "cpl-canonical"
+invoke = "Microsoft.PhoneAndModem"
+title = "Phone and Modem"
+group = "Control Panel"
+aliases = ["dialing rules", "location information"]
+keywords = ["phone", "modem", "dialing", "telephony"]
+
+[[entry]]
+id = "cpl.poweroptions"
+type = "cpl-canonical"
+invoke = "Microsoft.PowerOptions"
+title = "Power Options"
+group = "Control Panel"
+aliases = ["choose a power plan", "what the power button does", "edit plan settings"]
+keywords = ["power", "plan", "sleep", "hibernate", "balanced"]
+
+[[entry]]
+id = "cpl.programsandfeatures"
+type = "cpl-canonical"
+invoke = "Microsoft.ProgramsAndFeatures"
+title = "Programs and Features"
+group = "Control Panel"
+aliases = ["add or remove programs", "installed updates"]
+keywords = ["uninstall", "program", "feature", "remove", "update"]
+
+[[entry]]
+id = "cpl.recovery"
+type = "cpl-canonical"
+invoke = "Microsoft.Recovery"
+title = "Recovery (Control Panel)"
+group = "Control Panel"
+aliases = ["system restore", "create a restore point"]
+keywords = ["recovery", "restore", "point", "rollback"]
+
+[[entry]]
+id = "cpl.regionandlanguage"
+type = "cpl-canonical"
+invoke = "Microsoft.RegionAndLanguage"
+title = "Region (Control Panel)"
+group = "Control Panel"
+aliases = ["regional settings", "administrative language settings", "unicode utf-8"]
+keywords = ["region", "locale", "format", "administrative", "unicode"]
+
+[[entry]]
+id = "cpl.remoteappanddesktopconnections"
+type = "cpl-canonical"
+invoke = "Microsoft.RemoteAppAndDesktopConnections"
+title = "RemoteApp and Desktop Connections"
+group = "Control Panel"
+keywords = ["remoteapp", "desktop", "connection", "rds"]
+
+[[entry]]
+id = "cpl.sound"
+type = "cpl-canonical"
+invoke = "Microsoft.Sound"
+title = "Sound (Control Panel)"
+group = "Control Panel"
+aliases = ["playback devices", "recording devices", "sound scheme"]
+keywords = ["sound", "playback", "recording", "device", "scheme"]
+
+[[entry]]
+id = "cpl.speechrecognition"
+type = "cpl-canonical"
+invoke = "Microsoft.SpeechRecognition"
+title = "Speech Recognition"
+group = "Control Panel"
+aliases = ["train your computer to understand you", "text to speech"]
+keywords = ["speech", "recognition", "dictation", "voice"]
+
+[[entry]]
+id = "cpl.storagespaces"
+type = "cpl-canonical"
+invoke = "Microsoft.StorageSpaces"
+title = "Storage Spaces"
+group = "Control Panel"
+keywords = ["storage", "spaces", "pool", "raid"]
+
+[[entry]]
+id = "cpl.synccenter"
+type = "cpl-canonical"
+invoke = "Microsoft.SyncCenter"
+title = "Sync Center"
+group = "Control Panel"
+aliases = ["offline files"]
+keywords = ["sync", "offline", "files"]
+
+[[entry]]
+id = "cpl.system"
+type = "cpl-canonical"
+invoke = "Microsoft.System"
+title = "System (Control Panel)"
+group = "Control Panel"
+aliases = ["system properties", "computer name", "advanced system settings"]
+keywords = ["system", "properties", "computer", "name", "domain"]
+
+[[entry]]
+id = "cpl.tabletpcsettings"
+type = "cpl-canonical"
+invoke = "Microsoft.TabletPCSettings"
+title = "Tablet PC Settings"
+group = "Control Panel"
+aliases = ["calibrate the screen for pen or touch input"]
+keywords = ["tablet", "calibrate", "pen", "touch"]
+requires = ["touch"]
+
+[[entry]]
+id = "cpl.taskbar"
+type = "cpl-canonical"
+invoke = "Microsoft.Taskbar"
+title = "Taskbar and Navigation"
+group = "Control Panel"
+keywords = ["taskbar", "navigation", "start"]
+
+[[entry]]
+id = "cpl.troubleshooting"
+type = "cpl-canonical"
+invoke = "Microsoft.Troubleshooting"
+title = "Troubleshooting (Control Panel)"
+group = "Control Panel"
+aliases = ["troubleshooting history"]
+keywords = ["troubleshoot", "fix", "history"]
+
+[[entry]]
+id = "cpl.tsappinstall"
+type = "cpl-canonical"
+invoke = "Microsoft.TSAppInstall"
+title = "Install Application on Remote Desktop Server"
+group = "Control Panel"
+keywords = ["remote", "desktop", "install", "terminal"]
+
+[[entry]]
+id = "cpl.useraccounts"
+type = "cpl-canonical"
+invoke = "Microsoft.UserAccounts"
+title = "User Accounts"
+group = "Control Panel"
+aliases = ["change account type", "change my account name", "manage another account", "user account control settings"]
+keywords = ["user", "account", "administrator", "uac", "password"]
+
+[[entry]]
+id = "cpl.windowsanytimeupgrade"
+type = "cpl-canonical"
+invoke = "Microsoft.WindowsAnytimeUpgrade"
+title = "Windows Anytime Upgrade"
+group = "Control Panel"
+keywords = ["upgrade", "edition", "anytime"]
+# A Windows 7/8 item; gone by Windows 10, where edition upgrades moved to
+# ms-settings:activation.
+maxBuild = 10240
+
+[[entry]]
+id = "cpl.windowsdefender"
+type = "cpl-canonical"
+invoke = "Microsoft.WindowsDefender"
+title = "Windows Defender (Control Panel)"
+group = "Control Panel"
+keywords = ["defender", "antivirus", "security"]
+
+[[entry]]
+id = "cpl.windowsfirewall"
+type = "cpl-canonical"
+invoke = "Microsoft.WindowsFirewall"
+title = "Windows Defender Firewall"
+group = "Control Panel"
+aliases = ["allow an app through the firewall", "firewall settings"]
+keywords = ["firewall", "allow", "block", "port", "network"]
+
+[[entry]]
+id = "cpl.mobilitycenter"
+type = "cpl-canonical"
+invoke = "Microsoft.MobilityCenter"
+title = "Windows Mobility Center"
+group = "Control Panel"
+keywords = ["mobility", "brightness", "presentation", "laptop"]
+
+[[entry]]
+id = "cpl.portableworkspacecreator"
+type = "cpl-canonical"
+invoke = "Microsoft.PortableWorkspaceCreator"
+title = "Windows To Go"
+group = "Control Panel"
+keywords = ["portable", "workspace", "usb", "togo"]
+# Deprecated in Windows 10 1903 and removed in 2004.
+maxBuild = 19041
+
+[[entry]]
+id = "cpl.windowsupdate"
+type = "cpl-canonical"
+invoke = "Microsoft.WindowsUpdate"
+title = "Windows Update (Control Panel)"
+group = "Control Panel"
+keywords = ["update", "history", "settings"]
+
+[[entry]]
+id = "cpl.workfolders"
+type = "cpl-canonical"
+invoke = "Microsoft.WorkFolders"
+title = "Work Folders"
+group = "Control Panel"
+keywords = ["work", "folders", "sync", "enterprise"]
+
+# ===================================================== Control Panel — .cpl ==
+#
+# `control.exe <name>.cpl[,,<tab>]`. The `.cpl` name is validated against
+# `^[A-Za-z0-9_.]+\.cpl(,,[0-9]+)?$` at load (SI-44) and probed for existence in
+# %SystemRoot%\System32 at warm time (SI-41 clause 3). Tab indices are the ones
+# the "Executing Control Panel Items" reference documents; the pages they open
+# have moved between releases, so each carries its own title rather than
+# claiming a tab number in the UI.
+
+[[entry]]
+id = "cplfile.powercfg.advanced"
+type = "cpl-file"
+invoke = "powercfg.cpl,,3"
+title = "Power Options (advanced)"
+group = "Control Panel"
+path = ["Control Panel", "Power Options", "Advanced settings"]
+aliases = [
+  "usb selective suspend",
+  "hard disk sleep",
+  "turn off hard disk after",
+  "processor power management",
+  "minimum processor state",
+  "maximum processor state",
+  "pci express link state power management",
+  "advanced power settings",
+  "change advanced power settings",
+]
+keywords = ["battery", "sleep", "hibernate", "power", "usb", "processor"]
+
+[[entry]]
+id = "cplfile.powercfg"
+type = "cpl-file"
+invoke = "powercfg.cpl"
+title = "Power Options (applet)"
+group = "Control Panel"
+aliases = ["choose what the power button does", "power plans"]
+keywords = ["power", "plan", "button", "lid"]
+
+[[entry]]
+id = "cplfile.sysdm"
+type = "cpl-file"
+invoke = "sysdm.cpl"
+title = "System Properties"
+group = "Control Panel"
+aliases = ["computer name", "join a domain", "rename this computer"]
+keywords = ["system", "properties", "computer", "domain", "workgroup"]
+
+[[entry]]
+id = "cplfile.sysdm.advanced"
+type = "cpl-file"
+invoke = "sysdm.cpl,,3"
+title = "System Properties — Advanced"
+group = "Control Panel"
+aliases = ["environment variables", "performance options", "virtual memory", "page file", "startup and recovery"]
+keywords = ["environment", "variable", "path", "pagefile", "performance"]
+
+[[entry]]
+id = "cplfile.sysdm.protection"
+type = "cpl-file"
+invoke = "sysdm.cpl,,4"
+title = "System Properties — System Protection"
+group = "Control Panel"
+aliases = ["system restore points", "configure system protection"]
+keywords = ["restore", "protection", "shadow", "point"]
+
+[[entry]]
+id = "cplfile.sysdm.remote"
+type = "cpl-file"
+invoke = "sysdm.cpl,,5"
+title = "System Properties — Remote"
+group = "Control Panel"
+aliases = ["allow remote assistance", "remote desktop users"]
+keywords = ["remote", "assistance", "rdp", "desktop"]
+
+[[entry]]
+id = "cplfile.desk"
+type = "cpl-file"
+invoke = "desk.cpl"
+title = "Display Settings (applet)"
+group = "Control Panel"
+aliases = ["classic display settings", "multiple monitors"]
+keywords = ["display", "resolution", "monitor", "screen"]
+
+[[entry]]
+id = "cplfile.main"
+type = "cpl-file"
+invoke = "main.cpl"
+title = "Mouse Properties (applet)"
+group = "Control Panel"
+aliases = ["mouse buttons", "double click speed"]
+keywords = ["mouse", "pointer", "button", "click"]
+
+[[entry]]
+id = "cplfile.main.pointers"
+type = "cpl-file"
+invoke = "main.cpl,,1"
+title = "Mouse — Pointers"
+group = "Control Panel"
+aliases = ["change the mouse cursor", "cursor scheme"]
+keywords = ["pointer", "cursor", "scheme", "mouse"]
+
+[[entry]]
+id = "cplfile.main.pointeroptions"
+type = "cpl-file"
+invoke = "main.cpl,,2"
+title = "Mouse — Pointer Options"
+group = "Control Panel"
+aliases = ["pointer speed", "enhance pointer precision", "mouse acceleration"]
+keywords = ["pointer", "speed", "acceleration", "precision"]
+
+[[entry]]
+id = "cplfile.main.wheel"
+type = "cpl-file"
+invoke = "main.cpl,,3"
+title = "Mouse — Wheel"
+group = "Control Panel"
+aliases = ["scroll lines per notch", "horizontal scrolling"]
+keywords = ["wheel", "scroll", "lines"]
+
+[[entry]]
+id = "cplfile.main.hardware"
+type = "cpl-file"
+invoke = "main.cpl,,4"
+title = "Mouse — Hardware"
+group = "Control Panel"
+aliases = ["mouse device properties", "which mouse is connected"]
+keywords = ["mouse", "hardware", "device", "driver"]
+
+[[entry]]
+id = "cplfile.intl.location"
+type = "cpl-file"
+invoke = "intl.cpl,,1"
+title = "Region — Location"
+group = "Control Panel"
+aliases = ["home location", "change my country or region"]
+keywords = ["location", "country", "region", "home"]
+
+[[entry]]
+id = "cplfile.tabletpc.flicks"
+type = "cpl-file"
+invoke = "tabletpc.cpl,,1"
+title = "Pen and Touch — Flicks"
+group = "Control Panel"
+aliases = ["pen flicks", "flick gestures"]
+keywords = ["flick", "pen", "gesture", "touch"]
+requires = ["pen"]
+
+[[entry]]
+id = "cplfile.tabletpc.handwriting"
+type = "cpl-file"
+invoke = "tabletpc.cpl,,2"
+title = "Pen and Touch — Handwriting"
+group = "Control Panel"
+aliases = ["handwriting personalization", "teach the recognizer my handwriting"]
+keywords = ["handwriting", "recognition", "pen", "ink"]
+requires = ["pen"]
+
+[[entry]]
+id = "cplfile.timedate"
+type = "cpl-file"
+invoke = "timedate.cpl"
+title = "Date and Time (applet)"
+group = "Control Panel"
+keywords = ["date", "time", "clock", "timezone"]
+
+[[entry]]
+id = "cplfile.timedate.clocks"
+type = "cpl-file"
+invoke = "timedate.cpl,,1"
+title = "Additional Clocks"
+group = "Control Panel"
+aliases = ["second time zone clock"]
+keywords = ["clock", "timezone", "additional"]
+
+[[entry]]
+id = "cplfile.inetcpl"
+type = "cpl-file"
+invoke = "inetcpl.cpl"
+title = "Internet Properties (applet)"
+group = "Control Panel"
+aliases = ["internet options", "clear browser cache"]
+keywords = ["internet", "options", "cache", "homepage"]
+
+[[entry]]
+id = "cplfile.inetcpl.security"
+type = "cpl-file"
+invoke = "inetcpl.cpl,,1"
+title = "Internet Properties — Security"
+group = "Control Panel"
+aliases = ["trusted sites", "security zones"]
+keywords = ["security", "zone", "trusted", "intranet"]
+
+[[entry]]
+id = "cplfile.inetcpl.privacy"
+type = "cpl-file"
+invoke = "inetcpl.cpl,,2"
+title = "Internet Properties — Privacy"
+group = "Control Panel"
+keywords = ["privacy", "cookies", "popup"]
+
+[[entry]]
+id = "cplfile.inetcpl.content"
+type = "cpl-file"
+invoke = "inetcpl.cpl,,3"
+title = "Internet Properties — Content"
+group = "Control Panel"
+aliases = ["certificates", "manage certificates"]
+keywords = ["certificate", "content", "publisher"]
+
+[[entry]]
+id = "cplfile.inetcpl.connections"
+type = "cpl-file"
+invoke = "inetcpl.cpl,,4"
+title = "Internet Properties — Connections"
+group = "Control Panel"
+aliases = ["lan settings", "proxy server", "automatic configuration script"]
+keywords = ["proxy", "lan", "connection", "pac"]
+
+[[entry]]
+id = "cplfile.inetcpl.programs"
+type = "cpl-file"
+invoke = "inetcpl.cpl,,5"
+title = "Internet Properties — Programs"
+group = "Control Panel"
+aliases = ["manage browser add-ons"]
+keywords = ["addon", "program", "browser"]
+
+[[entry]]
+id = "cplfile.inetcpl.advanced"
+type = "cpl-file"
+invoke = "inetcpl.cpl,,6"
+title = "Internet Properties — Advanced"
+group = "Control Panel"
+aliases = ["reset internet explorer settings", "tls settings"]
+keywords = ["advanced", "tls", "ssl", "reset"]
+
+[[entry]]
+id = "cplfile.intl"
+type = "cpl-file"
+invoke = "intl.cpl"
+title = "Region (applet)"
+group = "Control Panel"
+aliases = ["classic regional format", "change the decimal separator"]
+keywords = ["region", "format", "decimal", "currency"]
+
+[[entry]]
+id = "cplfile.intl.administrative"
+type = "cpl-file"
+invoke = "intl.cpl,,2"
+title = "Region — Administrative"
+group = "Control Panel"
+aliases = ["system locale", "language for non-unicode programs", "beta utf-8 support"]
+keywords = ["locale", "unicode", "utf8", "nonunicode", "administrative"]
+
+[[entry]]
+id = "cplfile.mmsys"
+type = "cpl-file"
+invoke = "mmsys.cpl"
+title = "Sound (applet)"
+group = "Control Panel"
+aliases = ["playback devices", "set as default device"]
+keywords = ["sound", "playback", "speaker", "device"]
+
+[[entry]]
+id = "cplfile.mmsys.recording"
+type = "cpl-file"
+invoke = "mmsys.cpl,,1"
+title = "Sound — Recording"
+group = "Control Panel"
+aliases = ["recording devices", "microphone levels", "listen to this device"]
+keywords = ["recording", "microphone", "input", "level"]
+
+[[entry]]
+id = "cplfile.mmsys.sounds"
+type = "cpl-file"
+invoke = "mmsys.cpl,,2"
+title = "Sound — Sounds"
+group = "Control Panel"
+aliases = ["sound scheme", "turn off the startup sound", "system sounds"]
+keywords = ["sound", "scheme", "beep", "notification"]
+
+[[entry]]
+id = "cplfile.ncpa"
+type = "cpl-file"
+invoke = "ncpa.cpl"
+title = "Network Connections"
+group = "Control Panel"
+aliases = ["change adapter settings", "network adapters", "ipv4 settings", "set a static ip"]
+keywords = ["network", "adapter", "ip", "dns", "ethernet", "wifi"]
+
+[[entry]]
+id = "cplfile.appwiz"
+type = "cpl-file"
+invoke = "appwiz.cpl"
+title = "Programs and Features (applet)"
+group = "Control Panel"
+aliases = ["turn windows features on or off"]
+keywords = ["uninstall", "program", "feature", "remove"]
+
+[[entry]]
+id = "cplfile.firewall"
+type = "cpl-file"
+invoke = "firewall.cpl"
+title = "Windows Defender Firewall (applet)"
+group = "Control Panel"
+keywords = ["firewall", "network", "block", "allow"]
+
+[[entry]]
+id = "cplfile.hdwwiz"
+type = "cpl-file"
+invoke = "hdwwiz.cpl"
+title = "Device Manager (applet)"
+group = "Control Panel"
+aliases = ["add legacy hardware"]
+keywords = ["device", "hardware", "driver", "manager"]
+
+[[entry]]
+id = "cplfile.joy"
+type = "cpl-file"
+invoke = "joy.cpl"
+title = "Game Controllers"
+group = "Control Panel"
+aliases = ["calibrate a controller", "gamepad settings"]
+keywords = ["controller", "joystick", "gamepad", "calibrate"]
+
+[[entry]]
+id = "cplfile.telephon"
+type = "cpl-file"
+invoke = "telephon.cpl"
+title = "Phone and Modem (applet)"
+group = "Control Panel"
+keywords = ["phone", "modem", "dialing"]
+
+[[entry]]
+id = "cplfile.tabletpc"
+type = "cpl-file"
+invoke = "tabletpc.cpl"
+title = "Tablet PC Settings (applet)"
+group = "Control Panel"
+keywords = ["tablet", "pen", "touch", "calibrate"]
+requires = ["touch"]
+
+[[entry]]
+id = "cplfile.irprops"
+type = "cpl-file"
+invoke = "irprops.cpl"
+title = "Infrared (applet)"
+group = "Control Panel"
+keywords = ["infrared", "irda"]
+
+[[entry]]
+id = "cplfile.bthprops"
+type = "cpl-file"
+invoke = "bthprops.cpl"
+title = "Bluetooth Devices (applet)"
+group = "Control Panel"
+aliases = ["bluetooth settings", "classic bluetooth devices"]
+keywords = ["bluetooth", "pair", "device"]
+requires = ["bluetooth"]
+
+[[entry]]
+id = "cplfile.sapi"
+type = "cpl-file"
+invoke = "sapi.cpl"
+title = "Speech Properties"
+group = "Control Panel"
+aliases = ["text to speech voices", "narrator voice speed"]
+keywords = ["speech", "voice", "tts", "sapi"]
+
+[[entry]]
+id = "cplfile.wscui"
+type = "cpl-file"
+invoke = "wscui.cpl"
+title = "Security and Maintenance (applet)"
+group = "Control Panel"
+keywords = ["security", "maintenance", "action", "center"]
+
+# ============================================================ Shell folders ==
+#
+# `explorer.exe shell:<known folder>` — the configuration surfaces that are
+# folders rather than settings pages (SI-35, fourth type).
+
+[[entry]]
+id = "shell.controlpanel"
+type = "shell-folder"
+invoke = "shell:ControlPanelFolder"
+title = "Control Panel"
+group = "Control Panel"
+aliases = ["open control panel", "all control panel items"]
+keywords = ["control", "panel", "classic"]
+
+[[entry]]
+id = "shell.apps"
+type = "shell-folder"
+invoke = "shell:AppsFolder"
+title = "Applications folder"
+group = "Apps"
+aliases = ["all installed apps", "apps folder"]
+keywords = ["apps", "applications", "folder", "aumid"]
+
+[[entry]]
+id = "shell.startupapps"
+type = "shell-folder"
+invoke = "shell:Startup"
+title = "Startup folder"
+group = "Apps"
+aliases = ["run a program at login"]
+keywords = ["startup", "login", "autostart", "boot"]
+
+[[entry]]
+id = "shell.commonstartup"
+type = "shell-folder"
+invoke = "shell:Common Startup"
+title = "Startup folder (all users)"
+group = "Apps"
+keywords = ["startup", "allusers", "machine"]
+
+[[entry]]
+id = "shell.networkconnections"
+type = "shell-folder"
+invoke = "shell:ConnectionsFolder"
+title = "Network Connections folder"
+group = "Network"
+aliases = ["network adapters folder"]
+keywords = ["network", "connection", "adapter"]
+
+[[entry]]
+id = "shell.printers"
+type = "shell-folder"
+invoke = "shell:PrintersFolder"
+title = "Printers folder"
+group = "Devices"
+keywords = ["printer", "queue", "folder"]
+
+[[entry]]
+id = "shell.recyclebin"
+type = "shell-folder"
+invoke = "shell:RecycleBinFolder"
+title = "Recycle Bin"
+group = "System"
+aliases = ["empty the recycle bin"]
+keywords = ["recycle", "bin", "trash", "deleted"]
+
+[[entry]]
+id = "shell.fonts"
+type = "shell-folder"
+invoke = "shell:Fonts"
+title = "Fonts folder"
+group = "Personalization"
+aliases = ["installed fonts"]
+keywords = ["font", "typeface", "folder"]
+
+[[entry]]
+id = "shell.mycomputer"
+type = "shell-folder"
+invoke = "shell:MyComputerFolder"
+title = "This PC"
+group = "System"
+aliases = ["my computer", "drives"]
+keywords = ["computer", "thispc"]
+
+[[entry]]
+id = "shell.downloads"
+type = "shell-folder"
+invoke = "shell:Downloads"
+title = "Downloads folder"
+group = "System"
+keywords = ["downloads", "folder"]
+
+[[entry]]
+id = "shell.sendto"
+type = "shell-folder"
+invoke = "shell:SendTo"
+title = "Send To folder"
+group = "System"
+aliases = ["customise the send to menu"]
+keywords = ["sendto", "context", "menu"]
+
+[[entry]]
+id = "shell.usersfiles"
+type = "shell-folder"
+invoke = "shell:UsersFilesFolder"
+title = "User profile folder"
+group = "System"
+aliases = ["my user folder", "profile folder"]
+keywords = ["profile", "user", "home", "folder"]

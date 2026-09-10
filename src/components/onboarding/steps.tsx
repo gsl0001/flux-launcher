@@ -145,7 +145,6 @@ export function HotkeyStep({
         reveal would be one click that shows the control it was hiding.
       */}
       <HotkeyCapture
-        slot="launcher"
         label="launcher shortcut"
         hint="Opens and closes the overlay"
         hotkey={hotkey}
@@ -256,7 +255,10 @@ export function WorkspaceStep({
         />
       </div>
 
-      <label className="mt-5 flex flex-wrap items-center gap-3 text-sm text-[var(--text-primary)]">
+      {/* `min-h-[24px]` is AX-9's floor, the same one the Settings checkbox
+          rows carry: the box the pointer hits is the label, and without it the
+          row measured 20 px tall against the running app. */}
+      <label className="mt-5 flex min-h-[24px] flex-wrap items-center gap-3 text-sm text-[var(--text-primary)]">
         <input
           type="checkbox"
           checked={startup}
@@ -268,6 +270,144 @@ export function WorkspaceStep({
           It waits in the tray, so the shortcut works straight after you log in.
         </span>
       </label>
+    </Step>
+  );
+}
+
+/**
+ * OB-7: the clipboard question, asked once, on its own step.
+ *
+ * Two equally weighted buttons and neither styled as the default action. Focus
+ * starts on "Turn on clipboard history" because that is the feature's value
+ * proposition and the user is reading the explanation beside it — but the
+ * *styling* does not pick a side, which is the part that matters: a launcher
+ * that begins recording everything you copy the moment it is installed is,
+ * behaviourally, the thing this product's whole positioning says it is not.
+ *
+ * `answer` is `null` until the user presses one of them. Abandoning the wizard
+ * before this step therefore leaves capture off, because off is what the config
+ * already says and this step is the only thing that could change it.
+ */
+export function ClipboardStep({
+  answer,
+  onAnswer,
+}: {
+  answer: boolean | null;
+  onAnswer: (on: boolean) => void;
+}) {
+  return (
+    <Step
+      title="Should Flux keep your clipboard?"
+      lead="Your call, asked once. Whatever you pick, it is one switch away in Settings."
+    >
+      <ul className="mb-5 flex list-disc flex-col gap-1.5 pl-4 text-sm text-[var(--text-secondary)]">
+        <li>What you copy is stored on this machine, encrypted for your account.</li>
+        <li>It never leaves the machine — there is no account and no server.</li>
+        <li>
+          Password managers mark copied passwords as “don't record this”, and Flux honours that
+          marker: those never reach the store at all.
+        </li>
+        <li>You can turn it off and wipe everything from Settings → Privacy, in one click.</li>
+      </ul>
+
+      {/* Same size, same weight, same border. The difference between them is
+          the words, which is what "equally weighted" has to mean for a question
+          this consequential. */}
+      <div role="group" aria-label="Clipboard history" className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          autoFocus
+          aria-pressed={answer === true}
+          onClick={() => onAnswer(true)}
+          className={`h-10 rounded-xl border px-4 text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+            answer === true
+              ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text-primary)]"
+              : "border-white/15 bg-white/5 text-[var(--text-secondary)] hover:bg-white/10"
+          }`}
+        >
+          Turn on clipboard history
+        </button>
+        <button
+          type="button"
+          aria-pressed={answer === false}
+          onClick={() => onAnswer(false)}
+          className={`h-10 rounded-xl border px-4 text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+            answer === false
+              ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text-primary)]"
+              : "border-white/15 bg-white/5 text-[var(--text-secondary)] hover:bg-white/10"
+          }`}
+        >
+          Not now
+        </button>
+      </div>
+
+      <p role="status" className="mt-4 text-xs text-[var(--text-tertiary)] empty:hidden">
+        {answer === true
+          ? "Flux will start keeping your clipboard when setup finishes."
+          : answer === false
+            ? "Flux will not record anything you copy."
+            : ""}
+      </p>
+    </Step>
+  );
+}
+
+/**
+ * OB-9 and OB-3: the last step — import snippets, and the file-index promise.
+ *
+ * The elevated helper is **not** requested here (OB-3). The card says what the
+ * fast file index would do and that Flux will ask when the user first turns it
+ * on; nothing is installed and no UAC prompt is raised from this screen.
+ */
+export function SearchStep({
+  importReport,
+  onPickFile,
+}: {
+  /** What the last import said, or null before one has happened. */
+  importReport: string | null;
+  onPickFile: (file: File) => void;
+}) {
+  return (
+    <Step title="Search, and speed" lead="Two things worth knowing before you start typing.">
+      <div className="flex flex-col gap-4">
+        <div className="rounded-xl border border-white/10 bg-black/20 p-4">
+          <h3 className="mb-1.5 text-sm text-[var(--text-primary)]">Bring your snippets</h3>
+          <p className="mb-3 text-xs text-[var(--text-secondary)]">
+            Already have snippets in Espanso, or a Flux export from another machine? Pick the file
+            and Flux will add them. Nothing is overwritten — a trigger that collides is skipped and
+            reported.
+          </p>
+          <label className="inline-flex h-9 cursor-pointer items-center rounded-lg border border-white/10 bg-white/5 px-3 text-xs text-[var(--text-secondary)] transition hover:bg-white/10 focus-within:ring-2 focus-within:ring-[var(--accent)]">
+            Choose a file…
+            <input
+              type="file"
+              accept=".yml,.yaml,.json"
+              aria-label="Import snippets from a file"
+              className="sr-only"
+              onChange={(e) => {
+                const chosen = e.target.files?.[0];
+                e.target.value = "";
+                if (chosen) onPickFile(chosen);
+              }}
+            />
+          </label>
+          <p role="status" className="mt-2 text-xs text-[var(--text-secondary)] empty:hidden">
+            {importReport ?? ""}
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-white/10 bg-black/20 p-4">
+          <h3 className="mb-1.5 text-sm text-[var(--text-primary)]">Make file search instant</h3>
+          <p className="text-xs text-[var(--text-secondary)]">
+            Flux can build its own file index by reading the drive's master file table, which is the
+            difference between file search that answers as you type and file search that waits for
+            Windows. It needs administrator rights once, because the master file table cannot be
+            read otherwise — it indexes names, makes no network call, and nothing about your files
+            leaves this machine. Flux will ask when you turn it on in Settings → Search, not now,
+            and file search works through the Windows index until you do.
+          </p>
+        </div>
+      </div>
     </Step>
   );
 }

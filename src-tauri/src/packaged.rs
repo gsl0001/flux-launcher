@@ -2,7 +2,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::path::Path;
 
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 
 use windows::core::{Interface, HSTRING, PWSTR};
 use windows::Win32::Foundation::SIZE;
@@ -14,8 +14,9 @@ use windows::Win32::System::Com::{
     CoInitializeEx, CoTaskMemFree, CoUninitialize, COINIT_MULTITHREADED,
 };
 use windows::Win32::UI::Shell::{
-    BHID_EnumItems, IEnumShellItems, IShellItem, IShellItemImageFactory, SHCreateItemFromParsingName,
-    SIGDN, SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING, SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY,
+    BHID_EnumItems, IEnumShellItems, IShellItem, IShellItemImageFactory,
+    SHCreateItemFromParsingName, SIGDN, SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING,
+    SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY,
 };
 
 /// The logo is asked for at 64px to match the Start Menu extraction, so a tile
@@ -36,10 +37,10 @@ const LOGO_PX: i32 = 64;
 /// successful init that we must balance. RPC_E_CHANGED_MODE means some other
 /// apartment already owns the thread; the calls below still work, but the
 /// uninit is not ours to make.
-struct ComGuard(bool);
+pub struct ComGuard(bool);
 
 impl ComGuard {
-    fn new() -> Self {
+    pub fn new() -> Self {
         let hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
         ComGuard(hr.is_ok())
     }
@@ -183,8 +184,7 @@ fn logo_png(item: &IShellItem) -> Option<Vec<u8>> {
     };
     // SAFETY: the factory came from a live item, and the bitmap it returns is
     // ours to delete — which happens on both paths out below.
-    let bitmap =
-        unsafe { factory.GetImage(size, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK) }.ok()?;
+    let bitmap = unsafe { factory.GetImage(size, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK) }.ok()?;
     let png = bitmap_png(bitmap);
     unsafe {
         let _ = DeleteObject(HGDIOBJ(bitmap.0));
@@ -200,7 +200,7 @@ fn logo_png(item: &IShellItem) -> Option<Vec<u8>> {
 /// would produce. What does need handling is an all-zero alpha channel — some
 /// packages' logos come back with no alpha at all, and trusting that would paint
 /// an invisible icon.
-fn bitmap_png(bitmap: HBITMAP) -> Option<Vec<u8>> {
+pub fn bitmap_png(bitmap: HBITMAP) -> Option<Vec<u8>> {
     unsafe {
         let mut header = BITMAP::default();
         let read = GetObjectW(
@@ -249,9 +249,9 @@ fn bitmap_png(bitmap: HBITMAP) -> Option<Vec<u8>> {
             return None;
         }
 
-        let opaque = bgra.chunks_exact(4).all(|px| px[3] == 0);
+        let opaque = bgra.as_chunks::<4>().0.iter().all(|px| px[3] == 0);
         let mut rgba = Vec::with_capacity(bgra.len());
-        for px in bgra.chunks_exact(4) {
+        for px in bgra.as_chunks::<4>().0 {
             rgba.extend_from_slice(&[px[2], px[1], px[0], if opaque { 255 } else { px[3] }]);
         }
 
@@ -281,7 +281,7 @@ fn bitmap_png(bitmap: HBITMAP) -> Option<Vec<u8>> {
 /// Shares `cached_logo`, so an app already indexed costs nothing here.
 #[tauri::command(async)]
 pub fn get_app_logo(app: AppHandle, aumid: String) -> Result<Option<String>, String> {
-    let Some(cache) = app.path().app_data_dir().ok().map(|dir| dir.join("icons")) else {
+    let Some(cache) = crate::datastore::icon_cache_dir(&app) else {
         return Ok(None);
     };
     // Only packaged ids resolve this way. A Win32 session reports something

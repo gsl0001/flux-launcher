@@ -30,11 +30,28 @@ fn usage_path(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(dir.join(USAGE_FILE))
 }
 
-/// The namespaces a key may already carry.
+/// The namespaces a key may already carry (SI-2, SI-3).
 ///
 /// This list is the one fact the migration below depends on. A namespace added
-/// later must be added here too, or its keys will be rewritten as app keys.
-const KNOWN_PREFIXES: [&str; 3] = ["app:", "file:", "tool:"];
+/// later must be added here too, or its keys will be rewritten as app keys —
+/// and since that would be silent, `known_prefixes_match_the_frontend` checks
+/// this list against `src/lib/keyPrefixes.json`, which is the same file the
+/// frontend's key builders are checked against. Adding a kind without adding a
+/// namespace fails the build rather than losing a user's launch history.
+pub const KNOWN_PREFIXES: [&str; 10] = [
+    "app:", "win:", "set:", "file:", "clip:", "snip:", "act:", "tool:", "cmd:", "sem:",
+];
+
+/// The shared namespace list, compiled in from the frontend's copy.
+///
+/// `include_str!` rather than a runtime read: a missing or moved file is a
+/// compile error, which is the point.
+///
+/// Test-only, and marked so — its one reader is
+/// `known_prefixes_match_the_frontend`. Shipping it would put the frontend's
+/// JSON in `flux.exe`'s rodata for nothing to read.
+#[cfg(test)]
+const FRONTEND_PREFIXES: &str = include_str!("../../src/lib/keyPrefixes.json");
 
 /// Brings keys written by an older build into the form `appKey()` produces.
 ///
@@ -71,7 +88,7 @@ pub fn load(path: &Path) -> Usage {
         Ok(bytes) => bytes,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Usage::new(),
         Err(e) => {
-            eprintln!("flux: could not read {path:?} ({e}); starting with no history");
+            tracing::warn!("flux: could not read {path:?} ({e}); starting with no history");
             return Usage::new();
         }
     };
@@ -82,12 +99,10 @@ pub fn load(path: &Path) -> Usage {
     // Migrated on every read rather than once: `load` is called inside
     // `record_at`'s read-modify-write, so the repaired map is written back the
     // next time anything is launched, with no separate write path to get wrong.
-    serde_json::from_str(text)
-        .map(migrate)
-        .unwrap_or_else(|e| {
-            eprintln!("flux: {path:?} is not valid usage history ({e}); starting fresh");
-            Usage::new()
-        })
+    serde_json::from_str(text).map(migrate).unwrap_or_else(|e| {
+        tracing::warn!("flux: {path:?} is not valid usage history ({e}); starting fresh");
+        Usage::new()
+    })
 }
 
 pub fn save(path: &Path, usage: &Usage) -> Result<(), String> {
@@ -159,6 +174,17 @@ fn record_at(path: &Path, key: &str, now_ms: u64) -> Result<(), String> {
 #[tauri::command(async)]
 pub fn record_launch(app: AppHandle, key: String) -> Result<(), String> {
     record_at(&usage_path(&app)?, &key, now_ms())
+}
+
+/// The same write, for callers inside Rust.
+///
+/// SN-10's trigger path fires with no overlay and no frontend, so it cannot
+/// reach `record_launch`, which is a command. Without this a snippet expanded
+/// by typing its trigger would accrue no launch history at all and would sink
+/// below one expanded from the overlay — the opposite of what SI-17 says
+/// snippets do.
+pub fn record_for(app: &AppHandle, key: &str) -> Result<(), String> {
+    record_at(&usage_path(app)?, key, now_ms())
 }
 
 #[cfg(test)]
@@ -242,13 +268,18 @@ mod tests {
         let mut usage = Usage::new();
         usage.insert(
             "Claude_pzs8sxrjxfjjc!Claude".into(),
-            UsageEntry { count: 4, last_used_ms: 100 },
+            UsageEntry {
+                count: 4,
+                last_used_ms: 100,
+            },
         );
 
         let migrated = migrate(usage);
 
         assert_eq!(migrated.len(), 1);
-        let entry = migrated.get("app:Claude_pzs8sxrjxfjjc!Claude").expect("rewritten");
+        let entry = migrated
+            .get("app:Claude_pzs8sxrjxfjjc!Claude")
+            .expect("rewritten");
         assert_eq!(entry.count, 4);
     }
 
@@ -256,8 +287,20 @@ mod tests {
     #[test]
     fn a_bare_key_merges_into_its_prefixed_twin() {
         let mut usage = Usage::new();
-        usage.insert("X!App".into(), UsageEntry { count: 6, last_used_ms: 100 });
-        usage.insert("app:X!App".into(), UsageEntry { count: 2, last_used_ms: 900 });
+        usage.insert(
+            "X!App".into(),
+            UsageEntry {
+                count: 6,
+                last_used_ms: 100,
+            },
+        );
+        usage.insert(
+            "app:X!App".into(),
+            UsageEntry {
+                count: 2,
+                last_used_ms: 900,
+            },
+        );
 
         let migrated = migrate(usage);
 
@@ -267,11 +310,62 @@ mod tests {
         assert_eq!(entry.last_used_ms, 900, "the newer timestamp wins");
     }
 
+    /// SI-3: every namespace the frontend can emit survives `migrate` unchanged.
+    ///
+    /// The list is read from the frontend's own file rather than retyped, so a
+    /// kind added there without a namespace here fails this test instead of
+    /// quietly having its keys rewritten as app keys.
+    #[test]
+    fn known_prefixes_match_the_frontend() {
+        let shared: Vec<String> =
+            serde_json::from_str(FRONTEND_PREFIXES).expect("keyPrefixes.json parses");
+
+        let mut mine: Vec<String> = KNOWN_PREFIXES.iter().map(|p| p.to_string()).collect();
+        // "web" is the one key with no colon; it is handled by name in `migrate`.
+        mine.push("web".into());
+        mine.sort();
+        let mut theirs = shared.clone();
+        theirs.sort();
+        assert_eq!(
+            mine, theirs,
+            "src/lib/keyPrefixes.json and KNOWN_PREFIXES must name the same namespaces"
+        );
+
+        // And every one of them round-trips.
+        let mut usage = Usage::new();
+        for prefix in &shared {
+            let key = if prefix == "web" {
+                "web".to_string()
+            } else {
+                format!("{prefix}an-id")
+            };
+            usage.insert(
+                key,
+                UsageEntry {
+                    count: 1,
+                    last_used_ms: 7,
+                },
+            );
+        }
+
+        assert_eq!(
+            migrate(usage.clone()),
+            usage,
+            "a key in a known namespace must never be rewritten"
+        );
+    }
+
     #[test]
     fn known_prefixes_and_web_are_left_alone() {
         let mut usage = Usage::new();
         for key in ["app:a", "file:b", "tool:c", "web"] {
-            usage.insert(key.into(), UsageEntry { count: 1, last_used_ms: 1 });
+            usage.insert(
+                key.into(),
+                UsageEntry {
+                    count: 1,
+                    last_used_ms: 1,
+                },
+            );
         }
 
         let migrated = migrate(usage.clone());
@@ -283,7 +377,13 @@ mod tests {
     #[test]
     fn migrating_twice_changes_nothing_more() {
         let mut usage = Usage::new();
-        usage.insert("bare".into(), UsageEntry { count: 1, last_used_ms: 1 });
+        usage.insert(
+            "bare".into(),
+            UsageEntry {
+                count: 1,
+                last_used_ms: 1,
+            },
+        );
 
         let once = migrate(usage);
         let twice = migrate(once.clone());

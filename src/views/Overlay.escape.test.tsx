@@ -1,0 +1,181 @@
+// @vitest-environment jsdom
+//
+// KB-10: Esc peels exactly one layer per press, innermost first, and the
+// overlay survives the first five.
+//
+// One session rather than six tests, which is what the requirement asks for and
+// also what makes it worth writing: each layer is handled by a different piece
+// of code — the actions menu by `SearchBar`, add-mode by `Overlay`'s capture
+// listener, the preview by the panel's owner, the mode and the query by the
+// field, and the last press by App's window listener — and the way this breaks
+// is two of them answering the same press.
+
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import Overlay from "./Overlay";
+import { MotionProvider } from "../lib/MotionProvider";
+import type { FluxConfig } from "../lib/commands";
+
+const RECENT = {
+  name: "report.pdf",
+  path: "C:\\Users\\me\\Docs\\report.pdf",
+  icon: null,
+  kind: "file",
+  last_used_ms: 0,
+};
+
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: async (cmd: string) => {
+    if (cmd === "get_recent_files") return [RECENT];
+    if (cmd === "get_usage") return {};
+    if (cmd === "clipboard_status") return { enabled: false, items: 0 };
+    return /^(list_|index_|get_settings|snippets_list|toggles)/.test(cmd) ? [] : null;
+  },
+}));
+vi.mock("@tauri-apps/api/app", () => ({ getVersion: async () => "1.0.0" }));
+vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {}, emit: async () => {} }));
+vi.mock("../lib/useWindowList", () => ({
+  default: () => ({ windows: [], refresh: async () => {} }),
+  useMonitorCount: () => 1,
+  useRankerWindows: (windows: unknown) => windows,
+  useWindowsChanged: () => {},
+}));
+vi.mock("../lib/notify", () => ({ useNotify: () => () => {} }));
+vi.mock("../lib/RefreshProvider", () => ({ useRefresh: () => 0, useVisibility: () => true }));
+vi.mock("../lib/hide", () => ({
+  default: () => {},
+  hideAndSettle: async () => {},
+  HIDE_SETTLED_EVENT: "flux:hide-settled",
+}));
+
+const config = (): FluxConfig =>
+  ({
+    schema: 2,
+    onboarded: true,
+    layout: "workbench",
+    pins: [],
+    workspaces: [],
+    commands: [],
+    sources: { apps: true, windows: true, settings: true, snippets: true, web: true },
+    clipboard_enabled: true,
+    audio_keep_comms_device: false,
+    quicklook_space_always: false,
+    quick_toggles: [],
+  }) as unknown as FluxConfig;
+
+/** App's own window listener — layer 6, and the thing the first five presses
+ *  must never reach. Registered the way App registers it: bubble phase. */
+const hidden = vi.fn();
+
+beforeEach(() => {
+  hidden.mockClear();
+  const store = new Map<string, string>();
+  Object.defineProperty(window, "localStorage", {
+    configurable: true,
+    value: {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => void store.set(key, value),
+      removeItem: (key: string) => void store.delete(key),
+    },
+  });
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+});
+
+afterEach(cleanup);
+
+describe("KB-10: Esc, layer by layer, in one session", () => {
+  it("peels exactly one layer per press and hides only on the sixth", async () => {
+    render(
+      <MotionProvider name="instant">
+        <Overlay config={config()} onUpdate={vi.fn()} onOpenSettings={vi.fn()} />
+      </MotionProvider>,
+    );
+    const onEscape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") hidden();
+    };
+    window.addEventListener("keydown", onEscape);
+
+    const input = () => screen.getByRole("combobox") as HTMLInputElement;
+    // On whatever holds focus, which is the whole point: the actions menu takes
+    // focus when it opens, so its Esc is a press on the menu and not on the
+    // field. Firing every press at the input would test a keyboard nobody has.
+    const escape = () => fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    const type = async (text: string) => {
+      fireEvent.change(input(), { target: { value: text } });
+      await act(async () => {});
+    };
+
+    try {
+      await waitFor(() => expect(document.activeElement).toBe(input()));
+
+      // Layer 1 — an open actions menu.
+      await type("report.pdf");
+      await waitFor(() => expect(screen.queryAllByRole("option").length).toBeGreaterThan(0));
+      fireEvent.keyDown(input(), { key: "Tab" });
+      await waitFor(() => expect(screen.queryByRole("menu")).not.toBeNull());
+      escape();
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+      expect(input().value).toBe("report.pdf");
+      expect(hidden).not.toHaveBeenCalled();
+
+      // Layer 4 — a mode. (Layers 2 and 3 are armed further down: add-mode
+      // clears the query and the preview needs a row under the caret, so the
+      // session arms each layer where it can be armed. What the requirement is
+      // about is that one press removes one layer, which every step asserts.)
+      await type("//re");
+      await waitFor(() =>
+        expect(screen.getByRole("combobox").getAttribute("aria-label")).toContain("clipboard"),
+      );
+      // OB-7's consent question takes focus when the mode opens with capture
+      // off, so this press lands on a button rather than on the field — which
+      // is exactly the case that used to walk past every layer and hide.
+      expect((document.activeElement as HTMLElement)?.tagName).toBe("BUTTON");
+      escape();
+      // The mode is peeled and what the user typed survives as an ordinary
+      // search — "return to ordinary search", literally.
+      await waitFor(() => expect(input().value).toBe("re"));
+      expect(hidden).not.toHaveBeenCalled();
+
+      // Layer 3 — an open preview. KB-9: Space previews when the query is
+      // exactly the highlighted row's name.
+      await type("report.pdf");
+      await waitFor(() => expect(screen.queryAllByRole("option").length).toBeGreaterThan(0));
+      input().setSelectionRange("report.pdf".length, "report.pdf".length);
+      fireEvent.keyDown(input(), { key: " " });
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeNull());
+      escape();
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(input().value).toBe("report.pdf");
+      expect(hidden).not.toHaveBeenCalled();
+
+      // Layer 2 — add-mode, which Overlay swallows in the capture phase so it
+      // is cancellable from anywhere, not only from the field.
+      fireEvent.click(screen.getByRole("button", { name: "+ Add" }));
+      await waitFor(() => expect(screen.getByText(/press Esc to cancel/)).not.toBeNull());
+      escape();
+      await waitFor(() => expect(screen.queryByText(/press Esc to cancel/)).toBeNull());
+      expect(hidden).not.toHaveBeenCalled();
+
+      // Layer 5 — a query with something in it.
+      await type("report");
+      escape();
+      await waitFor(() => expect(input().value).toBe(""));
+      expect(hidden).not.toHaveBeenCalled();
+
+      // Layer 6 — an empty field. Nothing in the overlay answers, and the press
+      // reaches the window, where App hides the window.
+      escape();
+      expect(hidden).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener("keydown", onEscape);
+    }
+  });
+});
