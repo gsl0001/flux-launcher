@@ -15,14 +15,17 @@ import {
   WorkspaceCard,
 } from "../components/WidgetCards";
 import { startsADrag } from "../lib/dragRegion";
-import { resolveWidgetTheme } from "../lib/widgetTheme";
+import { USER_THEME_PREFIX, isUserTheme, resolveWidgetTheme } from "../lib/widgetTheme";
 import {
+  THEMES_CHANGED_EVENT,
   WIDGETS_CHANGED_EVENT,
   getConfig,
+  listWidgetThemes,
   openWidgetSettings,
   setWidgetPosition,
   setWidgetScale,
   type FluxConfig,
+  type UserTheme,
 } from "../lib/commands";
 
 /**
@@ -148,6 +151,42 @@ export function WidgetWindow() {
       stop?.();
     };
   }, []);
+
+  // A theme file, when one is picked. Re-read when the pick changes or a file
+  // in the themes folder does — `themes::watch` announces that — so an edit
+  // shows up on the desktop as it is written. Not on every config change: a
+  // drag-end anywhere is one, and each would re-read every theme file.
+  const [userTheme, setUserTheme] = useState<UserTheme | null>(null);
+  const [themesRevision, setThemesRevision] = useState(0);
+  useEffect(() => {
+    let live = true;
+    let stop: (() => void) | undefined;
+    listen(THEMES_CHANGED_EVENT, () => setThemesRevision((n) => n + 1))
+      .then((off) => (live ? (stop = off) : off()))
+      .catch(() => {});
+    return () => {
+      live = false;
+      stop?.();
+    };
+  }, []);
+  const themeId = config?.widget_theme;
+  useEffect(() => {
+    const id = themeId;
+    if (!isUserTheme(id)) {
+      setUserTheme(null);
+      return;
+    }
+    let live = true;
+    listWidgetThemes().then(
+      // A file that has been deleted falls back to Slate rather than leaving
+      // the last copy painted.
+      (themes) => live && setUserTheme(themes.find((t) => t.id === id) ?? null),
+      (e) => console.error("flux: widget theme read failed", e),
+    );
+    return () => {
+      live = false;
+    };
+  }, [themeId, themesRevision]);
 
   // The window is sized to the card rather than to a guess in Rust: how tall a
   // card is depends on what it has to show, and Rust would have to duplicate
@@ -507,7 +546,10 @@ export function WidgetWindow() {
       data-flux-key-equivalent="Enter"
       // Every card's colours are custom properties; this is what decides which
       // set they resolve to. One attribute, and the whole layer is redressed.
-      data-widget-theme={resolveWidgetTheme(config?.widget_theme)}
+      // A theme file sits on top of its `base`, so it only has to say what it
+      // changes; its own stylesheet is the `<style>` below.
+      data-widget-theme={resolveWidgetTheme(userTheme?.base ?? config?.widget_theme)}
+      data-user-theme={userTheme?.id.slice(USER_THEME_PREFIX.length)}
       className="group relative flex cursor-pointer flex-col"
       // A transform rather than a width: one number carries the whole card,
       // including the things a width alone would leave at their old size — the
@@ -518,6 +560,7 @@ export function WidgetWindow() {
       // end. Shrinking to fit is what lets `fit` below measure the difference.
       style={{ width: "max-content", transform: `scale(${scale})`, transformOrigin: "0 0" }}
     >
+      {userTheme && <style>{userTheme.css}</style>}
       {CARD === "clock" && <ClockCard expanded={expanded} />}
       {CARD === "weather" && (
         <WeatherCard place={config?.weather_place ?? ""} expanded={expanded} />

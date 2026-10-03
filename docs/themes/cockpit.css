@@ -1,0 +1,174 @@
+/*
+ * name: Cockpit
+ * hint: Round gauges and a dial clock, amber on matte black
+ * base: carbon
+ */
+
+[data-widget-theme] {
+  --w-font: "Bahnschrift", "Segoe UI", sans-serif;
+  --w-font-num: "Bahnschrift", "Segoe UI", sans-serif;
+  --w-font-label: "Bahnschrift", "Segoe UI", sans-serif;
+  --w-font-var: "wdth" 75, "wght" 500;
+  --w-label-case: uppercase;
+  --w-label-tracking: 0.16em;
+  --w-label-style: normal;
+  --w-tracking: 0.02em;
+  --w-num-tracking: 0em;
+  --w-radius: 34px;
+  --w-tile-radius: 50%;
+
+  --w-bg: #0f1012;
+  --w-text: #ffb347;
+  --w-text-2: rgb(255 179 71 / 0.72);
+  --w-text-3: rgb(255 179 71 / 0.42);
+  --w-line: rgb(255 179 71 / 0.2);
+  --w-field: rgb(255 255 255 / 0.06);
+  --w-panel: rgb(255 255 255 / 0.04);
+  --w-track: rgb(255 255 255 / 0.08);
+  --w-tile: radial-gradient(circle at 35% 30%, #2a2c31, #121316);
+  --w-edge: rgb(255 179 71 / 0.35);
+  --w-hover: rgb(255 179 71 / 0.12);
+  --w-live: #7dff9a;
+  --w-warn: #ffb347;
+  --w-alert: #ff4d4d;
+  --w-alert-soft: rgb(255 77 77 / 0.25);
+  --w-mark: #ffb347;
+  --accent: #ffb347;
+  --w-ring:
+    inset 0 0 0 2px #2b2d33,
+    inset 0 0 0 7px #17181b,
+    inset 0 0 0 8px rgb(255 179 71 / 0.25);
+}
+
+/* A machined faceplate: a top highlight and four screws. */
+[data-part="surface"] {
+  background-image:
+    radial-gradient(circle at 18px 18px, #4a4d55 3px, transparent 3.5px),
+    radial-gradient(circle at calc(100% - 18px) calc(100% - 18px), #4a4d55 3px, transparent 3.5px),
+    radial-gradient(circle at 18px calc(100% - 18px), #4a4d55 3px, transparent 3.5px),
+    radial-gradient(circle at 50% -20%, rgb(255 255 255 / 0.08), transparent 60%),
+    repeating-linear-gradient(90deg, rgb(255 255 255 / 0.012) 0 1px, transparent 1px 3px) !important;
+}
+
+/* System: four round gauges in a 2×2 panel, each a 270° arc with ticks. */
+[data-card="system"] [data-part="meters"] {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 18px 12px;
+}
+[data-part="meter"] {
+  --gauge: var(--w-live);
+  display: grid;
+  grid-template-areas: "dial" "label";
+  justify-items: center;
+  gap: 4px;
+}
+[data-part="meter"][data-level="warn"] {
+  --gauge: var(--w-warn);
+}
+[data-part="meter"][data-level="alert"] {
+  --gauge: var(--w-alert);
+}
+[data-part="meter-track"] {
+  grid-area: dial;
+  flex: none;
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  background:
+    repeating-conic-gradient(from 225deg, rgb(15 16 18 / 0.9) 0 1.2deg, transparent 1.2deg 27deg),
+    conic-gradient(
+      from 225deg,
+      var(--gauge) calc(var(--w-pct) * 2.7deg),
+      rgb(255 255 255 / 0.08) 0 270deg,
+      transparent 0
+    ) !important;
+  -webkit-mask: radial-gradient(circle, transparent 0 36px, #000 37px);
+  mask: radial-gradient(circle, transparent 0 36px, #000 37px);
+  filter: drop-shadow(0 0 6px rgb(255 179 71 / 0.25));
+}
+[data-part="meter-fill"] {
+  display: none;
+}
+[data-part="meter-value"] {
+  grid-area: dial;
+  align-self: center;
+  width: auto;
+  text-align: center;
+  font-size: 24px;
+}
+[data-part="meter-label"] {
+  grid-area: label;
+  width: auto;
+  text-align: center;
+  font-size: 11px;
+}
+[data-card="system"] [data-part="network"] {
+  justify-content: center;
+  gap: 16px;
+}
+
+/* Clock: the time sits inside a bezel with hour ticks. */
+[data-card="clock"] [data-part="face"] {
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+[data-card="clock"] [data-part="time"] {
+  position: relative;
+  width: 210px;
+  height: 210px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border-radius: 50%;
+  font-size: 56px;
+  font-weight: 400;
+  box-shadow:
+    inset 0 0 0 2px rgb(255 179 71 / 0.35),
+    inset 0 0 0 14px #16171a,
+    inset 0 0 40px rgb(255 179 71 / 0.12);
+}
+[data-card="clock"] [data-part="time"]::before {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  background: repeating-conic-gradient(rgb(255 179 71 / 0.6) 0 1deg, transparent 1deg 30deg);
+  -webkit-mask: radial-gradient(circle, transparent 0 88px, #000 89px);
+  mask: radial-gradient(circle, transparent 0 88px, #000 89px);
+}
+[data-card="clock"] [data-part="date"] {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 10px;
+  padding-bottom: 0;
+}
+[data-card="clock"] [data-part="weekday"],
+[data-card="clock"] [data-part="day"] {
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-size: 13px;
+}
+
+/* Round tiles with a lit rim when the app is running. */
+[data-part="tile"] {
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08);
+}
+[data-part="tile"][data-running] {
+  box-shadow:
+    inset 0 0 0 2px var(--w-live),
+    0 0 10px rgb(125 255 154 / 0.35);
+}
+[data-part="running-dot"] {
+  display: none;
+}
+[data-part="pip"] {
+  width: 7px !important;
+  height: 7px !important;
+}
+[data-part="temp"] {
+  font-size: 40px;
+  font-weight: 400;
+}

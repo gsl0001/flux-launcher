@@ -36,6 +36,20 @@ export interface ActionDeps {
   setToggle(id: string, on: boolean): Promise<unknown>;
 }
 
+/**
+ * Both setters *resolve* with an outcome rather than rejecting, so a failed
+ * switch looked like success: the overlay hid and no strip said why. Turns any
+ * outcome that is not `ok`/`switched` into the rejection the row runner shows.
+ */
+function check(outcome: unknown): void {
+  if (outcome && typeof outcome === "object" && "status" in outcome) {
+    const { status, message } = outcome as { status: string; message?: string };
+    if (status !== "ok" && status !== "switched") {
+      throw new Error(message ?? `could not apply that (${status})`);
+    }
+  }
+}
+
 const REAL: ActionDeps = {
   listAudioDevices,
   listToggles,
@@ -150,7 +164,7 @@ export function commsAlternate(
     ctrl: {
       label: `Set ${endpoint.name} as the communications device`,
       run: async () => {
-        await deps.setDefaultAudioDevice(endpoint.id, ["communications"]);
+        check(await deps.setDefaultAudioDevice(endpoint.id, ["communications"]));
       },
     },
   };
@@ -308,7 +322,7 @@ export function createActionSource(
           icon: endpoint.direction === "render" ? "speaker" : "microphone",
           ...actionFields(item),
           primary: async () => {
-            await deps.setDefaultAudioDevice(endpoint.id);
+            check(await deps.setDefaultAudioDevice(endpoint.id));
           },
           alternates: keepCommsDevice
             ? commsAlternate(endpoint, deps)
@@ -329,7 +343,7 @@ export function createActionSource(
           // a power plan, and sending `false` would read as "unset the scheme",
           // which is not a thing.
           const next = toggle.group === "power_plan" ? true : toggle.on !== true;
-          await deps.setToggle(toggle.id, next);
+          check(await deps.setToggle(toggle.id, next));
         },
       };
     },

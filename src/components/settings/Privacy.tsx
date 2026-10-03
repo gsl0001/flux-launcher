@@ -92,6 +92,11 @@ export const DATA_INVENTORY: Readonly<Record<string, InventoryProse>> = {
     retention: "Until deleted",
     deleteBy: "Delete the file — the shipped catalogue is unaffected",
   },
+  widget_themes: {
+    encrypted: "No — you wrote them",
+    retention: "Until deleted",
+    deleteBy: "Delete the file — the built-in themes are unaffected",
+  },
   thumbs: {
     encrypted: "No",
     retention: "500 MB, 30 days",

@@ -510,7 +510,18 @@ export function Overlay({ config, onUpdate, onOpenSettings, initialQuery = "" }:
   // Showing the overlay is a fresh invocation (App resets the view for the same
   // reason), so neither a stale query, a half-finished add-mode nor a tab left
   // open last time survives it.
+  //
+  // Not on mount: state already starts there, and the search bar's mount effect
+  // (a child's, so it runs first) has just replayed PA-32's preboot buffer into
+  // the query — a reset here wiped what was typed before React was up. Keyed so
+  // StrictMode's second run of the same showing does not reset either.
+  const resetFor = useRef<string | null>(null);
   useEffect(() => {
+    const key = `${refreshKey}|${initialQuery}`;
+    const mounting = resetFor.current === null;
+    if (resetFor.current === key) return;
+    resetFor.current = key;
+    if (mounting) return;
     // Not blindly "": CL-15's clipboard hotkey asks for a showing that starts
     // in the mode, and that request arrives as `initialQuery` before this
     // effect runs. A showing nobody named still lands on an empty field.

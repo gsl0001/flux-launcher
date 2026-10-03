@@ -1,9 +1,20 @@
+import { useEffect, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
+
 import {
   WIDGET_THEMES,
   WIDGET_THEME_HINTS,
   WIDGET_THEME_LABELS,
+  isUserTheme,
   resolveWidgetTheme,
 } from "../../lib/widgetTheme";
+import {
+  THEMES_CHANGED_EVENT,
+  listWidgetThemes,
+  openThemesFolder,
+  type FluxConfig,
+  type UserTheme,
+} from "../../lib/commands";
 import Card from "../Card";
 import MotionPreview from "./MotionPreview";
 import { AccentSwatches, MotionPicker, OptionButton } from "../AppearancePickers";
@@ -21,7 +32,6 @@ import {
   resolveOpacity,
   resolveSurface,
 } from "../../lib/appearance";
-import type { FluxConfig } from "../../lib/commands";
 import type { UseConfig } from "../../lib/useConfig";
 
 /**
@@ -65,6 +75,31 @@ export function Appearance({ config, update }: SectionProps) {
   const surface = resolveSurface(config.surface);
   const motionName = resolveMotionName(config.motion);
   const widgetTheme = resolveWidgetTheme(config.widget_theme);
+
+  // The theme files, re-listed whenever the folder changes — `themes::watch`
+  // announces that on its own event.
+  const [userThemes, setUserThemes] = useState<UserTheme[]>([]);
+  useEffect(() => {
+    let live = true;
+    const read = () =>
+      listWidgetThemes().then(
+        (list) => live && setUserThemes(list),
+        (e) => console.error("flux: widget themes failed", e),
+      );
+    void read();
+    let stop: (() => void) | undefined;
+    listen(THEMES_CHANGED_EVENT, read)
+      .then((off) => (live ? (stop = off) : off()))
+      .catch(() => {});
+    return () => {
+      live = false;
+      stop?.();
+    };
+  }, []);
+  // A picked file that is gone paints Slate, so Slate is what is lit — the
+  // page must not disagree with the desktop.
+  const userPicked =
+    isUserTheme(config.widget_theme) && userThemes.some((t) => t.id === config.widget_theme);
   const highContrast = resolveHighContrast(config.high_contrast);
 
   // The floor for the treatment that is on, and the value actually painted.
@@ -95,10 +130,33 @@ export function Appearance({ config, update }: SectionProps) {
                 key={id}
                 label={WIDGET_THEME_LABELS[id]}
                 hint={WIDGET_THEME_HINTS[id]}
-                active={widgetTheme === id}
+                active={!userPicked && widgetTheme === id}
                 onClick={() => void update({ widget_theme: id })}
               />
             ))}
+            {userThemes.map((theme) => (
+              <OptionButton
+                key={theme.id}
+                label={theme.name}
+                hint={theme.hint}
+                active={config.widget_theme === theme.id}
+                onClick={() => void update({ widget_theme: theme.id })}
+              />
+            ))}
+          </div>
+          <div className="mt-3 flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() =>
+                openThemesFolder().catch((e) => console.error("flux: themes folder failed", e))
+              }
+              className="rounded-md border border-[var(--border)] px-3 py-1.5 text-xs text-[var(--text-secondary)] transition-colors hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
+            >
+              Open themes folder
+            </button>
+            <p className="text-xs text-[var(--text-tertiary)]">
+              Each <code>.css</code> file there is a theme. Saving one redraws the widgets.
+            </p>
           </div>
         </Card>
 

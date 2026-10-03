@@ -31,6 +31,7 @@ import {
   moveSelection,
   receive,
   selectEdge,
+  removeRows,
   selectKey,
   selectedIndex,
   selectedRow,
@@ -1197,6 +1198,7 @@ export function SearchBar({
   const removeClip = async (row: Result) => {
     try {
       await clipboardDelete(clipIdOf(row));
+      setList((model) => removeRows(model, [row.key]));
       setClipRevision((n) => n + 1);
       announce("Deleted.");
     } catch (e) {
@@ -1228,6 +1230,7 @@ export function SearchBar({
    * left it.
    */
   const leaveClipMode = () => {
+    if (previewOpen) onPreviewChange?.(null);
     onQueryChange(clipQuery ?? "");
     inputRef.current?.focus();
   };
@@ -1259,13 +1262,15 @@ export function SearchBar({
       // eating the second slash and dropping the user into command mode.
       if (e.key === "Backspace" && query.trimStart() === CLIPBOARD_PREFIX) {
         e.preventDefault();
+        if (previewOpen) onPreviewChange?.(null);
         onQueryChange("");
         return;
       }
       // KB-10 layer 4, which sits *above* layer 5: the mode is peeled before
       // the query is cleared. What is left is the text the user typed, now an
-      // ordinary search — "return to ordinary search", literally.
-      if (e.key === "Escape") {
+      // ordinary search — "return to ordinary search", literally. An open
+      // preview is layer 3 and goes first, below.
+      if (e.key === "Escape" && !previewOpen) {
         e.preventDefault();
         e.stopPropagation();
         leaveClipMode();
@@ -1969,6 +1974,12 @@ export function SearchBar({
               setConfirmClear(false);
               void clipboardClear().then(
                 () => {
+                  setList((model) =>
+                    removeRows(
+                      model,
+                      model.rows.filter((r) => r.clip).map((r) => r.key),
+                    ),
+                  );
                   setClipRevision((n) => n + 1);
                   readClipStatus();
                   announce("Clipboard history cleared.");

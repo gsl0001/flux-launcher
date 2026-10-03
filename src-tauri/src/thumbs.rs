@@ -413,6 +413,52 @@ fn write_cached(key: &str, jpeg: &[u8]) {
     if let Err(e) = crate::config::write_atomic(&path, jpeg) {
         tracing::warn!("flux: could not cache a thumbnail: {e}");
     }
+    if let Some(dir) = path.parent() {
+        prune(dir);
+    }
+}
+
+/// The retention Settings → Privacy states for this folder.
+const CACHE_MAX_AGE: std::time::Duration = std::time::Duration::from_secs(30 * 24 * 3600);
+const CACHE_MAX_BYTES: u64 = 500 * 1024 * 1024;
+
+/// Holds the cache to its stated limits, at most once an hour. The key includes
+/// a title hash, so every page a browser shows is a new file; without this the
+/// folder grew without bound and kept screenshots indefinitely.
+fn prune(dir: &std::path::Path) {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    let now = crate::window_store::now_ms();
+    let last = LAST.load(Ordering::Relaxed);
+    if last != 0 && now.saturating_sub(last) < 3_600_000 {
+        return;
+    }
+    LAST.store(now.max(1), Ordering::Relaxed);
+    prune_dir(dir, CACHE_MAX_AGE, CACHE_MAX_BYTES);
+}
+
+fn prune_dir(dir: &std::path::Path, max_age: std::time::Duration, max_bytes: u64) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut files: Vec<(std::time::SystemTime, u64, PathBuf)> = entries
+        .flatten()
+        .filter_map(|e| {
+            let meta = e.metadata().ok()?;
+            let modified = meta.modified().ok()?;
+            meta.is_file().then(|| (modified, meta.len(), e.path()))
+        })
+        .collect();
+    files.sort_by_key(|f| std::cmp::Reverse(f.0)); // newest first
+    let mut kept = 0u64;
+    for (modified, len, path) in files {
+        let old = modified.elapsed().is_ok_and(|age| age > max_age);
+        if old || kept + len > max_bytes {
+            let _ = std::fs::remove_file(&path);
+        } else {
+            kept += len;
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1152,6 +1198,26 @@ mod tests {
 
     use super::*;
     use std::cell::RefCell;
+
+    #[test]
+    fn the_cache_is_held_to_its_byte_limit_newest_kept() {
+        let dir = std::env::temp_dir().join(format!("flux-thumbs-prune-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for name in ["a", "b", "c"] {
+            std::fs::write(dir.join(format!("{name}.jpg")), [0u8; 100]).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(30));
+        }
+        prune_dir(&dir, std::time::Duration::from_secs(3600), 250);
+        let mut left: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().into_string().unwrap())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["b.jpg", "c.jpg"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     /// A ladder with no Windows under it: each tier answers from a script, and
     /// every call is recorded so the *order* can be asserted rather than only

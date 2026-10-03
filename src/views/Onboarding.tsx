@@ -594,9 +594,21 @@ export function Onboarding({ config, onUpdate, onFinished, steps }: OnboardingPr
             {!startupRefused && (
               <button
                 type="button"
-                aria-label={last ? "Skip the workspace and finish" : "Skip the rest of setup"}
+                aria-label={last ? "Skip and finish" : "Skip the rest of setup"}
                 disabled={saving}
-                onClick={() => void finish(false)}
+                // A workspace built on an earlier step is kept, as the comment
+                // above promises — but only a valid one, so Skip never stops on
+                // a "give it a name" problem.
+                onClick={() => {
+                  const name = draft.name.trim();
+                  const workspaceStep = order.indexOf(STEPS.findIndex((s) => s.title === "Workspace"));
+                  const keep =
+                    workspaceStep !== -1 &&
+                    workspaceStep < cursor &&
+                    name !== "" &&
+                    !config.workspaces.some((w) => key(w.name) === key(name));
+                  void finish(keep);
+                }}
                 className="rounded-lg px-3 py-1.5 text-xs text-[var(--text-tertiary)] transition hover:text-[var(--text-primary)] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
               >
                 {last ? "Skip" : "Skip setup"}

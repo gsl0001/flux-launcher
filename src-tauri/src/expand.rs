@@ -162,8 +162,7 @@ fn deliver(
         }
         Strategy::Paste => {
             let (erase, walk_back) = inject::paste_plan(trigger_units, back);
-            inject::send_plan(sender, &erase)?;
-            paste_with_restore(sender, &resolved.text)?;
+            paste_with_restore(sender, &resolved.text, &erase)?;
             inject::send_plan(sender, &walk_back)
         }
     }
@@ -176,19 +175,31 @@ fn deliver(
 /// of coordinating with `clipboard_write` rather than setting the clipboard
 /// directly.
 #[cfg(windows)]
-fn paste_with_restore(sender: &mut impl Sender, text: &str) -> Result<(), String> {
+fn paste_with_restore(
+    sender: &mut impl Sender,
+    text: &str,
+    erase: &[inject::Ev],
+) -> Result<(), String> {
+    // A clipboard that holds text but could not be read (another process had
+    // it open) would be overwritten and never put back, so refuse instead.
     let saved = crate::clipboard::save_for_restore();
+    if saved.is_none() && crate::clipboard::current_text().is_some() {
+        return Err("the clipboard was busy; try the snippet again".into());
+    }
+    // The write goes before the trigger is erased, so a failed write leaves
+    // what the user typed in place rather than deleting it for nothing.
     crate::clipboard::write_text_as_self(text)?;
+    inject::send_plan(sender, erase)?;
     inject::send_paste_chord(sender)?;
 
-    // Wait for the paste to be observed, or `PASTE_OBSERVE_MS`, whichever is
-    // first: restoring before the target has read the clipboard would paste the
-    // *old* contents, which is worse than pasting late.
+    // Reading the clipboard does not move the sequence number, so this is a
+    // fixed delay for the target to take the paste. If the number *does* move,
+    // another process wrote the clipboard meanwhile, and restoring would
+    // overwrite that newer content.
     let before = crate::clipboard::sequence();
-    let deadline =
-        std::time::Instant::now() + std::time::Duration::from_millis(inject::PASTE_OBSERVE_MS);
-    while std::time::Instant::now() < deadline && crate::clipboard::sequence() == before {
-        std::thread::sleep(std::time::Duration::from_millis(10));
+    std::thread::sleep(std::time::Duration::from_millis(inject::PASTE_OBSERVE_MS));
+    if crate::clipboard::sequence() != before {
+        return Ok(());
     }
 
     if let Some(saved) = saved {
@@ -204,7 +215,11 @@ fn paste_with_restore(sender: &mut impl Sender, text: &str) -> Result<(), String
 }
 
 #[cfg(not(windows))]
-fn paste_with_restore(_sender: &mut impl Sender, _text: &str) -> Result<(), String> {
+fn paste_with_restore(
+    _sender: &mut impl Sender,
+    _text: &str,
+    _erase: &[inject::Ev],
+) -> Result<(), String> {
     Err("expansion is only available on Windows".into())
 }
 

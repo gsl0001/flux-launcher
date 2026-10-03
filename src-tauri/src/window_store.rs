@@ -503,7 +503,7 @@ fn spawn_pump_thread(app: AppHandle, rx: Receiver<EventPair>) {
             // — the answer is the one taken at the top — and it does not lose
             // the emission: `mark` outlives the tick that set it, so the next
             // one, at most `COALESCE_MS / 2` later, emits with the fresh answer.
-            if coalescer.take(now) && watching {
+            if watching && coalescer.take(now) {
                 emit(&app);
             }
         }

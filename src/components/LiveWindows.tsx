@@ -156,8 +156,16 @@ export function LiveWindows({ windows, onRefresh, live = false }: LiveWindowsPro
   );
   const keys = useMemo(() => new Map(keyed.map((w) => [w.hwnd, w.key])), [keyed]);
 
+  // A trigger that lands while a pass is running is owed one more pass, not
+  // dropped: a tile scrolled into view mid-pass otherwise waited for some
+  // unrelated input before it was ever captured.
+  const again = useRef(false);
+  const latestPass = useRef<() => Promise<void>>(async () => {});
   const capturePass = useCallback(async () => {
-    if (capturing.current) return;
+    if (capturing.current) {
+      again.current = true;
+      return;
+    }
     const queue = dueForCapture({
       windows: keyed,
       onScreen,
@@ -205,7 +213,12 @@ export function LiveWindows({ windows, onRefresh, live = false }: LiveWindowsPro
       capturing.current = false;
     }
     if (stale) refresh.current();
+    if (again.current) {
+      again.current = false;
+      void latestPass.current();
+    }
   }, [keyed, onScreen, live, keys]);
+  latestPass.current = capturePass;
 
   // One pass when the overlay appears, and — only with the setting on — once a
   // second after that (PA-24, WS-27). A null interval is the still default: one

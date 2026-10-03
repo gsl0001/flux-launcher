@@ -667,7 +667,9 @@ fn launch_command_line(path: &str) -> Result<String, String> {
             "refusing to launch path containing a quote or percent sign: {path}"
         ));
     }
-    Ok(format!("/C start \"\" \"{path}\""))
+    // `/V:OFF` because a user with DelayedExpansion set in the registry would
+    // otherwise have `!` expanded inside the quotes; `/D` skips AutoRun hooks.
+    Ok(format!("/D /V:OFF /C start \"\" \"{path}\""))
 }
 
 /// Launches through `cmd /C start` so a `.lnk` opens with exactly the target,
@@ -1047,7 +1049,7 @@ mod tests {
     fn launch_quotes_the_path_and_rejects_shell_metacharacters() {
         assert_eq!(
             launch_command_line(r"C:\Apps\AT&T.lnk").unwrap(),
-            "/C start \"\" \"C:\\Apps\\AT&T.lnk\""
+            "/D /V:OFF /C start \"\" \"C:\\Apps\\AT&T.lnk\""
         );
         assert!(launch_command_line(r#"C:\a" & calc.exe"#).is_err());
         // cmd expands %VAR% even inside quotes, so a literal % cannot be passed through

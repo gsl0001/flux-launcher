@@ -44,6 +44,12 @@ export function resolveWidgetTheme(name: string | undefined): WidgetTheme {
   return (WIDGET_THEMES as readonly string[]).includes(key) ? (key as WidgetTheme) : "slate";
 }
 
+/** What `widget_theme` stores for a theme file — must match `ID_PREFIX` in
+ *  `themes.rs`. */
+export const USER_THEME_PREFIX = "user:";
+
+export const isUserTheme = (name: string | undefined) => !!name?.startsWith(USER_THEME_PREFIX);
+
 export const WIDGET_THEME_LABELS: Record<WidgetTheme, string> = {
   slate: "Slate",
   glass: "Glass",

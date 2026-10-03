@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { getConfig, setConfig, type FluxConfig } from "./commands";
+import { listen } from "@tauri-apps/api/event";
+
+import { WIDGETS_CHANGED_EVENT, getConfig, setConfig, type FluxConfig } from "./commands";
 
 export interface UseConfig {
   /** `null` until the first load resolves, and after a load failure. */
@@ -57,6 +59,35 @@ export function useConfig(): UseConfig {
     };
   }, []);
 
+  // The widgets announce their own writes; re-read so this window shows them.
+  // Queued behind any pending save so a re-read cannot land between a save's
+  // optimistic state and its write.
+  useEffect(() => {
+    let live = true;
+    let stop: (() => void) | undefined;
+    listen(WIDGETS_CHANGED_EVENT, () => {
+      queue.current = queue.current.then(async () => {
+        if (!live) return true;
+        try {
+          const cfg = await getConfig();
+          if (live) {
+            latest.current = cfg;
+            setConfigState(cfg);
+          }
+        } catch {
+          // Keep what is shown; the next save re-reads anyway.
+        }
+        return true;
+      });
+    })
+      .then((off) => (live ? (stop = off) : off()))
+      .catch(() => {});
+    return () => {
+      live = false;
+      stop?.();
+    };
+  }, []);
+
   const update = useCallback((patch: Partial<FluxConfig>) => {
     // `next` is built when this write reaches the front of the queue, not when
     // it is enqueued, so it merges onto whatever the previous write committed.
@@ -69,11 +100,15 @@ export function useConfig(): UseConfig {
       // failing view points at would never reappear.
       setError(null);
 
-      const previous = latest.current;
-      if (!previous) {
+      if (!latest.current) {
         setError("config is not loaded yet, refusing to overwrite it");
         return false;
       }
+      // Merged onto the file as it is now, not the copy this window loaded:
+      // the widgets write their own fields (positions, pins, columns, tools)
+      // straight to disk, and a whole-config save from a stale copy reverted
+      // them. A read that fails falls back to what this window has.
+      const previous = await getConfig().catch(() => latest.current!);
 
       const next = { ...previous, ...patch };
       latest.current = next;

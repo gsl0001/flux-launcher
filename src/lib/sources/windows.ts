@@ -481,6 +481,9 @@ export const windowRankSignature = (windows: readonly WindowInfo[]): string =>
         w.on_current_desktop,
         w.monitor_id,
         w.icon ? 1 : 0,
+        // `badges()` reads it, so a window dragged off screen and back has to
+        // change the signature or its "Off-screen" badge goes stale.
+        w.off_screen ? 1 : 0,
       ].join("|"),
     )
     .join("\n");

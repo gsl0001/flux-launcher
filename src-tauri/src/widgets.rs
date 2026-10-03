@@ -61,6 +61,19 @@ pub fn set_widget_theme(app: AppHandle, theme: String) -> Result<(), String> {
     Ok(())
 }
 
+/// Labels `sync_layer` is closing itself, so the crash recovery in `lib.rs`
+/// can tell them from a webview that died.
+static CLOSING: std::sync::Mutex<std::collections::BTreeSet<String>> =
+    std::sync::Mutex::new(std::collections::BTreeSet::new());
+
+/// Whether `label` was closed by the layer, consuming the mark.
+pub fn closed_on_purpose(label: &str) -> bool {
+    CLOSING
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(label)
+}
+
 /// The label a card's window carries.
 fn label_for(card: &str) -> String {
     format!("{LABEL_PREFIX}{card}")
@@ -152,6 +165,10 @@ fn sync_layer(app: &AppHandle, layer: Option<bool>) -> Result<(), String> {
             continue;
         };
         if !wanted.iter().any(|w| w == card) {
+            CLOSING
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(label.clone());
             if let Err(e) = window.close() {
                 tracing::warn!("flux: could not close the {card} widget: {e}");
             }

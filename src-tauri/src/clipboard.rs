@@ -2076,7 +2076,15 @@ pub fn can_save_for_restore() -> bool {
     }
     let formats = facade.formats();
     facade.close();
-    formats.is_empty() || formats.contains(&CF_UNICODETEXT)
+    // Only text and the formats Windows synthesises from it. HTML, RTF or an
+    // image beside the text would be lost, because the restore puts back only
+    // `CF_UNICODETEXT`.
+    const CF_TEXT: u32 = 1;
+    const CF_OEMTEXT: u32 = 7;
+    const CF_LOCALE: u32 = 16;
+    formats
+        .iter()
+        .all(|f| matches!(*f, CF_TEXT | CF_OEMTEXT | CF_UNICODETEXT | CF_LOCALE))
 }
 
 /// Puts text on the clipboard as **Flux's own write** (CL-6).
@@ -2103,7 +2111,15 @@ pub fn sequence() -> u32 {
 }
 
 fn registered_ids() -> Result<FormatIds, String> {
-    let cached = IDS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut cached = IDS.lock().unwrap_or_else(|e| e.into_inner());
+    // The listener fills this on the first clipboard update, which never comes
+    // after a restart until the user copies something, or at all while capture
+    // is off. Registering needs no open clipboard, so resolve it here instead
+    // of refusing to paste a rich history item.
+    #[cfg(windows)]
+    if cached.is_none() {
+        *cached = Some(FormatIds::resolve(&win::facade_for(0)));
+    }
     cached.ok_or_else(|| "the clipboard formats are not registered yet".to_string())
 }
 

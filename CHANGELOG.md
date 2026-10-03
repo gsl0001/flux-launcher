@@ -18,6 +18,19 @@ whenever they move (PA-22):
 in a way migration cannot fix. `1.0.0` is the first release with the signed MSI,
 the helper and `uiAccess` — that is what "production" means here.
 
+## [Unreleased]
+
+### Added
+
+- **Widget themes you write yourself.** Any `.css` file in
+  `%LocalAppData%\Flux\themes\` appears under Settings → Appearance → Widget
+  theme, painted over a built-in base it names. Every card part now carries a
+  `data-card` / `data-part` hook, so a theme can restyle layout, type and shape
+  rather than only colours, and saving the file redraws the desktop within a
+  second. `docs/widget-themes.md` lists every token and part; the folder's
+  first-run `example.css` shows them in use. Themes are CSS only: the existing
+  content security policy keeps scripts and network loads out.
+
 ## [0.2.0] - 2026-09-05
 
 Horizon 1 of the production specification: everything that needs no new

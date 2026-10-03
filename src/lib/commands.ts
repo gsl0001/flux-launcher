@@ -656,6 +656,26 @@ export const setLaunchColumns = (columns: number) =>
 /** Dresses every widget. One value, every card. */
 export const setWidgetTheme = (theme: string) => invoke<void>("set_widget_theme", { theme });
 
+/** A theme file from `%LocalAppData%\Flux\themes\` — see `themes.rs`. */
+export interface UserTheme {
+  /** `user:<file stem>`, which is what `widget_theme` stores. */
+  id: string;
+  name: string;
+  hint: string;
+  /** The built-in theme whose tokens apply underneath this one. */
+  base: string;
+  css: string;
+}
+
+export const listWidgetThemes = () => invoke<UserTheme[]>("list_widget_themes");
+
+/** Broadcast when a file in the themes folder changes. Must match
+ *  `THEMES_CHANGED_EVENT` in `themes.rs`. */
+export const THEMES_CHANGED_EVENT = "flux:themes-changed";
+
+/** Opens the themes folder in Explorer, seeding an example the first time. */
+export const openThemesFolder = () => invoke<void>("open_themes_folder");
+
 /** Broadcast by Rust whenever something a widget draws from has changed on
  *  disk. Must match `WIDGETS_CHANGED_EVENT` in `widgets.rs`. */
 export const WIDGETS_CHANGED_EVENT = "flux:widgets-changed";

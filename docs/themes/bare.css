@@ -1,0 +1,112 @@
+/*
+ * name: Bare
+ * hint: No card at all, thin type straight on the wallpaper
+ * base: slate
+ */
+
+[data-widget-theme] {
+  --w-font: "Segoe UI Variable Display", "Segoe UI", sans-serif;
+  --w-font-num: "Segoe UI Variable Display", "Segoe UI", sans-serif;
+  --w-font-label: inherit;
+  --w-font-var: "wght" 250;
+  --w-label-case: uppercase;
+  --w-label-tracking: 0.35em;
+  --w-label-style: normal;
+  --w-tracking: 0.01em;
+  --w-num-tracking: -0.02em;
+  --w-radius: 0px;
+  --w-tile-radius: 50%;
+
+  --w-bg: transparent;
+  --w-text: #ffffff;
+  --w-text-2: rgb(255 255 255 / 0.82);
+  --w-text-3: rgb(255 255 255 / 0.58);
+  --w-line: rgb(255 255 255 / 0.55);
+  --w-field: rgb(255 255 255 / 0.14);
+  --w-panel: rgb(0 0 0 / 0.28);
+  --w-track: rgb(255 255 255 / 0.28);
+  --w-tile: rgb(255 255 255 / 0.12);
+  --w-edge: rgb(255 255 255 / 0.55);
+  --w-hover: rgb(255 255 255 / 0.12);
+  --w-mark: #ffffff;
+  --w-ring: none;
+  /* With no card behind it, a shadow is what keeps the text readable on a
+     bright wallpaper. */
+  text-shadow:
+    0 1px 2px rgb(0 0 0 / 0.6),
+    0 0 18px rgb(0 0 0 / 0.35);
+}
+
+[data-part="heading"] {
+  font-weight: 300;
+  font-size: 11px;
+}
+
+/* Clock: one enormous hairline-weight time, the date tracked out below. */
+[data-card="clock"] [data-part="face"] {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+[data-card="clock"] [data-part="time"] {
+  font-size: 104px;
+  font-weight: 200;
+  font-variation-settings: "wght" 200;
+  letter-spacing: -0.04em;
+}
+[data-card="clock"] [data-part="meridiem"] {
+  font-size: 18px;
+  font-weight: 300;
+}
+[data-card="clock"] [data-part="date"] {
+  flex-direction: row;
+  gap: 14px;
+  padding-left: 6px;
+}
+[data-card="clock"] [data-part="weekday"],
+[data-card="clock"] [data-part="day"] {
+  font-size: 13px;
+  font-weight: 400;
+  text-transform: uppercase;
+  letter-spacing: 0.3em;
+  color: var(--w-text) !important;
+}
+[data-part="calendar-day"][data-today] {
+  background: transparent !important;
+  box-shadow: inset 0 -2px 0 #ffffff;
+  border-radius: 0 !important;
+}
+
+/* Meters: hairlines with the number set large. */
+[data-part="meter-track"] {
+  height: 2px;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.4);
+}
+[data-part="meter-fill"] {
+  background: #ffffff !important;
+}
+[data-part="meter"][data-level="alert"] [data-part="meter-fill"] {
+  background: var(--w-alert) !important;
+}
+[data-part="meter-value"] {
+  width: 3.5rem;
+  font-size: 22px;
+  font-weight: 200;
+}
+[data-part="meter-label"] {
+  font-size: 11px;
+}
+
+[data-part="temp"] {
+  font-size: 64px;
+  font-weight: 200;
+}
+
+/* The tick inside a done checkbox is drawn in the card colour, which is now
+   nothing, so draw it dark instead. */
+[data-part="check"] svg {
+  stroke: #000000;
+}
+[data-part="tile"] {
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.3);
+}

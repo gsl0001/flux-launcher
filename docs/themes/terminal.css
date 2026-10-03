@@ -1,0 +1,152 @@
+/*
+ * name: Terminal
+ * hint: Green phosphor, shell prompts, block meters
+ * base: carbon
+ */
+
+[data-widget-theme] {
+  --w-font: "Cascadia Mono", Consolas, monospace;
+  --w-font-num: "Cascadia Mono", Consolas, monospace;
+  --w-font-label: "Cascadia Mono", Consolas, monospace;
+  --w-font-var: normal;
+  --w-label-case: lowercase;
+  --w-label-tracking: 0em;
+  --w-label-style: normal;
+  --w-tracking: 0em;
+  --w-num-tracking: 0em;
+  --w-radius: 0px;
+  --w-tile-radius: 0%;
+
+  --w-bg: rgb(2 10 4 / 0.95);
+  --w-text: #4dff7a;
+  --w-text-2: rgb(77 255 122 / 0.72);
+  --w-text-3: rgb(77 255 122 / 0.42);
+  --w-line: rgb(77 255 122 / 0.3);
+  --w-field: rgb(77 255 122 / 0.08);
+  --w-panel: rgb(77 255 122 / 0.05);
+  --w-track: rgb(77 255 122 / 0.1);
+  --w-tile: rgb(77 255 122 / 0.06);
+  --w-edge: rgb(77 255 122 / 0.5);
+  --w-hover: rgb(77 255 122 / 0.15);
+  --w-live: #4dff7a;
+  --w-warn: #ffe14d;
+  --w-alert: #ff5c4d;
+  --w-alert-soft: rgb(255 92 77 / 0.25);
+  --w-mark: #4dff7a;
+  --accent: #4dff7a;
+  --w-ring: inset 0 0 0 1px rgb(77 255 122 / 0.45);
+  text-shadow: 0 0 6px rgb(77 255 122 / 0.45);
+}
+
+@keyframes term-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+/* CRT: scanlines and a dark vignette on the glass. */
+[data-part="surface"] {
+  background-image:
+    repeating-linear-gradient(0deg, rgb(0 0 0 / 0.35) 0 1px, transparent 1px 3px),
+    radial-gradient(ellipse at center, transparent 55%, rgb(0 0 0 / 0.55)) !important;
+}
+
+/* Every heading is a command being typed. */
+[data-part="heading"] {
+  font-weight: 400;
+}
+[data-part="heading"]::before {
+  content: "$ ls ~/";
+  color: var(--w-text-3);
+}
+[data-part="heading"]::after {
+  content: "_";
+  animation: term-blink 1s steps(1) infinite;
+}
+
+[data-part="quiet"]::before {
+  content: "# ";
+}
+
+/* Clock: `$ date` over the time, with a block cursor after it. */
+[data-card="clock"] [data-part="face"] {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+[data-card="clock"] [data-part="face"]::before {
+  content: "$ date +%R";
+  font-size: 12px;
+  color: var(--w-text-3);
+}
+[data-card="clock"] [data-part="time"] {
+  font-size: 50px;
+  font-weight: 400;
+}
+[data-card="clock"] [data-part="time"]::after {
+  content: "";
+  align-self: center;
+  width: 0.5em;
+  height: 0.85em;
+  background: var(--w-text);
+  animation: term-blink 1s steps(1) infinite;
+}
+[data-card="clock"] [data-part="date"] {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 1ch;
+}
+[data-card="clock"] [data-part="weekday"]::before {
+  content: "[";
+}
+[data-card="clock"] [data-part="weekday"]::after {
+  content: "]";
+}
+[data-part="calendar-day"] {
+  border-radius: 0 !important;
+}
+[data-part="calendar-day"][data-today] {
+  background: var(--w-text) !important;
+  color: #021004 !important;
+  text-shadow: none;
+}
+
+/* Meters: a bracketed row of blocks. */
+[data-part="meter-label"]::after {
+  content: ":";
+}
+[data-part="meter-track"] {
+  height: 14px;
+  border-radius: 0;
+  background: transparent !important;
+  box-shadow: inset 0 0 0 1px var(--w-edge);
+}
+[data-part="meter-fill"] {
+  inset: 3px auto 3px 3px;
+  border-radius: 0;
+  -webkit-mask: repeating-linear-gradient(90deg, #000 0 6px, transparent 6px 8px);
+  mask: repeating-linear-gradient(90deg, #000 0 6px, transparent 6px 8px);
+}
+[data-part="meter"][data-level="alert"] [data-part="meter-value"] {
+  color: var(--w-alert) !important;
+  animation: term-blink 1s steps(1) infinite;
+}
+
+/* Tiles: outlined boxes, icons washed green. */
+[data-part="tile"] {
+  box-shadow: inset 0 0 0 1px var(--w-edge);
+}
+[data-part="tile"] img,
+[data-part="record"],
+[data-part="sky-icon"] {
+  filter: grayscale(1) sepia(1) hue-rotate(65deg) saturate(4) brightness(0.95);
+}
+[data-part="running-dot"],
+[data-part="pip"],
+[data-part="check"] {
+  border-radius: 0 !important;
+}
+[data-part="task-text"]::before {
+  content: "- ";
+  color: var(--w-text-3);
+}
