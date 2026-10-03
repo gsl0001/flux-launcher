@@ -569,13 +569,18 @@ export function Overlay({ config, onUpdate, onOpenSettings, initialQuery = "" }:
    * input would break that promise the moment focus moved to a tile — Esc
    * would reach App's window listener and hide the whole overlay instead.
    * Capture phase runs before that bubble-phase listener, so stopping
-   * propagation here keeps the overlay up.
+   * propagation here keeps the overlay up. A press inside an editing column
+   * (`data-flux-esc-layer`) is the column's, and a press this does take is
+   * stopped for the column's own window listener too, so one Esc never ends
+   * both, whichever listener was registered first.
    */
   useEffect(() => {
     if (!addMode) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
+      if ((e.target as Element | null)?.closest?.("[data-flux-esc-layer]")) return;
       e.stopPropagation();
+      e.stopImmediatePropagation();
       setAddMode(false);
       setQuery("");
       searchInput.current?.focus();

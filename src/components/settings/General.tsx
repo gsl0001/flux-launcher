@@ -446,7 +446,8 @@ function AudioFavourites({ config, update }: SectionProps) {
 }
 
 /**
- * QT-1's `quick_toggles`: the order the Quick Actions card draws in.
+ * QT-1's `quick_toggles`: the order toggles appear in search, and in the
+ * overlay's right column until the user arranges it.
  *
  * Order and nothing else, deliberately. `quick_toggles` cannot express "off":
  * `in_draw_order` in `toggles.rs` sorts and drops nothing, so a toggle the list

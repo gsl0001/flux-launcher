@@ -411,7 +411,13 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
   };
 
   return (
-    <div ref={root} data-flux-surface="" className="group/side relative flex min-h-0 flex-col gap-2">
+    <div
+      ref={root}
+      data-flux-surface=""
+      // Tells layers that take Esc from anywhere (add-mode) to leave this press to the column.
+      data-flux-esc-layer={editing ? "" : undefined}
+      className="group/side relative flex min-h-0 flex-col gap-2"
+    >
       <div className="flex justify-end" inert={sheetOpen}>
         <button
           ref={editButton}

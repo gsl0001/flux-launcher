@@ -219,3 +219,69 @@ describe("KB-10: Esc, layer by layer, in one session", () => {
     }
   });
 });
+
+describe("KB-10: add-mode and an editing column, open together", () => {
+  // Both answer Esc from a capture listener on the window, and of two listeners
+  // there the one registered first runs first, so each order is driven: the
+  // way this broke was one press ending both.
+  const onEscape = (e: KeyboardEvent) => {
+    if (e.key === "Escape") hidden();
+  };
+  beforeEach(() => window.addEventListener("keydown", onEscape));
+  afterEach(() => window.removeEventListener("keydown", onEscape));
+
+  const escape = () => fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+  const addMode = () => screen.queryByText(/press Esc to cancel/) !== null;
+  const editing = () => screen.queryByRole("button", { name: "Done editing controls" }) !== null;
+  const editButton = () => screen.getByRole("button", { name: "Edit controls" }) as HTMLButtonElement;
+
+  async function show() {
+    render(
+      <MotionProvider name="instant">
+        <Overlay config={config()} onUpdate={vi.fn()} onOpenSettings={vi.fn()} />
+      </MotionProvider>,
+    );
+    // Disabled until the quick toggles load.
+    await waitFor(() => expect(editButton().disabled).toBe(false));
+  }
+  /** Focused as well as clicked, as a click on a button focuses it. */
+  async function enterEditMode() {
+    const edit = editButton();
+    edit.focus();
+    fireEvent.click(edit);
+    await waitFor(() => expect(editing()).toBe(true));
+  }
+  async function enterAddMode() {
+    fireEvent.click(screen.getByRole("button", { name: "+ Add" }));
+    await waitFor(() => expect(addMode()).toBe(true));
+  }
+
+  it("a press in the column leaves edit mode and keeps add-mode; the next ends add-mode", async () => {
+    await show();
+    await enterAddMode();
+    await enterEditMode();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Done editing controls" }));
+
+    escape();
+    await waitFor(() => expect(editing()).toBe(false));
+    expect(addMode()).toBe(true);
+    expect(hidden).not.toHaveBeenCalled();
+
+    escape();
+    await waitFor(() => expect(addMode()).toBe(false));
+    expect(hidden).not.toHaveBeenCalled();
+  });
+
+  it("a press in the search field ends add-mode and keeps edit mode", async () => {
+    await show();
+    await enterEditMode();
+    // Add-mode puts focus in the search field.
+    await enterAddMode();
+    expect(document.activeElement).toBe(screen.getByRole("combobox"));
+
+    escape();
+    await waitFor(() => expect(addMode()).toBe(false));
+    expect(editing()).toBe(true);
+    expect(hidden).not.toHaveBeenCalled();
+  });
+});
