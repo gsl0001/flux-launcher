@@ -1,21 +1,20 @@
-import {
-  useCallback,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type MouseEvent,
-  type Ref,
-} from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AnimatePresence } from "framer-motion";
 
 import Card from "./Card";
 import ConfirmDialog from "./ConfirmDialog";
 import hide from "../lib/hide";
-import { useMotion } from "../lib/MotionProvider";
 import { useNotify } from "../lib/notify";
 import useVisiblePoll from "../lib/useVisiblePoll";
 import { useRefresh } from "../lib/RefreshProvider";
+import {
+  ActionTile,
+  MIC_D,
+  ToggleTile,
+  VOLUME_D,
+  VolumePopover,
+  WRITE_SETTLE_MS,
+} from "./sidebar/tiles";
 import {
   getAudioState,
   listToggles,
@@ -50,30 +49,12 @@ const AUDIO_POLL_MS = 2000;
 const TOGGLE_POLL_MS = 2000;
 
 /**
- * The glyph for each toggle, and the order the card falls back to.
- *
- * `quick_toggles` in the config is the draw order (QT-1). A toggle that list
- * does not name still draws, after the ones it does — a config from a build
- * that had fewer toggles must not make a new one invisible — and an id in the
- * list that no toggle answers to finds no tile rather than being an error.
- *
- * A power plan's id is `power_plan:<guid>`, so its glyph is matched on the
- * prefix; every scheme on the machine shares one.
- */
-const TOGGLE_GLYPHS: Record<string, string> = {
-  wifi: "M12 19.5h.01M4.5 11a10.5 10.5 0 0 1 15 0M7.5 14a6.5 6.5 0 0 1 9 0",
-  bluetooth: "M8 7.5 16 16l-4 3.5v-15L16 8l-8 8.5",
-  dark_mode: "M20 14.7A8 8 0 0 1 9.3 4 8 8 0 1 0 20 14.7Z",
-  night_light: "M12 6.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11ZM12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2",
-  focus_assist: "M12 4.5a7.5 7.5 0 0 1 7.5 7.5v4l1.5 2.5H3l1.5-2.5v-4A7.5 7.5 0 0 1 12 4.5ZM10 20a2 2 0 0 0 4 0",
-  power_plan: "M12 3.5v8M7.8 6.4a7.5 7.5 0 1 0 8.4 0",
-};
-
-const glyphFor = (id: string): string =>
-  TOGGLE_GLYPHS[id] ?? TOGGLE_GLYPHS[id.split(":")[0]] ?? TOGGLE_GLYPHS.power_plan;
-
-/**
  * Sorts the toggles into the order the card draws them (QT-1).
+ *
+ * `quick_toggles` in the config is the draw order. A toggle that list does not
+ * name still draws, after the ones it does — a config from a build that had
+ * fewer toggles must not make a new one invisible — and an id in the list that
+ * no toggle answers to finds no tile rather than being an error.
  *
  * Exported because the ordering rule is the whole of QT-1's "order is draw
  * order" and it has two halves worth pinning: the named ones come first, in the
@@ -87,14 +68,6 @@ export function orderToggles(toggles: ToggleInfo[], wanted: string[]): ToggleInf
     .sort((a, b) => (rank.get(a.id) ?? 0) - (rank.get(b.id) ?? 0));
   return [...named, ...toggles.filter((t) => !rank.has(t.id))];
 }
-
-/**
- * How long a write owns the value it wrote. The endpoint takes a moment to
- * settle, so a poll landing right after a change still reports the old reading:
- * it would yank the slider's thumb back to where the volume *was*, and flash the
- * mic button back to its pre-toggle state for a whole poll period.
- */
-const WRITE_SETTLE_MS = 1200;
 
 interface QuickAction {
   key: ActionId;
@@ -160,9 +133,6 @@ const POWER_DESTRUCTIVE: QuickAction[] = [
     confirm: "Restart the computer?",
   },
 ];
-
-const MIC_D = "M12 4a2.5 2.5 0 0 1 2.5 2.5v5a2.5 2.5 0 0 1-5 0v-5A2.5 2.5 0 0 1 12 4ZM6 11a6 6 0 0 0 12 0M12 17v3";
-const VOLUME_D = "M4 9.5h3L11 6v12l-4-3.5H4zM15 9.6a3.5 3.5 0 0 1 0 4.8M17.6 7a7 7 0 0 1 0 10";
 
 interface QuickActionsProps {
   /**
@@ -497,217 +467,6 @@ export function QuickActions({ quickToggles, onOpenClipboard }: QuickActionsProp
         )}
       </AnimatePresence>
     </Card>
-  );
-}
-
-/**
- * One quick toggle: a tile that shows a state rather than firing an action.
- *
- * QT-4's unavailable rule, done exactly the way the mic button already does it
- * when there is no capture device: the reason goes in the `title` *and* in an
- * `aria-describedby` target, so a pointer user hovers it and a screen-reader
- * user is read it — a `title` alone is a fact only a mouse can reach.
- *
- * `on: null` means the state could not be read, and it is never drawn as "off":
- * "off" is a claim the user might act on, and "unknown" is the truth.
- */
-function ToggleTile({ row, onFlip }: { row: ToggleInfo; onFlip: () => void }) {
-  const reasonId = useId();
-  const unavailable = !row.available;
-  const on = row.on ?? false;
-
-  return (
-    <div className="relative flex">
-      <ActionTile
-        label={
-          unavailable
-            ? `${row.label} — unavailable`
-            : `${row.label}, ${row.on === null ? "state unknown" : on ? "on" : "off"}`
-        }
-        caption={row.label}
-        title={row.unavailable_reason ?? undefined}
-        describedBy={row.unavailable_reason ? reasonId : undefined}
-        d={glyphFor(row.id)}
-        // Drawn as well as greyed: a disabled tile whose glyph has only been
-        // dimmed reads as an icon that failed to load rather than as "off".
-        slashed={unavailable || (row.on !== null && !on)}
-        disabled={unavailable}
-        tone="normal"
-        pressed={unavailable ? undefined : row.on === null ? undefined : on}
-        onClick={onFlip}
-      />
-      {row.unavailable_reason && (
-        <span id={reasonId} className="sr-only">
-          {row.unavailable_reason}
-        </span>
-      )}
-    </div>
-  );
-}
-
-/** The hairline that says "the two on the right are a different kind of thing". */
-interface ActionTileProps {
-  /** The full name, announced and shown on hover. */
-  label: string;
-  /** The caption printed under the glyph. */
-  caption: string;
-  d: string;
-  /** Draws the "off" diagonal through the glyph (muted mic, muted output). */
-  slashed?: boolean;
-  disabled?: boolean;
-  expanded?: boolean;
-  /** Overrides the hover tooltip; the label is used when it is not given. QT-4
-   *  puts the unavailable reason here as well as in `describedBy`. */
-  title?: string;
-  /** Id of an element carrying the reason this control cannot be used (QT-4). */
-  describedBy?: string;
-  /** A toggle's state, for `aria-pressed`. Omitted on the fire-and-forget
-   *  tiles, which are buttons rather than toggles and must not claim to be. */
-  pressed?: boolean;
-  /** `alert` is a state the control is *in*; `danger` is what it will do. */
-  tone?: "normal" | "alert" | "danger";
-  onClick: (e: MouseEvent<HTMLButtonElement>) => void;
-  ref?: Ref<HTMLButtonElement>;
-}
-
-function ActionTile({
-  label,
-  caption,
-  d,
-  slashed = false,
-  disabled = false,
-  expanded,
-  title,
-  describedBy,
-  pressed,
-  tone = "normal",
-  onClick,
-  ref,
-}: ActionTileProps) {
-  return (
-    <button
-      type="button"
-      ref={ref}
-      title={title ?? label}
-      aria-label={label}
-      aria-expanded={expanded}
-      aria-pressed={pressed}
-      aria-describedby={describedBy}
-      disabled={disabled}
-      onClick={onClick}
-      // A disabled control still has to look like a control. The glyph used to
-      // drop to `text-white/20` — 1.9:1, an empty square you could not tell
-      // apart from an icon that failed to load — so it is floored at the
-      // tertiary tier and the border is left at full strength; the slash and
-      // the cursor say "not now", not the invisibility.
-      // A glyph over a word, with no fill and no border: hover is the only box
-      // it ever draws. The disabled colour is still floored at the tertiary
-      // tier — a control you cannot read is worse than one you cannot press.
-      className={`flex w-full flex-col items-center justify-center gap-1 rounded-lg px-1 py-2 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0a0a0e] ${
-        disabled
-          ? "cursor-not-allowed text-[var(--text-tertiary)]"
-          : tone === "normal"
-            ? "text-[var(--text-secondary)] hover:bg-white/10 hover:text-[var(--text-primary)]"
-            : "text-[var(--danger-text)] hover:bg-[var(--danger-soft)]"
-      }`}
-    >
-      <svg
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
-        className="h-[18px] w-[18px] shrink-0"
-      >
-        <path d={d} />
-        {slashed && <path d="M4 4 20 20" />}
-      </svg>
-      <span
-        aria-hidden="true"
-        style={{ fontSize: "var(--text-badge)" }}
-        className="whitespace-nowrap text-center"
-      >
-        {caption}
-      </span>
-    </button>
-  );
-}
-
-/**
- * The volume slider, in a popover that follows the pinned-tile menu's rules.
- *
- * It used to be a bare conditional — the one popover of three that appeared and
- * disappeared with no transition while the search dropdown had a proper one —
- * so it is routed through the shared `dropdown` vocabulary and gets the same
- * enter, exit and preset scaling as everything else that opens.
- *
- * The offset clears the card's heading row. At `mb-2` the panel landed on the
- * "QUICK ACTIONS" title, reading as a rendering fault rather than as a layer;
- * it now sits clear above the card, and a caret at its foot points back at the
- * control so it still reads as belonging to that button.
- *
- * Centring is on the wrapper, not on this element: framer writes the animated
- * `y` into the inline `transform`, which would overwrite a `-translate-x-1/2`
- * utility and slide the popover half its width off-centre.
- */
-function VolumePopover({
-  level,
-  onChange,
-  onClose,
-}: {
-  level: number;
-  onChange: (pct: number) => void;
-  onClose: () => void;
-}) {
-  const { dropdown } = useMotion();
-  const slider = useRef<HTMLInputElement>(null);
-
-  useEffect(() => slider.current?.focus(), []);
-
-  return (
-    <div className="absolute bottom-full left-1/2 z-30 mb-12 w-48 -translate-x-1/2">
-      <motion.div
-        data-flux-surface=""
-        initial={dropdown.initial}
-        animate={dropdown.animate}
-        exit={dropdown.exit}
-        transition={dropdown.transition}
-        className="relative flex items-center gap-3 rounded-xl border border-white/10 bg-[var(--popover)] px-3 py-2 shadow-2xl"
-        onKeyDown={(e) => {
-          if (e.key !== "Escape") return;
-          // Esc closes the popover only; App's listener would take the overlay.
-          e.stopPropagation();
-          onClose();
-        }}
-        onBlur={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget)) onClose();
-        }}
-      >
-        <input
-          ref={slider}
-          type="range"
-          min={0}
-          max={100}
-          step={1}
-          value={level}
-          aria-label="Volume"
-          onChange={(e) => onChange(Number(e.target.value))}
-          className="h-1 flex-1 cursor-pointer appearance-none rounded-full bg-white/15 accent-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--popover)]"
-        />
-        <span className="w-8 shrink-0 text-right font-mono text-xs tabular-nums text-[var(--text-secondary)]">
-          {level}
-        </span>
-        {/* A rotated square rather than a border-triangle, so it carries the
-            popover's own fill and border and reads as the panel's corner. Only
-            the two edges facing out are drawn; the panel covers the rest. */}
-        <span
-          aria-hidden="true"
-          className="absolute left-1/2 top-full h-2.5 w-2.5 -translate-x-1/2 -translate-y-[6px] rotate-45 rounded-[2px] border-b border-r border-white/10 bg-[var(--popover)]"
-        />
-      </motion.div>
-    </div>
   );
 }
 

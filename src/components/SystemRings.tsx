@@ -50,7 +50,7 @@ const SSD_ALARM_PCT = WARNING_PCT;
  * An unknown value takes the text tier rather than `--nominal`: a ring with
  * nothing in it is not a healthy ring, and green would say it was.
  */
-const signalColor = (pct: number | undefined) => {
+export const signalColor = (pct: number | undefined) => {
   if (pct === undefined || !Number.isFinite(pct)) return "var(--text-tertiary)";
   if (pct >= WARNING_PCT) return "var(--warning)";
   if (pct >= CAUTION_PCT) return "var(--caution)";
@@ -83,11 +83,21 @@ interface SystemRingsProps {
   variant?: "card" | "line";
 }
 
-export function SystemRings({ variant = "card" }: SystemRingsProps) {
+/**
+ * The stats sample the command sheet's line and the column's modules read,
+ * with the CPU-baseline handling in one place. `enabled` false polls nothing:
+ * a column with no ring or network module asks for no stats.
+ */
+export function useStatsSample(enabled = true): {
+  stats: Stats | null;
+  cpu: number | undefined;
+  failed: boolean;
+} {
   const [sample, setSample] = useState<Sample | null>(null);
   const [failed, setFailed] = useState(false);
 
   const poll = async () => {
+    if (!enabled) return;
     let stats: Stats;
     try {
       stats = await getStats();
@@ -103,13 +113,16 @@ export function SystemRings({ variant = "card" }: SystemRingsProps) {
     setFailed(false);
   };
 
-  // Until the baseline has a successor the CPU ring reads "—", so it is chased
-  // at PRIME_MS instead of leaving a hole on screen for a whole poll period.
-  // Slowing back down restarts the loop, which is one extra sample, once.
-  useVisiblePoll(poll, sample?.cpuKnown ? POLL_MS : PRIME_MS);
+  // Until the baseline has a successor the CPU reads "—", so it is chased at
+  // PRIME_MS instead of leaving a hole on screen for a whole poll period.
+  useVisiblePoll(poll, !enabled ? null : sample?.cpuKnown ? POLL_MS : PRIME_MS);
 
-  const stats = failed ? null : sample?.stats;
-  const cpu = sample?.cpuKnown ? stats?.cpu_pct : undefined;
+  const stats = failed ? null : (sample?.stats ?? null);
+  return { stats, cpu: sample?.cpuKnown ? stats?.cpu_pct : undefined, failed };
+}
+
+export function SystemRings({ variant = "card" }: SystemRingsProps) {
+  const { stats, cpu, failed } = useStatsSample();
 
   if (variant === "line") {
     return (
@@ -174,7 +187,7 @@ function Reading({ label, pct }: { label: string; pct: number | undefined }) {
 }
 
 /** The one ring worth alarming about — and only past the threshold. */
-const ssdAlarm = (pct: number | undefined) => pct !== undefined && pct > SSD_ALARM_PCT;
+export const ssdAlarm = (pct: number | undefined) => pct !== undefined && pct > SSD_ALARM_PCT;
 
 const RING_RADIUS = 28;
 const CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
@@ -190,16 +203,19 @@ const offsetFor = (pct: number) => CIRCUMFERENCE * (1 - pct / 100);
  * announced "SSD, 87" exactly the way it announced "SSD, 47". So: a warning
  * glyph, a word appended to the visible label, and a spelled-out value text.
  */
-function Ring({
+export function Ring({
   label,
   pct,
   color,
   alarm = false,
+  maxWidth = 70,
 }: {
   label: string;
   pct: number | undefined;
   color: string;
   alarm?: boolean;
+  /** The ring's largest size in pixels; a large module draws it bigger. */
+  maxWidth?: number;
 }) {
   const reduceMotion = useReducedMotion();
   const { ringSpring } = useMotion();
@@ -244,7 +260,7 @@ function Ring({
       aria-label={label}
       className="flex flex-col items-center gap-1"
     >
-      <div className="relative w-full max-w-[70px]">
+      <div className="relative w-full" style={{ maxWidth }}>
         <svg viewBox="0 0 64 64" aria-hidden="true" className="w-full">
           <circle
             cx="32"
@@ -313,10 +329,25 @@ function Ring({
  * online" — an Ethernet desktop reports none while perfectly connected. So the
  * empty case is stated flatly, with no red dot and no word "offline".
  */
-function WifiRow({ ssid, failed }: { ssid: string | null; failed: boolean }) {
+export function WifiRow({
+  ssid,
+  failed,
+  framed = true,
+}: {
+  ssid: string | null;
+  failed: boolean;
+  /** `false` inside a module, which is already a framed surface. */
+  framed?: boolean;
+}) {
   const on = ssid !== null;
   return (
-    <div className="mt-3 flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2">
+    <div
+      className={
+        framed
+          ? "mt-3 flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2"
+          : "flex w-full items-center gap-2 px-2 py-2"
+      }
+    >
       <span
         aria-hidden="true"
         // `--nominal`, like the rings: an associated network is the machine
