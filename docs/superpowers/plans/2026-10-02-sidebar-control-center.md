@@ -3025,7 +3025,8 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
           aria-label="Controls"
           className={GRID}
           // In edit mode a click on the gaps between modules leaves edit mode,
-          // as a tap on empty space does on iOS.          // AX-9: the gaps take no focus; Esc does the same job.
+          // as a tap on empty space does on iOS.
+          // AX-9: the gaps take no focus; Esc does the same job.
           data-flux-key-equivalent="Escape"
           onClick={(e) => {
             if (editing && e.target === e.currentTarget) setEditing(false);
@@ -3781,7 +3782,8 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
           aria-label="Controls"
           className={GRID}
           // In edit mode a click on the gaps between modules leaves edit mode,
-          // as a tap on empty space does on iOS.          // AX-9: the gaps take no focus; Esc does the same job.
+          // as a tap on empty space does on iOS.
+          // AX-9: the gaps take no focus; Esc does the same job.
           data-flux-key-equivalent="Escape"
           onClick={(e) => {
             if (editing && e.target === e.currentTarget) setEditing(false);
@@ -3974,6 +3976,9 @@ Run `npm run tauri dev`, open the overlay with your shortcut, and confirm each o
 8. Tab to a module in edit mode: arrows move it, S resizes, Delete removes it.
 9. Hide and reopen the overlay, then restart Flux: the arrangement is the same.
 10. Shut down and Restart still ask first (cancel the dialog).
+11. Right-click a ring (not focusable) and a disabled tile to enter edit mode, then press Esc: edit mode ends and the overlay stays. That confirms focus left the search field.
+12. Put the volume module in the top row and the fourth column and open its popover: it should stay on screen.
+13. On a short screen (under 700 px tall) the column goes to eight columns; check it is not uncomfortably tall.
 
 - [ ] **Step 5: Commit**
 
