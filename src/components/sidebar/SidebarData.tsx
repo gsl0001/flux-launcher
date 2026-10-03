@@ -118,9 +118,8 @@ export function SidebarDataProvider({
       next = await listToggles();
     } catch (e) {
       console.error("flux: toggle poll failed", e);
-      // The last good list stays, or 
-ull before the first: [] would mean
-      // "this machine has none" and drop every toggle module from the column.
+      // The last good list stays (or null before the first): an empty list
+      // would mean "this machine has none" and drop every toggle module.
       throw e;
     }
     setToggles(
