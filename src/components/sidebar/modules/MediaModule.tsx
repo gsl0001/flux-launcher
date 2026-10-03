@@ -114,7 +114,7 @@ export function MediaModule({ size }: { size: ModuleSize }) {
   return (
     <div className="flex h-full w-full flex-col justify-center gap-2 p-3">
       <div className="flex items-center gap-2">
-        <div className="h-14 w-14 shrink-0 overflow-hidden rounded-lg bg-white/5">
+        <div className="h-10 w-10 shrink-0 overflow-hidden rounded-lg bg-white/5">
           {art && (
             <img src={art} alt="" draggable={false} className="h-full w-full object-cover" />
           )}

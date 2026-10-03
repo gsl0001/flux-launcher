@@ -1,8 +1,29 @@
-import { useMemo } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
+import { motion, useReducedMotion } from "framer-motion";
 
-import type { FluxConfig } from "../../lib/commands";
+import { useRefresh } from "../../lib/RefreshProvider";
+import type { FluxConfig, SidebarEntry } from "../../lib/commands";
 import type { UseConfig } from "../../lib/useConfig";
-import { needsFor, resolveLayout, splitModuleId, type Placed } from "../../lib/sidebarModules";
+import {
+  cycleSize,
+  entriesOf,
+  moveModule,
+  needsFor,
+  removeModule,
+  resolveLayout,
+  sameLayout,
+  splitModuleId,
+  toSaved,
+  type Placed,
+} from "../../lib/sidebarModules";
 import { SidebarDataProvider, useSidebarData } from "./SidebarData";
 import { ActionModule } from "./modules/ActionModule";
 import { MediaModule } from "./modules/MediaModule";
@@ -11,6 +32,17 @@ import { RingModule } from "./modules/RingModule";
 import { ToggleModule } from "./modules/ToggleModule";
 import { ToolModule } from "./modules/ToolModule";
 import { VolumeModule } from "./modules/VolumeModule";
+
+/**
+ * The overlay's right column: modules on a grid, arranged by the user the way
+ * iOS Control Center is (spec:
+ * docs/superpowers/specs/2026-10-02-sidebar-control-center-design.md).
+ *
+ * Edit mode is entered with the Edit button, a right-click, or a long press on
+ * any module. In it modules wiggle and do nothing when pressed; a badge removes
+ * one, another cycles its size, and the keyboard does both (AX-8). Every edit is
+ * saved at once, so leaving — Done, Esc, or the overlay hiding — loses nothing.
+ */
 
 /** How much of the grid each size covers. */
 const SPAN = { small: "", wide: "col-span-2", large: "col-span-2 row-span-2" } as const;
@@ -27,6 +59,19 @@ const TILE = "border border-white/10 bg-white/5";
 const GRID =
   "relative grid grid-cols-4 gap-2 [grid-auto-rows:calc((100cqw_-_1.5rem)/4)] short:grid-cols-8 short:[grid-auto-rows:calc((100cqw_-_3.5rem)/8)]";
 
+/** How long a press must be held to enter edit mode, and how far it may
+ *  wander before it is a drag rather than a press. */
+const LONG_PRESS_MS = 500;
+const LONG_PRESS_SLOP = 8;
+
+/** A press that began in a module's own transient UI — the volume slider, its
+ *  popover (`data-flux-popover`), or a confirm dialog, which React portals out but still bubbles
+ *  through the cell — is about that UI, never a long press or right-click on
+ *  the module. */
+const fromTransientUi = (e: { currentTarget: Element; target: EventTarget }) =>
+  !e.currentTarget.contains(e.target as Node) ||
+  (e.target as Element).closest?.("input, [data-flux-popover]") != null;
+
 export interface SidebarProps {
   config: FluxConfig;
   /** `useConfig().update`, App's one write queue. */
@@ -35,10 +80,6 @@ export interface SidebarProps {
   onOpenClipboard: () => void;
 }
 
-/**
- * The overlay's right column: modules on a grid, in the order and at the sizes
- * the config says (spec: docs/superpowers/specs/2026-10-02-sidebar-control-center-design.md).
- */
 export function Sidebar(props: SidebarProps) {
   const needs = useMemo(() => needsFor(props.config.sidebar), [props.config.sidebar]);
   return (
@@ -48,25 +89,269 @@ export function Sidebar(props: SidebarProps) {
   );
 }
 
-function Column({ config, onOpenSettings, onOpenClipboard }: SidebarProps) {
+function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarProps) {
   const { toggles } = useSidebarData();
-  const placed = resolveLayout(config.sidebar, toggles, config.quick_toggles);
+  const refreshKey = useRefresh();
+  const reduceMotion = useReducedMotion();
+  const [editing, setEditing] = useState(false);
+  /** The list just written, drawn until the config catches up with it, so a
+   *  second key press builds on the first rather than on the stale config. */
+  const [pending, setPending] = useState<SidebarEntry[] | null>(null);
+  const cells = useRef(new Map<string, HTMLElement>());
+  const focusAfter = useRef<string | null>(null);
+  const press = useRef<{ x: number; y: number; timer: number } | null>(null);
+
+  const saved = pending ?? config.sidebar;
+  const placed = resolveLayout(saved, toggles, config.quick_toggles);
+
+  /** A never-arranged column draws every toggle once they load; editing it
+   *  before then would save a layout without them, so edit mode waits. */
+  const canEdit = saved.length > 0 || toggles !== null;
+  /** Cells re-measure only when the arrangement changes, not on every poll. */
+  const layoutKey = placed.map((p) => `${p.id}:${p.size}`).join("|");
+
+  // The config caught up (or a failed save rolled it back): draw what it says.
+  useEffect(() => setPending(null), [config.sidebar]);
+
+  // A new showing starts out of edit mode; every edit is already saved.
+  useEffect(() => setEditing(false), [refreshKey]);
+
+  // KB-10: edit mode is a layer above the query, so Esc leaves it before it can
+  // reach the search field or App's dismissal. Capture phase on window runs
+  // ahead of both.
+  useEffect(() => {
+    if (!editing) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      setEditing(false);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [editing]);
+
+  // After a keyboard edit, focus follows the module that moved, or the one that
+  // took a removed module's place.
+  useLayoutEffect(() => {
+    const id = focusAfter.current;
+    if (!id) return;
+    focusAfter.current = null;
+    cells.current.get(id)?.focus();
+  });
+
+  const cancelPress = () => {
+    if (press.current) window.clearTimeout(press.current.timer);
+    press.current = null;
+  };
+  useEffect(() => cancelPress, []);
+
+  const save = (edited: SidebarEntry[], focus: string | null = null) => {
+    // A never-arranged column draws every toggle, but only once they have
+    // loaded; saving before then would write a layout without them.
+    if (saved.length === 0 && toggles === null) return;
+    // An edit that changed nothing (Left on the first module, a drop back where
+    // it started) writes nothing, and leaves a never-arranged column that way.
+    if (sameLayout(edited, entriesOf(placed))) return;
+    const next = toSaved(edited, saved, placed);
+    focusAfter.current = focus;
+    setPending(next);
+    void onUpdate({ sidebar: next });
+  };
+
+  const onCellKeyDown = (e: ReactKeyboardEvent<HTMLElement>, index: number, p: Placed) => {
+    if (!editing || e.target !== e.currentTarget) return;
+    const entries = entriesOf(placed);
+    const move = (to: number) => {
+      if (to >= 0 && to < entries.length) save(moveModule(entries, index, to), p.id);
+    };
+    switch (e.key) {
+      case "ArrowLeft":
+      case "ArrowUp":
+        move(index - 1);
+        break;
+      case "ArrowRight":
+      case "ArrowDown":
+        move(index + 1);
+        break;
+      case "Delete":
+      case "Backspace":
+        save(removeModule(entries, p.id), placed[index + 1]?.id ?? placed[index - 1]?.id ?? null);
+        break;
+      case "s":
+      case "S":
+        if (p.spec.sizes.length > 1) save(cycleSize(entries, p.id, p.spec), p.id);
+        break;
+      default:
+        return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+  };
+
+  const onCellPointerDown = (e: ReactPointerEvent<HTMLElement>) => {
+    // `> 0` rather than `!== 0`: an event with no button is the primary one.
+    if (editing || e.button > 0 || !canEdit) return;
+    if (fromTransientUi(e)) return;
+    cancelPress();
+    press.current = {
+      x: e.clientX,
+      y: e.clientY,
+      timer: window.setTimeout(() => {
+        press.current = null;
+        setEditing(true);
+      }, LONG_PRESS_MS),
+    };
+  };
+
+  const onCellPointerMove = (e: ReactPointerEvent<HTMLElement>) => {
+    const p = press.current;
+    if (p && Math.hypot(e.clientX - p.x, e.clientY - p.y) > LONG_PRESS_SLOP) cancelPress();
+  };
 
   return (
-    <div data-flux-surface="" className="@container">
-      <div role="list" aria-label="Controls" className={GRID}>
-        {placed.map((p) => (
-          <div
-            key={p.id}
-            role="listitem"
-            data-module-id={p.id}
-            className={`relative rounded-2xl ${TILE} ${SPAN[p.size]}`}
-          >
-            <ModuleBody placed={p} onOpenSettings={onOpenSettings} onOpenClipboard={onOpenClipboard} />
-          </div>
-        ))}
+    <div data-flux-surface="" className="group/side relative flex min-h-0 flex-col gap-2">
+      <div className="flex justify-end">
+        <button
+          type="button"
+          aria-label={editing ? "Done editing controls" : "Edit controls"}
+          disabled={!editing && !canEdit}
+          onClick={() => setEditing((on) => !on)}
+          className={`rounded-full px-2.5 py-0.5 text-xs font-medium transition focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] ${
+            editing
+              ? "bg-[var(--accent)] text-white"
+              : "text-[var(--text-tertiary)] opacity-0 hover:text-[var(--text-primary)] group-hover/side:opacity-100"
+          }`}
+        >
+          {editing ? "Done" : "Edit"}
+        </button>
+      </div>
+
+      <div className="@container">
+        <div
+          role="list"
+          aria-label="Controls"
+          className={GRID}
+          // In edit mode a click on the gaps between modules leaves edit mode,
+          // as a tap on empty space does on iOS.
+          // AX-9: the gaps take no focus; Esc does the same job.
+          data-flux-key-equivalent="Escape"
+          onClick={(e) => {
+            if (editing && e.target === e.currentTarget) setEditing(false);
+          }}
+        >
+          {placed.map((p, index) => (
+            <motion.div
+              key={p.id}
+              layout={!reduceMotion}
+              layoutDependency={layoutKey}
+              ref={(el: HTMLDivElement | null) => {
+                if (el) cells.current.set(p.id, el);
+                else cells.current.delete(p.id);
+              }}
+              role="listitem"
+              tabIndex={editing ? 0 : undefined}
+              aria-label={
+                editing
+                  ? `${p.spec.label}, ${p.size}. Arrow keys move it, Delete removes it, S changes its size.`
+                  : undefined
+              }
+              data-module-id={p.id}
+              onKeyDown={(e) => onCellKeyDown(e, index, p)}
+              onContextMenu={(e) => {
+                if (fromTransientUi(e)) return;
+                e.preventDefault();
+                if (canEdit) setEditing(true);
+              }}
+              onPointerDown={onCellPointerDown}
+              onPointerMove={onCellPointerMove}
+              onPointerUp={cancelPress}
+              onPointerCancel={cancelPress}
+              onPointerLeave={cancelPress}
+              // In edit mode a press is about the module, never for it: nothing
+              // inside runs, the edit badges excepted.
+              onClickCapture={(e) => {
+                if (!editing || (e.target as HTMLElement).closest("[data-edit-control]")) return;
+                e.preventDefault();
+                e.stopPropagation();
+              }}
+              className={`relative rounded-2xl ${TILE} ${SPAN[p.size]} ${
+                editing
+                  ? "flux-jiggle touch-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
+                  : ""
+              }`}
+              // Staggered so the column does not rock in lockstep.
+              style={{ animationDelay: `${(index % 5) * -70}ms` }}
+            >
+              <div className="h-full w-full" inert={editing}>
+                <ModuleBody
+                  placed={p}
+                  onOpenSettings={onOpenSettings}
+                  onOpenClipboard={onOpenClipboard}
+                />
+              </div>
+              {editing && (
+                <EditBadges
+                  placed={p}
+                  onRemove={() => save(removeModule(entriesOf(placed), p.id))}
+                  onResize={() => save(cycleSize(entriesOf(placed), p.id, p.spec))}
+                />
+              )}
+            </motion.div>
+          ))}
+        </div>
       </div>
     </div>
+  );
+}
+
+/** The minus badge at the top left, and the size badge at the bottom right for
+ *  a module with more than one size. */
+function EditBadges({
+  placed,
+  onRemove,
+  onResize,
+}: {
+  placed: Placed;
+  onRemove: () => void;
+  onResize: () => void;
+}) {
+  const { label } = placed.spec;
+  return (
+    <>
+      <button
+        type="button"
+        data-edit-control=""
+        aria-label={`Remove ${label}`}
+        title={`Remove ${label}`}
+        onClick={onRemove}
+        className="absolute -top-1.5 -left-1.5 z-10 flex h-5 w-5 items-center justify-center rounded-full border border-white/20 bg-[var(--popover)] text-[var(--text-primary)] hover:bg-[var(--danger-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
+      >
+        <svg viewBox="0 0 12 12" aria-hidden="true" className="h-2.5 w-2.5">
+          <path d="M2.5 6h7" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+        </svg>
+      </button>
+      {placed.spec.sizes.length > 1 && (
+        <button
+          type="button"
+          data-edit-control=""
+          aria-label={`Change size of ${label}, now ${placed.size}`}
+          title="Change size"
+          onClick={onResize}
+          className="absolute -right-1.5 -bottom-1.5 z-10 flex h-5 w-5 items-center justify-center rounded-full border border-white/20 bg-[var(--popover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
+        >
+          <svg viewBox="0 0 12 12" fill="none" aria-hidden="true" className="h-2.5 w-2.5">
+            <path
+              d="M7 2.5h2.5V5M5 9.5H2.5V7M9.5 2.5 6.5 5.5M2.5 9.5l3-3"
+              stroke="currentColor"
+              strokeWidth="1.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </button>
+      )}
+    </>
   );
 }
 

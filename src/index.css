@@ -619,3 +619,29 @@ body {
   --w-alert-soft: rgb(192 38 26 / 0.16);
   --w-mark: rgb(26 26 28 / 0.7);
 }
+
+/* The overlay column's edit mode: every module rocks a little, the way iOS
+ * says "these can be moved". `rotate`, not `transform`, so it composes with
+ * the transform framer writes while modules slide into new places. Reduced
+ * motion keeps them still and dashes the edge instead, which says the same
+ * thing without moving. */
+@keyframes flux-jiggle {
+  0%,
+  100% {
+    rotate: -1.1deg;
+  }
+  50% {
+    rotate: 1.1deg;
+  }
+}
+
+.flux-jiggle {
+  animation: flux-jiggle 280ms ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flux-jiggle {
+    animation: none;
+    border-style: dashed;
+  }
+}
