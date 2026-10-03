@@ -2812,6 +2812,7 @@ import {
   needsFor,
   removeModule,
   resolveLayout,
+  sameLayout,
   splitModuleId,
   toSaved,
   type Placed,
@@ -2924,7 +2925,12 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
   useEffect(() => cancelPress, []);
 
   const save = (edited: SidebarEntry[], focus: string | null = null) => {
+    // A never-arranged column draws every toggle, but only once they have
+    // loaded; saving before then would write a layout without them.
+    if (saved.length === 0 && toggles === null) return;
     const next = toSaved(edited, saved, placed);
+    // An edit that changed nothing (a drop back where it started) writes nothing.
+    if (sameLayout(next, saved)) return;
     focusAfter.current = focus;
     setPending(next);
     void onUpdate({ sidebar: next });
@@ -3373,6 +3379,7 @@ import {
   needsFor,
   removeModule,
   resolveLayout,
+  sameLayout,
   splitModuleId,
   toSaved,
   type Placed,
@@ -3553,7 +3560,12 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
   }, [editing]);
 
   const save = (edited: SidebarEntry[], focus: string | null = null) => {
+    // A never-arranged column draws every toggle, but only once they have
+    // loaded; saving before then would write a layout without them.
+    if (saved.length === 0 && toggles === null) return;
     const next = toSaved(edited, saved, placed);
+    // An edit that changed nothing (a drop back where it started) writes nothing.
+    if (sameLayout(next, saved)) return;
     focusAfter.current = focus;
     setPending(next);
     void onUpdate({ sidebar: next });
