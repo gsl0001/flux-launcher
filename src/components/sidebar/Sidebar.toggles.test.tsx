@@ -7,8 +7,13 @@ import type { FluxConfig, ToggleInfo } from "../../lib/commands";
 /**
  * QT-1, QT-2 and QT-4, over a fake `list_toggles`, through a never-arranged
  * column — which draws every toggle, in `quick_toggles` order.
+ *
+ * Visibility is stubbed rather than provided, because the real
+ * `RefreshProvider` probes the Tauri window to decide whether the overlay is
+ * up and the whole point of `useVisiblePoll` is that it does not tick while it
+ * is down. These tests are about the polling behaviour, so the overlay is
+ * pinned up.
  */
-
 vi.mock("../../lib/RefreshProvider", () => ({
   useVisibility: () => true,
   useRefresh: () => 0,
@@ -68,6 +73,7 @@ afterEach(() => {
 });
 
 describe("QT-1, draw order", () => {
+  /** The config's list is the draw order. */
   it("draws the toggles in the order the config names them", async () => {
     show(["dark_mode", "bluetooth", "wifi"]);
     await screen.findByRole("button", { name: /^Wi-Fi,/ });
@@ -81,6 +87,7 @@ describe("QT-1, draw order", () => {
 });
 
 describe("QT-1, state", () => {
+  /** The tile reflects the state rather than being a fire-and-forget button. */
   it("reports each toggle's state in its accessible name and aria-pressed", async () => {
     show(["wifi", "bluetooth"]);
 
@@ -90,6 +97,7 @@ describe("QT-1, state", () => {
     expect(bt.getAttribute("aria-pressed")).toBe("false");
   });
 
+  /** `on: null` is never drawn as "off" — that is a claim the user might act on. */
   it("says the state is unknown rather than calling it off", async () => {
     toggles = [toggle({ id: "wifi", label: "Wi-Fi", on: null })];
     show(["wifi"]);
@@ -98,6 +106,7 @@ describe("QT-1, state", () => {
     expect(wifi.hasAttribute("aria-pressed")).toBe(false);
   });
 
+  /** QT-1: an external change is reflected on the next 2 s poll. */
   it("picks up an external change on the next poll", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     show(["wifi"]);
@@ -111,6 +120,7 @@ describe("QT-1, state", () => {
     expect(screen.getByRole("button", { name: "Wi-Fi, off" })).toBeTruthy();
   });
 
+  /** And not one tick more often than that. */
   it("does not poll faster than the 2 s interval", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     show(["wifi"]);
@@ -125,6 +135,7 @@ describe("QT-1, state", () => {
 });
 
 describe("QT-4, unavailable and failure", () => {
+  /** The reason goes in `title` *and* in an `aria-describedby` target. */
   it("puts the unavailable reason where both a pointer and a screen reader find it", async () => {
     toggles = [
       toggle({
@@ -147,6 +158,7 @@ describe("QT-4, unavailable and failure", () => {
     );
   });
 
+  /** QT-4: never confirms — the press goes straight through. */
   it("sets the toggle with no confirm dialog", async () => {
     show(["bluetooth"]);
     fireEvent.click(await screen.findByRole("button", { name: "Bluetooth, off" }));
@@ -156,6 +168,7 @@ describe("QT-4, unavailable and failure", () => {
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
+  /** QT-4: always reports. A refusal names the toggle and the reason. */
   it("reports a refusal rather than leaving the tile looking changed", async () => {
     setOutcome = {
       status: "unsupported",
@@ -167,6 +180,7 @@ describe("QT-4, unavailable and failure", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Focus assist, on" }));
     await waitFor(() => expect(calls.filter((c) => c.cmd === "set_toggle").length).toBe(1));
+    // The optimistic state is dropped, so the next poll's answer stands.
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Focus assist, on" })).toBeTruthy(),
     );
@@ -174,6 +188,11 @@ describe("QT-4, unavailable and failure", () => {
 });
 
 describe("QT-2, the experimental pair", () => {
+  /**
+   * The gate is Rust's — `toggles::init` is seeded with the flag and
+   * `list_toggles` omits the pair when it is off — so the column draws exactly
+   * what it is given, and this pins that it adds nothing of its own.
+   */
   it("draws no experimental tile when the backend sends none", async () => {
     show(["wifi", "night_light", "focus_assist"]);
     await screen.findByRole("button", { name: "Wi-Fi, on" });

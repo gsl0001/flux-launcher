@@ -9,7 +9,7 @@ interface CardProps {
    * The overlay's eight panel headings were one recipe at one volume, which told
    * the user that Search and Active Apps are peers when one of them is the app
    * and the rest are shelves. `quiet` is the second rank, for the ambient
-   * panels: Tools, System, Quick Actions, Workspaces, Active Apps.
+   * panels: Workspaces, Active Apps.
    */
   tone?: "primary" | "quiet";
   /**

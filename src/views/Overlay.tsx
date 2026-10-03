@@ -92,7 +92,8 @@ function IconRail({
       //
       // Hidden below the breakpoint because every vertical pixel there is spoken
       // for and these five buttons are inert; the one that is not — Settings —
-      // is also in the Tools card and in search, so nothing becomes unreachable.
+      // is also in the footer and in search, so nothing becomes unreachable.
+      // (The column's Settings tool does not count: the user can remove it.)
       className="short:hidden flex w-12 shrink-0 flex-col items-center gap-1.5 self-start rounded-xl border py-2"
       style={{
         background: "var(--panel-bg)",

@@ -32,8 +32,9 @@ interface AppIconProps {
  *
  * Paths rather than an icon dependency, and monoline rather than filled, so
  * they read as one family with the `command` glyph above and with the stroke
- * icons in `ToolsGrid` — a settings row sitting between an app tile and a tool
- * tile must not be the only thing in the list wearing a different costume.
+ * icons on the column's tool modules — a settings row sitting between an app
+ * tile and a tool tile must not be the only thing in the list wearing a
+ * different costume.
  *
  * Extracted shell icons are explicitly rejected by SI-11: extraction for ~325
  * entries is a cold-start cost, and Settings pages have no distinct icons to

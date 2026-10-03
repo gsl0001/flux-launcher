@@ -57,6 +57,11 @@ const show = (sidebar: SidebarEntry[] = []) => {
 
 const ran = () => invoked.filter((c) => c.cmd === "run_action");
 
+/** The column's background polls. Everything else invoked is something a
+ *  press did. */
+const READS = new Set(["list_toggles", "get_audio_state", "get_stats", "get_now_playing", "get_media_art"]);
+const commands = () => invoked.filter((c) => !READS.has(c.cmd));
+
 beforeEach(() => {
   invoked.length = 0;
   hidden.mockClear();
@@ -73,7 +78,8 @@ describe("the Clipboard tool (CL-21)", () => {
 
     expect(onOpenClipboard).toHaveBeenCalledTimes(1);
     expect(onOpenSettings).not.toHaveBeenCalled();
-    expect(ran()).toEqual([]);
+    // No Tauri command at all, not just no `run_action`.
+    expect(commands()).toEqual([]);
     expect(hidden).not.toHaveBeenCalled();
   });
 
@@ -82,7 +88,7 @@ describe("the Clipboard tool (CL-21)", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Open Terminal" }));
 
-    expect(ran()).toEqual([{ cmd: "run_action", args: { id: "terminal" } }]);
+    expect(commands()).toEqual([{ cmd: "run_action", args: { id: "terminal" } }]);
     await waitFor(() => expect(hidden).toHaveBeenCalledTimes(1));
   });
 
@@ -90,6 +96,20 @@ describe("the Clipboard tool (CL-21)", () => {
     show();
     expect(screen.getByRole("button", { name: "Open Flux clipboard history" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Open Flux settings" })).toBeTruthy();
+  });
+});
+
+describe("the click-away contract", () => {
+  /** App dismisses the overlay on a press outside every `data-flux-surface`, so
+   *  a press anywhere on a module must land inside one. */
+  it("puts every module inside a surface", () => {
+    show();
+
+    const items = screen.getAllByRole("listitem");
+    expect(items.length).toBeGreaterThan(0);
+    for (const item of items) {
+      expect(item.closest("[data-flux-surface]")).not.toBeNull();
+    }
   });
 });
 

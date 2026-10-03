@@ -204,7 +204,6 @@ export function VolumePopover({
   return (
     <div className="absolute bottom-full left-1/2 z-30 mb-2 w-48 -translate-x-1/2">
       <motion.div
-        data-flux-surface=""
         initial={dropdown.initial}
         animate={dropdown.animate}
         exit={dropdown.exit}

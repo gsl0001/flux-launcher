@@ -12,8 +12,10 @@ import useVisiblePoll from "../lib/useVisiblePoll";
 import { getStats, type Stats } from "../lib/commands";
 
 /**
- * CPU / RAM / SSD rings plus a Wi-Fi row, sampled only while the overlay is on
- * screen — `useVisiblePoll` owns that half of the problem.
+ * The command sheet's line of CPU / RAM / SSD readings, plus the pieces the
+ * column's modules draw with: `Ring`, `WifiRow` and `useStatsSample`. Stats are
+ * sampled only while the overlay is on screen — `useVisiblePoll` owns that
+ * half of the problem.
  */
 
 const POLL_MS = 2000;

@@ -15,9 +15,10 @@ import { VolumeModule } from "./modules/VolumeModule";
 /** How much of the grid each size covers. */
 const SPAN = { small: "", wide: "col-span-2", large: "col-span-2 row-span-2" } as const;
 
-/** `Card`'s surface without its backdrop blur: two dozen blurred modules would
- *  each re-sample the desktop behind the overlay, where three cards used to. */
-const MODULE_SURFACE = { background: "var(--panel-bg)", borderColor: "var(--panel-border)" };
+/** A module's tile: the same lift the old Tools tiles had. Plain classes, not
+ *  the `data-flux-surface` panel recipe — `.flux-sheet` flattens every surface
+ *  inside it. The column's root is the one surface, for click-away. */
+const TILE = "border border-white/10 bg-white/5";
 
 /** Four columns whose rows are as tall as a column is wide, so a small module
  *  is square; `cqw` because the column's width is fluid. Eight columns on a
@@ -52,16 +53,14 @@ function Column({ config, onOpenSettings, onOpenClipboard }: SidebarProps) {
   const placed = resolveLayout(config.sidebar, toggles, config.quick_toggles);
 
   return (
-    <div className="@container">
+    <div data-flux-surface="" className="@container">
       <div role="list" aria-label="Controls" className={GRID}>
         {placed.map((p) => (
           <div
             key={p.id}
             role="listitem"
-            data-flux-surface=""
             data-module-id={p.id}
-            className={`relative rounded-2xl border ${SPAN[p.size]}`}
-            style={MODULE_SURFACE}
+            className={`relative rounded-2xl ${TILE} ${SPAN[p.size]}`}
           >
             <ModuleBody placed={p} onOpenSettings={onOpenSettings} onOpenClipboard={onOpenClipboard} />
           </div>
