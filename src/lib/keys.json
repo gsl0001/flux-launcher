@@ -131,7 +131,7 @@
       "Clipboard history, or selection actions",
       "A module you are dragging, which goes back where it was",
       "The sheet that Add control opens",
-      "Editing the right column",
+      "Editing the right column, when focus is in it",
       "The text in the search field",
       "Flux itself"
     ]

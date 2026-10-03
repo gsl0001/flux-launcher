@@ -178,20 +178,20 @@ export function Ring({
   label,
   pct,
   color,
-  alarm = false,
-  maxWidth = 70,
-  compact = false,
+  alarm,
+  maxWidth,
+  compact,
 }: {
   label: string;
   pct: number | undefined;
   color: string;
-  alarm?: boolean;
+  alarm: boolean;
   /** The ring's largest size in pixels; a large module draws it bigger. */
-  maxWidth?: number;
+  maxWidth: number;
   /** For a cell barely taller than the ring: a tighter stack, and the alarm
    *  drawn as the glyph beside the bare label rather than "SSD full", which
    *  would wrap. `aria-valuetext` still says "nearly full". */
-  compact?: boolean;
+  compact: boolean;
 }) {
   const reduceMotion = useReducedMotion();
   const { ringSpring } = useMotion();
@@ -307,25 +307,10 @@ export function Ring({
  * online" — an Ethernet desktop reports none while perfectly connected. So the
  * empty case is stated flatly, with no red dot and no word "offline".
  */
-export function WifiRow({
-  ssid,
-  failed,
-  framed = true,
-}: {
-  ssid: string | null;
-  failed: boolean;
-  /** `false` inside a module, which is already a framed surface. */
-  framed?: boolean;
-}) {
+export function WifiRow({ ssid, failed }: { ssid: string | null; failed: boolean }) {
   const on = ssid !== null;
   return (
-    <div
-      className={
-        framed
-          ? "mt-3 flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2"
-          : "flex w-full items-center gap-2 px-2 py-2"
-      }
-    >
+    <div className="flex w-full items-center gap-2 px-2 py-2">
       <span
         aria-hidden="true"
         // `--nominal`, like the rings: an associated network is the machine

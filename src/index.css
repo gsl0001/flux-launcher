@@ -643,5 +643,6 @@ body {
   .flux-jiggle {
     animation: none;
     border-style: dashed;
+    border-color: rgb(255 255 255 / 0.35);
   }
 }

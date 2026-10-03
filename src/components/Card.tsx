@@ -13,7 +13,7 @@ interface CardProps {
    */
   tone?: "primary" | "quiet";
   /**
-   * Inner padding. A flat `p-4` ran from the 340px System card to the 950px
+   * Inner padding. A flat `p-4` ran from the narrowest cards to the 950px
    * Recent one, so the largest surfaces were the tightest relative to their
    * content; `roomy` is for the three that carry the overlay's primary content.
    */

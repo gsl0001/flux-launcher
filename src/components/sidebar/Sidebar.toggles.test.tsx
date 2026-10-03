@@ -22,13 +22,17 @@ vi.mock("../../lib/RefreshProvider", () => ({
 }));
 
 let toggles: ToggleInfo[] = [];
+let listFails = false;
 const calls: Array<{ cmd: string; args: unknown }> = [];
 let setOutcome: unknown = { status: "ok" };
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: async (cmd: string, args: unknown) => {
     calls.push({ cmd, args });
-    if (cmd === "list_toggles") return toggles;
+    if (cmd === "list_toggles") {
+      if (listFails) throw new Error("list_toggles failed");
+      return toggles;
+    }
     if (cmd === "set_toggle") return setOutcome;
     if (cmd === "get_audio_state") return { volume: 0.5, muted: false, mic_muted: false };
     return null;
@@ -59,6 +63,7 @@ const show = (quick_toggles: string[]) =>
 
 beforeEach(() => {
   calls.length = 0;
+  listFails = false;
   setOutcome = { status: "ok" };
   toggles = [
     toggle({ id: "wifi", label: "Wi-Fi", on: true }),
@@ -118,6 +123,27 @@ describe("QT-1, state", () => {
     });
 
     expect(screen.getByRole("button", { name: "Wi-Fi, off" })).toBeTruthy();
+  });
+
+  /** An empty list would mean "this machine has none" and drop every tile. */
+  it("keeps the last list when a later read fails", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      show(["wifi", "bluetooth"]);
+      await screen.findByRole("button", { name: "Wi-Fi, on" });
+
+      listFails = true;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2000);
+      });
+
+      expect(calls.filter((c) => c.cmd === "list_toggles").length).toBeGreaterThan(1);
+      expect(screen.getByRole("button", { name: "Wi-Fi, on" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Bluetooth, off" })).toBeTruthy();
+    } finally {
+      quiet.mockRestore();
+    }
   });
 
   /** And not one tick more often than that. */

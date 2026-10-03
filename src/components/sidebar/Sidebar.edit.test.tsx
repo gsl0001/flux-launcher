@@ -8,8 +8,10 @@ import type { UseConfig } from "../../lib/useConfig";
 
 /** Bumped to stand in for the overlay hiding and showing again. */
 let refreshKey = 0;
+/** Cleared to stand in for the overlay hiding. */
+let visible = true;
 vi.mock("../../lib/RefreshProvider", () => ({
-  useVisibility: () => true,
+  useVisibility: () => visible,
   useRefresh: () => refreshKey,
   useIsShowing: () => () => true,
   useRecheckVisibility: () => () => {},
@@ -72,6 +74,7 @@ beforeEach(() => {
   invoked.length = 0;
   hidden.mockClear();
   refreshKey = 0;
+  visible = true;
 });
 
 afterEach(() => {
@@ -141,6 +144,14 @@ describe("entering and leaving edit mode", () => {
     fireEvent.click(cell("tool:terminal").querySelector("button")!);
     expect(invoked).not.toContain("run_action");
     expect(hidden).not.toHaveBeenCalled();
+  });
+
+  it("the overlay hiding leaves edit mode at once", () => {
+    const view = show();
+    enter();
+    visible = false;
+    view.rerender(column(LAYOUT));
+    expect(editing()).toBe(false);
   });
 
   it("a click on the grid between modules leaves edit mode", () => {
@@ -219,6 +230,13 @@ describe("editing", () => {
     expect(lastSaved().map((e) => e.id)).toEqual(["action:lock", "tool:terminal", "tool:calculator"]);
   });
 
+  it("moves a module one place later with ArrowDown", () => {
+    show();
+    enter();
+    fireEvent.keyDown(cell("tool:terminal"), { key: "ArrowDown" });
+    expect(lastSaved().map((e) => e.id)).toEqual(["action:lock", "tool:terminal", "tool:calculator"]);
+  });
+
   it("draws every quick edit while the saves queue, even as the first one lands", async () => {
     const settle: Array<(ok: boolean) => void> = [];
     onUpdate = vi.fn<UseConfig["update"]>(() => new Promise((resolve) => settle.push(resolve)));
@@ -269,6 +287,29 @@ describe("editing", () => {
     enter();
     fireEvent.keyDown(cell("tool:terminal"), { key: "Delete" });
     expect(lastSaved().map((e) => e.id)).toEqual(["action:lock", "tool:calculator"]);
+  });
+
+  it("removes a module with Backspace", () => {
+    show();
+    enter();
+    fireEvent.keyDown(cell("tool:terminal"), { key: "Backspace" });
+    expect(lastSaved().map((e) => e.id)).toEqual(["action:lock", "tool:calculator"]);
+  });
+
+  it("draws the removed module again when the save fails", async () => {
+    let settle: (ok: boolean) => void = () => {};
+    // `update` resolves false on a failure and leaves the config as it was.
+    onUpdate = vi.fn<UseConfig["update"]>(() => new Promise((resolve) => (settle = resolve)));
+    render(column(LAYOUT));
+    enter();
+
+    fireEvent.keyDown(cell("tool:terminal"), { key: "Delete" });
+    expect(order()).toEqual(["action:lock", "tool:calculator"]);
+
+    await act(async () => {
+      settle(false);
+    });
+    expect(order()).toEqual(["tool:terminal", "action:lock", "tool:calculator"]);
   });
 
   it("cycles a module's size with S", () => {

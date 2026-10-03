@@ -85,7 +85,20 @@ export const FAMILY_LABELS: Record<ModuleFamily, string> = {
 
 const TOGGLE_PREFIX = "toggle:";
 
-export const toggleModuleId = (toggleId: string) => `${TOGGLE_PREFIX}${toggleId}`;
+const toggleModuleId = (toggleId: string) => `${TOGGLE_PREFIX}${toggleId}`;
+
+const KNOWN_TOGGLE_NAMES: Record<string, string> = {
+  wifi: "Wi-Fi",
+  bluetooth: "Bluetooth",
+  dark_mode: "Dark mode",
+  night_light: "Night light",
+  focus_assist: "Focus assist",
+};
+
+/** What to call a toggle before `list_toggles` has said: the id is a key, not
+ *  a name, and a power plan's carries a GUID. */
+export const toggleName = (id: string): string =>
+  KNOWN_TOGGLE_NAMES[id] ?? (id.startsWith("power_plan:") ? "Power plan" : id);
 
 /** `kind:rest`, split on the first colon only: a power plan's toggle id,
  *  `power_plan:<guid>`, carries a colon of its own. */
@@ -111,7 +124,8 @@ export function catalogue(toggles: readonly ToggleInfo[]): ModuleSpec[] {
  *
  * `toggles` is `null` until the first `list_toggles` answers. A toggle id stays
  * drawable meanwhile — its module shows itself disabled until the read lands —
- * because dropping it would make the column jump when the answer arrives.
+ * because dropping it would make the column jump when the answer arrives. Its
+ * label is `toggleName`'s guess until then.
  */
 export function specFor(
   id: string,
@@ -120,7 +134,7 @@ export function specFor(
   if (id.startsWith(TOGGLE_PREFIX)) {
     const toggleId = id.slice(TOGGLE_PREFIX.length);
     if (toggleId === "") return undefined;
-    if (toggles === null) return toggleSpec(id, toggleId);
+    if (toggles === null) return toggleSpec(id, toggleName(toggleId));
     const row = toggles.find((t) => t.id === toggleId);
     return row ? toggleSpec(id, row.label) : undefined;
   }
@@ -263,9 +277,14 @@ export function available(placed: readonly Placed[], toggles: readonly ToggleInf
   return catalogue(toggles).filter((s) => !on.has(s.id));
 }
 
+export interface SidebarNeeds {
+  stats: boolean;
+  audio: boolean;
+}
+
 /** Which shared polls the column needs, read off the saved list so it is known
  *  before the toggles have loaded. */
-export function needsFor(saved: readonly SidebarEntry[]): { stats: boolean; audio: boolean } {
+export function needsFor(saved: readonly SidebarEntry[]): SidebarNeeds {
   const ids = saved.length === 0 ? DEFAULT_IDS : saved.map((e) => e.id);
   return {
     stats: ids.some((id) => id.startsWith("ring:") || id === "network"),

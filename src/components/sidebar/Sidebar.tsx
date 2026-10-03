@@ -10,7 +10,7 @@ import {
 import { motion, useMotionValue, useReducedMotion } from "framer-motion";
 
 import { useMotion } from "../../lib/MotionProvider";
-import { useRefresh } from "../../lib/RefreshProvider";
+import { useRefresh, useVisibility } from "../../lib/RefreshProvider";
 import type { FluxConfig, SidebarEntry } from "../../lib/commands";
 import type { UseConfig } from "../../lib/useConfig";
 import {
@@ -71,9 +71,9 @@ const LONG_PRESS_SLOP = 8;
 const DRAG_THRESHOLD = 4;
 
 /** A press that began in a module's own transient UI — the volume slider, its
- *  popover (`data-flux-popover`), or a confirm dialog, which React portals out but still bubbles
- *  through the cell — is about that UI, never a long press or right-click on
- *  the module. */
+ *  popover (`data-flux-popover`), or a confirm dialog, which React portals out
+ *  but still bubbles through the cell — is about that UI, never a long press or
+ *  right-click on the module. */
 const fromTransientUi = (e: { currentTarget: Element; target: EventTarget }) =>
   !e.currentTarget.contains(e.target as Node) ||
   (e.target as Element).closest?.("input, [data-flux-popover]") != null;
@@ -98,6 +98,7 @@ export function Sidebar(props: SidebarProps) {
 function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarProps) {
   const { toggles } = useSidebarData();
   const refreshKey = useRefresh();
+  const visible = useVisibility();
   const reduceMotion = useReducedMotion();
   const { layoutTransition } = useMotion();
   const [editing, setEditing] = useState(false);
@@ -157,7 +158,13 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
     setGalleryOpen(false);
   };
 
-  // A new showing starts out of edit mode; every edit is already saved.
+  // The overlay hiding leaves edit mode at once, so the jiggle does not run in
+  // a window nobody can see and the next showing never paints a frame of it;
+  // every edit is already saved. The showing resets it too, for a hide and a
+  // show that land in one render and so never draw `visible` false.
+  useEffect(() => {
+    if (!visible) setEditing(false);
+  }, [visible]);
   useEffect(() => setEditing(false), [refreshKey]);
 
   // KB-10: edit mode is a layer above the query, and the gallery a layer above
@@ -231,9 +238,7 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
   useEffect(() => cancelPress, []);
 
   const save = (edited: SidebarEntry[], focus: string | null = null) => {
-    // A never-arranged column draws every toggle, but only once they have
-    // loaded; saving before then would write a layout without them.
-    if (saved.length === 0 && toggles === null) return;
+    if (!canEdit) return;
     // An edit that changed nothing (Left on the first module, a drop back where
     // it started) writes nothing, and leaves a never-arranged column that way.
     // Against `settled`, not `placed`: a drop's order is what `placed` draws.

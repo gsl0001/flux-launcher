@@ -26,7 +26,7 @@ export function VolumeModule() {
         max={100}
         step={1}
         value={level ?? 0}
-        disabled={level === null}
+        disabled={!audio || level === null}
         aria-label="Volume"
         onChange={(e) => commitVolume(Number(e.target.value))}
         className="h-1 min-w-0 flex-1 cursor-pointer appearance-none rounded-full bg-white/15 accent-[var(--accent)] disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"

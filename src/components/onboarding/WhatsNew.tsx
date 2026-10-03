@@ -78,7 +78,7 @@ export function WhatsNew({
     { what: "Snippets, with typed triggers you can switch on", key: null },
     { what: "Quick Look — preview a file without opening it", key: "Space" },
     { what: "Switch the sound output without opening anything", key: config.audio_cycle_hotkey },
-    { what: "Wi-Fi, Bluetooth and dark mode from Quick Actions", key: null },
+    { what: "Wi-Fi, Bluetooth and dark mode from the overlay's right column", key: null },
   ];
 
   return (

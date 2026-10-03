@@ -37,9 +37,9 @@ the helper and `uiAccess` — that is what "production" means here.
   works like iOS Control Center: modules wiggle, a minus badge removes one, a
   corner badge cycles it between small, wide and large, you drag to reorder, and
   Add control brings anything back. Every edit works from the keyboard too, and
-  Esc leaves edit mode before it closes the overlay. The layout is saved in
-  `flux.config.json` as `sidebar`; an install that never presses Edit keeps
-  today's column.
+  Esc pressed inside the column leaves edit mode before it closes the overlay.
+  The layout is saved in `flux.config.json` as `sidebar`; an install that never
+  presses Edit keeps today's column.
 
 ## [0.2.0] - 2026-09-05
 

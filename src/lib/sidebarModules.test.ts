@@ -94,9 +94,16 @@ describe("resolveLayout", () => {
     expect(resolveLayout([{ id: "network", size: "small" }], TOGGLES, [])[0].size).toBe("wide");
   });
 
-  it("keeps a toggle drawable while the toggles are still loading", () => {
-    const [placed] = resolveLayout([{ id: "toggle:wifi", size: "small" }], null, []);
-    expect(placed.spec.label).toBe("wifi");
+  it("keeps a toggle drawable, under a readable name, while the toggles are still loading", () => {
+    const placed = resolveLayout(
+      [
+        { id: "toggle:wifi", size: "small" },
+        { id: "toggle:power_plan:{381b4222}", size: "small" },
+      ],
+      null,
+      [],
+    );
+    expect(placed.map((p) => p.spec.label)).toEqual(["Wi-Fi", "Power plan"]);
   });
 
   it("drops a toggle the machine no longer offers", () => {

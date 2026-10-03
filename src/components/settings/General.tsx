@@ -688,7 +688,7 @@ export function General({ config, update, apps }: GeneralProps) {
       </Card>
 
       {/* QT-1 and QT-2's two settings. They live on General because the toggles
-          themselves live in the overlay's Quick Actions rather than on a page
+          themselves live in the overlay's right column rather than on a page
           of their own, and nine rail entries is the ceiling. */}
       <Card title="Quick toggles">
         <div className="flex flex-col gap-5">

@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -10,6 +11,7 @@ import {
 
 import { useNotify } from "../../lib/notify";
 import { useRefresh } from "../../lib/RefreshProvider";
+import type { SidebarNeeds } from "../../lib/sidebarModules";
 import useVisiblePoll from "../../lib/useVisiblePoll";
 import { useStatsSample } from "../SystemRings";
 import { WRITE_SETTLE_MS } from "./tiles";
@@ -36,11 +38,6 @@ import {
 const AUDIO_POLL_MS = 2000;
 /** QT-1's read cadence: an external change shows within one poll. */
 const TOGGLE_POLL_MS = 2000;
-
-export interface SidebarNeeds {
-  stats: boolean;
-  audio: boolean;
-}
 
 export interface SidebarData {
   stats: Stats | null;
@@ -196,22 +193,21 @@ export function SidebarDataProvider({
     [notify],
   );
 
-  return (
-    <SidebarContext.Provider
-      value={{
-        stats,
-        cpu,
-        statsFailed,
-        toggles,
-        flip,
-        audio,
-        level,
-        micUnavailable,
-        toggleMic,
-        commitVolume,
-      }}
-    >
-      {children}
-    </SidebarContext.Provider>
+  const value = useMemo(
+    () => ({
+      stats,
+      cpu,
+      statsFailed,
+      toggles,
+      flip,
+      audio,
+      level,
+      micUnavailable,
+      toggleMic,
+      commitVolume,
+    }),
+    [stats, cpu, statsFailed, toggles, flip, audio, level, micUnavailable, toggleMic, commitVolume],
   );
+
+  return <SidebarContext.Provider value={value}>{children}</SidebarContext.Provider>;
 }
