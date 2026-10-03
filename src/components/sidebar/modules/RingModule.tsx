@@ -14,7 +14,8 @@ export function RingModule({ ring, size }: { ring: string; size: ModuleSize }) {
         pct={pct}
         color={signalColor(pct)}
         alarm={ring === "ssd" && ssdAlarm(pct)}
-        maxWidth={size === "large" ? 120 : 40}
+        maxWidth={size === "large" ? 88 : 34}
+        compact={size !== "large"}
       />
     </div>
   );

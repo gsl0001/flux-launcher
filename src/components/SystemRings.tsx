@@ -209,6 +209,7 @@ export function Ring({
   color,
   alarm = false,
   maxWidth = 70,
+  compact = false,
 }: {
   label: string;
   pct: number | undefined;
@@ -216,6 +217,10 @@ export function Ring({
   alarm?: boolean;
   /** The ring's largest size in pixels; a large module draws it bigger. */
   maxWidth?: number;
+  /** For a cell barely taller than the ring: a tighter stack, and the alarm
+   *  drawn as the glyph beside the bare label rather than "SSD full", which
+   *  would wrap. `aria-valuetext` still says "nearly full". */
+  compact?: boolean;
 }) {
   const reduceMotion = useReducedMotion();
   const { ringSpring } = useMotion();
@@ -258,7 +263,7 @@ export function Ring({
         !known ? "unavailable" : alarm ? `${rounded} percent — nearly full` : undefined
       }
       aria-label={label}
-      className="flex flex-col items-center gap-1"
+      className={`flex flex-col items-center ${compact ? "gap-0.5" : "gap-1"}`}
     >
       <div className="relative w-full" style={{ maxWidth }}>
         <svg viewBox="0 0 64 64" aria-hidden="true" className="w-full">
@@ -298,7 +303,9 @@ export function Ring({
       </div>
       <span
         aria-hidden="true"
-        className="flex items-center gap-1 text-[10px] uppercase tracking-wider"
+        className={`flex items-center gap-1 text-[10px] uppercase tracking-wider ${
+          compact ? "leading-none" : ""
+        }`}
         // `--warning`, not `--danger-text`: this is the machine reporting a
         // number, not a control offering to destroy something, and the two
         // scales are deliberately separate. It measures 6.3:1 on the panel, so
@@ -318,7 +325,7 @@ export function Ring({
             <path d="M12 4 2.5 20.5h19L12 4ZM12 10v4M12 17.5v.01" />
           </svg>
         )}
-        {alarm ? `${label} full` : label}
+        {alarm && !compact ? `${label} full` : label}
       </span>
     </div>
   );
@@ -363,9 +370,11 @@ export function WifiRow({
       <span
         className="min-w-0 flex-1 truncate text-xs text-[var(--text-secondary)]"
         title={
-          on || failed
-            ? undefined
-            : "No Wi-Fi network is associated. Wired connections are not reported."
+          on
+            ? (ssid ?? undefined)
+            : failed
+              ? undefined
+              : "No Wi-Fi network is associated. Wired connections are not reported."
         }
       >
         {failed ? "Stats unavailable" : on ? ssid : "No Wi-Fi"}

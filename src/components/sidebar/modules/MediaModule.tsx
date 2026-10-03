@@ -27,6 +27,9 @@ export function MediaModule({ size }: { size: ModuleSize }) {
   const notify = useNotify();
   const [now, setNow] = useState<NowPlaying | null>(null);
   const [art, setArt] = useState<string | null>(null);
+  // False until the first poll has answered, so a showing does not open on
+  // "Nothing playing" and then swap it for the track.
+  const [loaded, setLoaded] = useState(false);
 
   const poll = useCallback(async () => {
     try {
@@ -35,17 +38,20 @@ export function MediaModule({ size }: { size: ModuleSize }) {
       console.error("flux: now playing failed", e);
       setNow(null);
       throw e;
+    } finally {
+      setLoaded(true);
     }
   }, []);
 
   useVisiblePoll(poll, MEDIA_POLL_MS);
 
   const title = now?.title ?? "";
+  const artist = now?.artist ?? "";
   useEffect(() => {
-    if (size !== "large" || !title) {
-      setArt(null);
-      return;
-    }
+    // Cleared first, so a new track never shows the previous cover while its own
+    // is fetched. The artist is a key too: two tracks can share a title.
+    setArt(null);
+    if (size !== "large" || !title) return;
     let live = true;
     getMediaArt().then(
       (cover) => {
@@ -58,7 +64,7 @@ export function MediaModule({ size }: { size: ModuleSize }) {
     return () => {
       live = false;
     };
-  }, [title, size]);
+  }, [title, artist, size]);
 
   const send = (action: MediaAction) =>
     mediaControl(action).then(
@@ -70,6 +76,7 @@ export function MediaModule({ size }: { size: ModuleSize }) {
     );
 
   if (!now) {
+    if (!loaded) return <div className="h-full w-full" />;
     return (
       <div className="flex h-full w-full items-center px-3 text-xs text-[var(--text-tertiary)]">
         Nothing playing
@@ -105,11 +112,15 @@ export function MediaModule({ size }: { size: ModuleSize }) {
   }
 
   return (
-    <div className="flex h-full w-full flex-col gap-2 p-3">
-      <div className="min-h-0 flex-1 overflow-hidden rounded-xl bg-white/5">
-        {art && <img src={art} alt="" className="h-full w-full object-cover" />}
+    <div className="flex h-full w-full flex-col justify-center gap-2 p-3">
+      <div className="flex items-center gap-2">
+        <div className="h-14 w-14 shrink-0 overflow-hidden rounded-lg bg-white/5">
+          {art && (
+            <img src={art} alt="" draggable={false} className="h-full w-full object-cover" />
+          )}
+        </div>
+        {track}
       </div>
-      {track}
       <div className="flex items-center justify-center gap-1">
         <MediaButton
           label="Previous"
