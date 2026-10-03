@@ -2856,6 +2856,14 @@ const GRID =
 const LONG_PRESS_MS = 500;
 const LONG_PRESS_SLOP = 8;
 
+/** A press that began in a module's own transient UI — the volume slider, its
+ *  popover, or a confirm dialog, which React portals out but still bubbles
+ *  through the cell — is about that UI, never a long press or right-click on
+ *  the module. */
+const fromTransientUi = (e: { currentTarget: Element; target: EventTarget }) =>
+  !e.currentTarget.contains(e.target as Node) ||
+  (e.target as Element).closest?.("input, [data-flux-volume]") != null;
+
 export interface SidebarProps {
   config: FluxConfig;
   /** `useConfig().update`, App's one write queue. */
@@ -2891,6 +2899,8 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
   /** A never-arranged column draws every toggle once they load; editing it
    *  before then would save a layout without them, so edit mode waits. */
   const canEdit = saved.length > 0 || toggles !== null;
+  /** Cells re-measure only when the arrangement changes, not on every poll. */
+  const layoutKey = placed.map((p) => `${p.id}:${p.size}`).join("|");
 
   // The config caught up (or a failed save rolled it back): draw what it says.
   useEffect(() => setPending(null), [config.sidebar]);
@@ -2974,6 +2984,7 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
   const onCellPointerDown = (e: ReactPointerEvent<HTMLElement>) => {
     // `> 0` rather than `!== 0`: an event with no button is the primary one.
     if (editing || e.button > 0 || !canEdit) return;
+    if (fromTransientUi(e)) return;
     cancelPress();
     press.current = {
       x: e.clientX,
@@ -3026,6 +3037,7 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
             <motion.div
               key={p.id}
               layout={!reduceMotion}
+              layoutDependency={layoutKey}
               ref={(el: HTMLDivElement | null) => {
                 if (el) cells.current.set(p.id, el);
                 else cells.current.delete(p.id);
@@ -3041,6 +3053,7 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
               data-module-id={p.id}
               onKeyDown={(e) => onCellKeyDown(e, index, p)}
               onContextMenu={(e) => {
+                if (fromTransientUi(e)) return;
                 e.preventDefault();
                 if (canEdit) setEditing(true);
               }}
@@ -3558,6 +3571,8 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
   /** A never-arranged column draws every toggle once they load; editing it
    *  before then would save a layout without them, so edit mode waits. */
   const canEdit = saved.length > 0 || toggles !== null;
+  /** Cells re-measure only when the arrangement changes, not on every poll. */
+  const layoutKey = placed.map((p) => `${p.id}:${p.size}`).join("|");
 
   // The config caught up (or a failed save rolled it back): draw what it says.
   useEffect(() => setPending(null), [config.sidebar]);
@@ -3695,7 +3710,7 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
 
   const onCellPointerDown = (e: ReactPointerEvent<HTMLElement>, id: string) => {
     // `> 0` rather than `!== 0`: an event with no button is the primary one.
-    if (e.button > 0) return;
+    if (e.button > 0 || fromTransientUi(e)) return;
     if (!editing) {
       if (!canEdit) return;
       cancelPress();
@@ -3780,6 +3795,7 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
               <motion.div
                 key={p.id}
                 layout={!reduceMotion && !dragged}
+                layoutDependency={layoutKey}
                 ref={(el: HTMLDivElement | null) => {
                   if (el) cells.current.set(p.id, el);
                   else cells.current.delete(p.id);
@@ -3795,6 +3811,7 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
                 data-module-id={p.id}
                 onKeyDown={(e) => onCellKeyDown(e, index, p)}
                 onContextMenu={(e) => {
+                  if (fromTransientUi(e)) return;
                   e.preventDefault();
                   if (canEdit) setEditing(true);
                 }}
