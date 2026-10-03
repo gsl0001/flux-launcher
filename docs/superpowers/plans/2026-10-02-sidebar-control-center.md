@@ -2857,12 +2857,12 @@ const LONG_PRESS_MS = 500;
 const LONG_PRESS_SLOP = 8;
 
 /** A press that began in a module's own transient UI — the volume slider, its
- *  popover, or a confirm dialog, which React portals out but still bubbles
+ *  popover (`data-flux-popover`), or a confirm dialog, which React portals out but still bubbles
  *  through the cell — is about that UI, never a long press or right-click on
  *  the module. */
 const fromTransientUi = (e: { currentTarget: Element; target: EventTarget }) =>
   !e.currentTarget.contains(e.target as Node) ||
-  (e.target as Element).closest?.("input, [data-flux-volume]") != null;
+  (e.target as Element).closest?.("input, [data-flux-popover]") != null;
 
 export interface SidebarProps {
   config: FluxConfig;
@@ -3189,6 +3189,11 @@ function ModuleBody({
 export default Sidebar;
 ```
 
+- [ ] **Step 3b: Mark the volume popover, and give the large media title room**
+
+The guard above must not match the Volume tile's own button, whose wrapper carries `data-flux-volume`, so the popover gets a marker of its own. In `src/components/sidebar/tiles.tsx`, on `VolumePopover`'s root element (the `<div className="absolute bottom-full left-1/2 z-30 mb-2 w-48 -translate-x-1/2">`), add the attribute `data-flux-popover=""`.
+
+In `src/components/sidebar/modules/MediaModule.tsx`, the large layout's cover box `h-14 w-14` becomes `h-10 w-10`, so the track title beside it is readable at a 250 px column. Add both files to this task's commit.
 - [ ] **Step 4: Add the wiggle to `src/index.css`**
 
 Append at the end of the file:
@@ -3229,7 +3234,7 @@ Expected: tsc exit 0; all sidebar tests pass (12 new, 17 from Task 7).
 - [ ] **Step 6: Commit**
 
 ```bash
-git add src/components/sidebar/Sidebar.tsx src/components/sidebar/Sidebar.edit.test.tsx src/index.css
+git add src/components/sidebar/Sidebar.tsx src/components/sidebar/Sidebar.edit.test.tsx src/index.css src/components/sidebar/tiles.tsx src/components/sidebar/modules/MediaModule.tsx
 git commit -m "feat: edit mode for the column — wiggle, badges, keyboard, Esc layer
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
