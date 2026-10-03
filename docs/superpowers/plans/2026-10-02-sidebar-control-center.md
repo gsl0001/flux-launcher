@@ -3025,7 +3025,8 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
           aria-label="Controls"
           className={GRID}
           // In edit mode a click on the gaps between modules leaves edit mode,
-          // as a tap on empty space does on iOS.
+          // as a tap on empty space does on iOS.          // AX-9: the gaps take no focus; Esc does the same job.
+          data-flux-key-equivalent="Escape"
           onClick={(e) => {
             if (editing && e.target === e.currentTarget) setEditing(false);
           }}
@@ -3225,7 +3226,7 @@ Append at the end of the file:
 - [ ] **Step 5: Run the tests**
 
 Run: `npx tsc --noEmit -p .; npx vitest run src/components/sidebar`
-Expected: tsc exit 0; all sidebar tests pass (12 new, 17 from Task 7).
+Expected: tsc exit 0; all sidebar tests pass (12 new, 18 from Task 7).
 
 - [ ] **Step 6: Commit**
 
@@ -3780,7 +3781,8 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
           aria-label="Controls"
           className={GRID}
           // In edit mode a click on the gaps between modules leaves edit mode,
-          // as a tap on empty space does on iOS.
+          // as a tap on empty space does on iOS.          // AX-9: the gaps take no focus; Esc does the same job.
+          data-flux-key-equivalent="Escape"
           onClick={(e) => {
             if (editing && e.target === e.currentTarget) setEditing(false);
           }}
