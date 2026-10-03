@@ -39,6 +39,15 @@ use crate::clipboard_store::{
     MIN_BUDGET_BYTES as CLIPBOARD_BUDGET_MIN,
 };
 
+/// One module on the overlay's right column (`FluxConfig::sidebar`).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct SidebarEntry {
+    /// A module id from the frontend's catalogue (`sidebarModules.ts`).
+    pub id: String,
+    /// `small`, `wide` or `large`.
+    pub size: String,
+}
+
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(default)]
 pub struct FluxConfig {
@@ -164,6 +173,10 @@ pub struct FluxConfig {
     pub quick_toggles_experimental: bool,
     /// Writes only `AppsUseLightTheme`, leaving the taskbar light (QT-1).
     pub dark_mode_apps_only: bool,
+    /// The overlay's right column as the user arranged it in edit mode, in draw
+    /// order. Empty means never arranged, and the frontend draws its default.
+    /// The ids belong to the frontend's catalogue; this side checks the shape.
+    pub sidebar: Vec<SidebarEntry>,
 
     /// Quick Look's opt-out from KB-9's disambiguation (04, QL-1).
     ///
@@ -340,6 +353,7 @@ impl Default for FluxConfig {
             quick_toggles: vec!["wifi".into(), "bluetooth".into(), "dark_mode".into()],
             quick_toggles_experimental: false,
             dark_mode_apps_only: false,
+            sidebar: Vec::new(),
             // KB-9 is the default rule; this removes its condition (QL-1).
             quicklook_space_always: false,
             snippets_expand_enabled: false,
@@ -547,6 +561,16 @@ fn sanitize(mut cfg: FluxConfig) -> FluxConfig {
     // the same way: a favourite listed twice would make the cycle stutter.
     cfg.audio_favourites = dedup_non_empty(cfg.audio_favourites);
     cfg.quick_toggles = dedup_non_empty(cfg.quick_toggles);
+    // The column's layout. A blank id or an unknown size is a module nothing
+    // can draw, and a repeated id would draw one module twice. The cap only
+    // stops a hand-edited file asking for thousands: the catalogue is under 40.
+    let mut seen = std::collections::HashSet::new();
+    cfg.sidebar.retain(|e| {
+        !e.id.trim().is_empty()
+            && matches!(e.size.as_str(), "small" | "wide" | "large")
+            && seen.insert(e.id.clone())
+    });
+    cfg.sidebar.truncate(MAX_SIDEBAR_ENTRIES);
     // SN-11: exe base names, same rule and same reason as `clipboard_exclude`.
     // A path or a glob here would match nothing and the user would believe an
     // app was excluded when it was not — which on this list means a snippet
@@ -591,6 +615,10 @@ fn sanitize(mut cfg: FluxConfig) -> FluxConfig {
 /// same number is in `src/components/settings/General.tsx`, which is where a
 /// person meets it.
 pub const MAX_WIDGET_CARDS: usize = 6;
+
+/// How many modules the right column may hold. Well above the catalogue, so it
+/// only ever trims a file nobody arranged by hand.
+pub const MAX_SIDEBAR_ENTRIES: usize = 64;
 
 /// ST-4 §4.4's floor for the entry cap.
 pub const CLIPBOARD_MIN_ITEMS: usize = 100;
@@ -976,6 +1004,63 @@ mod tests {
         );
 
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The column's layout is the frontend's to interpret; this side only
+    /// refuses entries nothing could draw, and draws each module once.
+    #[test]
+    fn the_sidebar_drops_bad_entries_and_repeats() {
+        let dir = temp_dir("sidebar");
+        let path = dir.join("flux.config.json");
+        std::fs::write(
+            &path,
+            r#"{"sidebar": [
+                {"id": "tool:terminal", "size": "small"},
+                {"id": "", "size": "small"},
+                {"id": "ring:cpu", "size": "huge"},
+                {"id": "tool:terminal", "size": "wide"},
+                {"id": "media", "size": "large"}
+            ]}"#,
+        )
+        .unwrap();
+
+        let cfg = load(&path).unwrap();
+
+        assert_eq!(
+            cfg.sidebar,
+            vec![
+                SidebarEntry {
+                    id: "tool:terminal".into(),
+                    size: "small".into()
+                },
+                SidebarEntry {
+                    id: "media".into(),
+                    size: "large".into()
+                },
+            ]
+        );
+    }
+
+    /// Absent means never arranged, which the frontend draws as its default.
+    #[test]
+    fn a_config_without_a_sidebar_loads_as_never_arranged() {
+        let dir = temp_dir("sidebar-absent");
+        let path = dir.join("flux.config.json");
+        std::fs::write(&path, r#"{"widgets": true}"#).unwrap();
+
+        assert!(load(&path).unwrap().sidebar.is_empty());
+    }
+
+    #[test]
+    fn the_sidebar_is_capped() {
+        let dir = temp_dir("sidebar-cap");
+        let path = dir.join("flux.config.json");
+        let entries: Vec<String> = (0..100)
+            .map(|i| format!(r#"{{"id":"m{i}","size":"small"}}"#))
+            .collect();
+        std::fs::write(&path, format!(r#"{{"sidebar":[{}]}}"#, entries.join(","))).unwrap();
+
+        assert_eq!(load(&path).unwrap().sidebar.len(), MAX_SIDEBAR_ENTRIES);
     }
 
     /// The cap is a ceiling, not a setting: what Flux ships with is well inside
