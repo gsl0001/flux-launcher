@@ -1,13 +1,16 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { FluxConfig, SidebarEntry } from "../../lib/commands";
+import { catalogue } from "../../lib/sidebarModules";
 import type { UseConfig } from "../../lib/useConfig";
 
+/** Bumped to stand in for the overlay hiding and showing again. */
+let refreshKey = 0;
 vi.mock("../../lib/RefreshProvider", () => ({
   useVisibility: () => true,
-  useRefresh: () => 0,
+  useRefresh: () => refreshKey,
   useIsShowing: () => () => true,
   useRecheckVisibility: () => () => {},
 }));
@@ -68,6 +71,7 @@ const lastSaved = () => {
 beforeEach(() => {
   invoked.length = 0;
   hidden.mockClear();
+  refreshKey = 0;
 });
 
 afterEach(() => {
@@ -301,16 +305,58 @@ describe("the gallery", () => {
     return screen.getByRole("dialog", { name: "Add a control" });
   };
 
-  it("offers only what is not on the column, grouped by family", () => {
+  it("offers only what is not on the column, grouped by family, and focuses the first", () => {
     show();
     const sheet = openGallery();
+    const snipping = within(within(sheet).getByRole("region", { name: "Tools" })).getByRole("button", {
+      name: "Snipping",
+    });
+    expect(document.activeElement).toBe(snipping);
+
     const names = within(sheet)
       .getAllByRole("button")
       .map((b) => b.textContent);
-
-    expect(names).toContain("Snipping");
     expect(names).not.toContain("Terminal");
     expect(within(sheet).getByRole("region", { name: "Media" })).toBeTruthy();
+  });
+
+  it("with nothing to add, focuses its Close button", () => {
+    show(catalogue([]).map((s) => ({ id: s.id, size: s.sizes[0] })));
+    const sheet = openGallery();
+    expect(sheet.querySelector("button[data-add]")).toBeNull();
+    expect(document.activeElement).toBe(within(sheet).getByRole("button", { name: "Close" }));
+  });
+
+  it("says so while the quick toggles are still loading", async () => {
+    show();
+    const sheet = openGallery();
+    expect(within(sheet).getByText("Loading the quick toggles…")).toBeTruthy();
+    await waitFor(() => expect(within(sheet).queryByText("Loading the quick toggles…")).toBeNull());
+  });
+
+  it("leaves the column behind it inert while it is open", () => {
+    show();
+    const sheet = openGallery();
+    expect(cell("tool:terminal").closest("[inert]")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Done editing controls" }).closest("[inert]")).not.toBeNull();
+    expect(sheet.closest("[inert]")).toBeNull();
+
+    fireEvent.keyDown(cell("tool:terminal"), { key: "Delete" });
+    expect(onUpdate).not.toHaveBeenCalled();
+
+    fireEvent.click(within(sheet).getByRole("button", { name: "Close" }));
+    expect(cell("tool:terminal").closest("[inert]")).toBeNull();
+  });
+
+  it("is not open when edit mode comes back after the overlay hid with it open", () => {
+    const view = show();
+    openGallery();
+    refreshKey += 1;
+    view.rerender(column(LAYOUT));
+    expect(editing()).toBe(false);
+
+    enter();
+    expect(screen.queryByRole("dialog", { name: "Add a control" })).toBeNull();
   });
 
   it("adds at the module's default size and closes", () => {

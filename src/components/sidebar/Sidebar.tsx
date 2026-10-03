@@ -113,6 +113,7 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
   const wasEditing = useRef(editing);
   const cells = useRef(new Map<string, HTMLElement>());
   const focusAfter = useRef<string | null>(null);
+  const restoreAddFocus = useRef(false);
   const press = useRef<{ x: number; y: number; timer: number } | null>(null);
 
   const saved = pending ?? config.sidebar;
@@ -125,6 +126,15 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
   const layoutKey = placed.map((p) => `${p.id}:${p.size}`).join("|");
   /** The module that takes a removed one's place, for focus. */
   const neighbourOf = (index: number) => placed[index + 1]?.id ?? placed[index - 1]?.id ?? null;
+  /** Never drawn over a column that has left edit mode, even for the render
+   *  before the effect below resets `galleryOpen`. While it is drawn, the
+   *  column behind it is inert. */
+  const sheetOpen = editing && galleryOpen;
+  /** Closing without adding; an add focuses the new module instead. */
+  const closeGallery = () => {
+    restoreAddFocus.current = true;
+    setGalleryOpen(false);
+  };
 
   // A new showing starts out of edit mode; every edit is already saved.
   useEffect(() => setEditing(false), [refreshKey]);
@@ -143,10 +153,8 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
       e.preventDefault();
       e.stopPropagation();
       e.stopImmediatePropagation();
-      if (galleryOpen) {
-        setGalleryOpen(false);
-        addButton.current?.focus();
-      } else setEditing(false);
+      if (galleryOpen) closeGallery();
+      else setEditing(false);
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
@@ -180,6 +188,15 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
     cells.current.get(id)?.focus();
   });
 
+  // Closing the gallery without adding puts the keyboard back on Add control.
+  // Here rather than in the close handler: until this render the column was
+  // inert, and inert content takes no focus.
+  useLayoutEffect(() => {
+    if (galleryOpen || !restoreAddFocus.current) return;
+    restoreAddFocus.current = false;
+    addButton.current?.focus();
+  });
+
   const cancelPress = () => {
     if (press.current) window.clearTimeout(press.current.timer);
     press.current = null;
@@ -205,7 +222,9 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
   };
 
   const onCellKeyDown = (e: ReactKeyboardEvent<HTMLElement>, index: number, p: Placed) => {
-    if (!editing || e.target !== e.currentTarget) return;
+    // `sheetOpen`: the cell is inert behind the gallery; a key that reaches it
+    // anyway is not an edit.
+    if (!editing || sheetOpen || e.target !== e.currentTarget) return;
     if (e.ctrlKey || e.altKey || e.metaKey) return;
     // Only a move repeats while held; a held Delete would empty the column.
     if (e.repeat && !e.key.startsWith("Arrow")) return;
@@ -259,7 +278,7 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
 
   return (
     <div ref={root} data-flux-surface="" className="group/side relative flex min-h-0 flex-col gap-2">
-      <div className="flex justify-end">
+      <div className="flex justify-end" inert={sheetOpen}>
         <button
           ref={editButton}
           type="button"
@@ -277,7 +296,7 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
         </button>
       </div>
 
-      <div className="@container">
+      <div className="@container" inert={sheetOpen}>
         <div
           ref={grid}
           role="list"
@@ -372,19 +391,15 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
         </div>
       </div>
 
-      {galleryOpen && (
+      {sheetOpen && (
         <SidebarGallery
           specs={available(placed, toggles ?? [])}
+          loadingToggles={toggles === null}
           onAdd={(spec) => {
             save(addModule(entriesOf(placed), spec), spec.id);
             setGalleryOpen(false);
           }}
-          // Closing without adding puts the keyboard back where it opened the
-          // gallery; an add focuses the new module instead.
-          onClose={() => {
-            setGalleryOpen(false);
-            addButton.current?.focus();
-          }}
+          onClose={closeGallery}
         />
       )}
     </div>

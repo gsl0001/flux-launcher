@@ -10,17 +10,22 @@ import { FAMILY_LABELS, FAMILY_ORDER, type ModuleSpec } from "../../lib/sidebarM
  */
 export function SidebarGallery({
   specs,
+  loadingToggles,
   onAdd,
   onClose,
 }: {
   specs: readonly ModuleSpec[];
+  /** The quick toggles have not loaded yet, so none are offered. */
+  loadingToggles: boolean;
   onAdd: (spec: ModuleSpec) => void;
   onClose: () => void;
 }) {
   const root = useRef<HTMLDivElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
 
+  // The column behind is inert, so with nothing to add, Close holds focus.
   useEffect(() => {
-    root.current?.querySelector<HTMLButtonElement>("button[data-add]")?.focus();
+    (root.current?.querySelector<HTMLButtonElement>("button[data-add]") ?? closeButton.current)?.focus();
   }, []);
 
   return (
@@ -34,16 +39,23 @@ export function SidebarGallery({
       <div className="flex items-center justify-between">
         <h2 className="flux-eyebrow-quiet">Add a control</h2>
         <button
+          ref={closeButton}
           type="button"
           onClick={onClose}
-          className="rounded-full px-2.5 py-0.5 text-xs text-[var(--text-secondary)] hover:bg-white/10 hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
+          className="inline-flex min-h-6 items-center rounded-full px-2.5 py-0.5 text-xs text-[var(--text-secondary)] hover:bg-white/10 hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
         >
           Close
         </button>
       </div>
 
+      {loadingToggles && (
+        <p className="text-xs text-[var(--text-tertiary)]">Loading the quick toggles…</p>
+      )}
+
       {specs.length === 0 ? (
-        <p className="text-xs text-[var(--text-tertiary)]">Everything is already on the column.</p>
+        !loadingToggles && (
+          <p className="text-xs text-[var(--text-tertiary)]">Everything is already on the column.</p>
+        )
       ) : (
         FAMILY_ORDER.map((family) => {
           const group = specs.filter((s) => s.family === family);
@@ -59,6 +71,7 @@ export function SidebarGallery({
                     key={spec.id}
                     type="button"
                     data-add=""
+                    title={spec.label}
                     onClick={() => onAdd(spec)}
                     className="truncate rounded-lg border border-white/10 bg-white/5 px-2 py-1.5 text-left text-xs text-[var(--text-secondary)] transition hover:bg-white/10 hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
                   >
