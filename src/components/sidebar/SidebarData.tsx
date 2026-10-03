@@ -46,7 +46,7 @@ export interface SidebarData {
   stats: Stats | null;
   cpu: number | undefined;
   statsFailed: boolean;
-  /** `null` until the first read answers; `[]` after one fails. */
+  /** `null` until the first read answers; a failed read keeps the last list. */
   toggles: ToggleInfo[] | null;
   flip: (row: ToggleInfo) => Promise<void>;
   audio: AudioState | null;
@@ -118,7 +118,9 @@ export function SidebarDataProvider({
       next = await listToggles();
     } catch (e) {
       console.error("flux: toggle poll failed", e);
-      setToggles([]);
+      // The last good list stays, or 
+ull before the first: [] would mean
+      // "this machine has none" and drop every toggle module from the column.
       throw e;
     }
     setToggles(
