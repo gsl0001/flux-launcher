@@ -9,6 +9,7 @@ import {
 } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 
+import { useMotion } from "../../lib/MotionProvider";
 import { useRefresh } from "../../lib/RefreshProvider";
 import type { FluxConfig, SidebarEntry } from "../../lib/commands";
 import type { UseConfig } from "../../lib/useConfig";
@@ -93,10 +94,18 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
   const { toggles } = useSidebarData();
   const refreshKey = useRefresh();
   const reduceMotion = useReducedMotion();
+  const { layoutTransition } = useMotion();
   const [editing, setEditing] = useState(false);
-  /** The list just written, drawn until the config catches up with it, so a
-   *  second key press builds on the first rather than on the stale config. */
+  /** The list just written, drawn until the last save in flight settles, so a
+   *  second key press builds on the first rather than on the stale config.
+   *  Not until the config changes: `useConfig` queues its writes, so an earlier
+   *  save's config lands while a later one still waits. */
   const [pending, setPending] = useState<SidebarEntry[] | null>(null);
+  const latestSave = useRef(0);
+  const root = useRef<HTMLDivElement>(null);
+  const grid = useRef<HTMLDivElement>(null);
+  const editButton = useRef<HTMLButtonElement>(null);
+  const wasEditing = useRef(editing);
   const cells = useRef(new Map<string, HTMLElement>());
   const focusAfter = useRef<string | null>(null);
   const press = useRef<{ x: number; y: number; timer: number } | null>(null);
@@ -109,26 +118,44 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
   const canEdit = saved.length > 0 || toggles !== null;
   /** Cells re-measure only when the arrangement changes, not on every poll. */
   const layoutKey = placed.map((p) => `${p.id}:${p.size}`).join("|");
-
-  // The config caught up (or a failed save rolled it back): draw what it says.
-  useEffect(() => setPending(null), [config.sidebar]);
+  /** The module that takes a removed one's place, for focus. */
+  const neighbourOf = (index: number) => placed[index + 1]?.id ?? placed[index - 1]?.id ?? null;
 
   // A new showing starts out of edit mode; every edit is already saved.
   useEffect(() => setEditing(false), [refreshKey]);
 
   // KB-10: edit mode is a layer above the query, so Esc leaves it before it can
   // reach the search field or App's dismissal. Capture phase on window runs
-  // ahead of both.
+  // ahead of both. An Esc pressed in a field outside the column is that
+  // field's, so the search layers still get it.
   useEffect(() => {
     if (!editing) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
+      const target = e.target as Node | null;
+      if (target !== document.body && !root.current?.contains(target)) return;
       e.preventDefault();
       e.stopPropagation();
+      e.stopImmediatePropagation();
       setEditing(false);
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
+  }, [editing]);
+
+  // Focus survives the switch: on the way in a module's own control turns
+  // inert, so its cell takes focus; on the way out the cells stop taking
+  // focus, so Edit does.
+  useLayoutEffect(() => {
+    if (editing === wasEditing.current) return;
+    wasEditing.current = editing;
+    const active = document.activeElement;
+    if (editing) {
+      const owner = active?.closest<HTMLElement>("[data-module-id]");
+      if (owner && owner !== active && grid.current?.contains(owner)) owner.focus();
+    } else if (active === document.body || (active && grid.current?.contains(active))) {
+      editButton.current?.focus();
+    }
   }, [editing]);
 
   // After a keyboard edit, focus follows the module that moved, or the one that
@@ -156,11 +183,19 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
     const next = toSaved(edited, saved, placed);
     focusAfter.current = focus;
     setPending(next);
-    void onUpdate({ sidebar: next });
+    // `update` never rejects; a failed save has already rolled the config back,
+    // so clearing draws that.
+    const seq = ++latestSave.current;
+    void onUpdate({ sidebar: next }).then(() => {
+      if (seq === latestSave.current) setPending(null);
+    });
   };
 
   const onCellKeyDown = (e: ReactKeyboardEvent<HTMLElement>, index: number, p: Placed) => {
     if (!editing || e.target !== e.currentTarget) return;
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
+    // Only a move repeats while held; a held Delete would empty the column.
+    if (e.repeat && !e.key.startsWith("Arrow")) return;
     const entries = entriesOf(placed);
     const move = (to: number) => {
       if (to >= 0 && to < entries.length) save(moveModule(entries, index, to), p.id);
@@ -176,7 +211,7 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
         break;
       case "Delete":
       case "Backspace":
-        save(removeModule(entries, p.id), placed[index + 1]?.id ?? placed[index - 1]?.id ?? null);
+        save(removeModule(entries, p.id), neighbourOf(index));
         break;
       case "s":
       case "S":
@@ -210,14 +245,16 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
   };
 
   return (
-    <div data-flux-surface="" className="group/side relative flex min-h-0 flex-col gap-2">
+    <div ref={root} data-flux-surface="" className="group/side relative flex min-h-0 flex-col gap-2">
       <div className="flex justify-end">
         <button
+          ref={editButton}
           type="button"
           aria-label={editing ? "Done editing controls" : "Edit controls"}
           disabled={!editing && !canEdit}
+          title={!editing && !canEdit ? "Waiting for the quick toggles to load" : undefined}
           onClick={() => setEditing((on) => !on)}
-          className={`rounded-full px-2.5 py-0.5 text-xs font-medium transition focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] ${
+          className={`inline-flex min-h-6 items-center rounded-full px-2.5 py-0.5 text-xs font-medium transition focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] ${
             editing
               ? "bg-[var(--accent)] text-white"
               : "text-[var(--text-tertiary)] opacity-0 hover:text-[var(--text-primary)] group-hover/side:opacity-100"
@@ -229,6 +266,7 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
 
       <div className="@container">
         <div
+          ref={grid}
           role="list"
           aria-label="Controls"
           className={GRID}
@@ -243,8 +281,12 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
           {placed.map((p, index) => (
             <motion.div
               key={p.id}
-              layout={!reduceMotion}
+              // `position`: a size change jumps rather than stretching the
+              // content; only the slide to a new place animates, on the
+              // user's motion preset.
+              layout={reduceMotion ? false : "position"}
               layoutDependency={layoutKey}
+              transition={layoutTransition}
               ref={(el: HTMLDivElement | null) => {
                 if (el) cells.current.set(p.id, el);
                 else cells.current.delete(p.id);
@@ -293,7 +335,7 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
               {editing && (
                 <EditBadges
                   placed={p}
-                  onRemove={() => save(removeModule(entriesOf(placed), p.id))}
+                  onRemove={() => save(removeModule(entriesOf(placed), p.id), neighbourOf(index))}
                   onResize={() => save(cycleSize(entriesOf(placed), p.id, p.spec))}
                 />
               )}
@@ -325,7 +367,7 @@ function EditBadges({
         aria-label={`Remove ${label}`}
         title={`Remove ${label}`}
         onClick={onRemove}
-        className="absolute -top-1.5 -left-1.5 z-10 flex h-5 w-5 items-center justify-center rounded-full border border-white/20 bg-[var(--popover)] text-[var(--text-primary)] hover:bg-[var(--danger-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
+        className="absolute -top-2 -left-2 z-10 flex h-6 w-6 items-center justify-center rounded-full border border-white/20 bg-[var(--popover)] text-[var(--text-primary)] hover:bg-[var(--danger-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
       >
         <svg viewBox="0 0 12 12" aria-hidden="true" className="h-2.5 w-2.5">
           <path d="M2.5 6h7" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
@@ -338,7 +380,7 @@ function EditBadges({
           aria-label={`Change size of ${label}, now ${placed.size}`}
           title="Change size"
           onClick={onResize}
-          className="absolute -right-1.5 -bottom-1.5 z-10 flex h-5 w-5 items-center justify-center rounded-full border border-white/20 bg-[var(--popover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
+          className="absolute -right-2 -bottom-2 z-10 flex h-6 w-6 items-center justify-center rounded-full border border-white/20 bg-[var(--popover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
         >
           <svg viewBox="0 0 12 12" fill="none" aria-hidden="true" className="h-2.5 w-2.5">
             <path

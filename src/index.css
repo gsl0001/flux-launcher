@@ -628,10 +628,10 @@ body {
 @keyframes flux-jiggle {
   0%,
   100% {
-    rotate: -1.1deg;
+    rotate: -1.2deg;
   }
   50% {
-    rotate: 1.1deg;
+    rotate: 1.2deg;
   }
 }
 

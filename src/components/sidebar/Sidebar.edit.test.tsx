@@ -40,19 +40,23 @@ const LAYOUT: SidebarEntry[] = [
 
 let onUpdate = vi.fn<UseConfig["update"]>(async () => true);
 
+const column = (sidebar: SidebarEntry[]) => (
+  <Sidebar
+    config={{ sidebar, quick_toggles: [] } as unknown as FluxConfig}
+    onUpdate={onUpdate}
+    onOpenSettings={() => {}}
+    onOpenClipboard={() => {}}
+  />
+);
+
 const show = (sidebar: SidebarEntry[] = LAYOUT) => {
   onUpdate = vi.fn<UseConfig["update"]>(async () => true);
-  return render(
-    <Sidebar
-      config={{ sidebar, quick_toggles: [] } as unknown as FluxConfig}
-      onUpdate={onUpdate}
-      onOpenSettings={() => {}}
-      onOpenClipboard={() => {}}
-    />,
-  );
+  return render(column(sidebar));
 };
 
 const cell = (id: string) => document.querySelector<HTMLElement>(`[data-module-id="${id}"]`)!;
+const order = () =>
+  Array.from(document.querySelectorAll<HTMLElement>("[data-module-id]")).map((e) => e.dataset.moduleId);
 const editing = () => screen.queryByRole("button", { name: "Remove Terminal" }) !== null;
 const enter = () => fireEvent.click(screen.getByRole("button", { name: "Edit controls" }));
 // Index arithmetic, not `.at()`: the tsconfig targets ES2020.
@@ -83,7 +87,8 @@ describe("entering and leaving edit mode", () => {
 
   it("a right-click enters it without running the module", () => {
     show();
-    fireEvent.contextMenu(cell("tool:terminal"));
+    // `false`: the browser's own context menu was prevented.
+    expect(fireEvent.contextMenu(cell("tool:terminal"))).toBe(false);
     expect(editing()).toBe(true);
     expect(invoked).not.toContain("run_action");
   });
@@ -100,6 +105,30 @@ describe("entering and leaving edit mode", () => {
     fireEvent.pointerUp(cell("tool:terminal"));
     fireEvent.click(cell("tool:terminal").querySelector("button")!);
     expect(invoked).not.toContain("run_action");
+  });
+
+  it("a short press does not enter it", () => {
+    vi.useFakeTimers();
+    show();
+    fireEvent.pointerDown(cell("tool:terminal"), { button: 0, clientX: 10, clientY: 10 });
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    fireEvent.pointerUp(cell("tool:terminal"));
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(editing()).toBe(false);
+  });
+
+  it("a press held on the volume slider does not enter it", () => {
+    vi.useFakeTimers();
+    show([{ id: "volume", size: "wide" }, ...LAYOUT]);
+    fireEvent.pointerDown(cell("volume").querySelector("input")!, { button: 0, clientX: 5, clientY: 5 });
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(editing()).toBe(false);
   });
 
   it("modules do not run while editing", () => {
@@ -136,6 +165,46 @@ describe("entering and leaving edit mode", () => {
       window.removeEventListener("keydown", onKey);
     }
   });
+
+  it("Esc in a field outside the column is that field's, not edit mode's", () => {
+    const field = document.createElement("input");
+    document.body.appendChild(field);
+    try {
+      show();
+      enter();
+      // `true`: nothing prevented it, so the search layers still see it.
+      expect(fireEvent.keyDown(field, { key: "Escape" })).toBe(true);
+      expect(editing()).toBe(true);
+    } finally {
+      field.remove();
+    }
+  });
+});
+
+describe("focus", () => {
+  it("entering from a module's own button moves focus to its cell", () => {
+    show();
+    const button = cell("tool:terminal").querySelector("button")!;
+    button.focus();
+    fireEvent.contextMenu(button);
+    expect(document.activeElement).toBe(cell("tool:terminal"));
+  });
+
+  it("leaving from a focused cell moves focus to Edit", () => {
+    show();
+    enter();
+    cell("action:lock").focus();
+    fireEvent.keyDown(cell("action:lock"), { key: "Escape" });
+    expect(editing()).toBe(false);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Edit controls" }));
+  });
+
+  it("the minus badge hands focus to the module that takes the removed one's place", () => {
+    show();
+    enter();
+    fireEvent.click(screen.getByRole("button", { name: "Remove Terminal" }));
+    expect(document.activeElement).toBe(cell("action:lock"));
+  });
 });
 
 describe("editing", () => {
@@ -146,10 +215,42 @@ describe("editing", () => {
     expect(lastSaved().map((e) => e.id)).toEqual(["action:lock", "tool:terminal", "tool:calculator"]);
   });
 
+  it("draws every quick edit while the saves queue, even as the first one lands", async () => {
+    const settle: Array<(ok: boolean) => void> = [];
+    onUpdate = vi.fn<UseConfig["update"]>(() => new Promise((resolve) => settle.push(resolve)));
+    const view = render(column([...LAYOUT, { id: "action:sleep", size: "small" }]));
+    enter();
+
+    fireEvent.keyDown(cell("tool:terminal"), { key: "ArrowRight" });
+    fireEvent.keyDown(cell("tool:terminal"), { key: "ArrowRight" });
+    const both = ["action:lock", "tool:calculator", "tool:terminal", "action:sleep"];
+    expect(lastSaved().map((e) => e.id)).toEqual(both);
+    expect(order()).toEqual(both);
+
+    // useConfig's queue lands the first save's config while the second waits.
+    view.rerender(column(onUpdate.mock.calls[0][0].sidebar!));
+    expect(order()).toEqual(both);
+
+    view.rerender(column(lastSaved()));
+    await act(async () => {
+      settle.forEach((resolve) => resolve(true));
+    });
+    expect(order()).toEqual(both);
+  });
+
   it("does nothing at the ends of the list", () => {
     show();
     enter();
     fireEvent.keyDown(cell("tool:terminal"), { key: "ArrowUp" });
+    expect(onUpdate).not.toHaveBeenCalled();
+  });
+
+  it("ignores modified keys, and a held Delete or S", () => {
+    show();
+    enter();
+    fireEvent.keyDown(cell("action:lock"), { key: "ArrowLeft", ctrlKey: true });
+    fireEvent.keyDown(cell("action:lock"), { key: "Delete", repeat: true });
+    fireEvent.keyDown(cell("action:lock"), { key: "s", repeat: true });
     expect(onUpdate).not.toHaveBeenCalled();
   });
 
@@ -175,6 +276,8 @@ describe("editing", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Remove Calculator" }));
     expect(lastSaved().map((e) => e.id)).toEqual(["tool:terminal", "action:lock"]);
+    // The second edit built on the first, not on the config that predates it.
+    expect(lastSaved().find((e) => e.id === "action:lock")?.size).toBe("wide");
   });
 
   it("keeps a module this build cannot draw when it saves", () => {
