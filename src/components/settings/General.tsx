@@ -517,7 +517,8 @@ function QuickToggleOrder({ config, update }: SectionProps) {
   return (
     <div className="flex flex-col gap-2">
       <p className="text-xs text-[var(--text-secondary)]">
-        The order the Quick Actions card draws these in. Every toggle this build offers is here;
+        The order toggles appear in search, and in the overlay's right column until you arrange
+        it yourself (hover the column and press Edit). Every toggle this build offers is here;
         the list sets where each one sits, not whether it appears.
       </p>
       <ul aria-label="Quick toggles" className="flex flex-col gap-1">

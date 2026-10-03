@@ -30,6 +30,16 @@ the helper and `uiAccess` — that is what "production" means here.
   second. `docs/widget-themes.md` lists every token and part; the folder's
   first-run `example.css` shows them in use. Themes are CSS only: the existing
   content security policy keeps scripts and network loads out.
+- **The overlay's right column is yours to arrange.** Tools, the CPU/RAM/SSD
+  rings, the network row, the power actions and the quick toggles are now
+  modules on one grid, with Now Playing and a volume slider to add. Hover the
+  column and press Edit (or right-click, or hold any module) and the column
+  works like iOS Control Center: modules wiggle, a minus badge removes one, a
+  corner badge cycles it between small, wide and large, you drag to reorder, and
+  Add control brings anything back. Every edit works from the keyboard too, and
+  Esc leaves edit mode before it closes the overlay. The layout is saved in
+  `flux.config.json` as `sidebar`; an install that never presses Edit keeps
+  today's column.
 
 ## [0.2.0] - 2026-09-05
 
