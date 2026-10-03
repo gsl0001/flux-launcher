@@ -99,6 +99,7 @@ const config = (over: Partial<FluxConfig> = {}): FluxConfig =>
     audio_keep_comms_device: false,
     audio_favourites: [],
     quick_toggles: ["wifi", "bluetooth", "dark_mode"],
+    sidebar: [],
     quick_toggles_experimental: false,
     dark_mode_apps_only: false,
     quicklook_space_always: false,

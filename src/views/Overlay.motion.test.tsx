@@ -110,6 +110,7 @@ const config = (): FluxConfig =>
     audio_keep_comms_device: false,
     quicklook_space_always: false,
     quick_toggles: [],
+    sidebar: [],
   }) as unknown as FluxConfig;
 
 beforeEach(() => {

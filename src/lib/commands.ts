@@ -19,6 +19,15 @@ export interface Workspace {
   apps: string[];
 }
 
+/** How much of the right column's grid a module covers: 1×1, 2×1 or 2×2. */
+export type ModuleSize = "small" | "wide" | "large";
+
+/** One module on the right column, as saved. See `sidebarModules.ts`. */
+export interface SidebarEntry {
+  id: string;
+  size: ModuleSize;
+}
+
 export interface FluxConfig {
   /** Which shape the file on disk is in (PA-40). Rust migrates on load, so what
    *  arrives here is always the current schema — or a higher one, which means
@@ -103,6 +112,10 @@ export interface FluxConfig {
   quick_toggles_experimental: boolean;
   /** Writes only `AppsUseLightTheme`, leaving the taskbar light (QT-1). */
   dark_mode_apps_only: boolean;
+  /** The overlay's right column as arranged in edit mode, in draw order.
+   *  Empty means never arranged: the column draws `defaultLayout`. Rust checks
+   *  only the shape; `sidebarModules.ts` owns what the ids mean. */
+  sidebar: SidebarEntry[];
   /** Quick Look's opt-out from KB-9 (QL-1). Off by default: Space types a
    *  space unless it cannot be part of the query. On, Space always previews. */
   quicklook_space_always: boolean;

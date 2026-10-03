@@ -62,6 +62,7 @@ const config = (): FluxConfig =>
     audio_keep_comms_device: false,
     quicklook_space_always: false,
     quick_toggles: [],
+    sidebar: [],
   }) as unknown as FluxConfig;
 
 /** App's own window listener — layer 6, and the thing the first five presses
