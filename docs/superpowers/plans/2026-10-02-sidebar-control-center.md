@@ -2888,6 +2888,10 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
   const saved = pending ?? config.sidebar;
   const placed = resolveLayout(saved, toggles, config.quick_toggles);
 
+  /** A never-arranged column draws every toggle once they load; editing it
+   *  before then would save a layout without them, so edit mode waits. */
+  const canEdit = saved.length > 0 || toggles !== null;
+
   // The config caught up (or a failed save rolled it back): draw what it says.
   useEffect(() => setPending(null), [config.sidebar]);
 
@@ -2928,9 +2932,10 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
     // A never-arranged column draws every toggle, but only once they have
     // loaded; saving before then would write a layout without them.
     if (saved.length === 0 && toggles === null) return;
+    // An edit that changed nothing (Left on the first module, a drop back where
+    // it started) writes nothing, and leaves a never-arranged column that way.
+    if (sameLayout(edited, entriesOf(placed))) return;
     const next = toSaved(edited, saved, placed);
-    // An edit that changed nothing (a drop back where it started) writes nothing.
-    if (sameLayout(next, saved)) return;
     focusAfter.current = focus;
     setPending(next);
     void onUpdate({ sidebar: next });
@@ -2968,7 +2973,7 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
 
   const onCellPointerDown = (e: ReactPointerEvent<HTMLElement>) => {
     // `> 0` rather than `!== 0`: an event with no button is the primary one.
-    if (editing || e.button > 0) return;
+    if (editing || e.button > 0 || !canEdit) return;
     cancelPress();
     press.current = {
       x: e.clientX,
@@ -2992,6 +2997,7 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
           type="button"
           data-flux-surface=""
           aria-label={editing ? "Done editing controls" : "Edit controls"}
+          disabled={!editing && !canEdit}
           onClick={() => setEditing((on) => !on)}
           className={`rounded-full px-2.5 py-0.5 text-xs font-medium transition focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] ${
             editing
@@ -3036,7 +3042,7 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
               onKeyDown={(e) => onCellKeyDown(e, index, p)}
               onContextMenu={(e) => {
                 e.preventDefault();
-                setEditing(true);
+                if (canEdit) setEditing(true);
               }}
               onPointerDown={onCellPointerDown}
               onPointerMove={onCellPointerMove}
@@ -3549,6 +3555,10 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
   const settled = resolveLayout(saved, toggles, config.quick_toggles);
   const placed = order ? resolveLayout(order, toggles, config.quick_toggles) : settled;
 
+  /** A never-arranged column draws every toggle once they load; editing it
+   *  before then would save a layout without them, so edit mode waits. */
+  const canEdit = saved.length > 0 || toggles !== null;
+
   // The config caught up (or a failed save rolled it back): draw what it says.
   useEffect(() => setPending(null), [config.sidebar]);
 
@@ -3563,9 +3573,10 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
     // A never-arranged column draws every toggle, but only once they have
     // loaded; saving before then would write a layout without them.
     if (saved.length === 0 && toggles === null) return;
+    // An edit that changed nothing (Left on the first module, a drop back where
+    // it started) writes nothing, and leaves a never-arranged column that way.
+    if (sameLayout(edited, entriesOf(placed))) return;
     const next = toSaved(edited, saved, placed);
-    // An edit that changed nothing (a drop back where it started) writes nothing.
-    if (sameLayout(next, saved)) return;
     focusAfter.current = focus;
     setPending(next);
     void onUpdate({ sidebar: next });
@@ -3686,6 +3697,7 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
     // `> 0` rather than `!== 0`: an event with no button is the primary one.
     if (e.button > 0) return;
     if (!editing) {
+      if (!canEdit) return;
       cancelPress();
       press.current = {
         x: e.clientX,
@@ -3736,6 +3748,7 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
           type="button"
           data-flux-surface=""
           aria-label={editing ? "Done editing controls" : "Edit controls"}
+          disabled={!editing && !canEdit}
           onClick={() => setEditing((on) => !on)}
           className={`rounded-full px-2.5 py-0.5 text-xs font-medium transition focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] ${
             editing
@@ -3783,7 +3796,7 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
                 onKeyDown={(e) => onCellKeyDown(e, index, p)}
                 onContextMenu={(e) => {
                   e.preventDefault();
-                  setEditing(true);
+                  if (canEdit) setEditing(true);
                 }}
                 onPointerDown={(e) => onCellPointerDown(e, p.id)}
                 onPointerMove={onCellPointerMove}
