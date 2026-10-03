@@ -3979,6 +3979,7 @@ Run `npm run tauri dev`, open the overlay with your shortcut, and confirm each o
 11. Right-click a ring (not focusable) and a disabled tile to enter edit mode, then press Esc: edit mode ends and the overlay stays. That confirms focus left the search field.
 12. Put the volume module in the top row and the fourth column and open its popover: it should stay on screen.
 13. On a short screen (under 700 px tall) the column goes to eight columns; check it is not uncomfortably tall.
+14. With the keyboard only: open the gallery, press Esc, and check focus is on Add control (visible focus ring); open it again and press its Close button, same check. With the gallery open, Shift+Tab must not reach the modules behind it.
 
 - [ ] **Step 5: Commit**
 
