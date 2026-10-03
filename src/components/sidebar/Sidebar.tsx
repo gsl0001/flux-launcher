@@ -7,7 +7,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { motion, useReducedMotion } from "framer-motion";
+import { motion, useMotionValue, useReducedMotion } from "framer-motion";
 
 import { useMotion } from "../../lib/MotionProvider";
 import { useRefresh } from "../../lib/RefreshProvider";
@@ -67,6 +67,8 @@ const GRID =
  *  wander before it is a drag rather than a press. */
 const LONG_PRESS_MS = 500;
 const LONG_PRESS_SLOP = 8;
+/** How far a pressed module must move in edit mode before it is being dragged. */
+const DRAG_THRESHOLD = 4;
 
 /** A press that began in a module's own transient UI — the volume slider, its
  *  popover (`data-flux-popover`), or a confirm dialog, which React portals out but still bubbles
@@ -105,6 +107,11 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
    *  Not until the config changes: `useConfig` queues its writes, so an earlier
    *  save's config lands while a later one still waits. */
   const [pending, setPending] = useState<SidebarEntry[] | null>(null);
+  /** The live order while a module is dragged; `null` otherwise. */
+  const [order, setOrder] = useState<SidebarEntry[] | null>(null);
+  const [dragId, setDragId] = useState<string | null>(null);
+  const dragX = useMotionValue(0);
+  const dragY = useMotionValue(0);
   const latestSave = useRef(0);
   const root = useRef<HTMLDivElement>(null);
   const grid = useRef<HTMLDivElement>(null);
@@ -115,9 +122,23 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
   const focusAfter = useRef<string | null>(null);
   const restoreAddFocus = useRef(false);
   const press = useRef<{ x: number; y: number; timer: number } | null>(null);
+  const drag = useRef<{
+    id: string;
+    pointerId: number;
+    x: number;
+    y: number;
+    grabX: number;
+    grabY: number;
+    active: boolean;
+  } | null>(null);
+  const pointer = useRef({ x: 0, y: 0 });
+  /** The module the dragged one last swapped with, so a swap does not undo
+   *  itself while that module is still sliding out from under the pointer. */
+  const lastTarget = useRef<string | null>(null);
 
   const saved = pending ?? config.sidebar;
-  const placed = resolveLayout(saved, toggles, config.quick_toggles);
+  const settled = resolveLayout(saved, toggles, config.quick_toggles);
+  const placed = order ? resolveLayout(order, toggles, config.quick_toggles) : settled;
 
   /** A never-arranged column draws every toggle once they load; editing it
    *  before then would save a layout without them, so edit mode waits. */
@@ -143,7 +164,7 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
   // edit mode, so Esc peels them in that order before it can reach the search
   // field or App's dismissal. Capture phase on window runs ahead of both. An
   // Esc pressed in a field outside the column is that field's, so the search
-  // layers still get it.
+  // layers still get it. A drag in progress is cancelled first of all.
   useEffect(() => {
     if (!editing) return;
     const onKey = (e: KeyboardEvent) => {
@@ -153,15 +174,21 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
       e.preventDefault();
       e.stopPropagation();
       e.stopImmediatePropagation();
-      if (galleryOpen) closeGallery();
+      if (drag.current?.active) endDrag(false);
+      else if (galleryOpen) closeGallery();
       else setEditing(false);
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [editing, galleryOpen]);
 
+  // Leaving edit mode (the overlay hiding mid-drag, say) cancels a drag, so a
+  // later release does not drop it.
   useEffect(() => {
-    if (!editing) setGalleryOpen(false);
+    if (!editing) {
+      setGalleryOpen(false);
+      endDrag(false);
+    }
   }, [editing]);
 
   // Focus survives the switch: on the way in a module's own control turns
@@ -209,8 +236,9 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
     if (saved.length === 0 && toggles === null) return;
     // An edit that changed nothing (Left on the first module, a drop back where
     // it started) writes nothing, and leaves a never-arranged column that way.
-    if (sameLayout(edited, entriesOf(placed))) return;
-    const next = toSaved(edited, saved, placed);
+    // Against `settled`, not `placed`: a drop's order is what `placed` draws.
+    if (sameLayout(edited, entriesOf(settled))) return;
+    const next = toSaved(edited, saved, settled);
     focusAfter.current = focus;
     setPending(next);
     // `update` never rejects; a failed save has already rolled the config back,
@@ -221,10 +249,59 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
     });
   };
 
+  /** Ends a drag: saves the new order on a drop, puts everything back on a
+   *  cancel. A press that never became a drag does nothing. */
+  const endDrag = (commit: boolean) => {
+    const d = drag.current;
+    drag.current = null;
+    lastTarget.current = null;
+    if (!d?.active) return;
+    if (commit && order) save(order, d.id);
+    setOrder(null);
+    setDragId(null);
+    dragX.set(0);
+    dragY.set(0);
+  };
+
+  /** Puts the dragged cell under the pointer, measured from its current slot:
+   *  `offsetLeft` ignores the transform, so this holds as the slot changes. */
+  const follow = () => {
+    const d = drag.current;
+    const el = d ? cells.current.get(d.id) : undefined;
+    const box = grid.current?.getBoundingClientRect();
+    if (!d || !el || !box) return;
+    dragX.set(pointer.current.x - d.grabX - box.left - el.offsetLeft);
+    dragY.set(pointer.current.y - d.grabY - box.top - el.offsetTop);
+  };
+
+  // A reorder moves the dragged cell's slot; re-anchor it before paint.
+  useLayoutEffect(() => {
+    if (dragId) follow();
+  }, [order, dragId]);
+
+  /** The module under the pointer takes the dragged one's place. */
+  const retarget = () => {
+    const d = drag.current;
+    if (!d) return;
+    const under = (document.elementsFromPoint?.(pointer.current.x, pointer.current.y) ?? [])
+      .map((el) => el.closest<HTMLElement>("[data-module-id]"))
+      .find((el) => el !== null && el.dataset.moduleId !== d.id);
+    const target = under?.dataset.moduleId ?? null;
+    if (target === lastTarget.current) return;
+    lastTarget.current = target;
+    if (!target) return;
+    setOrder((current) => {
+      const list = current ?? entriesOf(settled);
+      const from = list.findIndex((e) => e.id === d.id);
+      const to = list.findIndex((e) => e.id === target);
+      return from === -1 || to === -1 || from === to ? list : moveModule(list, from, to);
+    });
+  };
+
   const onCellKeyDown = (e: ReactKeyboardEvent<HTMLElement>, index: number, p: Placed) => {
     // `sheetOpen`: the cell is inert behind the gallery; a key that reaches it
-    // anyway is not an edit.
-    if (!editing || sheetOpen || e.target !== e.currentTarget) return;
+    // anyway is not an edit. Nor is one pressed mid-drag: the drop would undo it.
+    if (!editing || sheetOpen || dragId !== null || e.target !== e.currentTarget) return;
     if (e.ctrlKey || e.altKey || e.metaKey) return;
     // Only a move repeats while held; a held Delete would empty the column.
     if (e.repeat && !e.key.startsWith("Arrow")) return;
@@ -256,24 +333,54 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
     e.stopPropagation();
   };
 
-  const onCellPointerDown = (e: ReactPointerEvent<HTMLElement>) => {
+  const onCellPointerDown = (e: ReactPointerEvent<HTMLElement>, id: string) => {
     // `> 0` rather than `!== 0`: an event with no button is the primary one.
-    if (editing || e.button > 0 || !canEdit) return;
-    if (fromTransientUi(e)) return;
-    cancelPress();
-    press.current = {
+    if (e.button > 0 || fromTransientUi(e)) return;
+    if (!editing) {
+      if (!canEdit) return;
+      cancelPress();
+      press.current = {
+        x: e.clientX,
+        y: e.clientY,
+        timer: window.setTimeout(() => {
+          press.current = null;
+          setEditing(true);
+        }, LONG_PRESS_MS),
+      };
+      return;
+    }
+    // The grid is inert behind the gallery; a press that reaches it anyway is
+    // not a drag.
+    if (sheetOpen || (e.target as HTMLElement).closest("[data-edit-control]")) return;
+    const box = e.currentTarget.getBoundingClientRect();
+    // Captured so the drag survives the pointer leaving the column.
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    drag.current = {
+      id,
+      pointerId: e.pointerId,
       x: e.clientX,
       y: e.clientY,
-      timer: window.setTimeout(() => {
-        press.current = null;
-        setEditing(true);
-      }, LONG_PRESS_MS),
+      grabX: e.clientX - box.left,
+      grabY: e.clientY - box.top,
+      active: false,
     };
   };
 
   const onCellPointerMove = (e: ReactPointerEvent<HTMLElement>) => {
     const p = press.current;
     if (p && Math.hypot(e.clientX - p.x, e.clientY - p.y) > LONG_PRESS_SLOP) cancelPress();
+
+    const d = drag.current;
+    if (!d || e.pointerId !== d.pointerId) return;
+    pointer.current = { x: e.clientX, y: e.clientY };
+    if (!d.active) {
+      if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < DRAG_THRESHOLD) return;
+      d.active = true;
+      setDragId(d.id);
+      setOrder(entriesOf(settled));
+    }
+    follow();
+    retarget();
   };
 
   return (
@@ -310,69 +417,84 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
             if (editing && e.target === e.currentTarget) setEditing(false);
           }}
         >
-          {placed.map((p, index) => (
-            <motion.div
-              key={p.id}
-              // `position`: a size change jumps rather than stretching the
-              // content; only the slide to a new place animates, on the
-              // user's motion preset.
-              layout={reduceMotion ? false : "position"}
-              layoutDependency={layoutKey}
-              transition={layoutTransition}
-              ref={(el: HTMLDivElement | null) => {
-                if (el) cells.current.set(p.id, el);
-                else cells.current.delete(p.id);
-              }}
-              role="listitem"
-              tabIndex={editing ? 0 : undefined}
-              aria-label={
-                editing
-                  ? `${p.spec.label}, ${p.size}. Arrow keys move it, Delete removes it, S changes its size.`
-                  : undefined
-              }
-              data-module-id={p.id}
-              onKeyDown={(e) => onCellKeyDown(e, index, p)}
-              onContextMenu={(e) => {
-                if (fromTransientUi(e)) return;
-                e.preventDefault();
-                if (canEdit) setEditing(true);
-              }}
-              onPointerDown={onCellPointerDown}
-              onPointerMove={onCellPointerMove}
-              onPointerUp={cancelPress}
-              onPointerCancel={cancelPress}
-              onPointerLeave={cancelPress}
-              // In edit mode a press is about the module, never for it: nothing
-              // inside runs, the edit badges excepted.
-              onClickCapture={(e) => {
-                if (!editing || (e.target as HTMLElement).closest("[data-edit-control]")) return;
-                e.preventDefault();
-                e.stopPropagation();
-              }}
-              className={`relative rounded-2xl ${TILE} ${SPAN[p.size]} ${
-                editing
-                  ? "flux-jiggle touch-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
-                  : ""
-              }`}
-              // Staggered so the column does not rock in lockstep.
-              style={{ animationDelay: `${(index % 5) * -70}ms` }}
-            >
-              <div className="h-full w-full" inert={editing}>
-                <ModuleBody
-                  placed={p}
-                  onOpenSettings={onOpenSettings}
-                  onOpenClipboard={onOpenClipboard}
-                />
-              </div>
-              {editing && (
-                <EditBadges
-                  placed={p}
-                  onRemove={() => save(removeModule(entriesOf(placed), p.id), neighbourOf(index))}
-                  onResize={() => save(cycleSize(entriesOf(placed), p.id, p.spec))}
-                />
-              )}
-            </motion.div>
-          ))}
+          {placed.map((p, index) => {
+            const dragged = p.id === dragId;
+            return (
+              <motion.div
+                key={p.id}
+                // `position`: a size change jumps rather than stretching the
+                // content; only the slide to a new place animates, on the
+                // user's motion preset. The dragged cell follows the pointer.
+                layout={reduceMotion || dragged ? false : "position"}
+                layoutDependency={layoutKey}
+                transition={layoutTransition}
+                ref={(el: HTMLDivElement | null) => {
+                  if (el) cells.current.set(p.id, el);
+                  else cells.current.delete(p.id);
+                }}
+                role="listitem"
+                tabIndex={editing ? 0 : undefined}
+                aria-label={
+                  editing
+                    ? `${p.spec.label}, ${p.size}. Arrow keys move it, Delete removes it, S changes its size.`
+                    : undefined
+                }
+                data-module-id={p.id}
+                onKeyDown={(e) => onCellKeyDown(e, index, p)}
+                onContextMenu={(e) => {
+                  if (fromTransientUi(e)) return;
+                  e.preventDefault();
+                  if (canEdit) setEditing(true);
+                }}
+                onPointerDown={(e) => onCellPointerDown(e, p.id)}
+                onPointerMove={onCellPointerMove}
+                onPointerUp={() => {
+                  cancelPress();
+                  endDrag(true);
+                }}
+                onPointerCancel={() => {
+                  cancelPress();
+                  endDrag(false);
+                }}
+                onPointerLeave={cancelPress}
+                // In edit mode a press is about the module, never for it:
+                // nothing inside runs, the edit badges excepted.
+                onClickCapture={(e) => {
+                  if (!editing || (e.target as HTMLElement).closest("[data-edit-control]")) return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                }}
+                className={`relative rounded-2xl ${TILE} ${SPAN[p.size]} ${
+                  dragged
+                    ? "z-20 cursor-grabbing touch-none shadow-2xl"
+                    : editing
+                      ? "flux-jiggle cursor-grab touch-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
+                      : ""
+                }`}
+                // Staggered so the column does not rock in lockstep.
+                style={{
+                  animationDelay: `${(index % 5) * -70}ms`,
+                  x: dragged ? dragX : 0,
+                  y: dragged ? dragY : 0,
+                }}
+              >
+                <div className="h-full w-full" inert={editing}>
+                  <ModuleBody
+                    placed={p}
+                    onOpenSettings={onOpenSettings}
+                    onOpenClipboard={onOpenClipboard}
+                  />
+                </div>
+                {editing && !dragged && (
+                  <EditBadges
+                    placed={p}
+                    onRemove={() => save(removeModule(entriesOf(placed), p.id), neighbourOf(index))}
+                    onResize={() => save(cycleSize(entriesOf(placed), p.id, p.spec))}
+                  />
+                )}
+              </motion.div>
+            );
+          })}
           {editing && (
             <div role="listitem" className="col-span-2">
               <button
