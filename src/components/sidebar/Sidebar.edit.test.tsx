@@ -335,4 +335,19 @@ describe("the gallery", () => {
     fireEvent.keyDown(document.body, { key: "Escape" });
     expect(editing()).toBe(false);
   });
+
+  it("Esc hands focus back to Add control", () => {
+    show();
+    openGallery();
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add control" }));
+  });
+
+  it("its Close button hands focus back to Add control", () => {
+    show();
+    const sheet = openGallery();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog", { name: "Add a control" })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add control" }));
+  });
 });

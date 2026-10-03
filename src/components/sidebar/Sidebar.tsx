@@ -109,6 +109,7 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
   const root = useRef<HTMLDivElement>(null);
   const grid = useRef<HTMLDivElement>(null);
   const editButton = useRef<HTMLButtonElement>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
   const wasEditing = useRef(editing);
   const cells = useRef(new Map<string, HTMLElement>());
   const focusAfter = useRef<string | null>(null);
@@ -142,8 +143,10 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
       e.preventDefault();
       e.stopPropagation();
       e.stopImmediatePropagation();
-      if (galleryOpen) setGalleryOpen(false);
-      else setEditing(false);
+      if (galleryOpen) {
+        setGalleryOpen(false);
+        addButton.current?.focus();
+      } else setEditing(false);
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
@@ -354,6 +357,7 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
           {editing && (
             <div role="listitem" className="col-span-2">
               <button
+                ref={addButton}
                 type="button"
                 onClick={() => setGalleryOpen(true)}
                 className="flex h-full w-full items-center justify-center gap-1.5 rounded-2xl border border-dashed border-white/20 text-xs text-[var(--text-secondary)] transition hover:bg-white/5 hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
@@ -375,7 +379,12 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
             save(addModule(entriesOf(placed), spec), spec.id);
             setGalleryOpen(false);
           }}
-          onClose={() => setGalleryOpen(false)}
+          // Closing without adding puts the keyboard back where it opened the
+          // gallery; an add focuses the new module instead.
+          onClose={() => {
+            setGalleryOpen(false);
+            addButton.current?.focus();
+          }}
         />
       )}
     </div>
