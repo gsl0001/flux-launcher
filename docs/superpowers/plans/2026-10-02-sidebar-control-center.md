@@ -376,7 +376,7 @@ describe("edits", () => {
   it("adds a module at its default size, once", () => {
     const media = specFor("media", TOGGLES)!;
     const added = addModule(list, media);
-    expect(added.at(-1)).toEqual({ id: "media", size: "wide" });
+    expect(added[added.length - 1]).toEqual({ id: "media", size: "wide" });
     expect(addModule(added, media)).toEqual(added);
   });
 
@@ -2652,7 +2652,11 @@ const show = (sidebar: SidebarEntry[] = LAYOUT) => {
 const cell = (id: string) => document.querySelector<HTMLElement>(`[data-module-id="${id}"]`)!;
 const editing = () => screen.queryByRole("button", { name: "Remove Terminal" }) !== null;
 const enter = () => fireEvent.click(screen.getByRole("button", { name: "Edit controls" }));
-const lastSaved = () => onUpdate.mock.calls.at(-1)![0].sidebar!;
+// Index arithmetic, not `.at()`: the tsconfig targets ES2020.
+const lastSaved = () => {
+  const calls = onUpdate.mock.calls;
+  return calls[calls.length - 1][0].sidebar!;
+};
 
 beforeEach(() => {
   invoked.length = 0;
@@ -3250,7 +3254,8 @@ describe("the gallery", () => {
     const sheet = openGallery();
     fireEvent.click(within(sheet).getByRole("button", { name: "Now playing" }));
 
-    expect(lastSaved().at(-1)).toEqual({ id: "media", size: "wide" });
+    const saved = lastSaved();
+    expect(saved[saved.length - 1]).toEqual({ id: "media", size: "wide" });
     expect(screen.queryByRole("dialog", { name: "Add a control" })).toBeNull();
   });
 
