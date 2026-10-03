@@ -119,6 +119,7 @@ export function specFor(
 ): ModuleSpec | undefined {
   if (id.startsWith(TOGGLE_PREFIX)) {
     const toggleId = id.slice(TOGGLE_PREFIX.length);
+    if (toggleId === "") return undefined;
     if (toggles === null) return toggleSpec(id, toggleId);
     const row = toggles.find((t) => t.id === toggleId);
     return row ? toggleSpec(id, row.label) : undefined;
@@ -144,11 +145,12 @@ export function defaultLayout(
   quickToggles: readonly string[],
 ): SidebarEntry[] {
   return [
-    ...DEFAULT_IDS.map(
-      (id): SidebarEntry => ({ id, size: id === "network" ? "wide" : "small" }),
-    ),
+    ...DEFAULT_IDS.map((id): SidebarEntry => {
+      const spec = STATIC.find((s) => s.id === id);
+      return { id, size: spec ? spec.sizes[0] : "small" };
+    }),
     ...orderToggles(toggles, quickToggles).map(
-      (t): SidebarEntry => ({ id: toggleModuleId(t.id), size: "small" }),
+      (t): SidebarEntry => ({ id: toggleModuleId(t.id), size: TILE[0] }),
     ),
   ];
 }
@@ -156,7 +158,11 @@ export function defaultLayout(
 /**
  * What the column draws. An empty saved list is the default; an id nothing
  * draws is skipped (and kept by `toSaved`); a size the module does not offer
- * becomes its default size.
+ * becomes its default size. An id already placed is skipped, the first entry
+ * winning, so React keys stay unique even for a hand-edited or optimistic list.
+ *
+ * `toggles` null means not loaded yet (toggle modules stay drawable); `[]`
+ * means loaded and there are none (toggle modules are not drawn).
  */
 export function resolveLayout(
   saved: readonly SidebarEntry[],
@@ -165,9 +171,12 @@ export function resolveLayout(
 ): Placed[] {
   const source = saved.length === 0 ? defaultLayout(toggles ?? [], quickToggles) : saved;
   const placed: Placed[] = [];
+  const seen = new Set<string>();
   for (const entry of source) {
+    if (seen.has(entry.id)) continue;
     const spec = specFor(entry.id, toggles);
     if (!spec) continue;
+    seen.add(entry.id);
     const size = spec.sizes.includes(entry.size) ? entry.size : spec.sizes[0];
     placed.push({ id: entry.id, size, spec });
   }
@@ -180,16 +189,27 @@ export const entriesOf = (placed: readonly Placed[]): SidebarEntry[] =>
 /**
  * The list to write after an edit: the edited, drawable entries, then every
  * saved entry this build could not draw — a module from a newer build, or a
- * toggle this machine stopped offering — so a round trip keeps it.
+ * toggle this machine stopped offering — so a round trip keeps it. An id this
+ * build could not draw appears at most once, the first entry winning.
  */
 export function toSaved(
   edited: readonly SidebarEntry[],
   saved: readonly SidebarEntry[],
   placed: readonly Placed[],
 ): SidebarEntry[] {
-  const shown = new Set(placed.map((p) => p.id));
-  const kept = new Set(edited.map((e) => e.id));
-  return [...edited, ...saved.filter((e) => !shown.has(e.id) && !kept.has(e.id))];
+  const taken = new Set([...placed.map((p) => p.id), ...edited.map((e) => e.id)]);
+  const hidden: SidebarEntry[] = [];
+  for (const entry of saved) {
+    if (taken.has(entry.id)) continue;
+    taken.add(entry.id);
+    hidden.push(entry);
+  }
+  return [...edited, ...hidden];
+}
+
+/** Whether an edit changed nothing, so the column can skip a save. */
+export function sameLayout(a: readonly SidebarEntry[], b: readonly SidebarEntry[]): boolean {
+  return a.length === b.length && a.every((e, i) => e.id === b[i].id && e.size === b[i].size);
 }
 
 export function addModule(list: readonly SidebarEntry[], spec: ModuleSpec): SidebarEntry[] {
@@ -197,10 +217,20 @@ export function addModule(list: readonly SidebarEntry[], spec: ModuleSpec): Side
   return [...list, { id: spec.id, size: spec.sizes[0] }];
 }
 
+/**
+ * Refuses to remove the last module: an empty list means never arranged, and
+ * would bring the default back.
+ */
 export function removeModule(list: readonly SidebarEntry[], id: string): SidebarEntry[] {
+  if (list.length <= 1) return [...list];
   return list.filter((e) => e.id !== id);
 }
 
+/**
+ * Operates on the drawn entries (`entriesOf(placed)`), then `toSaved` restores
+ * what could not be drawn; indices into the raw saved list would be off by the
+ * hidden entries. `to` is the module's index in the result.
+ */
 export function moveModule(list: readonly SidebarEntry[], from: number, to: number): SidebarEntry[] {
   if (from < 0 || from >= list.length) return [...list];
   const target = Math.max(0, Math.min(list.length - 1, to));
@@ -210,6 +240,11 @@ export function moveModule(list: readonly SidebarEntry[], from: number, to: numb
   return next;
 }
 
+/**
+ * Operates on the drawn entries (`entriesOf(placed)`), then `toSaved` restores
+ * what could not be drawn; indices into the raw saved list would be off by the
+ * hidden entries.
+ */
 export function cycleSize(
   list: readonly SidebarEntry[],
   id: string,

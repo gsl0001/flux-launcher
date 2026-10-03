@@ -13,6 +13,7 @@ import {
   orderToggles,
   removeModule,
   resolveLayout,
+  sameLayout,
   specFor,
   splitModuleId,
   toSaved,
@@ -101,6 +102,26 @@ describe("resolveLayout", () => {
   it("drops a toggle the machine no longer offers", () => {
     expect(resolveLayout([{ id: "toggle:focus_assist", size: "small" }], TOGGLES, [])).toEqual([]);
   });
+
+  it("places an id once, the first entry winning", () => {
+    const saved: SidebarEntry[] = [
+      { id: "media", size: "wide" },
+      { id: "media", size: "large" },
+    ];
+    const placed = resolveLayout(saved, TOGGLES, []);
+    expect(placed.map((p) => [p.id, p.size])).toEqual([["media", "wide"]]);
+  });
+
+  it("draws no toggle module for a bare toggle prefix", () => {
+    expect(resolveLayout([{ id: "toggle:", size: "small" }], null, [])).toEqual([]);
+  });
+});
+
+describe("specFor", () => {
+  it("answers undefined for a toggle id with nothing after the prefix", () => {
+    expect(specFor("toggle:", TOGGLES)).toBeUndefined();
+    expect(specFor("toggle:", null)).toBeUndefined();
+  });
 });
 
 describe("edits", () => {
@@ -121,6 +142,11 @@ describe("edits", () => {
     expect(ids(removeModule(list, "b"))).toEqual(["a", "c"]);
   });
 
+  it("refuses to remove the last module, which would bring the default back", () => {
+    const only: SidebarEntry[] = [{ id: "a", size: "small" }];
+    expect(removeModule(only, "a")).toEqual([{ id: "a", size: "small" }]);
+  });
+
   it("moves a module and clamps at the ends", () => {
     expect(ids(moveModule(list, 0, 2))).toEqual(["b", "c", "a"]);
     expect(ids(moveModule(list, 2, -5))).toEqual(["c", "a", "b"]);
@@ -139,6 +165,31 @@ describe("edits", () => {
   });
 });
 
+describe("sameLayout", () => {
+  const list: SidebarEntry[] = [
+    { id: "a", size: "small" },
+    { id: "b", size: "wide" },
+  ];
+
+  it("is true for lists with the same ids and sizes in the same order", () => {
+    expect(sameLayout(list, [{ id: "a", size: "small" }, { id: "b", size: "wide" }])).toBe(true);
+    expect(sameLayout([], [])).toBe(true);
+  });
+
+  it("is false for a different order", () => {
+    expect(sameLayout(list, [list[1], list[0]])).toBe(false);
+  });
+
+  it("is false for a different size", () => {
+    expect(sameLayout(list, [list[0], { id: "b", size: "small" }])).toBe(false);
+  });
+
+  it("is false for different lengths", () => {
+    expect(sameLayout(list, [list[0]])).toBe(false);
+    expect(sameLayout([list[0]], list)).toBe(false);
+  });
+});
+
 describe("saving", () => {
   it("keeps what it could not draw, after what it could", () => {
     const saved: SidebarEntry[] = [
@@ -152,6 +203,20 @@ describe("saving", () => {
     expect(toSaved(edited, saved, placed)).toEqual([
       { id: "tool:terminal", size: "small" },
       { id: "future:thing", size: "small" },
+    ]);
+  });
+
+  it("keeps an id it could not draw only once, the first entry winning", () => {
+    const saved: SidebarEntry[] = [
+      { id: "future:x", size: "small" },
+      { id: "future:x", size: "wide" },
+      { id: "tool:terminal", size: "small" },
+    ];
+    const placed = resolveLayout(saved, TOGGLES, []);
+
+    expect(toSaved(entriesOf(placed), saved, placed)).toEqual([
+      { id: "tool:terminal", size: "small" },
+      { id: "future:x", size: "small" },
     ]);
   });
 });
