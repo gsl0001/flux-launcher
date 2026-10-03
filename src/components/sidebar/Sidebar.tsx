@@ -250,13 +250,13 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
   };
 
   /** Ends a drag: saves the new order on a drop, puts everything back on a
-   *  cancel. A press that never became a drag does nothing. */
+   *  cancel. A press that never became a drag saves nothing. Whatever ended,
+   *  nothing is left lifted. */
   const endDrag = (commit: boolean) => {
     const d = drag.current;
     drag.current = null;
     lastTarget.current = null;
-    if (!d?.active) return;
-    if (commit && order) save(order, d.id);
+    if (commit && d?.active && order) save(order, d.id);
     setOrder(null);
     setDragId(null);
     dragX.set(0);
@@ -276,7 +276,19 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
 
   // A reorder moves the dragged cell's slot; re-anchor it before paint.
   useLayoutEffect(() => {
-    if (dragId) follow();
+    if (!dragId) return;
+    const d = drag.current;
+    const el = cells.current.get(dragId);
+    // A forward move re-inserts the dragged node, which releases capture in
+    // Chromium; without it, a pointer that outruns the cell loses the drag.
+    if (d && el?.hasPointerCapture && !el.hasPointerCapture(d.pointerId)) {
+      try {
+        el.setPointerCapture(d.pointerId);
+      } catch {
+        // The pointer went up meanwhile; a mouse's next move drops the drag.
+      }
+    }
+    follow();
   }, [order, dragId]);
 
   /** The module under the pointer takes the dragged one's place. */
@@ -352,16 +364,25 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
     // The grid is inert behind the gallery; a press that reaches it anyway is
     // not a drag.
     if (sheetOpen || (e.target as HTMLElement).closest("[data-edit-control]")) return;
-    const box = e.currentTarget.getBoundingClientRect();
+    // One drag at a time: a second pointer is ignored, and this pointer's own
+    // earlier press, whose release went missing, is dropped first.
+    if (drag.current) {
+      if (drag.current.pointerId !== e.pointerId) return;
+      endDrag(false);
+    }
+    const el = e.currentTarget;
+    const box = grid.current?.getBoundingClientRect();
+    if (!box) return;
     // Captured so the drag survives the pointer leaving the column.
-    e.currentTarget.setPointerCapture?.(e.pointerId);
+    el.setPointerCapture?.(e.pointerId);
     drag.current = {
       id,
       pointerId: e.pointerId,
       x: e.clientX,
       y: e.clientY,
-      grabX: e.clientX - box.left,
-      grabY: e.clientY - box.top,
+      // From the slot, as `follow` measures, so the jiggle's tilt cannot skew it.
+      grabX: e.clientX - box.left - el.offsetLeft,
+      grabY: e.clientY - box.top - el.offsetTop,
       active: false,
     };
   };
@@ -372,6 +393,12 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
 
     const d = drag.current;
     if (!d || e.pointerId !== d.pointerId) return;
+    // A mouse moving with no button down lost its release to a gap or outside
+    // the column: drop where it is.
+    if (e.pointerType === "mouse" && e.buttons === 0) {
+      endDrag(true);
+      return;
+    }
     pointer.current = { x: e.clientX, y: e.clientY };
     if (!d.active) {
       if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < DRAG_THRESHOLD) return;
@@ -448,13 +475,13 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
                 }}
                 onPointerDown={(e) => onCellPointerDown(e, p.id)}
                 onPointerMove={onCellPointerMove}
-                onPointerUp={() => {
+                onPointerUp={(e) => {
                   cancelPress();
-                  endDrag(true);
+                  if (e.pointerId === drag.current?.pointerId) endDrag(true);
                 }}
-                onPointerCancel={() => {
+                onPointerCancel={(e) => {
                   cancelPress();
-                  endDrag(false);
+                  if (e.pointerId === drag.current?.pointerId) endDrag(false);
                 }}
                 onPointerLeave={cancelPress}
                 // In edit mode a press is about the module, never for it:
