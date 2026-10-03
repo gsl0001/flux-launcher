@@ -2391,9 +2391,10 @@ import { VolumeModule } from "./modules/VolumeModule";
 /** How much of the grid each size covers. */
 const SPAN = { small: "", wide: "col-span-2", large: "col-span-2 row-span-2" } as const;
 
-/** `Card`'s surface without its backdrop blur: two dozen blurred modules would
- *  each re-sample the desktop behind the overlay, where three cards used to. */
-const MODULE_SURFACE = { background: "var(--panel-bg)", borderColor: "var(--panel-border)" };
+/** A module's tile: the same lift the old Tools tiles had. Plain classes, not
+ *  the `data-flux-surface` panel recipe — `.flux-sheet` flattens every surface
+ *  inside it. The column's root is the one surface, for click-away. */
+const TILE = "border border-white/10 bg-white/5";
 
 /** Four columns whose rows are as tall as a column is wide, so a small module
  *  is square; `cqw` because the column's width is fluid. Eight columns on a
@@ -2428,16 +2429,14 @@ function Column({ config, onOpenSettings, onOpenClipboard }: SidebarProps) {
   const placed = resolveLayout(config.sidebar, toggles, config.quick_toggles);
 
   return (
-    <div className="@container">
+    <div data-flux-surface="" className="@container">
       <div role="list" aria-label="Controls" className={GRID}>
         {placed.map((p) => (
           <div
             key={p.id}
             role="listitem"
-            data-flux-surface=""
             data-module-id={p.id}
-            className={`relative rounded-2xl border ${SPAN[p.size]}`}
-            style={MODULE_SURFACE}
+            className={`relative rounded-2xl ${TILE} ${SPAN[p.size]}`}
           >
             <ModuleBody placed={p} onOpenSettings={onOpenSettings} onOpenClipboard={onOpenClipboard} />
           </div>
@@ -2840,9 +2839,10 @@ import { VolumeModule } from "./modules/VolumeModule";
 /** How much of the grid each size covers. */
 const SPAN = { small: "", wide: "col-span-2", large: "col-span-2 row-span-2" } as const;
 
-/** `Card`'s surface without its backdrop blur: two dozen blurred modules would
- *  each re-sample the desktop behind the overlay, where three cards used to. */
-const MODULE_SURFACE = { background: "var(--panel-bg)", borderColor: "var(--panel-border)" };
+/** A module's tile: the same lift the old Tools tiles had. Plain classes, not
+ *  the `data-flux-surface` panel recipe — `.flux-sheet` flattens every surface
+ *  inside it. The column's root is the one surface, for click-away. */
+const TILE = "border border-white/10 bg-white/5";
 
 /** Four columns whose rows are as tall as a column is wide, so a small module
  *  is square; `cqw` because the column's width is fluid. Eight columns on a
@@ -3002,11 +3002,10 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
   };
 
   return (
-    <div className="group/side relative flex min-h-0 flex-col gap-2">
+    <div data-flux-surface="" className="group/side relative flex min-h-0 flex-col gap-2">
       <div className="flex justify-end">
         <button
           type="button"
-          data-flux-surface=""
           aria-label={editing ? "Done editing controls" : "Edit controls"}
           disabled={!editing && !canEdit}
           onClick={() => setEditing((on) => !on)}
@@ -3025,10 +3024,8 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
           role="list"
           aria-label="Controls"
           className={GRID}
-          // In edit mode the gaps belong to the column, so a click there leaves
-          // edit mode, as a tap on empty space does on iOS, rather than counting
-          // as a click away from the overlay.
-          data-flux-surface={editing ? "" : undefined}
+          // In edit mode a click on the gaps between modules leaves edit mode,
+          // as a tap on empty space does on iOS.
           onClick={(e) => {
             if (editing && e.target === e.currentTarget) setEditing(false);
           }}
@@ -3049,7 +3046,6 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
                   ? `${p.spec.label}, ${p.size}. Arrow keys move it, Delete removes it, S changes its size.`
                   : undefined
               }
-              data-flux-surface=""
               data-module-id={p.id}
               onKeyDown={(e) => onCellKeyDown(e, index, p)}
               onContextMenu={(e) => {
@@ -3069,13 +3065,13 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
                 e.preventDefault();
                 e.stopPropagation();
               }}
-              className={`relative rounded-2xl border ${SPAN[p.size]} ${
+              className={`relative rounded-2xl ${TILE} ${SPAN[p.size]} ${
                 editing
                   ? "flux-jiggle touch-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
                   : ""
               }`}
               // Staggered so the column does not rock in lockstep.
-              style={{ ...MODULE_SURFACE, animationDelay: `${(index % 5) * -70}ms` }}
+              style={{ animationDelay: `${(index % 5) * -70}ms` }}
             >
               <div className="h-full w-full" inert={editing}>
                 <ModuleBody
@@ -3341,7 +3337,6 @@ export function SidebarGallery({
       ref={root}
       role="dialog"
       aria-label="Add a control"
-      data-flux-surface=""
       className="absolute inset-x-0 top-0 z-40 flex max-h-[70vh] min-h-full flex-col gap-3 overflow-y-auto rounded-2xl border p-3 shadow-2xl"
       style={{ background: "var(--popover)", borderColor: "var(--panel-border)" }}
     >
@@ -3467,7 +3462,6 @@ with:
             <div role="listitem" className="col-span-2">
               <button
                 type="button"
-                data-flux-surface=""
                 onClick={() => setGalleryOpen(true)}
                 className="flex h-full w-full items-center justify-center gap-1.5 rounded-2xl border border-dashed border-white/20 text-xs text-[var(--text-secondary)] transition hover:bg-white/5 hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
               >
@@ -3762,11 +3756,10 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
   };
 
   return (
-    <div className="group/side relative flex min-h-0 flex-col gap-2">
+    <div data-flux-surface="" className="group/side relative flex min-h-0 flex-col gap-2">
       <div className="flex justify-end">
         <button
           type="button"
-          data-flux-surface=""
           aria-label={editing ? "Done editing controls" : "Edit controls"}
           disabled={!editing && !canEdit}
           onClick={() => setEditing((on) => !on)}
@@ -3786,10 +3779,8 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
           role="list"
           aria-label="Controls"
           className={GRID}
-          // In edit mode the gaps belong to the column, so a click there leaves
-          // edit mode, as a tap on empty space does on iOS, rather than counting
-          // as a click away from the overlay.
-          data-flux-surface={editing ? "" : undefined}
+          // In edit mode a click on the gaps between modules leaves edit mode,
+          // as a tap on empty space does on iOS.
           onClick={(e) => {
             if (editing && e.target === e.currentTarget) setEditing(false);
           }}
@@ -3812,7 +3803,6 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
                     ? `${p.spec.label}, ${p.size}. Arrow keys move it, Delete removes it, S changes its size.`
                     : undefined
                 }
-                data-flux-surface=""
                 data-module-id={p.id}
                 onKeyDown={(e) => onCellKeyDown(e, index, p)}
                 onContextMenu={(e) => {
@@ -3838,7 +3828,7 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
                   e.preventDefault();
                   e.stopPropagation();
                 }}
-                className={`relative rounded-2xl border ${SPAN[p.size]} ${
+                className={`relative rounded-2xl ${TILE} ${SPAN[p.size]} ${
                   dragged
                     ? "z-20 cursor-grabbing touch-none shadow-2xl"
                     : editing
@@ -3847,7 +3837,6 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
                 }`}
                 // Staggered so the column does not rock in lockstep.
                 style={{
-                  ...MODULE_SURFACE,
                   animationDelay: `${(index % 5) * -70}ms`,
                   x: dragged ? dragX : 0,
                   y: dragged ? dragY : 0,
@@ -3874,7 +3863,6 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
             <div role="listitem" className="col-span-2">
               <button
                 type="button"
-                data-flux-surface=""
                 onClick={() => setGalleryOpen(true)}
                 className="flex h-full w-full items-center justify-center gap-1.5 rounded-2xl border border-dashed border-white/20 text-xs text-[var(--text-secondary)] transition hover:bg-white/5 hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
               >
