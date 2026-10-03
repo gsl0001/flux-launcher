@@ -40,7 +40,12 @@ use crate::clipboard_store::{
 };
 
 /// One module on the overlay's right column (`FluxConfig::sidebar`).
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+///
+/// `default` because the one on `FluxConfig` does not reach a nested struct: an
+/// entry missing a field would otherwise fail the whole parse and the file would
+/// be treated as corrupt. Missing becomes empty, and `sanitize` drops it.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+#[serde(default)]
 pub struct SidebarEntry {
     /// A module id from the frontend's catalogue (`sidebarModules.ts`).
     pub id: String,
@@ -1039,6 +1044,8 @@ mod tests {
                 },
             ]
         );
+
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// Absent means never arranged, which the frontend draws as its default.
@@ -1049,6 +1056,8 @@ mod tests {
         std::fs::write(&path, r#"{"widgets": true}"#).unwrap();
 
         assert!(load(&path).unwrap().sidebar.is_empty());
+
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -1061,6 +1070,42 @@ mod tests {
         std::fs::write(&path, format!(r#"{{"sidebar":[{}]}}"#, entries.join(","))).unwrap();
 
         assert_eq!(load(&path).unwrap().sidebar.len(), MAX_SIDEBAR_ENTRIES);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// `#[serde(default)]` on `FluxConfig` does not reach a nested struct, so an
+    /// entry missing a field used to fail the whole parse and the file was
+    /// treated as corrupt. It is one bad entry to drop, not a config to lose.
+    #[test]
+    fn a_sidebar_entry_missing_a_field_does_not_discard_the_config() {
+        let dir = temp_dir("sidebar-partial");
+        let path = dir.join("flux.config.json");
+        std::fs::write(
+            &path,
+            r#"{"hotkey": "Alt+A", "sidebar": [{"id": "media"}, {"id": "tool:terminal", "size": "small"}]}"#,
+        )
+        .unwrap();
+
+        let cfg = load(&path).unwrap();
+
+        assert_eq!(
+            cfg.hotkey, "Alt+A",
+            "the rest of the file was read, not replaced by defaults"
+        );
+        assert_eq!(
+            cfg.sidebar,
+            vec![SidebarEntry {
+                id: "tool:terminal".into(),
+                size: "small".into()
+            }]
+        );
+        assert!(
+            !dir.join("flux.config.json.bak").exists(),
+            "one bad entry is a value to drop, not corruption"
+        );
+
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// The cap is a ceiling, not a setting: what Flux ships with is well inside
