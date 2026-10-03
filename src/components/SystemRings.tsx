@@ -7,7 +7,6 @@ import {
   useTransform,
 } from "framer-motion";
 
-import Card from "./Card";
 import { useMotion } from "../lib/MotionProvider";
 import useVisiblePoll from "../lib/useVisiblePoll";
 import { getStats, type Stats } from "../lib/commands";
@@ -70,19 +69,6 @@ interface Sample {
   cpuKnown: boolean;
 }
 
-interface SystemRingsProps {
-  /**
-   * `card` is the panel of three rings the workbench shows. `line` is one row
-   * of numbers for the command sheet, where there is no room for a panel and
-   * the telemetry is a footnote rather than a section.
-   *
-   * One component and not two, because the thresholds, the CPU-baseline dance
-   * and the visible-only polling are the hard parts and both variants need all
-   * three.
-   */
-  variant?: "card" | "line";
-}
-
 /**
  * The stats sample the command sheet's line and the column's modules read,
  * with the CPU-baseline handling in one place. `enabled` false polls nothing:
@@ -121,33 +107,16 @@ export function useStatsSample(enabled = true): {
   return { stats, cpu: sample?.cpuKnown ? stats?.cpu_pct : undefined, failed };
 }
 
-export function SystemRings({ variant = "card" }: SystemRingsProps) {
-  const { stats, cpu, failed } = useStatsSample();
-
-  if (variant === "line") {
-    return (
-      <div className="flex items-center gap-4" aria-label="System">
-        <Reading label="CPU" pct={cpu} />
-        <Reading label="RAM" pct={stats?.ram_pct} />
-        <Reading label="SSD" pct={stats?.disk_pct} />
-      </div>
-    );
-  }
-
+/** CPU, RAM and SSD as one line of numbers, for the command sheet. The
+ *  column's rings are modules now (`RingModule`). */
+export function SystemRings() {
+  const { stats, cpu } = useStatsSample();
   return (
-    <Card title="System" tone="quiet" className="shrink-0">
-      <div className="grid grid-cols-3 gap-2">
-        <Ring label="CPU" pct={cpu} color={signalColor(cpu)} />
-        <Ring label="RAM" pct={stats?.ram_pct} color={signalColor(stats?.ram_pct)} />
-        <Ring
-          label="SSD"
-          pct={stats?.disk_pct}
-          color={signalColor(stats?.disk_pct)}
-          alarm={ssdAlarm(stats?.disk_pct)}
-        />
-      </div>
-      <WifiRow ssid={stats?.wifi_ssid ?? null} failed={failed} />
-    </Card>
+    <div className="flex items-center gap-4" aria-label="System">
+      <Reading label="CPU" pct={cpu} />
+      <Reading label="RAM" pct={stats?.ram_pct} />
+      <Reading label="SSD" pct={stats?.disk_pct} />
+    </div>
   );
 }
 

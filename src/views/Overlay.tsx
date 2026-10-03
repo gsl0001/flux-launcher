@@ -13,12 +13,11 @@ import ClipboardNote from "../components/ClipboardNote";
 import Card from "../components/Card";
 import LiveWindows from "../components/LiveWindows";
 import PinStrip, { usePinHotkeys } from "../components/PinStrip";
-import QuickActions from "../components/QuickActions";
 import QuickLook, { type PreviewScroll } from "../components/QuickLook";
 import RecentFiles from "../components/RecentFiles";
 import SearchBar from "../components/SearchBar";
+import Sidebar from "../components/sidebar/Sidebar";
 import SystemRings from "../components/SystemRings";
-import ToolsGrid from "../components/ToolsGrid";
 import WorkspaceBar from "../components/WorkspaceBar";
 import { AllAppsView, FilesView, WorkspacesView } from "../components/WorkbenchTabs";
 import useWindowList, { useMonitorCount } from "../lib/useWindowList";
@@ -396,7 +395,7 @@ function CommandSheet({
               <kbd className="font-mono text-[var(--text-secondary)]">Esc</kbd> close
             </span>
           </div>
-          <SystemRings variant="line" />
+          <SystemRings />
         </motion.div>
       </div>
     </div>
@@ -829,24 +828,18 @@ export function Overlay({ config, onUpdate, onOpenSettings, initialQuery = "" }:
           )}
         </div>
 
-        {/* Right column: tools, system stats, quick actions. All ambient, which
-            each card says for itself through `Card`'s `tone="quiet"`.
-            Stacked, it goes two-up rather than full width: Tools is a fixed
-            three-column grid of aspect-square tiles, so handing it 1010px blew
-            one 257px card up to 708px and cost the folded region a whole
-            screen of scrolling. */}
+        {/* Right column: the user's Control Center — tools, readings, actions
+            and toggles as modules they arrange themselves (Edit). Full width
+            on a short screen, where the grid goes to eight columns. */}
         <motion.div
           variants={section}
           custom={1}
-          className="short:grid short:w-full short:grid-cols-2 flex w-[clamp(250px,22vw,300px)] shrink-0 flex-col gap-3"
+          className="short:w-full flex w-[clamp(250px,22vw,300px)] shrink-0 flex-col gap-3"
         >
-          <ToolsGrid onOpenSettings={onOpenSettings} onOpenClipboard={openClipboard} />
-          <SystemRings />
-          {/* QT-1: `quick_toggles` is the draw order, and it is passed rather
-              than read inside the card so a change in Settings redraws the
-              tiles without the card holding a second copy of the config. */}
-          <QuickActions
-            quickToggles={config.quick_toggles}
+          <Sidebar
+            config={config}
+            onUpdate={onUpdate}
+            onOpenSettings={onOpenSettings}
             onOpenClipboard={openClipboard}
           />
         </motion.div>
