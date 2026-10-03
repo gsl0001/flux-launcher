@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { FluxConfig, SidebarEntry } from "../../lib/commands";
@@ -231,9 +231,15 @@ describe("editing", () => {
     view.rerender(column(onUpdate.mock.calls[0][0].sidebar!));
     expect(order()).toEqual(both);
 
+    // The first save settling alone must not drop the second move.
+    await act(async () => {
+      settle[0](true);
+    });
+    expect(order()).toEqual(both);
+
     view.rerender(column(lastSaved()));
     await act(async () => {
-      settle.forEach((resolve) => resolve(true));
+      settle[1](true);
     });
     expect(order()).toEqual(both);
   });
@@ -285,5 +291,48 @@ describe("editing", () => {
     enter();
     fireEvent.keyDown(cell("tool:terminal"), { key: "Delete" });
     expect(lastSaved().map((e) => e.id)).toEqual(["action:lock", "tool:calculator", "future:widget"]);
+  });
+});
+
+describe("the gallery", () => {
+  const openGallery = () => {
+    enter();
+    fireEvent.click(screen.getByRole("button", { name: "Add control" }));
+    return screen.getByRole("dialog", { name: "Add a control" });
+  };
+
+  it("offers only what is not on the column, grouped by family", () => {
+    show();
+    const sheet = openGallery();
+    const names = within(sheet)
+      .getAllByRole("button")
+      .map((b) => b.textContent);
+
+    expect(names).toContain("Snipping");
+    expect(names).not.toContain("Terminal");
+    expect(within(sheet).getByRole("region", { name: "Media" })).toBeTruthy();
+  });
+
+  it("adds at the module's default size and closes", () => {
+    show();
+    const sheet = openGallery();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Now playing" }));
+
+    const saved = lastSaved();
+    expect(saved[saved.length - 1]).toEqual({ id: "media", size: "wide" });
+    expect(screen.queryByRole("dialog", { name: "Add a control" })).toBeNull();
+    expect(document.activeElement).toBe(cell("media"));
+  });
+
+  it("Esc closes the gallery first, then edit mode", () => {
+    show();
+    openGallery();
+
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "Add a control" })).toBeNull();
+    expect(editing()).toBe(true);
+
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(editing()).toBe(false);
   });
 });

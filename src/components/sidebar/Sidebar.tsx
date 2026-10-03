@@ -14,6 +14,8 @@ import { useRefresh } from "../../lib/RefreshProvider";
 import type { FluxConfig, SidebarEntry } from "../../lib/commands";
 import type { UseConfig } from "../../lib/useConfig";
 import {
+  addModule,
+  available,
   cycleSize,
   entriesOf,
   moveModule,
@@ -26,6 +28,7 @@ import {
   type Placed,
 } from "../../lib/sidebarModules";
 import { SidebarDataProvider, useSidebarData } from "./SidebarData";
+import { SidebarGallery } from "./SidebarGallery";
 import { ActionModule } from "./modules/ActionModule";
 import { MediaModule } from "./modules/MediaModule";
 import { NetworkModule } from "./modules/NetworkModule";
@@ -96,6 +99,7 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
   const reduceMotion = useReducedMotion();
   const { layoutTransition } = useMotion();
   const [editing, setEditing] = useState(false);
+  const [galleryOpen, setGalleryOpen] = useState(false);
   /** The list just written, drawn until the last save in flight settles, so a
    *  second key press builds on the first rather than on the stale config.
    *  Not until the config changes: `useConfig` queues its writes, so an earlier
@@ -124,10 +128,11 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
   // A new showing starts out of edit mode; every edit is already saved.
   useEffect(() => setEditing(false), [refreshKey]);
 
-  // KB-10: edit mode is a layer above the query, so Esc leaves it before it can
-  // reach the search field or App's dismissal. Capture phase on window runs
-  // ahead of both. An Esc pressed in a field outside the column is that
-  // field's, so the search layers still get it.
+  // KB-10: edit mode is a layer above the query, and the gallery a layer above
+  // edit mode, so Esc peels them in that order before it can reach the search
+  // field or App's dismissal. Capture phase on window runs ahead of both. An
+  // Esc pressed in a field outside the column is that field's, so the search
+  // layers still get it.
   useEffect(() => {
     if (!editing) return;
     const onKey = (e: KeyboardEvent) => {
@@ -137,10 +142,15 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
       e.preventDefault();
       e.stopPropagation();
       e.stopImmediatePropagation();
-      setEditing(false);
+      if (galleryOpen) setGalleryOpen(false);
+      else setEditing(false);
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
+  }, [editing, galleryOpen]);
+
+  useEffect(() => {
+    if (!editing) setGalleryOpen(false);
   }, [editing]);
 
   // Focus survives the switch: on the way in a module's own control turns
@@ -158,8 +168,8 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
     }
   }, [editing]);
 
-  // After a keyboard edit, focus follows the module that moved, or the one that
-  // took a removed module's place.
+  // After an edit, focus follows the module that moved or was just added, or
+  // the one that took a removed module's place.
   useLayoutEffect(() => {
     const id = focusAfter.current;
     if (!id) return;
@@ -341,8 +351,33 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
               )}
             </motion.div>
           ))}
+          {editing && (
+            <div role="listitem" className="col-span-2">
+              <button
+                type="button"
+                onClick={() => setGalleryOpen(true)}
+                className="flex h-full w-full items-center justify-center gap-1.5 rounded-2xl border border-dashed border-white/20 text-xs text-[var(--text-secondary)] transition hover:bg-white/5 hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
+              >
+                <svg viewBox="0 0 12 12" aria-hidden="true" className="h-3 w-3">
+                  <path d="M6 2v8M2 6h8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+                </svg>
+                Add control
+              </button>
+            </div>
+          )}
         </div>
       </div>
+
+      {galleryOpen && (
+        <SidebarGallery
+          specs={available(placed, toggles ?? [])}
+          onAdd={(spec) => {
+            save(addModule(entriesOf(placed), spec), spec.id);
+            setGalleryOpen(false);
+          }}
+          onClose={() => setGalleryOpen(false)}
+        />
+      )}
     </div>
   );
 }
@@ -380,7 +415,7 @@ function EditBadges({
           aria-label={`Change size of ${label}, now ${placed.size}`}
           title="Change size"
           onClick={onResize}
-          className="absolute -right-2 -bottom-2 z-10 flex h-6 w-6 items-center justify-center rounded-full border border-white/20 bg-[var(--popover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
+          className="absolute -right-1 -bottom-1 z-10 flex h-6 w-6 items-center justify-center rounded-full border border-white/20 bg-[var(--popover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
         >
           <svg viewBox="0 0 12 12" fill="none" aria-hidden="true" className="h-2.5 w-2.5">
             <path
