@@ -3949,6 +3949,9 @@ In `CHANGELOG.md`, under `## [Unreleased]` → `### Added`, add:
   today's column.
 ```
 
+- [ ] **Step 2b: Document the column's keys (KB-10, KB-12)**
+
+KB-12 says `src/lib/keys.json` lists every key once, and the About page renders it. Edit mode adds a KB-10 Esc layer (above the query; the gallery is a layer above edit mode; a drag in progress is cancelled first) and keyboard editing on a focused module (Left/Up and Right/Down move it one place, Delete or Backspace removes it, S changes its size; the Edit button enters edit mode). Read `src/lib/keys.json` and add these following its existing shape. Then extend the tests that pin the Esc layers — `src/components/SearchBar.keys.test.tsx` (around line 330) and `src/components/settings/About.keys.test.tsx` (around line 50) — so they include the new layers, and add an edit-mode step to the Esc session in `src/views/Overlay.escape.test.tsx`: enter edit mode with the Edit button, press Esc, assert edit mode ended and the overlay is still shown, press Esc again and assert the next layer runs. Add these files to this task's commit.
 - [ ] **Step 3: Run every check CI runs**
 
 Run: `npx tsc --noEmit -p .; npx vitest run`
@@ -3975,7 +3978,7 @@ Run `npm run tauri dev`, open the overlay with your shortcut, and confirm each o
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/components/settings/General.tsx CHANGELOG.md
+git add src/components/settings/General.tsx CHANGELOG.md src/lib/keys.json src/components/SearchBar.keys.test.tsx src/components/settings/About.keys.test.tsx src/views/Overlay.escape.test.tsx
 git commit -m "docs: the column is arranged with Edit
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
