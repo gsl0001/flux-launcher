@@ -215,7 +215,10 @@ function Entrance({ showKey, shown, children }: { showKey: string; shown: boolea
 
   useLayoutEffect(() => {
     const root = shell.current;
-    if (!root) return;
+    // Never while hidden: a branch settling at startup would otherwise play
+    // the entrance unseen and leave the first showing to open on a drawn
+    // overlay.
+    if (!root || !shown) return;
     if (!entrance.shell) {
       root.style.opacity = "1";
       return;
@@ -225,12 +228,19 @@ function Entrance({ showKey, shown, children }: { showKey: string; shown: boolea
     if (section) {
       for (const el of root.querySelectorAll<HTMLElement>("[data-flux-beat]")) {
         const delay = Number(el.dataset.fluxBeat) * entrance.stagger;
+        // Parked on the first keyframe before the animation is created. A
+        // native animation does not hold its first keyframe through its delay,
+        // so a later beat — the right column, the rail, the footer — showed at
+        // full opacity until its turn came, then blinked out and faded in.
+        for (const [prop, frames] of Object.entries(section.keyframes)) {
+          el.style.setProperty(prop, String(frames[0]));
+        }
         const { opacity, ...rest } = section.transition as Transition & { opacity?: Transition };
         running.push(animate(el, section.keyframes, { ...rest, delay, opacity: { ...opacity, delay } }));
       }
     }
     return () => running.forEach((a) => a.stop());
-  }, [showKey, entrance]);
+  }, [showKey, shown, entrance]);
 
   useLayoutEffect(() => {
     if (!shown && shell.current) shell.current.style.opacity = "0";
