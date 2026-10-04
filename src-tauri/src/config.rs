@@ -66,8 +66,8 @@ pub struct FluxConfig {
     pub onboarded: bool,
     pub hotkey: String,
     pub accent: String,
-    /// How panels are drawn: "glass" | "solid" | "minimal". Unknown values
-    /// resolve to glass in the frontend rather than rendering untokenised.
+    /// How panels are drawn: "noir" | "glass" | "solid" | "minimal". Unknown
+    /// values resolve to noir in the frontend rather than rendering untokenised.
     pub surface: String,
     /// How much the overlay shows: "workbench" | "sheet". Unknown values
     /// resolve to workbench in the frontend, which is what every install had
@@ -313,11 +313,12 @@ impl Default for FluxConfig {
             schema: CURRENT_SCHEMA,
             onboarded: false,
             hotkey: "Ctrl+Space".into(),
-            // The canonical name since the palette grew to six. `orange` still
-            // *reads* as this (see `resolveAccent`), and migration 1→2 rewrites
-            // it on disk, so nothing new is ever written saying `orange`.
-            accent: "amber".into(),
-            surface: "glass".into(),
+            // Signal noir (DESIGN.md) is what a new install is written with.
+            // Every existing file names its own accent and surface, so this
+            // changes nobody who already has one; `orange` still reads as amber
+            // (see `resolveAccent`) and migration 1→2 rewrites it on disk.
+            accent: "flux".into(),
+            surface: "noir".into(),
             layout: "workbench".into(),
             motion: "subtle".into(),
             autostart: false,
@@ -328,7 +329,7 @@ impl Default for FluxConfig {
             widget_scale: BTreeMap::new(),
             // Clock and meters: the two that need no setup and no network.
             widget_cards: vec!["clock".into(), "system".into()],
-            widget_theme: "slate".into(),
+            widget_theme: "noir".into(),
             // The four that open something and cannot cost you work. The rest
             // of the catalogue is added from the card itself.
             widget_tools: vec![
@@ -845,8 +846,9 @@ mod tests {
         let cfg = load(&dir.join("flux.config.json")).unwrap();
 
         assert_eq!(cfg.hotkey, "Ctrl+Space");
-        assert_eq!(cfg.accent, "amber");
-        assert_eq!(cfg.surface, "glass");
+        assert_eq!(cfg.accent, "flux");
+        assert_eq!(cfg.surface, "noir");
+        assert_eq!(cfg.widget_theme, "noir");
         assert_eq!(cfg.motion, "subtle");
         assert_eq!(cfg.opacity, 0.85);
         assert!(!cfg.onboarded);
@@ -924,9 +926,9 @@ mod tests {
 
         assert!(cfg.onboarded);
         assert_eq!(cfg.hotkey, "Ctrl+Space");
-        assert_eq!(cfg.accent, "amber");
+        assert_eq!(cfg.accent, "flux");
         // The two fields an existing install's file predates.
-        assert_eq!(cfg.surface, "glass");
+        assert_eq!(cfg.surface, "noir");
         assert_eq!(cfg.motion, "subtle");
         assert_eq!(cfg.opacity, 0.85);
         assert!(!cfg.autostart);

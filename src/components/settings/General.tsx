@@ -130,7 +130,7 @@ function Autostart({ config, update }: SectionProps) {
         aria-label="Start Flux with Windows"
         disabled={on === null || busy}
         onClick={() => void toggle()}
-        className={`relative h-6 w-11 shrink-0 rounded-full border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+        className={`relative h-6 w-11 shrink-0 rounded-full border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] ${
           checked
             ? "border-[var(--accent)] bg-[var(--accent-soft)]"
             : "border-white/15 bg-white/5"
@@ -799,7 +799,7 @@ function Switch({
         if (blocked) return;
         onToggle();
       }}
-      className={`relative h-6 w-11 shrink-0 rounded-full border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+      className={`relative h-6 w-11 shrink-0 rounded-full border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] ${
         checked ? "border-[var(--accent)] bg-[var(--accent-soft)]" : "border-white/15 bg-white/5"
       } ${disabled || blocked ? "opacity-50" : ""}`}
     >

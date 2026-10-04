@@ -15,11 +15,11 @@ import { useId, useState, type ReactNode } from "react";
 
 /** The one input recipe every text field on these pages uses. */
 export const FIELD_CLASS =
-  "h-10 rounded-lg border border-white/10 bg-black/25 px-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus-visible:border-white/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]";
+  "h-10 rounded-lg border border-white/10 bg-black/25 px-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus-visible:border-white/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]";
 
 /** The small pressable used for add/remove/apply beside a list. */
 export const BUTTON_CLASS =
-  "flex h-8 min-w-[2rem] items-center justify-center rounded-lg border border-white/10 bg-white/5 px-3 text-xs text-[var(--text-secondary)] transition hover:bg-white/10 hover:text-[var(--text-primary)] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]";
+  "flux-btn flex h-8 min-w-[2rem] items-center justify-center rounded-lg border border-white/10 bg-white/5 px-3 text-xs text-[var(--text-secondary)] transition hover:bg-white/10 hover:text-[var(--text-primary)] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]";
 
 /**
  * The switch, lifted out of `General.tsx` so all nine pages draw one switch.
@@ -50,7 +50,7 @@ export function Switch({
       aria-describedby={describedBy}
       disabled={disabled}
       onClick={onToggle}
-      className={`relative h-6 w-11 shrink-0 rounded-full border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+      className={`relative h-6 w-11 shrink-0 rounded-full border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] ${
         checked ? "border-[var(--accent)] bg-[var(--accent-soft)]" : "border-white/15 bg-white/5"
       } ${disabled ? "opacity-50" : ""}`}
     >
@@ -178,7 +178,7 @@ export function RadioGroup<T extends string>({
             value={choice.value}
             checked={value === choice.value}
             onChange={() => onChange(choice.value)}
-            className="h-4 w-4 accent-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            className="h-4 w-4 accent-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
           />
           <span>
             {choice.label}
@@ -218,7 +218,7 @@ export function Segmented<T extends string>({
           role="radio"
           aria-checked={value === choice.value}
           onClick={() => onChange(choice.value)}
-          className={`h-9 rounded-lg border px-3 text-xs transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+          className={`h-9 rounded-lg border px-3 text-xs transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] ${
             value === choice.value
               ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text-primary)]"
               : "border-white/10 bg-white/5 text-[var(--text-secondary)] hover:bg-white/10"
@@ -357,7 +357,7 @@ export function SliderRow({
         aria-label={label}
         aria-describedby={description ? id : undefined}
         onChange={(e) => onChange(Number(e.target.value))}
-        className="h-6 w-full cursor-pointer appearance-none rounded-full bg-transparent accent-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+        className="h-6 w-full cursor-pointer appearance-none rounded-full bg-transparent accent-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
       />
     </div>
   );
@@ -531,7 +531,7 @@ export function EditableList({
                   type="button"
                   aria-label={`Remove ${describe ? describe(item) : item} from ${label}`}
                   onClick={() => onChange(items.filter((entry) => entry !== item))}
-                  className="h-6 shrink-0 rounded-md px-2 text-xs text-[var(--text-tertiary)] transition hover:bg-white/10 hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                  className="h-6 shrink-0 rounded-md px-2 text-xs text-[var(--text-tertiary)] transition hover:bg-white/10 hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
                 >
                   Remove
                 </button>

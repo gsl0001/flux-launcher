@@ -286,7 +286,7 @@ function Column({ config, onUpdate, onOpenSettings, onOpenClipboard }: SidebarPr
           onClick={() => setEditing((on) => !on)}
           className={`inline-flex min-h-6 items-center rounded-full px-2.5 py-0.5 text-xs font-medium transition focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] ${
             editing
-              ? "bg-[var(--accent)] text-white"
+              ? "flux-btn flux-btn-primary bg-[var(--accent)] text-[var(--void)]"
               : "text-[var(--text-tertiary)] opacity-0 hover:text-[var(--text-primary)] group-hover/side:opacity-100"
           }`}
         >

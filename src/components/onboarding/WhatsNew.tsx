@@ -84,7 +84,7 @@ export function WhatsNew({
   return (
     <div className="flex h-full items-center justify-center p-6">
       <Card className="flex w-[clamp(420px,40vw,620px)] flex-col">
-        <h2 className="text-xl font-semibold tracking-tight text-[var(--text-primary)]">
+        <h2 className="flux-display text-xl font-bold text-[var(--text-primary)]">
           What's new in Flux
         </h2>
         <p className="mb-4 mt-1 text-sm text-[var(--text-secondary)]">
@@ -109,14 +109,14 @@ export function WhatsNew({
             ref={dismiss}
             type="button"
             onClick={onDismiss}
-            className="rounded-lg px-3 py-1.5 text-xs text-[var(--text-tertiary)] transition hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            className="rounded-lg px-3 py-1.5 text-xs text-[var(--text-tertiary)] transition hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
           >
             Not now
           </button>
           <button
             type="button"
             onClick={onSetUp}
-            className="rounded-lg border border-[var(--accent)] bg-[var(--accent-soft)] px-4 py-1.5 text-xs text-[var(--text-primary)] transition hover:bg-[var(--accent-glow)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            className="flux-btn flux-btn-primary rounded-lg border border-[var(--accent)] bg-[var(--accent-soft)] px-4 py-1.5 text-xs text-[var(--text-primary)] transition hover:bg-[var(--accent-glow)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
           >
             Set these up
           </button>

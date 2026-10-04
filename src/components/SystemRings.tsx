@@ -3,6 +3,7 @@ import {
   animate,
   motion,
   useMotionValue,
+  useMotionValueEvent,
   useReducedMotion,
   useTransform,
 } from "framer-motion";
@@ -39,7 +40,9 @@ const PRIME_MS = 300;
  * them already did, and told you nothing about the number.
  */
 const CAUTION_PCT = 70;
-const WARNING_PCT = 80;
+// Signal noir's fixed telemetry scale (DESIGN.md › The Fixed Telemetry Rule):
+// under 70 cyan, 70 to 84 caution, 85 and above ember.
+const WARNING_PCT = 85;
 
 /** Above this the SSD ring alarms — deliberately the same number the colour
  *  turns at, so the word and the hue can never disagree. */
@@ -160,10 +163,26 @@ function Reading({ label, pct }: { label: string; pct: number | undefined }) {
 /** The one ring worth alarming about — and only past the threshold. */
 export const ssdAlarm = (pct: number | undefined) => pct !== undefined && pct > SSD_ALARM_PCT;
 
-const RING_RADIUS = 28;
-const CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
+/**
+ * Signal noir's segmented gauge (DESIGN.md › Readings): a 270° arc, open at the
+ * bottom, broken into 18 segments at 62% duty. Lit segments take the telemetry
+ * colour, unlit ones the seam. The paths never change, so they are built once.
+ */
+const SEGMENTS = 18;
+const SEGMENT_PATHS = (() => {
+  const r = 26;
+  const at = (deg: number) => {
+    const t = (deg * Math.PI) / 180;
+    return `${(32 + r * Math.cos(t)).toFixed(2)} ${(32 + r * Math.sin(t)).toFixed(2)}`;
+  };
+  return Array.from({ length: SEGMENTS }, (_, i) => {
+    const start = 135 + (i * 270) / SEGMENTS;
+    const end = start + (270 / SEGMENTS) * 0.62;
+    return `M${at(start)}A${r} ${r} 0 0 1 ${at(end)}`;
+  });
+})();
 
-const offsetFor = (pct: number) => CIRCUMFERENCE * (1 - pct / 100);
+const litFor = (pct: number) => Math.round((pct / 100) * SEGMENTS);
 
 /**
  * `pct` is undefined while the value is unknown (first sample, or a failed poll).
@@ -209,8 +228,11 @@ export function Ring({
    * on the same frame.
    */
   const value = useMotionValue(0);
-  const strokeDashoffset = useTransform(value, offsetFor);
   const readout = useTransform(value, (v) => `${Math.round(v)}%`);
+  // The segments light from the same motion value as the number, so the arc
+  // fills with the count rather than jumping ahead of it.
+  const [lit, setLit] = useState(0);
+  useMotionValueEvent(value, "change", (v) => setLit(litFor(v)));
 
   // The preset, not a hardcoded spring. `instant` exists precisely so someone
   // can turn motion off without touching an OS setting, and three ~600ms
@@ -238,28 +260,16 @@ export function Ring({
     >
       <div className="relative w-full" style={{ maxWidth }}>
         <svg viewBox="0 0 64 64" aria-hidden="true" className="w-full">
-          <circle
-            cx="32"
-            cy="32"
-            r={RING_RADIUS}
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="6"
-            className="text-white/10"
-          />
-          <motion.circle
-            cx="32"
-            cy="32"
-            r={RING_RADIUS}
-            fill="none"
-            stroke={color}
-            strokeWidth="6"
-            strokeLinecap="round"
-            strokeDasharray={CIRCUMFERENCE}
-            // Drawn from 12 o'clock; SVG arcs start at 3 o'clock.
-            transform="rotate(-90 32 32)"
-            style={{ strokeDashoffset }}
-          />
+          {SEGMENT_PATHS.map((d, i) => (
+            <path
+              key={d}
+              d={d}
+              fill="none"
+              strokeWidth="5"
+              data-flux-segment={i < lit ? "lit" : "unlit"}
+              stroke={known && i < lit ? color : "var(--seam)"}
+            />
+          ))}
         </svg>
         <span
           aria-hidden="true"
@@ -274,7 +284,7 @@ export function Ring({
       </div>
       <span
         aria-hidden="true"
-        className={`flex items-center gap-1 text-[10px] uppercase tracking-wider ${
+        className={`flex items-center gap-1 font-mono text-[11px] uppercase tracking-[0.16em] ${
           compact ? "leading-none" : ""
         }`}
         // `--warning`, not `--danger-text`: this is the machine reporting a
@@ -318,9 +328,8 @@ export function WifiRow({ ssid, failed }: { ssid: string | null; failed: boolean
         // shade off the emerald accent.
         className="h-2 w-2 shrink-0 rounded-full"
         style={
-          on
-            ? { background: "var(--nominal)", boxShadow: "0 0 8px rgb(74 222 128 / 0.6)" }
-            : { background: "var(--text-tertiary)", opacity: 0.4 }
+          // No glow: light belongs to vector lines only (DESIGN.md › Elevation).
+          on ? { background: "var(--nominal)" } : { background: "var(--text-tertiary)", opacity: 0.4 }
         }
       />
       <span

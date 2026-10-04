@@ -36,7 +36,7 @@ export interface FluxConfig {
   onboarded: boolean;
   hotkey: string;
   accent: string;
-  /** "glass" | "solid" | "minimal"; resolved through `resolveSurface`. */
+  /** "noir" | "glass" | "solid" | "minimal"; resolved through `resolveSurface`. */
   surface: string;
   /** "workbench" | "sheet"; resolved through `resolveLayout`. How much of
    *  itself the overlay shows around the search field. */

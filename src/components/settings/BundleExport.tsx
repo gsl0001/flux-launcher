@@ -123,7 +123,7 @@ export function BundleExport({ label, onOutcome }: BundleExportProps) {
             <pre
               aria-label="Diagnostics bundle contents"
               tabIndex={0}
-              className="flux-scroll mt-2 max-h-64 whitespace-pre-wrap break-words rounded border border-white/10 bg-black/40 p-2 font-mono text-xs text-[var(--text-secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+              className="flux-scroll mt-2 max-h-64 whitespace-pre-wrap break-words rounded border border-white/10 bg-black/40 p-2 font-mono text-xs text-[var(--text-secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
               style={{ overflow: "auto" }}
             >
               {pending.report}

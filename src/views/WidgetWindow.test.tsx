@@ -323,14 +323,14 @@ describe("a theme file", () => {
     expect(card.body().querySelector('[data-card="clock"] [data-part="time"]')).not.toBeNull();
   });
 
-  it("that has been deleted falls back to Slate with no stylesheet", async () => {
+  it("that has been deleted falls back to the default with no stylesheet", async () => {
     CONFIG.widget_theme = "user:gone";
     const card = await open();
 
     await waitFor(() =>
       expect(tauri.calls.some((c) => c.cmd === "list_widget_themes")).toBe(true),
     );
-    expect(card.body().getAttribute("data-widget-theme")).toBe("slate");
+    expect(card.body().getAttribute("data-widget-theme")).toBe("noir");
     expect(card.body().querySelector("style")).toBeNull();
   });
 });

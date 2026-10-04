@@ -55,7 +55,7 @@ export function WorkspaceBar({
             }`}
             disabled={launching}
             onClick={() => void open(workspace)}
-            className={`flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[var(--text-secondary)] transition-colors hover:bg-white/5 hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+            className={`flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[var(--text-secondary)] transition-colors hover:bg-white/5 hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] ${
               launching
                 ? "cursor-not-allowed opacity-50"
                 : "hover:border-white/20 hover:bg-white/10 hover:text-[var(--text-primary)]"
@@ -83,7 +83,7 @@ export function WorkspaceBar({
           title="Manage workspaces in Settings"
           onClick={onOpenSettings}
           style={{ fontSize: "var(--text-label)" }}
-          className="flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-[var(--text-tertiary)] transition hover:bg-white/5 hover:text-[var(--text-secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          className="flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-[var(--text-tertiary)] transition hover:bg-white/5 hover:text-[var(--text-secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
         >
           Manage in Settings
           <span aria-hidden="true">›</span>

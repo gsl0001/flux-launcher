@@ -11,6 +11,7 @@ import { motion, useAnimationControls } from "framer-motion";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import Card from "./components/Card";
+import NoirBackdrop from "./components/NoirBackdrop";
 import {
   applyHighContrast,
   resolveAccent,
@@ -118,9 +119,22 @@ function SaveError({ message, onDismiss }: { message: string; onDismiss: () => v
     <div
       data-flux-surface=""
       role="alert"
-      className="pointer-events-auto flex items-start gap-3 border-b border-red-400/30 bg-red-950/80 px-4 py-2 backdrop-blur-xl"
+      // The failure notice (DESIGN.md › Notices): ember wash, ember edge, the
+      // warning triangle, and a plain sentence.
+      className="flux-notice-failure pointer-events-auto flex items-start gap-3 px-4 py-2"
     >
-      <p className="min-w-0 flex-1 text-xs text-red-200">
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="var(--warning)"
+        strokeWidth="1.5"
+        className="mt-0.5 h-4 w-4 shrink-0"
+      >
+        <path d="M12 3 21 19H3z" />
+        <path d="M12 10v4M12 17v.5" />
+      </svg>
+      <p className="min-w-0 flex-1 text-xs text-[var(--text-primary)]">
         <span className="font-semibold">That change was not saved. </span>
         {message}
       </p>
@@ -128,7 +142,7 @@ function SaveError({ message, onDismiss }: { message: string; onDismiss: () => v
         type="button"
         aria-label="Dismiss the save error"
         onClick={onDismiss}
-        className="shrink-0 rounded-md px-2 py-0.5 text-xs text-red-200 transition hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
+        className="flux-btn shrink-0 rounded-md px-2 py-0.5 text-xs text-[var(--danger-text)] transition hover:bg-white/10 hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
       >
         Dismiss
       </button>
@@ -444,6 +458,11 @@ function App() {
     document.documentElement.style.setProperty("--dim", String(dim));
   }, [config?.opacity, config?.surface]);
 
+  // The motion preset, for the CSS-only ambient animations: `instant` stills them.
+  useEffect(() => {
+    document.documentElement.dataset.motion = config?.motion ?? "subtle";
+  }, [config?.motion]);
+
   return (
     // An absent or unknown preset falls back to `subtle` inside the provider,
     // which is exactly the behaviour before presets existed.
@@ -456,6 +475,7 @@ function App() {
             className="pointer-events-none absolute inset-0"
             style={{ background: "rgb(var(--dim-rgb) / var(--dim))" }}
           />
+          <NoirBackdrop />
           <Entrance controls={entrance}>
             {!config ? (
               // No config at all: either still loading, or a load that failed

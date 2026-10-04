@@ -83,7 +83,7 @@ function Tile({ window, shot, pending, selected, onFocus, onHover }: WindowTileP
       // `w-full` because the tile does not always live in a grid whose tracks
       // size it: in a fixed-width wrapper, without an own width the button
       // shrink-wraps its title row — every tile a different width.
-      className={`group flex w-full flex-col overflow-hidden rounded-xl border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+      className={`flux-tile group relative flex w-full flex-col overflow-hidden rounded-xl border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] ${
         selected
           ? "border-[var(--accent)] ring-2 ring-[var(--accent)]"
           : "border-white/10 hover:border-white/25"

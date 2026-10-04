@@ -1,9 +1,9 @@
 import { MOTION_NAMES, MOTION_PRESETS, resolveMotion, type MotionName } from "./motion";
 
-export const ACCENTS = ["amber", "violet", "cyan", "emerald", "rose", "slate"] as const;
+export const ACCENTS = ["flux", "amber", "violet", "cyan", "emerald", "rose", "slate"] as const;
 export type Accent = (typeof ACCENTS)[number];
 
-export const SURFACES = ["glass", "solid", "minimal"] as const;
+export const SURFACES = ["noir", "glass", "solid", "minimal"] as const;
 export type Surface = (typeof SURFACES)[number];
 
 /**
@@ -105,12 +105,15 @@ export function resolveAccent(name: string | undefined): Accent {
   const key = name ?? "";
   const legacy = LEGACY.get(key);
   if (legacy) return legacy;
-  return (ACCENTS as readonly string[]).includes(key) ? (key as Accent) : "amber";
+  return (ACCENTS as readonly string[]).includes(key) ? (key as Accent) : "flux";
 }
 
+/** Flux and Noir are the fallbacks for accent and surface: Signal noir is what
+ *  a new install is written with (DESIGN.md), and every file Flux has ever
+ *  written names its own choice, so no existing install changes appearance. */
 export function resolveSurface(name: string | undefined): Surface {
   const key = name ?? "";
-  return (SURFACES as readonly string[]).includes(key) ? (key as Surface) : "glass";
+  return (SURFACES as readonly string[]).includes(key) ? (key as Surface) : "noir";
 }
 
 /** Workbench is the fallback: it is what every existing install already has. */
@@ -140,6 +143,8 @@ export function resolveLayout(name: string | undefined): Layout {
  * secondary — and the two floors now have one derivation instead of two.
  */
 export const SURFACE_DIM_FLOOR: Record<Surface, number> = {
+  // Opaque like solid, so the same floor.
+  noir: 0.5,
   glass: 0.6,
   solid: 0.5,
   minimal: 0.8,
@@ -162,6 +167,7 @@ export function resolveOpacity(opacity: number | undefined, surface: string | un
 
 /** Human labels for the settings UI, so the picker and the tokens cannot drift. */
 export const ACCENT_LABELS: Record<Accent, string> = {
+  flux: "Flux",
   amber: "Amber",
   violet: "Violet",
   cyan: "Cyan",
@@ -171,6 +177,7 @@ export const ACCENT_LABELS: Record<Accent, string> = {
 };
 
 export const SURFACE_LABELS: Record<Surface, string> = {
+  noir: "Noir",
   glass: "Glass",
   solid: "Solid",
   minimal: "Minimal",
@@ -183,6 +190,7 @@ export const SURFACE_LABELS: Record<Surface, string> = {
  * the token — the token only ever holds the accent in force.
  */
 export const ACCENT_SWATCHES: Record<Accent, string> = {
+  flux: "#ff2e88",
   amber: "#f59e0b",
   violet: "#8b5cf6",
   cyan: "#22d3ee",
@@ -202,6 +210,7 @@ export const LAYOUT_HINTS: Record<Layout, string> = {
 };
 
 export const SURFACE_HINTS: Record<Surface, string> = {
+  noir: "Opaque, square, wired edge",
   glass: "Blurred and translucent",
   solid: "Opaque, no blur",
   minimal: "Outline only, no fill",

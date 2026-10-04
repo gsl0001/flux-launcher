@@ -282,7 +282,7 @@ export function Clipboard({ config, update }: ClipboardProps) {
                   type="checkbox"
                   checked={alsoDelete}
                   onChange={(e) => setAlsoDelete(e.target.checked)}
-                  className="mt-0.5 accent-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                  className="mt-0.5 accent-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
                 />
                 <span>
                   Also delete everything Flux has stored, pinned entries included. This cannot be
@@ -295,7 +295,7 @@ export function Clipboard({ config, update }: ClipboardProps) {
                   onClick={() => void toggleCapture(alsoDelete)}
                   className={
                     alsoDelete
-                      ? "danger-action h-8 rounded-lg border px-3 text-xs transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                      ? "danger-action h-8 rounded-lg border px-3 text-xs transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
                       : BUTTON_CLASS
                   }
                 >
@@ -322,7 +322,7 @@ export function Clipboard({ config, update }: ClipboardProps) {
                     console.error("flux: could not open the Windows clipboard settings", e),
                   )
                 }
-                className="rounded px-1 text-[var(--accent-text)] underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                className="rounded px-1 text-[var(--accent-text)] underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
               >
                 Open Windows clipboard settings
               </button>
@@ -418,7 +418,7 @@ export function Clipboard({ config, update }: ClipboardProps) {
           <button
             type="button"
             onClick={() => setClearing(true)}
-            className="h-8 rounded-lg border border-[var(--danger)] bg-[var(--danger-soft)] px-3 text-xs text-[var(--danger-text)] transition hover:bg-[var(--danger)]/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            className="h-8 rounded-lg border border-[var(--danger)] bg-[var(--danger-soft)] px-3 text-xs text-[var(--danger-text)] transition hover:bg-[var(--danger)]/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
           >
             Clear history
           </button>

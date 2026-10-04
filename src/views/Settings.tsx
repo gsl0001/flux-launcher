@@ -103,7 +103,7 @@ export function Settings({ config, onUpdate, onBack, onRerunOnboarding }: Settin
           type="button"
           aria-label="Back to the overlay"
           onClick={onBack}
-          className="flex h-9 items-center gap-2 rounded-lg border border-white/10 bg-white/5 px-3 text-xs text-[var(--text-secondary)] transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          className="flex h-9 items-center gap-2 rounded-lg border border-white/10 bg-white/5 px-3 text-xs text-[var(--text-secondary)] transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
         >
           <span aria-hidden="true">←</span>
           Back
@@ -113,7 +113,7 @@ export function Settings({ config, onUpdate, onBack, onRerunOnboarding }: Settin
             announcing itself in the same style at 2px larger left the two ranks
             indistinguishable. */}
         <h1
-          className="shrink-0 font-medium text-[var(--text-primary)]"
+          className="flux-display shrink-0 font-bold text-[var(--text-primary)]"
           style={{ fontSize: "var(--text-title)" }}
         >
           Settings
@@ -160,9 +160,9 @@ export function Settings({ config, onUpdate, onBack, onRerunOnboarding }: Settin
               type="button"
               aria-current={section === item.id ? "page" : undefined}
               onClick={() => setSection(item.id)}
-              className={`rounded-lg px-3 py-2 text-left text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+              className={`rounded-lg px-3 py-2 text-left text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] ${
                 section === item.id
-                  ? "bg-[var(--accent-soft)] text-[var(--text-primary)]"
+                  ? "bg-[var(--seam)] text-[var(--text-primary)]"
                   : "text-[var(--text-secondary)] hover:bg-white/10 hover:text-[var(--text-primary)]"
               }`}
             >

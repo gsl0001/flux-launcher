@@ -100,7 +100,7 @@ export function ActiveApps({ apps, onRefresh, onFocusSearch }: ActiveAppsProps) 
             title={app.title}
             aria-label={`Switch to ${app.title}`}
             onClick={() => void focus(app)}
-            className="flex h-10 min-w-0 max-w-[11rem] shrink-0 items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 text-left transition-colors hover:border-white/20 hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            className="flex h-10 min-w-0 max-w-[11rem] shrink-0 items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 text-left transition-colors hover:border-white/20 hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
           >
             <AppIcon name={app.title} icon={app.icon} size={20} />
             {/* A window title is whatever the app decided to put in its title
@@ -137,7 +137,7 @@ export function ActiveApps({ apps, onRefresh, onFocusSearch }: ActiveAppsProps) 
           title="Search for an app"
           onClick={onFocusSearch}
           style={{ fontSize: "var(--text-label)" }}
-          className="flex h-10 shrink-0 items-center gap-1 rounded-xl border border-white/10 px-3 text-[var(--text-tertiary)] transition hover:border-white/25 hover:text-[var(--text-secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          className="flex h-10 shrink-0 items-center gap-1 rounded-xl border border-white/10 px-3 text-[var(--text-tertiary)] transition hover:border-white/25 hover:text-[var(--text-secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
         >
           Search apps
           <span aria-hidden="true">›</span>

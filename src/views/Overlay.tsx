@@ -11,6 +11,7 @@ import { getVersion } from "@tauri-apps/api/app";
 
 import ClipboardNote from "../components/ClipboardNote";
 import Card from "../components/Card";
+import FluxMark from "../components/FluxMark";
 import LiveWindows from "../components/LiveWindows";
 import PinStrip, { usePinHotkeys } from "../components/PinStrip";
 import QuickLook, { type PreviewScroll } from "../components/QuickLook";
@@ -101,6 +102,11 @@ function IconRail({
         backdropFilter: "blur(var(--panel-blur))",
       }}
     >
+      {/* The mark heads the rail, where the sheet's wordmark sits on the brand
+          board (DESIGN.md › Layout). */}
+      <span className="mb-1 flex h-8 w-8 items-center justify-center">
+        <FluxMark size={24} />
+      </span>
       {RAIL.map((item) => (
         <button
           key={item.key}
@@ -111,9 +117,11 @@ function IconRail({
           onClick={() => onTabChange(item.key)}
           // Keep the focus-visible ring on every control: it is the only
           // keyboard affordance the overlay has.
-          className={`flex h-8 w-8 items-center justify-center rounded-lg transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+          // The current section is a tonal step, not the accent: the accent is
+          // spent on the one action (DESIGN.md › The Spent Neon Rule).
+          className={`flex h-8 w-8 items-center justify-center rounded-lg transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] ${
             tab === item.key
-              ? "bg-[var(--accent-soft)] text-[var(--accent-text)]"
+              ? "bg-[var(--seam)] text-[var(--text-primary)]"
               : "text-[var(--text-tertiary)] hover:bg-white/10 hover:text-[var(--text-primary)]"
           }`}
         >
@@ -135,7 +143,7 @@ function IconRail({
         title="Settings"
         aria-label="Settings"
         onClick={onOpenSettings}
-        className="mt-1.5 flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-tertiary)] transition hover:bg-white/10 hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+        className="mt-1.5 flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-tertiary)] transition hover:bg-white/10 hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
       >
         <svg
           viewBox="0 0 24 24"
@@ -175,33 +183,24 @@ function Footer({ version, onOpenSettings }: { version: string; onOpenSettings: 
           the status badge at one corner, the tip in the middle where it is
           actually read, and the dismissal at the other corner. */}
       <span className="flex shrink-0 items-center gap-2.5 rounded-xl px-3 py-2" style={CHIP}>
-        <span
-          aria-hidden="true"
-          className="flex h-6 w-6 items-center justify-center rounded-lg font-semibold"
-          style={{ background: "var(--accent-soft)", color: "var(--accent-text)" }}
-        >
-          F
-        </span>
+        <FluxMark size={20} />
+        <span className="flux-display text-[13px] font-extrabold text-[var(--text-primary)]">Flux</span>
         <span className="h-2 w-2 rounded-full" style={{ background: "var(--nominal)" }} />
         <span className="text-[var(--text-secondary)]">Flux is active</span>
-        {version && <span>v{version}</span>}
+        {version && <span className="font-mono">v{version}</span>}
       </span>
 
+      {/* The keyboard, as key chips (DESIGN.md › Tags and key chips). No emoji
+          and no accent: the one accent on this screen is the selected row. */}
       <span className="flex min-w-0 items-center gap-3 rounded-xl px-4 py-2" style={CHIP}>
-        <span aria-hidden="true" style={{ color: "var(--accent-text)" }}>
-          ⚡
-        </span>
         <span className="truncate">
-          <span className="font-semibold" style={{ color: "var(--accent-text)" }}>
-            Pro Tip:
-          </span>{" "}
           Press <kbd className="rounded bg-white/10 px-1.5 py-0.5">1-9</kbd> to launch pinned items
           instantly
         </span>
         <button
           type="button"
           onClick={onOpenSettings}
-          className="ml-2 shrink-0 rounded-lg px-2 py-1 text-[var(--text-secondary)] transition hover:bg-white/10 hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          className="ml-2 shrink-0 rounded-lg px-2 py-1 font-mono uppercase tracking-[0.12em] text-[var(--text-secondary)] transition hover:bg-white/10 hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
         >
           Settings
         </button>
@@ -760,7 +759,7 @@ export function Overlay({ config, onUpdate, onOpenSettings, initialQuery = "" }:
                     onClick={toggleAdd}
                     aria-pressed={addMode}
                     style={{ fontSize: "var(--text-label)" }}
-                    className="rounded px-1 text-[var(--text-secondary)] transition hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                    className="rounded px-1 font-mono uppercase tracking-[0.12em] text-[var(--text-secondary)] transition hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
                   >
                     {addMode ? "Cancel" : "+ Add"}
                   </button>

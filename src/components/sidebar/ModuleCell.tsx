@@ -16,7 +16,7 @@ const SPAN = { small: "", wide: "col-span-2", large: "col-span-2 row-span-2" } a
 /** A module's tile: the same lift the old Tools tiles had. Plain classes, not
  *  the `data-flux-surface` panel recipe — `.flux-sheet` flattens every surface
  *  inside it. The column's root is the one surface, for click-away. */
-const TILE = "border border-white/10 bg-white/5";
+const TILE = "flux-tile-frame border border-white/10 bg-white/5";
 
 /** The column's handlers: edit-mode keys, right-click, long press and drag. */
 type CellEvents = Pick<
@@ -109,7 +109,7 @@ export function ModuleCell({
         y: dragged ? y : 0,
       }}
     >
-      <div className="h-full w-full" inert={editing}>
+      <div className="relative h-full w-full" inert={editing}>
         <ModuleBody placed={p} onOpenSettings={onOpenSettings} onOpenClipboard={onOpenClipboard} />
       </div>
       {editing && !dragged && <EditBadges placed={p} onRemove={onRemove} onResize={onResize} />}

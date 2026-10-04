@@ -89,7 +89,10 @@ export function ActionTile({
     : tone !== "normal"
       ? "text-[var(--danger-text)] hover:bg-[var(--danger-soft)]"
       : pressed
-        ? "bg-[color-mix(in_srgb,var(--accent)_22%,transparent)] text-[var(--text-primary)]"
+        ? // On is a cyan icon and outline on the tile's own fill: never the
+          // accent, which is spent on the one action, and never a cyan wash
+          // (DESIGN.md › Tags and key chips › State tags).
+          "text-[var(--nominal)] ring-1 ring-inset ring-[var(--nominal)]"
         : "text-[var(--text-secondary)] hover:bg-white/10 hover:text-[var(--text-primary)]";
 
   return (
@@ -103,7 +106,7 @@ export function ActionTile({
       aria-describedby={describedBy}
       disabled={disabled}
       onClick={onClick}
-      className={`flex h-full w-full items-center rounded-2xl transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0a0a0e] ${
+      className={`flux-cut-6 flex h-full w-full items-center rounded-2xl transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0a0a0e] ${
         wide ? "flex-row justify-start gap-2.5 px-3" : "flex-col justify-center gap-1 px-1 py-2"
       } ${look}`}
     >

@@ -488,7 +488,7 @@ export function Diagnostics({ config, update, onRerunOnboarding }: DiagnosticsPr
           <pre
             aria-label="The last 200 log lines"
             tabIndex={0}
-            className="flux-scroll max-h-64 whitespace-pre-wrap break-words rounded-lg border border-white/10 bg-black/30 p-2 font-mono text-xs text-[var(--text-secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            className="flux-scroll max-h-64 whitespace-pre-wrap break-words rounded-lg border border-white/10 bg-black/30 p-2 font-mono text-xs text-[var(--text-secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
             style={{ overflow: "auto" }}
           >
             {tail.join("\n")}
@@ -517,7 +517,7 @@ export function Diagnostics({ config, update, onRerunOnboarding }: DiagnosticsPr
       <Card
         title="Reset"
         action={
-          <button type="button" onClick={() => setResetting(true)} className="danger-action h-8 rounded-lg border px-3 text-xs transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]">
+          <button type="button" onClick={() => setResetting(true)} className="danger-action h-8 rounded-lg border px-3 text-xs transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]">
             Reset all settings
           </button>
         }

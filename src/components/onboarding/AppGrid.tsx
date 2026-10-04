@@ -94,7 +94,7 @@ export function AppGrid({ apps, selected, onChange, max, label, noun }: AppGridP
               setQuery("");
             }
           }}
-          className="h-9 flex-1 rounded-lg border border-white/10 bg-black/25 px-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus-visible:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          className="h-9 flex-1 rounded-lg border border-white/10 bg-black/25 px-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus-visible:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
         />
         <span
           // Polite, not an alert: it changes on every click, and the button's
@@ -137,7 +137,7 @@ export function AppGrid({ apps, selected, onChange, max, label, noun }: AppGridP
                   aria-disabled={!on && full}
                   aria-label={on ? `${app.name}, choice ${order} — remove` : `Choose ${app.name}`}
                   onClick={() => toggle(app)}
-                  className={`relative flex w-full flex-col items-center gap-2 rounded-xl border px-1.5 py-3 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                  className={`relative flex w-full flex-col items-center gap-2 rounded-xl border px-1.5 py-3 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] ${
                     on
                       ? "border-[var(--accent)] bg-[var(--accent-soft)]"
                       : full

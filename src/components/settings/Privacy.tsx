@@ -404,7 +404,7 @@ export function Privacy({ update }: PrivacyProps) {
           <button
             type="button"
             onClick={() => setWiping(true)}
-            className="danger-action h-8 rounded-lg border px-3 text-xs transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            className="danger-action h-8 rounded-lg border px-3 text-xs transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
           >
             Delete everything Flux has stored
           </button>

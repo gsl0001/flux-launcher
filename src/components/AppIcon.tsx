@@ -247,12 +247,11 @@ export function AppIcon({ name, icon, size = 32, glyph }: AppIconProps) {
   return (
     <div
       aria-hidden="true"
-      className="flex shrink-0 select-none items-center justify-center rounded-md font-semibold text-white/90"
+      className="flex shrink-0 select-none items-center justify-center rounded-md bg-[var(--hull)] font-mono font-semibold text-[var(--text-secondary)]"
       style={{
         width: size,
         height: size,
         fontSize: Math.max(10, Math.round(size * 0.45)),
-        background: `linear-gradient(135deg, var(--accent), var(--accent-strong))`,
       }}
     >
       {name.trim().charAt(0).toUpperCase() || "?"}

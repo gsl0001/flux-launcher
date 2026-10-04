@@ -246,14 +246,14 @@ export function NotifyStrip() {
           animate={dropdown.animate}
           exit={dropdown.exit}
           transition={dropdown.transition}
-          className="pointer-events-auto flex items-start gap-3 border-b border-red-400/30 bg-red-950/80 px-4 py-2 backdrop-blur-xl"
+          className="flux-notice-failure pointer-events-auto flex items-start gap-3 px-4 py-2"
         >
-          <p className="min-w-0 flex-1 text-xs text-red-200">{note.message}</p>
+          <p className="min-w-0 flex-1 text-xs text-[var(--text-primary)]">{note.message}</p>
           <button
             type="button"
             aria-label="Dismiss this message"
             onClick={dismiss}
-            className="shrink-0 rounded-md px-2 py-0.5 text-xs text-red-200 transition hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
+            className="flux-btn shrink-0 rounded-md px-2 py-0.5 text-xs text-[var(--danger-text)] transition hover:bg-white/10 hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
           >
             Dismiss
           </button>

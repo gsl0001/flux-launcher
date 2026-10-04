@@ -178,7 +178,7 @@ export function WidgetWindow() {
     }
     let live = true;
     listWidgetThemes().then(
-      // A file that has been deleted falls back to Slate rather than leaving
+      // A file that has been deleted falls back to the default rather than leaving
       // the last copy painted.
       (themes) => live && setUserTheme(themes.find((t) => t.id === id) ?? null),
       (e) => console.error("flux: widget theme read failed", e),

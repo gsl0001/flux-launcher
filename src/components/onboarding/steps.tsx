@@ -1,6 +1,7 @@
 import { type KeyboardEvent, type ReactNode } from "react";
 
 import AppGrid from "./AppGrid";
+import FluxMark from "../FluxMark";
 import HotkeyCapture from "../HotkeyCapture";
 import { AccentSwatches, MotionPicker } from "../AppearancePickers";
 import MotionPreview from "../settings/MotionPreview";
@@ -35,19 +36,10 @@ const capitalize = (word: string) => word.charAt(0).toUpperCase() + word.slice(1
 export function Welcome() {
   return (
     <div className="flex flex-col items-center justify-center gap-4 py-14 text-center">
-      <div
-        aria-hidden="true"
-        className="flex h-20 w-20 items-center justify-center rounded-[1.25rem] text-4xl font-semibold text-white"
-        style={{
-          background: "linear-gradient(135deg, var(--accent), var(--accent-strong))",
-          boxShadow: "0 0 40px var(--accent-glow)",
-        }}
-      >
-        F
-      </div>
+      <FluxMark size={80} />
       {/* h2, not h1: the wizard is a card inside the overlay window, not a
           document, so it starts the heading tree below the top level. */}
-      <h2 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
+      <h2 className="flux-display text-2xl font-bold text-[var(--text-primary)]">
         Launch. Switch. Control.
       </h2>
       {/* No count in the copy. It used to promise "Four questions" directly
@@ -66,7 +58,7 @@ export function Welcome() {
 function Step({ title, lead, children }: { title: string; lead: string; children: ReactNode }) {
   return (
     <div className="py-2">
-      <h2 className="text-xl font-semibold tracking-tight text-[var(--text-primary)]">{title}</h2>
+      <h2 className="flux-display text-xl font-bold text-[var(--text-primary)]">{title}</h2>
       <p className="mb-5 mt-1 text-sm text-[var(--text-secondary)]">{lead}</p>
       {children}
     </div>
@@ -219,7 +211,7 @@ export function WorkspaceStep({
               onDraft({ name: "" });
             }
           }}
-          className="h-9 w-48 rounded-lg border border-white/10 bg-black/25 px-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus-visible:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          className="h-9 w-48 rounded-lg border border-white/10 bg-black/25 px-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus-visible:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
         />
 
         {/* Toggle buttons rather than a radio group, matching Settings' picker. */}
@@ -232,7 +224,7 @@ export function WorkspaceStep({
               aria-label={capitalize(option)}
               title={capitalize(option)}
               onClick={() => onDraft({ icon: option })}
-              className={`flex h-8 w-8 items-center justify-center rounded-lg border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+              className={`flex h-8 w-8 items-center justify-center rounded-lg border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] ${
                 draft.icon === option
                   ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text-primary)]"
                   : "border-white/10 text-[var(--text-tertiary)] hover:border-white/25 hover:text-[var(--text-primary)]"
@@ -263,7 +255,7 @@ export function WorkspaceStep({
           type="checkbox"
           checked={startup}
           onChange={(e) => onStartup(e.target.checked)}
-          className="h-4 w-4 accent-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          className="h-4 w-4 accent-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
         />
         Launch Flux at startup
         <span className="text-xs text-[var(--text-tertiary)]">
@@ -319,7 +311,7 @@ export function ClipboardStep({
           autoFocus
           aria-pressed={answer === true}
           onClick={() => onAnswer(true)}
-          className={`h-10 rounded-xl border px-4 text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+          className={`h-10 rounded-xl border px-4 text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] ${
             answer === true
               ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text-primary)]"
               : "border-white/15 bg-white/5 text-[var(--text-secondary)] hover:bg-white/10"
@@ -331,7 +323,7 @@ export function ClipboardStep({
           type="button"
           aria-pressed={answer === false}
           onClick={() => onAnswer(false)}
-          className={`h-10 rounded-xl border px-4 text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+          className={`h-10 rounded-xl border px-4 text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] ${
             answer === false
               ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text-primary)]"
               : "border-white/15 bg-white/5 text-[var(--text-secondary)] hover:bg-white/10"
@@ -377,7 +369,7 @@ export function SearchStep({
             and Flux will add them. Nothing is overwritten — a trigger that collides is skipped and
             reported.
           </p>
-          <label className="inline-flex h-9 cursor-pointer items-center rounded-lg border border-white/10 bg-white/5 px-3 text-xs text-[var(--text-secondary)] transition hover:bg-white/10 focus-within:ring-2 focus-within:ring-[var(--accent)]">
+          <label className="inline-flex h-9 cursor-pointer items-center rounded-lg border border-white/10 bg-white/5 px-3 text-xs text-[var(--text-secondary)] transition hover:bg-white/10 focus-within:ring-2 focus-within:ring-[var(--focus)]">
             Choose a file…
             <input
               type="file"

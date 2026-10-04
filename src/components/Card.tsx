@@ -48,7 +48,7 @@ export function Card({
   return (
     <div
       data-flux-surface=""
-      className={`rounded-2xl border ${padding === "roomy" ? "p-4" : "p-3"} ${className}`}
+      className={`flux-card rounded-2xl border ${padding === "roomy" ? "p-4" : "p-3"} ${className}`}
       style={{
         background: "var(--panel-bg)",
         borderColor: "var(--panel-border)",
@@ -56,7 +56,7 @@ export function Card({
       }}
     >
       {title && (
-        <div className="mb-2 flex items-center justify-between">
+        <div className="flux-card-head mb-2 flex items-center justify-between">
           <h2 className={tone === "quiet" ? "flux-eyebrow-quiet" : "flux-eyebrow"}>{title}</h2>
           {action}
         </div>

@@ -22,6 +22,18 @@ the helper and `uiAccess` — that is what "production" means here.
 
 ### Added
 
+- **Signal noir, the new default look.** A new install starts on the Flux
+  magenta accent, the Noir panel surface (opaque hull, wire edge, square
+  corners) and the Noir widget theme. The whole app now uses the Signal noir
+  neutrals and readings — void ground, bone/fog/ghost text, cyan, caution and
+  ember for CPU/RAM/SSD — and three bundled faces: Tektur for titles, Geist for
+  the interface, Geist Mono for data. They ship inside the app, so no font is
+  fetched. Every earlier accent, surface and widget theme is still in Settings →
+  Appearance, and an install that already chose one keeps it. `DESIGN.md`
+  records the system; `docs/a11y/contrast-matrix.md` measures it.
+- **A website.** `site/` is a static page (HTML, CSS and a small script that
+  draws the vector art), with its fonts self-hosted.
+
 - **Widget themes you write yourself.** Any `.css` file in
   `%LocalAppData%\Flux\themes\` appears under Settings → Appearance → Widget
   theme, painted over a built-in base it names. Every card part now carries a
