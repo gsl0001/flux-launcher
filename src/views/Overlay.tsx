@@ -25,6 +25,7 @@ import useWindowList, { useMonitorCount } from "../lib/useWindowList";
 import { resolveLayout } from "../lib/appearance";
 import { useFocusTrap } from "../lib/a11y/focus";
 import { useRefresh } from "../lib/RefreshProvider";
+import { keepIfSame } from "../lib/keepIfSame";
 import { useMotion } from "../lib/MotionProvider";
 import { MAX_PINS } from "../lib/limits";
 import { CLIPBOARD_PREFIX } from "../lib/customCommands";
@@ -252,7 +253,9 @@ function useQuickLook() {
   const [targets, setTargets] = useState<PreviewTarget[]>([]);
   const scrollRef = useRef<((cmd: PreviewScroll) => void) | null>(null);
   const refreshKey = useRefresh();
-  useEffect(() => setTargets([]), [refreshKey]);
+  // Functional, so an already-empty list is kept rather than replaced by a new
+  // empty array, which would re-render the overlay on every showing.
+  useEffect(() => setTargets((t) => (t.length === 0 ? t : [])), [refreshKey]);
   return {
     targets,
     scrollRef,
@@ -468,15 +471,19 @@ export function Overlay({ config, onUpdate, onOpenSettings, initialQuery = "" }:
     // Both lists are cheap to re-read and stale ones are worse than a blank
     // frame: a launcher that offers an app you uninstalled is a dead end.
     let live = true;
-    setIndexing(true);
-    setRecentsLoaded(false);
+    // Only the first showing waits with empty lists. After that the last
+    // showing's lists stay up while the re-read runs, and a re-read that comes
+    // back the same keeps them (`keepIfSame`): flipping these flags and
+    // swapping in identical arrays re-rendered the overlay four or five times
+    // in the middle of its entrance.
+    setIndexing((was) => was || apps.length === 0);
     // A rejected scan clears the flag too. The flag means "still waiting", and a
     // failed index is not waiting — leaving it set would mean a pin that really
     // did go missing was never allowed to say so.
     indexApps().then(
       (list) => {
         if (!live) return;
-        setApps(list);
+        setApps(keepIfSame(list));
         setIndexing(false);
       },
       (e) => {
@@ -487,7 +494,7 @@ export function Overlay({ config, onUpdate, onOpenSettings, initialQuery = "" }:
     getRecentFiles().then(
       (list) => {
         if (!live) return;
-        setRecents(list);
+        setRecents(keepIfSame(list));
         setRecentsLoaded(true);
       },
       (e) => {
@@ -498,7 +505,7 @@ export function Overlay({ config, onUpdate, onOpenSettings, initialQuery = "" }:
     // Re-read per showing so a launch from the last showing already counts.
     // Failing leaves `{}`, which ranks by match score alone — the old order.
     getUsage().then(
-      (history) => live && setUsage(history),
+      (history) => live && setUsage(keepIfSame(history)),
       (e) => console.error("flux: usage history failed", e),
     );
     return () => {
