@@ -109,8 +109,10 @@ toggle in `quick_toggles` order. All small except `network`.
   (config list to the entries to draw), and the edits: `add`, `remove`,
   `move(from, to)`, `cycleSize`. This is where the rules above live and are
   tested.
-- `src/components/sidebar/Sidebar.tsx` — the grid, edit mode, drag, keyboard
-  handling, the Edit and Done buttons, the Add tile. Saves through `update`.
+- `src/components/sidebar/Sidebar.tsx` — the grid, edit mode, long press,
+  keyboard handling, the Edit and Done buttons, the Add tile. Saves through
+  `update`. The drag is `useModuleDrag.ts`; one module's cell, its edit badges
+  and its body are `ModuleCell.tsx`.
 - `src/components/sidebar/SidebarGallery.tsx` — the add sheet.
 - `src/components/sidebar/modules/` — one file per family: `ToolModule`,
   `RingModule`, `NetworkModule`, `ActionModule`, `ToggleModule`,
