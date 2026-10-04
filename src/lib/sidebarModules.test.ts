@@ -62,10 +62,11 @@ describe("the default layout", () => {
     ]);
   });
 
-  it("is small everywhere except the network row", () => {
+  it("is small everywhere except the network row and the readings", () => {
     const layout = defaultLayout(TOGGLES, []);
-    expect(layout.find((e) => e.id === "network")?.size).toBe("wide");
-    expect(layout.filter((e) => e.id !== "network").every((e) => e.size === "small")).toBe(true);
+    const wide = new Set(["network", "ring:cpu", "ring:ram", "ring:ssd"]);
+    expect(layout.filter((e) => wide.has(e.id)).every((e) => e.size === "wide")).toBe(true);
+    expect(layout.filter((e) => !wide.has(e.id)).every((e) => e.size === "small")).toBe(true);
   });
 });
 
@@ -161,9 +162,11 @@ describe("edits", () => {
 
   it("cycles through the sizes a module offers and wraps", () => {
     const ring = specFor("ring:cpu", TOGGLES)!;
-    const big = cycleSize([{ id: "ring:cpu", size: "small" }], "ring:cpu", ring);
+    const small = cycleSize([{ id: "ring:cpu", size: "wide" }], "ring:cpu", ring);
+    expect(small[0].size).toBe("small");
+    const big = cycleSize(small, "ring:cpu", ring);
     expect(big[0].size).toBe("large");
-    expect(cycleSize(big, "ring:cpu", ring)[0].size).toBe("small");
+    expect(cycleSize(big, "ring:cpu", ring)[0].size).toBe("wide");
   });
 
   it("leaves a single-size module alone", () => {

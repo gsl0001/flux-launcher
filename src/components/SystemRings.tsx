@@ -200,6 +200,8 @@ export function Ring({
   alarm,
   maxWidth,
   compact,
+  row = false,
+  detail,
 }: {
   label: string;
   pct: number | undefined;
@@ -207,6 +209,11 @@ export function Ring({
   alarm: boolean;
   /** The ring's largest size in pixels; a large module draws it bigger. */
   maxWidth: number;
+  /** The wide module: the label beside the ring rather than under it, with
+   *  room for a second line. */
+  row?: boolean;
+  /** The quantity behind the percentage ("11.8 / 16 GB"), on the wide size. */
+  detail?: string;
   /** For a cell barely taller than the ring: a tighter stack, and the alarm
    *  drawn as the glyph beside the bare label rather than "SSD full", which
    *  would wrap. `aria-valuetext` still says "nearly full". */
@@ -256,9 +263,13 @@ export function Ring({
         !known ? "unavailable" : alarm ? `${rounded} percent — nearly full` : undefined
       }
       aria-label={label}
-      className={`flex flex-col items-center ${compact ? "gap-0.5" : "gap-1"}`}
+      className={
+        row
+          ? "flex w-full items-center gap-2 px-1"
+          : `flex flex-col items-center ${compact ? "gap-0.5" : "gap-1"}`
+      }
     >
-      <div className="relative w-full" style={{ maxWidth }}>
+      <div className="relative w-full shrink-0" style={{ maxWidth, ...(row ? { width: maxWidth } : {}) }}>
         <svg viewBox="0 0 64 64" aria-hidden="true" className="w-full">
           {SEGMENT_PATHS.map((d, i) => (
             <path
@@ -278,37 +289,58 @@ export function Ring({
           // two seconds. `tabular-nums` kept the digits from shuffling; the
           // data face is what stops 11% and 88% being two different widths of
           // the same fact.
-          className="absolute inset-0 flex items-center justify-center font-mono text-xs font-medium tabular-nums text-[var(--text-primary)]"
+          className={`absolute inset-0 flex items-center justify-center font-mono font-medium tabular-nums text-[var(--text-primary)] ${
+            compact ? "text-xs" : "text-sm"
+          }`}
         >
           {known ? <motion.span>{readout}</motion.span> : "—"}
         </span>
       </div>
-      <span
-        aria-hidden="true"
-        className={`flex items-center gap-1 font-mono text-[11px] uppercase tracking-[0.16em] ${
-          compact ? "leading-none" : ""
-        }`}
-        // `--warning`, not `--danger-text`: this is the machine reporting a
-        // number, not a control offering to destroy something, and the two
-        // scales are deliberately separate. It measures 6.3:1 on the panel, so
-        // the word can carry the colour as well as the meaning.
-        style={{ color: alarm ? "var(--warning)" : "var(--text-tertiary)" }}
-      >
-        {alarm && (
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="var(--warning)"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            className="h-3 w-3 shrink-0"
+      {row ? (
+        <span aria-hidden="true" className="flex min-w-0 flex-col gap-0.5">
+          <span
+            className="flex items-center gap-1 font-mono text-xs uppercase tracking-[0.16em]"
+            style={{ color: alarm ? "var(--warning)" : "var(--text-secondary)" }}
           >
-            <path d="M12 4 2.5 20.5h19L12 4ZM12 10v4M12 17.5v.01" />
-          </svg>
+            {alarm && (
+              <svg viewBox="0 0 24 24" fill="none" stroke="var(--warning)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-3 w-3 shrink-0">
+                <path d="M12 4 2.5 20.5h19L12 4ZM12 10v4M12 17.5v.01" />
+              </svg>
+            )}
+            {label}
+          </span>
+          {detail && (
+            <span className="truncate font-mono text-[11px] tabular-nums text-[var(--text-tertiary)]">{detail}</span>
+          )}
+        </span>
+      ) : (
+        <span
+          aria-hidden="true"
+          className={`flex items-center gap-1 font-mono text-[11px] uppercase tracking-[0.16em] ${
+            compact ? "leading-none" : ""
+          }`}
+          // `--warning`, not `--danger-text`: this is the machine reporting a
+          // number, not a control offering to destroy something, and the two
+          // scales are deliberately separate. It measures 6.3:1 on the panel, so
+          // the word can carry the colour as well as the meaning.
+          style={{ color: alarm ? "var(--warning)" : "var(--text-tertiary)" }}
+        >
+          {alarm && (
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="var(--warning)"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="h-3 w-3 shrink-0"
+            >
+              <path d="M12 4 2.5 20.5h19L12 4ZM12 10v4M12 17.5v.01" />
+            </svg>
         )}
         {alarm && !compact ? `${label} full` : label}
       </span>
+      )}
     </div>
   );
 }
@@ -321,20 +353,27 @@ export function Ring({
 export function WifiRow({ ssid, failed }: { ssid: string | null; failed: boolean }) {
   const on = ssid !== null;
   return (
-    <div className="flex w-full items-center gap-2 px-2 py-2">
-      <span
+    <div className="flex w-full items-center gap-2.5 px-3 py-2">
+      {/* The Wi-Fi glyph, in `--nominal` like the rings when a network is
+          associated — the machine saying "fine" — and struck through and dim
+          when none is. No glow: light belongs to vector lines only
+          (DESIGN.md › Elevation). */}
+      <svg
         aria-hidden="true"
-        // `--nominal`, like the rings: an associated network is the machine
-        // saying "fine", and it was a hardcoded emerald that happened to be one
-        // shade off the emerald accent.
-        className="h-2 w-2 shrink-0 rounded-full"
-        style={
-          // No glow: light belongs to vector lines only (DESIGN.md › Elevation).
-          on ? { background: "var(--nominal)" } : { background: "var(--text-tertiary)", opacity: 0.4 }
-        }
-      />
+        viewBox="0 0 24 24"
+        fill="none"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className="h-5 w-5 shrink-0"
+        style={{ stroke: on ? "var(--nominal)" : "var(--text-tertiary)", opacity: on ? 1 : 0.6 }}
+      >
+        <path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.8 16a4.8 4.8 0 0 1 6.4 0" />
+        <path d="M12 19.5h.01" strokeWidth="2.6" />
+        {!on && <path d="M3 3l18 18" />}
+      </svg>
       <span
-        className="min-w-0 flex-1 truncate text-xs text-[var(--text-secondary)]"
+        className="min-w-0 flex-1 truncate text-sm text-[var(--text-secondary)]"
         title={
           on
             ? (ssid ?? undefined)

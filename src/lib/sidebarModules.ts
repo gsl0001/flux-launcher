@@ -28,7 +28,10 @@ export interface Placed {
 }
 
 const TILE: readonly ModuleSize[] = ["small", "wide"];
-const RING: readonly ModuleSize[] = ["small", "large"];
+/** Wide first, so it is what a ring is added at and what the default column
+ *  draws: a 1×1 ring was too small to read across a room, and two wide rings
+ *  share a row the way the readings belong together. */
+const RING: readonly ModuleSize[] = ["wide", "small", "large"];
 
 const STATIC: readonly ModuleSpec[] = [
   { id: "tool:terminal", family: "tools", label: "Terminal", sizes: TILE },
