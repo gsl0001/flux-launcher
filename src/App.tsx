@@ -12,6 +12,8 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import Card from "./components/Card";
 import NoirBackdrop from "./components/NoirBackdrop";
+import { useUserTheme } from "./lib/useUserTheme";
+import { resolveWidgetTheme } from "./lib/widgetTheme";
 import {
   applyHighContrast,
   resolveAccent,
@@ -439,15 +441,33 @@ function App() {
   // including the error card rendered when there is no config at all. Resolved
   // here rather than written raw, so a hand-edited nonsense value — or an old
   // config still saying "orange" — still paints.
+  // "Launcher matches widget theme": the widget theme's tokens resolve on
+  // <html> and theme.css reads the launcher's own from them. Noir keeps its
+  // whole component layer; every other theme sits on the neutral `solid`
+  // treatment, whose tokens the bridge then overrides.
+  const followsWidgets = !!config?.launcher_follows_widgets;
+  const userTheme = useUserTheme(config?.widget_theme, followsWidgets);
+  const widgetBase = resolveWidgetTheme(userTheme?.base ?? config?.widget_theme);
   useEffect(() => {
     const root = document.documentElement;
     root.dataset.accent = resolveAccent(config?.accent);
-    root.dataset.surface = resolveSurface(config?.surface);
+    root.dataset.surface = followsWidgets
+      ? widgetBase === "noir"
+        ? "noir"
+        : "solid"
+      : resolveSurface(config?.surface);
+    if (followsWidgets) {
+      root.dataset.launcherTheme = "widgets";
+      root.dataset.widgetTheme = widgetBase;
+    } else {
+      delete root.dataset.launcherTheme;
+      delete root.dataset.widgetTheme;
+    }
     // ST-14 / AX-6. Only `always` writes an attribute: `auto` is the
     // stylesheet's `@media (forced-colors: active)` doing the work, which needs
     // nothing from here and cannot lag a change by a frame.
     applyHighContrast(root, config?.high_contrast);
-  }, [config?.accent, config?.surface, config?.high_contrast]);
+  }, [config?.accent, config?.surface, config?.high_contrast, followsWidgets, widgetBase]);
 
   // Dim strength is the user's overlay opacity; until the config loads, the
   // stylesheet default holds. Resolved rather than read raw, because ST-13's
@@ -484,6 +504,10 @@ function App() {
             style={{ background: "rgb(var(--dim-rgb) / var(--dim))" }}
           />
           <NoirBackdrop />
+          {/* A theme file's token block targets `[data-widget-theme]`, which
+              <html> carries while the launcher follows the widgets; its card
+              rules match nothing here. */}
+          {followsWidgets && userTheme && <style>{userTheme.css}</style>}
           <Entrance controls={entrance}>
             {!config ? (
               // No config at all: either still loading, or a load that failed

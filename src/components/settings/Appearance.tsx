@@ -17,6 +17,7 @@ import {
 } from "../../lib/commands";
 import Card from "../Card";
 import MotionPreview from "./MotionPreview";
+import { SwitchRow } from "./controls";
 import { AccentSwatches, MotionPicker, OptionButton } from "../AppearancePickers";
 import {
   HIGH_CONTRAST_HINTS,
@@ -185,6 +186,14 @@ export function Appearance({ config, update }: SectionProps) {
                 }
               />
             ))}
+          </div>
+          <div className="mt-3">
+            <SwitchRow
+              title="Launcher matches widget theme"
+              description="The launcher takes the widget theme's colours, type and corners instead of the surface above."
+              checked={config.launcher_follows_widgets}
+              onToggle={() => void update({ launcher_follows_widgets: !config.launcher_follows_widgets })}
+            />
           </div>
         </Card>
 

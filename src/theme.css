@@ -726,6 +726,68 @@
   color: var(--void);
 }
 
+/* The launcher dressed in the widget theme ("Launcher matches widget theme").
+ * App puts the theme's `data-widget-theme` on <html> beside
+ * `data-launcher-theme="widgets"`, so the `--w-*` tokens resolve at the root
+ * and the launcher's own tokens are read from them. Outside the contrast
+ * matrix, which covers the surfaces only. High contrast still wins. */
+:root[data-launcher-theme="widgets"]:not([data-high-contrast="always"]) {
+  --panel-bg: var(--w-bg);
+  --panel-border: var(--w-line);
+  --panel-blur: 0px;
+  --popover: rgb(from var(--w-bg) r g b / 1);
+  --text-primary: var(--w-text);
+  --text-secondary: var(--w-text-2);
+  --text-tertiary: var(--w-text-3);
+  --accent: var(--w-mark);
+  --accent-strong: var(--w-mark);
+  --accent-text: var(--w-mark);
+  --accent-soft: color-mix(in srgb, var(--w-mark) 16%, transparent);
+  --accent-glow: color-mix(in srgb, var(--w-mark) 30%, transparent);
+  --focus: var(--w-mark);
+  --nominal: var(--w-live);
+  --caution: var(--w-warn);
+  --warning: var(--w-alert);
+  --ember-wash: var(--w-alert-soft);
+  --rule: var(--w-line);
+  --seam: var(--w-track);
+  --tile: var(--w-tile);
+  --hull: var(--w-field);
+  --selected-row: var(--w-hover);
+  --font-ui: var(--w-font);
+  --font-title: var(--w-font);
+  --font-data: var(--w-font-num);
+  --font-display: var(--w-font-num);
+  /* Tailwind's white/black tints follow the theme's ink, so light themes
+   * (paper, dawn, halftone) get visible hovers and hairlines. */
+  --color-white: var(--w-text);
+}
+/* The theme's corner, scaled down for the smaller radii, and on the sheet,
+ * whose 20px is a literal. Not under Noir, which is square and cuts its
+ * corners instead. */
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) {
+  --radius-sm: calc(var(--w-radius) * 0.15);
+  --radius-md: calc(var(--w-radius) * 0.25);
+  --radius-lg: calc(var(--w-radius) * 0.35);
+  --radius-xl: calc(var(--w-radius) * 0.5);
+  --radius-2xl: calc(var(--w-radius) * 0.7);
+  --radius-3xl: calc(var(--w-radius) * 0.9);
+}
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) .flux-sheet {
+  border-radius: var(--w-radius);
+}
+/* Panel headings in the theme's second ink, as the widget cards set theirs:
+ * its third is for hints, and too faint for a heading on several themes. */
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) .flux-eyebrow-quiet {
+  color: var(--text-secondary);
+}
+/* The search field's dark tint is a literal too, and a grey band on a light
+ * theme. */
+:root[data-launcher-theme="widgets"]:not([data-high-contrast="always"]) [role="combobox"] {
+  background-color: var(--w-field);
+  border-color: var(--w-line);
+}
+
 :root[data-surface="glass"] {
   /* Near-opaque rather than half-transparent, and a much deeper blur: in the
    * reference the desktop is a colour behind the panels, not a texture through

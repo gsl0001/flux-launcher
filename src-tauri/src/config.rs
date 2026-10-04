@@ -238,6 +238,12 @@ pub struct FluxConfig {
     /// the shipped default.
     pub show_over_fullscreen: bool,
 
+    /// Whether the launcher dresses itself in `widget_theme` rather than in its
+    /// own surface. Off by default: the surfaces are what the contrast matrix
+    /// covers, and the widget themes include light ones the overlay was never
+    /// drawn for. Needs no migration for the same `#[serde(default)]` reason.
+    pub launcher_follows_widgets: bool,
+
     /// ST-4 §4.2's per-source switches, keyed by `SOURCE_KINDS`.
     ///
     /// A map rather than five bools so a source added later is a key rather
@@ -372,6 +378,7 @@ impl Default for FluxConfig {
             clipboard_store_files: true,
             clipboard_max_items: crate::clipboard_store::MAX_ITEMS,
             show_over_fullscreen: false,
+            launcher_follows_widgets: false,
             sources: default_sources(),
         }
     }
@@ -941,6 +948,8 @@ mod tests {
         // on, and it arrived with no migration: the schema below is what this
         // asserts as much as the value itself.
         assert!(!cfg.show_over_fullscreen);
+        // The launcher keeps its own surface in a file that predates the switch.
+        assert!(!cfg.launcher_follows_widgets);
         assert_eq!(cfg.schema, CURRENT_SCHEMA);
         assert!(
             !dir.join("flux.config.json.bak").exists(),

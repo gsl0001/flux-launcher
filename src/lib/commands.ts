@@ -148,6 +148,10 @@ export interface FluxConfig {
    *  guard on; borderless fullscreen is unaffected either way. */
   show_over_fullscreen: boolean;
 
+  /** The launcher dresses itself in `widget_theme` instead of its surface.
+   *  Off by default — see `launcher_follows_widgets` in config.rs. */
+  launcher_follows_widgets: boolean;
+
   /** ST-4 §4.2's per-source switches, keyed by `SOURCE_KINDS`. A missing key
    *  means on: SI-13 turns a source off only when the user said so. */
   sources: Record<string, boolean>;
