@@ -69,15 +69,24 @@ const RAIL: Array<{ key: WorkbenchTab; title: string; d: string }> = [
 const SETTINGS_GLYPH =
   "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Zm0-5 1.5 2.6 3-.4.6 3 2.6 1.5-1.6 2.6 1.6 2.6-2.6 1.5-.6 3-3-.4L12 23l-1.5-2.6-3 .4-.6-3L4.3 16.3 5.9 13.7 4.3 11l2.6-1.5.6-3 3 .4L12 4Z";
 
-/** Left icon rail: four tabs and, at the bottom, Settings. */
+/** A lone field: the command sheet. */
+const SHEET_GLYPH = "M3 9.5h18v5H3zM6.5 12h5";
+/** Four panels: the workbench. */
+const WORKBENCH_GLYPH = "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z";
+
+/** Left icon rail: four tabs and, at the bottom, the layout switch and Settings. */
 function IconRail({
   tab,
   onTabChange,
   onOpenSettings,
+  onCompact,
 }: {
   tab: WorkbenchTab;
   onTabChange: (next: WorkbenchTab) => void;
   onOpenSettings: () => void;
+  /** Switches the overlay to the command sheet (ST-1's layout, otherwise
+   *  only reachable deep in Settings › General). */
+  onCompact: () => void;
 }) {
 
   return (
@@ -140,6 +149,17 @@ function IconRail({
           </svg>
         </button>
       ))}
+      <button
+        type="button"
+        title="Switch to command sheet"
+        aria-label="Switch to command sheet"
+        onClick={onCompact}
+        className="mt-1.5 flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-tertiary)] transition hover:bg-white/10 hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className="h-[18px] w-[18px]">
+          <path d={SHEET_GLYPH} />
+        </svg>
+      </button>
       <button
         type="button"
         title="Settings"
@@ -279,11 +299,14 @@ function CommandSheet({
   onPin,
   pins,
   onOpenSettings,
+  onWorkbench,
   searchInput,
   keepCommsDevice,
   sourceSwitches,
   quicklookSpaceAlways,
 }: {
+  /** Switches back to the workbench, the rail's layout switch in reverse. */
+  onWorkbench: () => void;
   apps: AppEntry[];
   commands: CustomCommand[];
   recents: RecentFile[];
@@ -392,6 +415,17 @@ function CommandSheet({
             <span>
               <kbd className="font-mono text-[var(--text-secondary)]">Esc</kbd> close
             </span>
+            <button
+              type="button"
+              onClick={onWorkbench}
+              title="Switch to the workbench layout"
+              className="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-[var(--text-secondary)] transition hover:bg-white/10 hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" aria-hidden="true" className="h-3.5 w-3.5">
+                <path d={WORKBENCH_GLYPH} />
+              </svg>
+              Workbench
+            </button>
           </div>
           <SystemRings />
         </motion.div>
@@ -637,6 +671,7 @@ export function Overlay({ config, onUpdate, onOpenSettings, initialQuery = "" }:
           onPin={pin}
           pins={config.pins}
           onOpenSettings={onOpenSettings}
+          onWorkbench={() => void onUpdate({ layout: "workbench" })}
           searchInput={searchInput}
           keepCommsDevice={config.audio_keep_comms_device}
           sourceSwitches={config.sources}
@@ -695,7 +730,12 @@ export function Overlay({ config, onUpdate, onOpenSettings, initialQuery = "" }:
         {/* Center column: rail on its left edge, then the open tab. */}
         {/* gap-4 like every other gap in the overlay; it was the lone gap-3. */}
         <div className="flex min-w-0 flex-1 gap-3">
-          <IconRail tab={tab} onTabChange={setTab} onOpenSettings={onOpenSettings} />
+          <IconRail
+            tab={tab}
+            onTabChange={setTab}
+            onOpenSettings={onOpenSettings}
+            onCompact={() => void onUpdate({ layout: "sheet" })}
+          />
 
           {tab === "apps" && (
             <motion.div variants={section} initial="hidden" animate="show" custom={0} className="flex h-[78vh] min-h-0 min-w-0 flex-1 flex-col">
