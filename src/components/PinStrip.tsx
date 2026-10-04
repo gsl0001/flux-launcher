@@ -4,6 +4,7 @@ import AppIcon from "./AppIcon";
 import hide from "../lib/hide";
 import { useNotify } from "../lib/notify";
 import { launchApp, type AppEntry } from "../lib/commands";
+import { MAX_PINS } from "../lib/limits";
 
 /** "…\Start Menu\Programs\Foo.lnk" → "Foo"; an AUMID passes through whole. */
 const basename = (path: string) => {
@@ -94,12 +95,13 @@ export function PinStrip({
   if (pins.length === 0) return null;
 
   return (
-    // One row, always: at most nine pins, each up to 64px and narrowing with
-    // the column rather than wrapping — a second row cost a short monitor the
-    // bottom of the overlay.
+    // One row of up to nine, each up to 64px and narrowing with the column
+    // rather than wrapping — a second row cost a short monitor the bottom of
+    // the overlay. MAX_PINS is a UI limit, not a config one, so a hand-edited
+    // config's extra pins wrap onto further rows of nine instead of squashing.
     <ul
       className={`grid gap-1.5 ${align === "center" ? "justify-center" : "justify-start"}`}
-      style={{ gridTemplateColumns: `repeat(${pins.length}, minmax(0, 64px))` }}
+      style={{ gridTemplateColumns: `repeat(${Math.min(pins.length, MAX_PINS)}, minmax(0, 64px))` }}
     >
       {pins.map((path, i) => {
         const app = byPath.get(path) ?? null;

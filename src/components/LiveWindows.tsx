@@ -31,7 +31,7 @@ const REFRESH_MS = 1000;
 
 /** How long a clicked tile's lock-on plays before the switch. Matches the
  *  `flux-lock` keyframes in theme.css. */
-const LOCK_MS = 340;
+const LOCK_MS = 260;
 
 /** Re-exported for the strip's own tests. The floor lives with the timestamps
  *  it guards, in `shotCache`, because the background sweep answers to it too. */
@@ -285,17 +285,28 @@ export function LiveWindows({ windows, onRefresh, live = false }: LiveWindowsPro
       const atEnd = e.deltaY > 0 ? root.scrollLeft >= max - 1 : root.scrollLeft <= 0;
       if (atEnd) return;
       e.preventDefault();
-      // A notch is a line or a pixel delta depending on the device; either way
-      // one notch moves about one tile.
-      const step = e.deltaMode === 1 ? e.deltaY * 52 : e.deltaY * 1.6;
+      // A notch is a pixel, line or page delta depending on the device; a
+      // pixel or line notch moves about one tile, a page notch a strip's width.
+      const step =
+        e.deltaMode === 2
+          ? e.deltaY * root.clientWidth * 0.8
+          : e.deltaMode === 1
+            ? e.deltaY * 52
+            : e.deltaY * 1.6;
       root.scrollBy({ left: step, behavior: "smooth" });
     };
     root.addEventListener("wheel", onWheel, { passive: false });
     return () => root.removeEventListener("wheel", onWheel);
   }, [tiles]);
 
-  // The tile being launched, for its lock-on animation (see theme.css).
+  // The tile being launched, for its lock-on animation (see theme.css). The
+  // refs guard a second click during it, and record the overlay hiding.
   const [launching, setLaunching] = useState<number | null>(null);
+  const lockOn = useRef(false);
+  const cancelled = useRef(false);
+  useEffect(() => {
+    if (!visible) cancelled.current = true;
+  }, [visible]);
 
   // Whether the strip can move either way, for the header's arrows.
   const [edges, setEdges] = useState({ back: false, on: false });
@@ -325,11 +336,18 @@ export function LiveWindows({ windows, onRefresh, live = false }: LiveWindowsPro
     const still =
       document.documentElement.dataset.motion === "instant" ||
       (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches);
+    if (lockOn.current) return;
     if (!still) {
+      lockOn.current = true;
+      cancelled.current = false;
       setLaunching(target.hwnd);
       await new Promise((r) => setTimeout(r, LOCK_MS));
+      lockOn.current = false;
+      setLaunching(null);
+      // Esc, or a click away, during the lock-on is a cancel: the overlay is
+      // gone and the window the user walked away from must not come forward.
+      if (cancelled.current) return;
     }
-    setLaunching(null);
     try {
       // WS-5's verified chain, with WS-13's re-resolution by identity.
       const outcome = await switchToWindow(target.hwnd, target.identity_key);
@@ -397,7 +415,6 @@ export function LiveWindows({ windows, onRefresh, live = false }: LiveWindowsPro
                   aria-label={`Focus ${w.title}`}
                   title={`${w.title} · ${w.exe_name}`}
                   data-flux-launching={launching === w.hwnd ? "" : undefined}
-                  disabled={launching !== null}
                   className="flux-tile relative flex w-[148px] flex-col gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] p-1.5 text-left transition hover:border-white/20 hover:bg-white/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
                 >
                   <span className="relative flex h-[82px] w-full [@media(max-height:900px)]:h-[60px] items-center justify-center overflow-hidden rounded-lg bg-black/40">
@@ -408,8 +425,8 @@ export function LiveWindows({ windows, onRefresh, live = false }: LiveWindowsPro
                         crosses it, and the tag says what is happening. */}
                     {launching === w.hwnd && (
                       <>
-                        <span aria-hidden="true" data-flux-lock="brackets" className="absolute inset-0 z-20" />
-                        <span aria-hidden="true" data-flux-lock="scan" className="absolute inset-x-0 top-0 z-20 h-px" />
+                        <span aria-hidden="true" data-flux-lock="brackets" className="absolute z-20" />
+                        <span aria-hidden="true" data-flux-lock="scan" className="absolute inset-0 z-20" />
                         <span aria-hidden="true" className="flux-tag absolute bottom-1 left-1 z-20" data-tone="hot" data-flux-lock="tag">
                           Switch
                         </span>

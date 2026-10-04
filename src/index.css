@@ -670,7 +670,10 @@ body {
 
 /* The surface draws the wire edge itself — a 1px ring cannot follow a cut —
  * as a wire fill with the void interior and its dot grid 1px inside it. */
+/* Its own layer, so the clock ticking and the meters moving over it never
+ * re-rasterise the dot grid under them. */
 [data-widget-theme="noir"] [data-part="surface"] {
+  will-change: transform;
   background: #2a2a3d !important;
   box-shadow: none !important;
   clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
@@ -747,10 +750,11 @@ body {
  * boots once — a cyan scan line runs down it, the flag cuts in — and after that
  * only a reading moving moves anything. Meters fill in segment-sized steps, so
  * a change reads as cells lighting rather than a bar sliding. */
+/* A full-height layer with the line on its top edge, moved by its own height. */
 @keyframes flux-w-scan {
-  0% { top: 0; opacity: 0.9; }
+  0% { transform: translateY(0); opacity: 0.9; }
   90% { opacity: 0.9; }
-  100% { top: 100%; opacity: 0; }
+  100% { transform: translateY(100%); opacity: 0; }
 }
 @keyframes flux-w-flag {
   from { clip-path: polygon(0 0, 0 0, 0 0); }
@@ -764,10 +768,8 @@ body {
   [data-widget-theme="noir"] [data-part="card"]::after {
     content: "";
     position: absolute;
-    left: 1px;
-    right: 1px;
-    height: 1px;
-    background: #27e8ff;
+    inset: 0 1px;
+    background: linear-gradient(#27e8ff, #27e8ff) top / 100% 1px no-repeat;
     pointer-events: none;
     opacity: 0;
     animation: flux-w-scan 900ms cubic-bezier(0.65, 0, 0.35, 1) 150ms both;

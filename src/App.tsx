@@ -42,6 +42,7 @@ import {
   useIsShowing,
   useRecheckVisibility,
   useRefresh,
+  useVisibility,
 } from "./lib/RefreshProvider";
 import { useConfig } from "./lib/useConfig";
 import useShotSweep from "./lib/useShotSweep";
@@ -462,6 +463,13 @@ function App() {
   useEffect(() => {
     document.documentElement.dataset.motion = config?.motion ?? "subtle";
   }, [config?.motion]);
+
+  // Whether the overlay is up. A hidden overlay pauses every CSS animation it
+  // holds (theme.css), so its loops never run behind the desktop all day.
+  const visible = useVisibility();
+  useEffect(() => {
+    document.documentElement.dataset.fluxShown = String(visible);
+  }, [visible]);
 
   return (
     // An absent or unknown preset falls back to `subtle` inside the provider,

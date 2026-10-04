@@ -3,9 +3,16 @@
  * A rule-coloured grid, the aperture — every input line pinched through one
  * waist and fanned back out — and a band of contour ridges along the floor.
  *
- * Static by design: it is computed once and never repaints, so it costs
- * nothing while the overlay is open. Shown only under the Noir surface, by
- * `[data-flux-backdrop]` in theme.css; decorative, so hidden from assistive tech.
+ * Built so that nothing in it ever repaints. The art is drawn once into its
+ * own layer. The motion is a lit copy of the signal lines seen through a slit
+ * that sweeps across the screen: the slit moves one way and the copy inside it
+ * the other, by the same amount, so the copy holds still on screen while the
+ * window over it travels. Both are transforms on composited layers, so the
+ * sweep costs the GPU a blend and the main thread nothing — where animating
+ * stroke offsets re-rasterised a screen-sized SVG on every frame.
+ *
+ * Shown only under the Noir surface (`[data-flux-backdrop]` in theme.css);
+ * decorative, so hidden from assistive tech.
  */
 const f = (n: number) => n.toFixed(1);
 
@@ -46,49 +53,57 @@ function ridges() {
 const FLOW = aperture();
 const RIDGE = ridges();
 
+/** One viewBox for both layers, so the lit copy lands exactly on the art. */
+const ART = { viewBox: "0 0 1600 1000", preserveAspectRatio: "xMidYMid slice" } as const;
+
 export function NoirBackdrop() {
   return (
-    <svg
-      aria-hidden="true"
-      data-flux-backdrop=""
-      className="pointer-events-none absolute inset-0 h-full w-full"
-      viewBox="0 0 1600 1000"
-      preserveAspectRatio="xMidYMid slice"
-    >
-      <defs>
-        <pattern id="flux-grid" width="40" height="40" patternUnits="userSpaceOnUse">
-          <path d="M40 0H0V40" fill="none" stroke="#14141f" strokeWidth="1" />
-        </pattern>
-        <pattern id="flux-grid-major" width="200" height="200" patternUnits="userSpaceOnUse">
-          <path d="M-4 0H4M0 -4V4" stroke="#2a2a3d" strokeWidth="1" transform="translate(200 200)" />
-          <path d="M-4 0H4M0 -4V4" stroke="#2a2a3d" strokeWidth="1" />
-        </pattern>
-      </defs>
-      <rect width="1600" height="1000" fill="url(#flux-grid)" />
-      <rect width="1600" height="1000" fill="url(#flux-grid-major)" />
-      <g fill="none" strokeWidth="1">
-        <path d={FLOW.wire} stroke="#1d1d2b" />
-        <path d={FLOW.cyan} stroke="#27e8ff" strokeOpacity="0.22" />
-        <path d={FLOW.hot} stroke="#ff2e88" strokeOpacity="0.55" strokeWidth="1.5" />
-        <path d={RIDGE.back} stroke="#1d1d2b" />
-        <path d={RIDGE.front} stroke="#27e8ff" strokeOpacity="0.3" />
-        {/* Signal pulses: short bright dashes riding the same lines into the
-            waist. Animated in theme.css; still when motion is off. */}
-        <path data-flux-pulse="" d={FLOW.cyan} stroke="#27e8ff" strokeOpacity="0.8" strokeWidth="1.5" />
-        <path data-flux-pulse="hot" d={FLOW.hot} stroke="#ff2e88" strokeWidth="2" />
-        <path data-flux-pulse="ridge" d={RIDGE.front} stroke="#27e8ff" strokeOpacity="0.7" strokeWidth="1.5" />
-      </g>
-      {/* The aperture's waist: where every line meets, one hollow node. */}
-      <circle data-flux-waist-ring="" cx="760" cy="500" r="5" fill="none" stroke="#ff2e88" strokeWidth="1" />
-      <circle cx="760" cy="500" r="5" fill="#08080d" stroke="#ff2e88" strokeOpacity="0.7" strokeWidth="1.5" />
-      {/* Registration corners, the frame of the instrument. */}
-      <g fill="none" stroke="#34344a" strokeWidth="1.5">
-        <path d="M24 64V24H64" />
-        <path d="M1536 24H1576V64" />
-        <path d="M24 936V976H64" />
-        <path d="M1576 936V976H1536" />
-      </g>
-    </svg>
+    <div aria-hidden="true" data-flux-backdrop="" className="pointer-events-none absolute inset-0 overflow-hidden">
+      <svg data-flux-art="" className="absolute inset-0 h-full w-full" {...ART}>
+        <defs>
+          <pattern id="flux-grid" width="40" height="40" patternUnits="userSpaceOnUse">
+            <path d="M40 0H0V40" fill="none" stroke="#14141f" strokeWidth="1" />
+          </pattern>
+          <pattern id="flux-grid-major" width="200" height="200" patternUnits="userSpaceOnUse">
+            <path d="M-4 0H4M0 -4V4" stroke="#2a2a3d" strokeWidth="1" transform="translate(200 200)" />
+            <path d="M-4 0H4M0 -4V4" stroke="#2a2a3d" strokeWidth="1" />
+          </pattern>
+        </defs>
+        <rect width="1600" height="1000" fill="url(#flux-grid)" />
+        <rect width="1600" height="1000" fill="url(#flux-grid-major)" />
+        <g fill="none" strokeWidth="1">
+          <path d={FLOW.wire} stroke="#1d1d2b" />
+          <path d={FLOW.cyan} stroke="#27e8ff" strokeOpacity="0.22" />
+          <path d={FLOW.hot} stroke="#ff2e88" strokeOpacity="0.55" strokeWidth="1.5" />
+          <path d={RIDGE.back} stroke="#1d1d2b" />
+          <path d={RIDGE.front} stroke="#27e8ff" strokeOpacity="0.3" />
+        </g>
+        {/* The aperture's waist: where every line meets, one hollow node. */}
+        <circle cx="760" cy="500" r="5" fill="#08080d" stroke="#ff2e88" strokeOpacity="0.7" strokeWidth="1.5" />
+        {/* Registration corners, the frame of the instrument. */}
+        <g fill="none" stroke="#34344a" strokeWidth="1.5">
+          <path d="M24 64V24H64" />
+          <path d="M1536 24H1576V64" />
+          <path d="M24 936V976H64" />
+          <path d="M1576 936V976H1536" />
+        </g>
+      </svg>
+
+      {/* The sweep: a slit, and the lit signal lines held still inside it. */}
+      <div data-flux-sweep="" className="absolute inset-y-0 left-0">
+        <svg data-flux-sweep-art="" className="absolute left-0 top-0 h-full" {...ART}>
+          <g fill="none">
+            <path d={FLOW.cyan} stroke="#27e8ff" strokeOpacity="0.85" strokeWidth="1.5" />
+            <path d={FLOW.hot} stroke="#ff2e88" strokeWidth="2" />
+            <path d={RIDGE.front} stroke="#27e8ff" strokeOpacity="0.8" strokeWidth="1.5" />
+          </g>
+        </svg>
+      </div>
+
+      {/* The waist's ripple, an HTML ring so its scale is a compositor
+          transform; placed by the same slice mapping the art uses. */}
+      <span data-flux-waist-ring="" className="absolute" />
+    </div>
   );
 }
 
