@@ -46,6 +46,28 @@
   border-color: var(--w-edge);
 }
 
+/* The column's cells and the control drawn inside them share one corner, so a
+ * pressed toggle's ring sits on the cell's edge; and a pressed cell drops its
+ * own edge, or the two read as a double outline. */
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) .flux-tile-frame > div,
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) .flux-tile-frame > div > button,
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) .flux-tile-frame > div > div,
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) .flux-tile-frame > div > div > button {
+  border-radius: inherit;
+}
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) .flux-tile-frame:has([aria-pressed="true"]) {
+  border-color: transparent;
+  box-shadow: none;
+}
+
+/* A gauge's reading takes the theme's numeral face, which is wider than the
+ * mono the ring was sized for; set it a step smaller and tighter so it stays
+ * inside the arc. */
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) [data-flux-ring-value] {
+  font-size: 10.5px;
+  letter-spacing: -0.04em;
+}
+
 /* The search field: the theme's field, edge and corner. */
 :root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) [role="combobox"] {
   border-radius: calc(var(--w-radius) * 0.6);

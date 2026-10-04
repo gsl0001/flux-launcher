@@ -273,6 +273,7 @@ export function Ring({
         </svg>
         <span
           aria-hidden="true"
+          data-flux-ring-value=""
           // Mono: this is a reading, not a label, and it changes in place every
           // two seconds. `tabular-nums` kept the digits from shuffling; the
           // data face is what stops 11% and 88% being two different widths of
