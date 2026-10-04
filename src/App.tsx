@@ -12,6 +12,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import Card from "./components/Card";
 import NoirBackdrop from "./components/NoirBackdrop";
+import ThemeBackdrop from "./components/ThemeBackdrop";
 import { useUserTheme } from "./lib/useUserTheme";
 import { resolveWidgetTheme } from "./lib/widgetTheme";
 import {
@@ -552,6 +553,7 @@ function App() {
             style={{ backgroundColor: "rgb(var(--dim-rgb) / var(--dim))" }}
           />
           <NoirBackdrop />
+          <ThemeBackdrop />
           {/* A theme file's token block targets `[data-widget-theme]`, which
               <html> carries while the launcher follows the widgets; its card
               rules match nothing here. */}
