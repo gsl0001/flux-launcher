@@ -500,8 +500,9 @@ function App() {
       <NotifyProvider>
         <div className="relative h-full" onMouseDown={onBackgroundMouseDown}>
           <div
+            data-flux-dim=""
             className="pointer-events-none absolute inset-0"
-            style={{ background: "rgb(var(--dim-rgb) / var(--dim))" }}
+            style={{ backgroundColor: "rgb(var(--dim-rgb) / var(--dim))" }}
           />
           <NoirBackdrop />
           {/* A theme file's token block targets `[data-widget-theme]`, which

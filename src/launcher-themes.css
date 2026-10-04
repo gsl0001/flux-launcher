@@ -1,0 +1,301 @@
+/* The launcher in each widget theme ("Launcher matches widget theme").
+ *
+ * theme.css's bridge hands the launcher a theme's colours, type and radii; this
+ * file gives it the theme's *objects* — the edge it draws, what a tile is, what
+ * the search field is, how a chosen row is marked, and what lies behind the
+ * panel — the same way Noir has cuts, wire and a key visual. Each block reads
+ * the theme's own `--w-*` tokens, so a theme file built on a base inherits its
+ * base's treatment in its own colours.
+ *
+ * Noir is not here: under it the launcher is the Noir surface, whose layer
+ * lives in theme.css. High contrast is never touched. Everything is static
+ * paint — patterns, edges, fills — so none of it costs a frame.
+ */
+
+/* ── Shared: every theme ─────────────────────────────────────────────────── */
+
+/* Labels speak in the theme's label voice: its case, tracking and slant, and
+ * the dotted themes' variable axes. */
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) :is(.flux-eyebrow, .flux-eyebrow-quiet) {
+  text-transform: var(--w-label-case);
+  letter-spacing: var(--w-label-tracking);
+  font-style: var(--w-label-style);
+  font-variation-settings: var(--w-font-var);
+}
+
+/* Panel headers: a band with the theme's hairline under it. */
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) .flux-card-head {
+  padding-bottom: 6px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--w-line);
+}
+
+/* The sheet draws the theme's own edge, as the widget card does. */
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) .flux-sheet {
+  box-shadow: var(--w-ring);
+}
+
+/* Tiles — pinned slots, window cards, the column's modules — are the theme's
+ * tile: its fill, its edge, its corner. */
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) :is(.flux-tile, .flux-tile-frame) {
+  background: var(--w-tile);
+  border-color: var(--w-line);
+  border-radius: calc(var(--w-radius) * 0.55);
+}
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) .flux-tile:hover:not(:disabled) {
+  border-color: var(--w-edge);
+}
+
+/* The search field: the theme's field, edge and corner. */
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) [role="combobox"] {
+  border-radius: calc(var(--w-radius) * 0.6);
+  box-shadow: var(--w-ring);
+}
+
+/* The chosen result: the theme's hover wash and a mark-coloured bar. */
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) [role="option"][aria-selected="true"] > button:first-child {
+  background: var(--w-hover);
+}
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) [role="option"][aria-selected="true"]::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 18%;
+  bottom: 18%;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--w-mark);
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* Key chips in the theme's field and face. */
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) kbd {
+  font-family: var(--font-data);
+  font-variation-settings: var(--w-font-var);
+  background: var(--w-field);
+  border: 1px solid var(--w-line);
+  border-radius: calc(var(--w-radius) * 0.2);
+  padding: 0 5px;
+}
+
+/* ── Slate: the platform's own widget ────────────────────────────────────── */
+/* Soft and round with no edge at all: pill field, pill selection, tiles that
+ * are rounded squares with the gradient lift of an app icon. */
+:root[data-launcher-theme="widgets"][data-widget-theme="slate"]:not([data-high-contrast="always"]) [role="combobox"] {
+  border-radius: 999px;
+  border-color: transparent;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="slate"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] > button:first-child {
+  border-radius: 14px;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="slate"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"]::before {
+  display: none;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="slate"]:not([data-high-contrast="always"]) :is(.flux-tile, .flux-tile-frame) {
+  border-color: transparent;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="slate"]:not([data-high-contrast="always"]) .flux-sheet {
+  border-color: transparent;
+}
+
+/* ── Glass: a pane, lit from above ───────────────────────────────────────── */
+/* The sheet frosts what is behind it; every pane on it — tiles, the field,
+ * the chosen row — catches light along its top lip. */
+:root[data-launcher-theme="widgets"][data-widget-theme="glass"]:not([data-high-contrast="always"]) .flux-sheet {
+  backdrop-filter: blur(32px) saturate(1.4);
+  border-color: rgb(255 255 255 / 0.1);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="glass"]:not([data-high-contrast="always"]) :is(.flux-tile, .flux-tile-frame, [role="combobox"]) {
+  background: rgb(255 255 255 / 0.07);
+  border-color: rgb(255 255 255 / 0.08);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.32);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="glass"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] > button:first-child {
+  background: rgb(255 255 255 / 0.12);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.35);
+  border-radius: 14px;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="glass"]:not([data-high-contrast="always"]) [data-flux-dim] {
+  background-image: radial-gradient(120% 70% at 50% -10%, rgb(255 255 255 / 0.1), transparent 60%);
+}
+
+/* ── Carbon: a monospaced readout in a square bezel ──────────────────────── */
+/* Square everything, a double bezel on every tile, phosphor scanlines across
+ * the sheet and the screen, and the chosen row lit as a readout bar. */
+:root[data-launcher-theme="widgets"][data-widget-theme="carbon"]:not([data-high-contrast="always"]) .flux-sheet {
+  background-image: repeating-linear-gradient(0deg, transparent 0 2px, rgb(122 235 190 / 0.025) 2px 3px);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="carbon"]:not([data-high-contrast="always"]) :is(.flux-tile, .flux-tile-frame) {
+  border-radius: 2px;
+  box-shadow: inset 0 0 0 1px var(--w-edge), inset 0 0 0 3px rgb(0 0 0 / 0.55);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="carbon"]:not([data-high-contrast="always"]) [role="combobox"] {
+  border-radius: 2px;
+  box-shadow: inset 0 0 0 1px var(--w-edge), inset 0 0 0 3px rgb(0 0 0 / 0.55);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="carbon"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"]::before {
+  width: 6px;
+  border-radius: 0;
+  top: 0;
+  bottom: 0;
+  background: var(--w-live);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="carbon"]:not([data-high-contrast="always"]) [data-flux-dim] {
+  background-image: repeating-linear-gradient(0deg, transparent 0 3px, rgb(0 0 0 / 0.18) 3px 4px);
+}
+
+/* ── Paper: serif and italic, ruled in ink ───────────────────────────────── */
+/* A ruled sheet with a margin line; the field is a line you write on, the
+ * tiles are boxes drawn in ink, and the chosen row is underlined. */
+:root[data-launcher-theme="widgets"][data-widget-theme="paper"]:not([data-high-contrast="always"]) .flux-sheet {
+  background-image:
+    linear-gradient(90deg, transparent 54px, rgb(192 38 26 / 0.28) 54px 55px, transparent 55px),
+    repeating-linear-gradient(180deg, transparent 0 31px, rgb(22 22 26 / 0.05) 31px 32px);
+  box-shadow: 0 1px 0 rgb(22 22 26 / 0.06), inset 0 0 0 1px rgb(22 22 26 / 0.18);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="paper"]:not([data-high-contrast="always"]) [role="combobox"] {
+  background-color: transparent;
+  border-width: 0 0 2px;
+  border-color: var(--w-text);
+  border-radius: 0;
+  box-shadow: none;
+  font-style: italic;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="paper"]:not([data-high-contrast="always"]) :is(.flux-tile, .flux-tile-frame) {
+  background: transparent;
+  border-color: rgb(22 22 26 / 0.45);
+  border-radius: 2px;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="paper"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] > button:first-child {
+  background: transparent;
+  text-decoration: underline 2px var(--w-text);
+  text-underline-offset: 4px;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="paper"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"]::before {
+  border-radius: 0;
+  background: rgb(192 38 26 / 0.8);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="paper"]:not([data-high-contrast="always"]) .flux-card-head {
+  border-bottom: 1.5px solid var(--w-text);
+}
+
+/* ── Everforest: geometric sans, deeply rounded ──────────────────────────── */
+/* Pebbles: deep corners, soft green-tinted fills, a pill field, and the chosen
+ * row as a moss-washed pill. */
+:root[data-launcher-theme="widgets"][data-widget-theme="everforest"]:not([data-high-contrast="always"]) :is(.flux-tile, .flux-tile-frame) {
+  border-color: transparent;
+  border-radius: 20px;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="everforest"]:not([data-high-contrast="always"]) [role="combobox"] {
+  border-radius: 999px;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="everforest"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] > button:first-child {
+  background: color-mix(in srgb, var(--w-live) 16%, transparent);
+  border-radius: 999px;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="everforest"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"]::before {
+  display: none;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="everforest"]:not([data-high-contrast="always"]) [data-flux-dim] {
+  background-image: radial-gradient(90% 60% at 20% 110%, rgb(131 192 146 / 0.12), transparent 60%);
+}
+
+/* ── Kanagawa: a sand frame, numbers in mono ─────────────────────────────── */
+/* The sheet sits in a double sand frame; tiles are framed in sand; and the
+ * great wave's scales — seigaiha — wash faintly across the screen. */
+:root[data-launcher-theme="widgets"][data-widget-theme="kanagawa"]:not([data-high-contrast="always"]) .flux-sheet {
+  border: 2px solid var(--w-edge);
+  box-shadow: inset 0 0 0 4px var(--w-bg), inset 0 0 0 5px var(--w-line);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="kanagawa"]:not([data-high-contrast="always"]) :is(.flux-tile, .flux-tile-frame) {
+  border-color: var(--w-edge);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="kanagawa"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"]::before {
+  width: 2px;
+  background: var(--w-edge);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="kanagawa"]:not([data-high-contrast="always"]) [data-flux-dim] {
+  background-image:
+    radial-gradient(circle at 50% 100%, transparent 0 10px, rgb(220 215 186 / 0.05) 10px 11px, transparent 11px 15px, rgb(220 215 186 / 0.05) 15px 16px, transparent 16px 20px, rgb(220 215 186 / 0.05) 20px 21px, transparent 21px),
+    radial-gradient(circle at 0 50%, transparent 0 10px, rgb(220 215 186 / 0.05) 10px 11px, transparent 11px 15px, rgb(220 215 186 / 0.05) 15px 16px, transparent 16px 20px, rgb(220 215 186 / 0.05) 20px 21px, transparent 21px);
+  background-size: 42px 21px;
+  background-position: 0 0, 21px 10.5px;
+}
+
+/* ── Dawn: warm and open, an embossed lip ────────────────────────────────── */
+/* Everything is pressed into warm paper: tiles and the field raised with a
+ * light top lip and a soft lower shade; the chosen row sits pressed in. */
+:root[data-launcher-theme="widgets"][data-widget-theme="dawn"]:not([data-high-contrast="always"]) :is(.flux-tile, .flux-tile-frame) {
+  border-color: transparent;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.85), inset 0 -1px 0 rgb(70 66 97 / 0.12), 0 1px 2px rgb(70 66 97 / 0.08);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="dawn"]:not([data-high-contrast="always"]) [role="combobox"] {
+  border-color: transparent;
+  box-shadow: inset 0 1px 2px rgb(70 66 97 / 0.14), inset 0 -1px 0 rgb(255 255 255 / 0.8);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="dawn"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] > button:first-child {
+  border-radius: 12px;
+  box-shadow: inset 0 1px 2px rgb(70 66 97 / 0.14);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="dawn"]:not([data-high-contrast="always"]) [data-flux-dim] {
+  background-image: radial-gradient(100% 70% at 80% -10%, rgb(255 200 150 / 0.12), transparent 60%);
+}
+
+/* ── Matrix: dotted amber on a lit board ─────────────────────────────────── */
+/* A lit board: the sheet is a dot grid, its text glows, tiles are outlined
+ * cells, and the chosen row is lit solid amber with its text cut out. */
+:root[data-launcher-theme="widgets"][data-widget-theme="matrix"]:not([data-high-contrast="always"]) .flux-sheet {
+  background-image: radial-gradient(circle at 1px 1px, rgb(255 179 64 / 0.07) 1px, transparent 1.4px);
+  background-size: 6px 6px;
+  text-shadow: 0 0 6px rgb(255 179 64 / 0.35);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="matrix"]:not([data-high-contrast="always"]) :is(.flux-tile, .flux-tile-frame, [role="combobox"]) {
+  background: rgb(255 179 64 / 0.05);
+  border-color: rgb(255 179 64 / 0.3);
+  border-radius: 3px;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="matrix"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] {
+  --text-primary: rgb(from var(--w-bg) r g b / 1);
+  --text-secondary: rgb(from var(--w-bg) r g b / 0.75);
+  --text-tertiary: rgb(from var(--w-bg) r g b / 0.6);
+  text-shadow: none;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="matrix"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] > button:first-child {
+  background: var(--w-text);
+  border-radius: 3px;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="matrix"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"]::before {
+  display: none;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="matrix"]:not([data-high-contrast="always"]) [data-flux-dim] {
+  background-image: radial-gradient(circle at 2px 2px, rgb(255 179 64 / 0.05) 1.2px, transparent 1.8px);
+  background-size: 10px 10px;
+}
+
+/* ── Halftone: the same dots, printed in ink ─────────────────────────────── */
+/* Newsprint: a halftone screen across the sheet, tiles in hard ink rules, and
+ * the chosen row shaded with a denser screen rather than a wash. */
+:root[data-launcher-theme="widgets"][data-widget-theme="halftone"]:not([data-high-contrast="always"]) .flux-sheet {
+  background-image: radial-gradient(circle at 2px 2px, rgb(26 26 28 / 0.06) 1px, transparent 1.4px);
+  background-size: 5px 5px;
+  box-shadow: inset 0 0 0 1.5px rgb(26 26 28 / 0.7);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="halftone"]:not([data-high-contrast="always"]) :is(.flux-tile, .flux-tile-frame, [role="combobox"]) {
+  background: transparent;
+  border: 1.5px solid rgb(26 26 28 / 0.75);
+  border-radius: 2px;
+  box-shadow: none;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="halftone"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] > button:first-child {
+  background-color: transparent;
+  background-image: radial-gradient(circle at 1.5px 1.5px, rgb(26 26 28 / 0.22) 1.1px, transparent 1.5px);
+  background-size: 3px 3px;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="halftone"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"]::before {
+  width: 4px;
+  border-radius: 0;
+  top: 0;
+  bottom: 0;
+  background: var(--w-text);
+}

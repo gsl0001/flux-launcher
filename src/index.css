@@ -16,6 +16,7 @@
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/geist-mono";
 @import "./theme.css";
+@import "./launcher-themes.css";
 
 /* Tailwind's `font-mono` is repointed at the data role rather than at a family,
    so the ~20 call sites that already say "this is machine data" keep saying it
