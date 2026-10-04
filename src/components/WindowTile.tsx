@@ -95,7 +95,7 @@ function Tile({ window, shot, pending, selected, onFocus, onHover }: WindowTileP
           its automatic minimum size to zero, so any future change that
           constrains a tile's height would collapse the thumbnail to nothing
           rather than overflowing — which is the bug this view already had once. */}
-      <div className="relative flex aspect-video w-full shrink-0 items-center justify-center overflow-hidden bg-black/40">
+      <div data-flux-thumb="" className="relative flex aspect-video w-full shrink-0 items-center justify-center overflow-hidden bg-black/40">
         {/* The icon is never swapped out, only covered. Captures land one at a
             time across about a second, and replacing twenty icons with twenty
             images the instant each arrives is twenty separate flickers — the

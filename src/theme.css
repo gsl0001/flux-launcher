@@ -749,6 +749,11 @@
   --caution: var(--w-warn);
   --warning: var(--w-alert);
   --ember-wash: var(--w-alert-soft);
+  /* Destructive text in the theme's alert, not the rose drawn for dark glass:
+   * on a light theme that rose is pale pink on paper. */
+  --danger: var(--w-alert);
+  --danger-text: var(--w-alert);
+  --danger-soft: var(--w-alert-soft);
   --rule: var(--w-line);
   --seam: var(--w-track);
   --tile: var(--w-tile);
@@ -783,7 +788,7 @@
 }
 /* The search field's dark tint is a literal too, and a grey band on a light
  * theme. */
-:root[data-launcher-theme="widgets"]:not([data-high-contrast="always"]) [role="combobox"] {
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) [role="combobox"] {
   background-color: var(--w-field);
   border-color: var(--w-line);
 }

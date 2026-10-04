@@ -134,6 +134,7 @@ export function PinStrip({
                   // --text-badge is the scale's floor — "pin digits, status
                   // chips. Nothing smaller." — and this is exactly a pin digit.
                   style={{ fontSize: "var(--text-badge)" }}
+                  data-flux-pin-digit=""
                   className="absolute left-1.5 top-1 font-mono leading-none text-[var(--text-tertiary)]"
                 >
                   {digit}

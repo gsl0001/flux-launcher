@@ -23,6 +23,24 @@
   font-variation-settings: var(--w-font-var);
 }
 
+/* The reticle brackets are the glass surfaces' way of saying "this is what
+ * Enter acts on"; every theme here says it with its own selected row. */
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) [data-flux-reticle] {
+  display: none;
+}
+
+/* Window previews sit on the theme's field rather than a black tint, which on
+ * a light theme is a block of grey. */
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) [data-flux-thumb] {
+  background: var(--w-field);
+}
+
+/* A pinned slot's number keeps clear of the corner however round it is. */
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) [data-flux-pin-digit] {
+  left: max(6px, calc(var(--w-radius) * 0.22));
+  top: max(4px, calc(var(--w-radius) * 0.15));
+}
+
 /* Panel headers: a band with the theme's hairline under it. */
 :root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) .flux-card-head {
   padding-bottom: 6px;
@@ -39,7 +57,8 @@
  * tile: its fill, its edge, its corner. */
 :root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) :is(.flux-tile, .flux-tile-frame) {
   background: var(--w-tile);
-  border-color: var(--w-line);
+  /* Pinned slots draw no border of their own; give every tile one to colour. */
+  border: 1px solid var(--w-line);
   border-radius: calc(var(--w-radius) * 0.55);
 }
 :root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) .flux-tile:hover:not(:disabled) {
@@ -191,6 +210,8 @@
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="paper"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] > button:first-child {
   background: transparent;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="paper"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] .flux-title {
   text-decoration: underline 2px var(--w-text);
   text-underline-offset: 4px;
 }
@@ -262,6 +283,22 @@
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="dawn"]:not([data-high-contrast="always"]) [data-flux-dim] {
   background-image: radial-gradient(100% 70% at 80% -10%, rgb(255 200 150 / 0.12), transparent 60%);
+}
+
+/* ── The two dotted themes: dots for labels, not for data ─────────────────── */
+/* The widgets set only short labels and big readings in the dot face. The
+ * launcher's data — paths, kind tags, ages, gauge readings at 10px — is
+ * unreadable in it, so data keeps a plain mono and the dot face is the label
+ * voice alone. */
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="matrix"], [data-widget-theme="halftone"]):not([data-high-contrast="always"]) {
+  --font-data: "Geist Mono Variable", "Geist Mono", ui-monospace, monospace;
+}
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="matrix"], [data-widget-theme="halftone"]):not([data-high-contrast="always"]) .tabular-nums {
+  font-family: var(--font-data);
+  font-variation-settings: normal;
+}
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="matrix"], [data-widget-theme="halftone"]):not([data-high-contrast="always"]) :is(.flux-eyebrow, .flux-eyebrow-quiet, .flux-display) {
+  font-family: var(--w-font-label);
 }
 
 /* ── Matrix: dotted amber on a lit board ─────────────────────────────────── */

@@ -456,7 +456,10 @@ function App() {
         ? "noir"
         : "solid"
       : resolveSurface(config?.surface);
-    if (followsWidgets) {
+    // Under Noir the launcher already is the Noir surface, which the Noir widget
+    // theme was drawn from; bridging it again would only swap Geist Mono for
+    // the widgets' Tektur readouts in the paths and tags.
+    if (followsWidgets && widgetBase !== "noir") {
       root.dataset.launcherTheme = "widgets";
       root.dataset.widgetTheme = widgetBase;
     } else {
