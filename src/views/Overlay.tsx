@@ -26,6 +26,9 @@ import { resolveLayout } from "../lib/appearance";
 import { useFocusTrap } from "../lib/a11y/focus";
 import { useRefresh } from "../lib/RefreshProvider";
 import { keepIfSame } from "../lib/keepIfSame";
+
+/** Past the longest entrance (`cinematic`'s last beat lands by ~550ms). */
+const REREAD_AFTER_ENTRANCE_MS = 600;
 import { useMotion } from "../lib/MotionProvider";
 import { MAX_PINS } from "../lib/limits";
 import { CLIPBOARD_PREFIX } from "../lib/customCommands";
@@ -76,12 +79,10 @@ function IconRail({
   onTabChange: (next: WorkbenchTab) => void;
   onOpenSettings: () => void;
 }) {
-  const { section } = useMotion();
 
   return (
     <motion.nav
-      variants={section}
-      custom={3}
+      data-flux-beat={3}
       aria-label="Sections"
       data-flux-surface=""
       // The rail reads the panel tokens for the same reason `Card` does: a
@@ -163,7 +164,6 @@ function IconRail({
 }
 
 function Footer({ version, onOpenSettings }: { version: string; onOpenSettings: () => void }) {
-  const { section } = useMotion();
 
   return (
     // Three permanent strings and a version number, all of which the user has
@@ -175,8 +175,7 @@ function Footer({ version, onOpenSettings }: { version: string; onOpenSettings: 
     // "key" instead is the face — `Esc` and `Alt+1-9` are literally what you
     // press, so they are set in the data face, as is the version number.
     <motion.footer
-      variants={section}
-      custom={3}
+      data-flux-beat={3}
       data-flux-surface=""
       className="short:flex-col short:items-stretch short:gap-2 mt-auto flex items-center justify-between gap-4 text-[length:var(--text-label)] text-[color:var(--text-tertiary)]"
     >
@@ -309,7 +308,6 @@ function CommandSheet({
   /** `quicklook_space_always` (QL-1). */
   quicklookSpaceAlways: boolean;
 }) {
-  const { section } = useMotion();
   const preview = useQuickLook();
 
   return (
@@ -328,7 +326,7 @@ function CommandSheet({
             workbench. Above the field, because it is the first thing the user is
             meant to see. */}
         <ClipboardNote />
-        <motion.div variants={section} custom={0} className="relative z-30">
+        <motion.div data-flux-beat={0} className="relative z-30">
           <SearchBar
             apps={apps}
             commands={commands}
@@ -357,8 +355,7 @@ function CommandSheet({
             panel. `Esc` returns to the results either way (KB-10). */}
         {preview.open && (
           <motion.div
-            variants={section}
-            custom={1}
+            data-flux-beat={1}
             className="flex max-h-[min(46vh,520px)] min-h-0 flex-col"
           >
             <QuickLook targets={preview.targets} scrollRef={preview.scrollRef} />
@@ -369,13 +366,12 @@ function CommandSheet({
             The sheet shipped without it, which left the footer naming a shortcut
             nothing on screen showed. Beat 1 — the slot the workbench gives its
             pins. Launch-only: managing pins stays a workbench/Settings job. */}
-        <motion.div variants={section} custom={1} className="relative z-20 shrink-0">
+        <motion.div data-flux-beat={1} className="relative z-20 shrink-0">
           <PinStrip apps={apps} indexing={indexing} pins={pins} />
         </motion.div>
 
         <motion.div
-          variants={section}
-          custom={2}
+          data-flux-beat={2}
           className="flex max-h-[min(38vh,420px)] min-h-0 flex-col"
         >
           <RecentFiles files={recents} apps={apps} usage={usage} loaded={recentsLoaded} />
@@ -385,8 +381,7 @@ function CommandSheet({
             doing. Both at the quietest tier the palette allows — this strip is
             the price of dropping the panels, not a replacement for them. */}
         <motion.div
-          variants={section}
-          custom={3}
+          data-flux-beat={3}
           data-flux-surface=""
           className="short:flex-col short:items-start short:gap-1 flex shrink-0 items-center justify-between gap-4 px-1 text-[length:var(--text-label)] text-[color:var(--text-tertiary)]"
         >
@@ -477,39 +472,48 @@ export function Overlay({ config, onUpdate, onOpenSettings, initialQuery = "" }:
     // swapping in identical arrays re-rendered the overlay four or five times
     // in the middle of its entrance.
     setIndexing((was) => was || apps.length === 0);
-    // A rejected scan clears the flag too. The flag means "still waiting", and a
-    // failed index is not waiting — leaving it set would mean a pin that really
-    // did go missing was never allowed to say so.
-    indexApps().then(
-      (list) => {
-        if (!live) return;
-        setApps(keepIfSame(list));
-        setIndexing(false);
-      },
-      (e) => {
-        console.error("flux: app index failed", e);
-        if (live) setIndexing(false);
-      },
-    );
-    getRecentFiles().then(
-      (list) => {
-        if (!live) return;
-        setRecents(keepIfSame(list));
-        setRecentsLoaded(true);
-      },
-      (e) => {
-        console.error("flux: recent files failed", e);
-        if (live) setRecentsLoaded(true);
-      },
-    );
-    // Re-read per showing so a launch from the last showing already counts.
-    // Failing leaves `{}`, which ranks by match score alone — the old order.
-    getUsage().then(
-      (history) => live && setUsage(keepIfSame(history)),
-      (e) => console.error("flux: usage history failed", e),
-    );
+    // The re-read waits for the entrance to finish on every showing but the
+    // first. The entrance is animated on the main thread, and the lists
+    // landing mid-fade — each a render of the whole overlay — stalled it for a
+    // frame or two, measured on the running app. The last showing's lists are
+    // on screen meanwhile, so nothing waits on this but the refresh itself.
+    const reread = () => {
+      // A rejected scan clears the flag too. The flag means "still waiting", and a
+      // failed index is not waiting — leaving it set would mean a pin that really
+      // did go missing was never allowed to say so.
+      indexApps().then(
+        (list) => {
+          if (!live) return;
+          setApps(keepIfSame(list));
+          setIndexing(false);
+        },
+        (e) => {
+          console.error("flux: app index failed", e);
+          if (live) setIndexing(false);
+        },
+      );
+      getRecentFiles().then(
+        (list) => {
+          if (!live) return;
+          setRecents(keepIfSame(list));
+          setRecentsLoaded(true);
+        },
+        (e) => {
+          console.error("flux: recent files failed", e);
+          if (live) setRecentsLoaded(true);
+        },
+      );
+      // Re-read per showing so a launch from the last showing already counts.
+      // Failing leaves `{}`, which ranks by match score alone — the old order.
+      getUsage().then(
+        (history) => live && setUsage(keepIfSame(history)),
+        (e) => console.error("flux: usage history failed", e),
+      );
+    };
+    const later = apps.length === 0 ? (reread(), undefined) : setTimeout(reread, REREAD_AFTER_ENTRANCE_MS);
     return () => {
       live = false;
+      clearTimeout(later);
     };
   }, [refreshKey]);
 
@@ -844,8 +848,7 @@ export function Overlay({ config, onUpdate, onOpenSettings, initialQuery = "" }:
             and toggles as modules they arrange themselves (Edit). Full width
             on a short screen, where the grid goes to eight columns. */}
         <motion.div
-          variants={section}
-          custom={1}
+          data-flux-beat={1}
           className="short:w-full flex w-[clamp(250px,22vw,300px)] shrink-0 flex-col gap-3"
         >
           <Sidebar

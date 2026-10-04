@@ -33,6 +33,15 @@ import type { Easing, TargetAndTransition, Transition, Variants } from "framer-m
  */
 const EASE = "easeOut" as const;
 
+/**
+ * The entrance's fade, separate from its travel. The presets' curves are
+ * expo-outs, right for a panel settling into place and wrong for opacity: a
+ * fade on `cinematic`'s curve went 0 → 0.85 in three frames and spent the rest
+ * creeping to 1, which read as a pop followed by a freeze. A cubic out spreads
+ * the fade across the whole entrance while the travel keeps its character.
+ */
+const FADE_EASE = [0.33, 1, 0.68, 1] as const;
+
 export const MOTION_NAMES = ["instant", "subtle", "smooth", "cinematic"] as const;
 export type MotionName = (typeof MOTION_NAMES)[number];
 
@@ -199,7 +208,23 @@ const RETICLE_MASS = 0.5;
  */
 const RETICLE_ARM_BASE = 10;
 
+/**
+ * The overlay's showing, as keyframes for Motion's `animate()` rather than as
+ * variants. `animate()` hands opacity and whole transform strings to the
+ * compositor; the variant path started through animation controls kept the
+ * entrance on the main thread (measured: no native animations in flight during
+ * a showing), where every render the showing triggers stalled it for a frame.
+ * `null` keyframes mean "nothing to animate": the instant preset.
+ */
+export interface EntranceSpec {
+  shell: { keyframes: Record<string, string[] | number[]>; transition: Transition } | null;
+  section: { keyframes: Record<string, string[] | number[]>; transition: Transition } | null;
+  /** Seconds between beats. */
+  stagger: number;
+}
+
 export interface MotionVocabulary {
+  entrance: EntranceSpec;
   shell: Variants;
   /**
    * Dynamic: `show` takes the section's beat, so a wrapper declares when it
@@ -246,27 +271,40 @@ export interface MotionVocabulary {
   };
 }
 
-export function buildMotion(preset: MotionPreset): MotionVocabulary {
+/**
+ * `reduced` is the OS reduced-motion preference. The entrance is written as
+ * whole `transform` strings (so it runs on the compositor), which Motion's own
+ * reduced-motion handling does not recognise as transforms to drop; so the
+ * vocabulary drops them itself and the entrance becomes a plain fade.
+ */
+export function buildMotion(preset: MotionPreset, reduced = false): MotionVocabulary {
   const s = (base: number) => Number((base * preset.scale).toFixed(3));
   const entrance = s(BASE.entrance);
   const travel = preset.scale === 0 ? 0 : preset.travel;
   const still = preset.scale === 0;
   const ease = preset.ease;
 
+  // Whole `transform` strings rather than `y` / `scale`: Motion runs opacity
+  // and `transform` on the compositor (WAAPI) but drives the individual
+  // transform values on the main thread, where every render the showing
+  // triggers stalled the entrance for a frame — measured on the running app as
+  // the fade holding still mid-way. Both ends name the same functions, so they
+  // interpolate.
+  const kind = reduced ? "fade" : preset.entrance;
   const hidden =
-    preset.entrance === "fade"
+    kind === "fade"
       ? { opacity: 0 }
-      : preset.entrance === "rise"
-        ? { opacity: 0, y: travel }
+      : kind === "rise"
+        ? { opacity: 0, transform: `translateY(${travel}px)` }
         : // The settle that used to be a blur. Small enough to read as depth
           // rather than as a zoom, and a transform, so reduced motion drops it.
-          { opacity: 0, y: travel, scale: 0.985 };
+          { opacity: 0, transform: `translateY(${travel}px) scale(0.985)` };
 
   const shown =
-    preset.entrance === "cinematic"
-      ? { opacity: 1, y: 0, scale: 1 }
-      : preset.entrance === "rise"
-        ? { opacity: 1, y: 0 }
+    kind === "cinematic"
+      ? { opacity: 1, transform: "translateY(0px) scale(1)" }
+      : kind === "rise"
+        ? { opacity: 1, transform: "translateY(0px)" }
         : { opacity: 1 };
 
   // `lift` keeps the 1.03 scale the overlay has always had, so an existing
@@ -278,15 +316,39 @@ export function buildMotion(preset: MotionPreset): MotionVocabulary {
         ? { y: -2, scale: 1.03 }
         : { y: preset.entrance === "cinematic" ? -4 : -3, scale: 1.05 };
 
+  // The same entrance as the variants below, as keyframes for `animate()`.
+  // Reduced motion and `fade` keep opacity only — no transform key at all, so
+  // nothing is left moving or written inline.
+  const sectionKeyframes: Record<string, string[] | number[]> =
+    kind === "fade"
+      ? { opacity: [0, 1] }
+      : kind === "rise"
+        ? { opacity: [0, 1], transform: [`translateY(${travel}px)`, "translateY(0px)"] }
+        : { opacity: [0, 1], transform: [`translateY(${travel}px) scale(0.985)`, "translateY(0px) scale(1)"] };
+  const entranceSpec: EntranceSpec = still
+    ? { shell: null, section: null, stagger: 0 }
+    : {
+        shell: {
+          keyframes: reduced ? { opacity: [0, 1] } : { opacity: [0, 1], transform: ["scale(0.98)", "scale(1)"] },
+          transition: { duration: entrance, ease, opacity: { duration: entrance, ease: FADE_EASE } },
+        },
+        section: {
+          keyframes: sectionKeyframes,
+          transition: { duration: entrance, ease, opacity: { duration: entrance, ease: FADE_EASE } },
+        },
+        stagger: preset.stagger,
+      };
+
   return {
+    entrance: entranceSpec,
     shell: {
-      hidden: { opacity: 0, scale: still ? 1 : 0.98 },
+      hidden: { opacity: 0, transform: still || reduced ? "scale(1)" : "scale(0.98)" },
       show: {
         opacity: 1,
-        scale: 1,
+        transform: "scale(1)",
         // No `staggerChildren`: the cascade is beat-indexed on the children, so
         // the order is the designer's rather than the reconciler's.
-        transition: { duration: entrance, ease },
+        transition: { duration: entrance, ease, opacity: { duration: entrance, ease: FADE_EASE } },
       },
     },
     section: {
@@ -298,7 +360,12 @@ export function buildMotion(preset: MotionPreset): MotionVocabulary {
         // never.
         // Rounded like every other duration here, so the budget is compared
         // against a real number rather than against float drift.
-        transition: { duration: entrance, delay: Number((beat * preset.stagger).toFixed(3)), ease },
+        transition: {
+          duration: entrance,
+          delay: Number((beat * preset.stagger).toFixed(3)),
+          ease,
+          opacity: { duration: entrance, delay: Number((beat * preset.stagger).toFixed(3)), ease: FADE_EASE },
+        },
       }),
     },
     hoverLift,

@@ -7,7 +7,7 @@ import {
   type MouseEvent,
   type ReactNode,
 } from "react";
-import { motion, useAnimationControls } from "framer-motion";
+import { animate, type Transition } from "framer-motion";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import Card from "./components/Card";
@@ -188,23 +188,58 @@ function ConfigError({ message }: { message: string }) {
   );
 }
 
-type EntranceControls = ReturnType<typeof useAnimationControls>;
-
 /**
- * The element carrying the entrance variants, split out so it can read the
+ * The element carrying the showing's entrance, split out so it can read the
  * vocabulary through the hook.
  *
  * `App` renders the provider, so a `useMotion()` call in `App` itself would
  * read the default vocabulary above it rather than the user's preset — the
  * shell would keep animating on `subtle` whatever was chosen. A child sees the
  * provider it is rendered inside.
+ *
+ * Each showing runs Motion's `animate()` on the shell and on every
+ * `[data-flux-beat]` section inside it, delayed by its beat. `animate()` puts
+ * opacity and transform on the compositor, so the entrance keeps moving while
+ * the showing's renders land; the variant cascade this replaced ran on the main
+ * thread and stalled with them (see `EntranceSpec`). A section mounted after
+ * the showing began simply appears — it was never mid-entrance.
+ *
+ * `shown` false drops the shell to opacity 0 at once. The webview keeps
+ * drawing while its window is hidden (measured), so that blank is the frame
+ * the window shows when it next comes up, rather than the last showing's
+ * overlay flashing before the entrance starts.
  */
-function Entrance({ controls, children }: { controls: EntranceControls; children: ReactNode }) {
-  const { shell } = useMotion();
+function Entrance({ showKey, shown, children }: { showKey: string; shown: boolean; children: ReactNode }) {
+  const { entrance } = useMotion();
+  const shell = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const root = shell.current;
+    if (!root) return;
+    if (!entrance.shell) {
+      root.style.opacity = "1";
+      return;
+    }
+    const running = [animate(root, entrance.shell.keyframes, entrance.shell.transition)];
+    const section = entrance.section;
+    if (section) {
+      for (const el of root.querySelectorAll<HTMLElement>("[data-flux-beat]")) {
+        const delay = Number(el.dataset.fluxBeat) * entrance.stagger;
+        const { opacity, ...rest } = section.transition as Transition & { opacity?: Transition };
+        running.push(animate(el, section.keyframes, { ...rest, delay, opacity: { ...opacity, delay } }));
+      }
+    }
+    return () => running.forEach((a) => a.stop());
+  }, [showKey, entrance]);
+
+  useLayoutEffect(() => {
+    if (!shown && shell.current) shell.current.style.opacity = "0";
+  }, [shown]);
+
   return (
-    <motion.div className="relative h-full" variants={shell} initial="hidden" animate={controls}>
+    <div ref={shell} className="relative h-full">
       {children}
-    </motion.div>
+    </div>
   );
 }
 
@@ -276,13 +311,12 @@ function App() {
    * restart re-issues them. The visible side effect is that swapping views
    * within a showing fades too, which reads as the same thing arriving.
    */
-  const entrance = useAnimationControls();
   const branch: FluxBranch =
     !config || onboarded === null ? "loading" : onboarded ? view : "onboarding";
-  useLayoutEffect(() => {
-    entrance.set("hidden");
-    void entrance.start("show");
-  }, [refreshKey, branch, entrance]);
+  // The entrance replays on a showing and on a branch change (see `Entrance`);
+  // the key is both.
+  const entranceKey = `${refreshKey}:${branch}`;
+  const shownForEntrance = useVisibility();
 
   // What is actually drawn, for the view request handler below — which needs the
   // branch and not `view`, because during onboarding and the first-load blank
@@ -512,7 +546,7 @@ function App() {
               <html> carries while the launcher follows the widgets; its card
               rules match nothing here. */}
           {followsWidgets && userTheme && <style>{userTheme.css}</style>}
-          <Entrance controls={entrance}>
+          <Entrance showKey={entranceKey} shown={shownForEntrance}>
             {!config ? (
               // No config at all: either still loading, or a load that failed
               // and must not be papered over with defaults.

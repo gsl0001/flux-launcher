@@ -173,8 +173,35 @@ fn move_to_cursor_monitor<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
     let _ = window.set_fullscreen(true);
 }
 
+/// Turns off DWM's own show/hide transition for the overlay. Windows fades a
+/// window it shows; under the frontend's entrance that is a second animation
+/// running against the first, on a full-screen transparent surface, and it is
+/// what made opening feel smeared. The entrance is the overlay's only motion.
+#[cfg(windows)]
+fn disable_dwm_transitions<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_TRANSITIONS_FORCEDISABLED};
+    let Ok(hwnd) = window.hwnd() else {
+        return;
+    };
+    let off: i32 = 1;
+    // SAFETY: a live window handle, and a 4-byte BOOL the call only reads.
+    unsafe {
+        let _ = DwmSetWindowAttribute(
+            HWND(hwnd.0 as _),
+            DWMWA_TRANSITIONS_FORCEDISABLED,
+            &off as *const i32 as *const _,
+            std::mem::size_of::<i32>() as u32,
+        );
+    }
+}
+
 fn show_overlay<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
     move_to_cursor_monitor(window);
+    // Every showing rather than once at setup: cheap, and it survives the
+    // window being recreated after a webview crash.
+    #[cfg(windows)]
+    disable_dwm_transitions(window);
     if window.show().is_err() {
         return;
     }

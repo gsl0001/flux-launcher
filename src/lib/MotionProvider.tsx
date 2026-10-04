@@ -1,4 +1,5 @@
 import { createContext, useContext, useMemo, type ReactNode } from "react";
+import { useReducedMotion } from "framer-motion";
 
 import { buildMotion, resolveMotion, type MotionVocabulary } from "./motion";
 
@@ -17,7 +18,10 @@ import { buildMotion, resolveMotion, type MotionVocabulary } from "./motion";
 const MotionContext = createContext<MotionVocabulary>(buildMotion(resolveMotion("subtle")));
 
 export function MotionProvider({ name, children }: { name: string; children: ReactNode }) {
-  const value = useMemo(() => buildMotion(resolveMotion(name)), [name]);
+  // Read here as well as by `MotionConfig`: the entrance's transform strings
+  // are outside what MotionConfig drops (see `buildMotion`).
+  const reduced = useReducedMotion() ?? false;
+  const value = useMemo(() => buildMotion(resolveMotion(name), reduced), [name, reduced]);
   return <MotionContext.Provider value={value}>{children}</MotionContext.Provider>;
 }
 
