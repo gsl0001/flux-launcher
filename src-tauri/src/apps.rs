@@ -45,6 +45,16 @@ fn walk(dir: &Path, icon_cache: Option<&Path>, out: &mut Vec<AppEntry>) {
     for entry in read.flatten() {
         let path = entry.path();
         if path.is_dir() {
+            // Startup holds what runs at sign-in, not what a person launches:
+            // an Edge web app set to open at login leaves a second shortcut
+            // there whose arguments differ only by its login mode, and the
+            // apps themselves are already listed once (Start Menu or shell).
+            if path
+                .file_name()
+                .is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case("Startup"))
+            {
+                continue;
+            }
             walk(&path, icon_cache, out);
             continue;
         }
@@ -79,6 +89,24 @@ fn parse_shortcut(path: &Path, icon_cache: Option<&Path>) -> Option<AppEntry> {
         icon,
         kind: AppKind::Win32,
     })
+}
+
+/// What makes two Start Menu shortcuts the same app: the target *and* its
+/// arguments.
+///
+/// The target alone collapsed every shortcut to one executable into whichever
+/// was scanned first. A browser's web apps all point at the same
+/// `msedge_proxy.exe` / `chrome_proxy.exe` and differ only in `--app-id`, and a
+/// developer's `msedge.exe --app=http://localhost:5173` shortcut in the
+/// per-user menu (scanned first) took "Microsoft Edge" itself out of the index.
+/// The same shortcut present in both the per-user and all-users menus still
+/// collapses, because there the arguments match too.
+fn dedup_key(entry: &AppEntry) -> String {
+    let args = lnk::ShellLink::open(Path::new(&entry.path), lnk::encoding::WINDOWS_1252)
+        .ok()
+        .and_then(|link| link.string_data().command_line_arguments().clone())
+        .unwrap_or_default();
+    format!("{}\u{0}{}", entry.target.to_lowercase(), args.trim().to_lowercase())
 }
 
 /// Reads a `.lnk` from disk and returns the path it points at. The only entry
@@ -622,7 +650,7 @@ fn build_index_cancellable(
             search.bail_if_stale()?;
         }
         for entry in scan_dir(&root, cache.as_deref()) {
-            if seen.insert(entry.target.to_lowercase()) {
+            if seen.insert(dedup_key(&entry)) {
                 entries.push(entry);
             }
         }
@@ -826,6 +854,55 @@ mod tests {
             lnk.display(),
             String::from_utf8_lossy(&out.stderr)
         );
+    }
+
+    fn make_lnk_with_args(lnk: &Path, target: &Path, args: &str) {
+        let script = format!(
+            "$s = (New-Object -ComObject WScript.Shell).CreateShortcut('{}'); \
+             $s.TargetPath = '{}'; $s.Arguments = '{}'; $s.Save()",
+            lnk.display(),
+            target.display(),
+            args
+        );
+        let out = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+            .output()
+            .expect("powershell should be available on Windows");
+        assert!(out.status.success() && lnk.exists(), "failed to create {}", lnk.display());
+    }
+
+    /// A browser and its web apps share an executable and differ only in
+    /// arguments; they are different apps. The same shortcut twice is not.
+    #[test]
+    fn shortcuts_to_one_executable_are_one_app_only_when_their_arguments_match() {
+        let dir = temp_dir("dedup-args");
+        let exe = Path::new(r"C:\Windows\System32\notepad.exe");
+        make_lnk(&dir.join("Browser.lnk"), exe);
+        make_lnk_with_args(&dir.join("Web app.lnk"), exe, "--app=http://localhost:5173");
+        make_lnk(&dir.join("Browser copy.lnk"), exe);
+
+        let entries = scan_dir(&dir, None);
+        let key = |name: &str| dedup_key(entries.iter().find(|e| e.name == name).unwrap());
+        assert_ne!(key("Browser"), key("Web app"), "a web app must not hide its browser");
+        assert_eq!(key("Browser"), key("Browser copy"), "a duplicate shortcut still collapses");
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Startup is what runs at sign-in, not a list of apps to launch.
+    #[test]
+    fn skips_the_startup_folder() {
+        let dir = temp_dir("startup");
+        let startup = dir.join("Startup");
+        std::fs::create_dir_all(&startup).unwrap();
+        let exe = Path::new(r"C:\Windows\System32\notepad.exe");
+        make_lnk(&dir.join("Notepad.lnk"), exe);
+        make_lnk_with_args(&startup.join("Login thing.lnk"), exe, "--at-login");
+
+        let names: Vec<String> = scan_dir(&dir, None).into_iter().map(|e| e.name).collect();
+        assert_eq!(names, vec!["Notepad".to_string()]);
+
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
