@@ -97,7 +97,7 @@ fn parse_shortcut(path: &Path, icon_cache: Option<&Path>) -> Option<AppEntry> {
 /// The target alone collapsed every shortcut to one executable into whichever
 /// was scanned first. A browser's web apps all point at the same
 /// `msedge_proxy.exe` / `chrome_proxy.exe` and differ only in `--app-id`, and a
-/// developer's `msedge.exe --app=http://localhost:5173` shortcut in the
+/// developer's `msedge.exe --app=<a local dev server>` shortcut in the
 /// per-user menu (scanned first) took "Microsoft Edge" itself out of the index.
 /// The same shortcut present in both the per-user and all-users menus still
 /// collapses, because there the arguments match too.
@@ -878,7 +878,7 @@ mod tests {
         let dir = temp_dir("dedup-args");
         let exe = Path::new(r"C:\Windows\System32\notepad.exe");
         make_lnk(&dir.join("Browser.lnk"), exe);
-        make_lnk_with_args(&dir.join("Web app.lnk"), exe, "--app=http://localhost:5173");
+        make_lnk_with_args(&dir.join("Web app.lnk"), exe, "--app-id=webapp --profile-directory=Default");
         make_lnk(&dir.join("Browser copy.lnk"), exe);
 
         let entries = scan_dir(&dir, None);

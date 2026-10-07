@@ -171,6 +171,13 @@ fn sync_layer(app: &AppHandle, layer: Option<bool>) -> Result<(), String> {
                 .insert(label.clone());
             if let Err(e) = window.close() {
                 tracing::warn!("flux: could not close the {card} widget: {e}");
+                // The window is still up, so this was not an intentional close
+                // after all: a stale marker would make a later crash of this
+                // card, re-enabled, look deliberate and leave it unrecovered.
+                CLOSING
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .remove(&label);
             }
         }
     }

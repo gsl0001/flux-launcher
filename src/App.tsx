@@ -501,10 +501,12 @@ function App() {
         ? "noir"
         : "solid"
       : resolveSurface(config?.surface);
-    // Under Noir the launcher already is the Noir surface, which the Noir widget
-    // theme was drawn from; bridging it again would only swap Geist Mono for
-    // the widgets' Tektur readouts in the paths and tags.
-    if (followsWidgets && widgetBase !== "noir") {
+    // Under the built-in Noir the launcher already is the Noir surface, which
+    // the Noir widget theme was drawn from; bridging it again would only swap
+    // Geist Mono for the widgets' Tektur readouts in the paths and tags. A
+    // theme *file* built on Noir is different: its own token block targets
+    // `[data-widget-theme]` and has to reach the launcher through the bridge.
+    if (followsWidgets && (widgetBase !== "noir" || userTheme !== null)) {
       root.dataset.launcherTheme = "widgets";
       root.dataset.widgetTheme = widgetBase;
     } else {
@@ -515,7 +517,7 @@ function App() {
     // stylesheet's `@media (forced-colors: active)` doing the work, which needs
     // nothing from here and cannot lag a change by a frame.
     applyHighContrast(root, config?.high_contrast);
-  }, [config?.accent, config?.surface, config?.high_contrast, followsWidgets, widgetBase]);
+  }, [config?.accent, config?.surface, config?.high_contrast, followsWidgets, widgetBase, userTheme]);
 
   // Dim strength is the user's overlay opacity; until the config loads, the
   // stylesheet default holds. Resolved rather than read raw, because ST-13's

@@ -189,8 +189,17 @@ fn paste_with_restore(
     // The write goes before the trigger is erased, so a failed write leaves
     // what the user typed in place rather than deleting it for nothing.
     crate::clipboard::write_text_as_self(text)?;
-    inject::send_plan(sender, erase)?;
-    inject::send_paste_chord(sender)?;
+    if let Err(e) = inject::send_plan(sender, erase).and_then(|()| inject::send_paste_chord(sender)) {
+        // Input was refused (UIPI, another app holding it), so nothing was
+        // pasted: the body on the clipboard is only in the user's way. Put
+        // theirs back before reporting.
+        if let Some(saved) = saved {
+            if let Err(restore) = crate::clipboard::restore_as_self(saved) {
+                tracing::warn!("flux: could not restore the clipboard after a failed expansion: {restore}");
+            }
+        }
+        return Err(e);
+    }
 
     // Reading the clipboard does not move the sequence number, so this is a
     // fixed delay for the target to take the paste. If the number *does* move,

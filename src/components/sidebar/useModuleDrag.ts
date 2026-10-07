@@ -56,6 +56,16 @@ export function useModuleDrag({ grid, cells, base, onDrop }: ModuleDragOptions) 
   useLayoutEffect(() => {
     caller.current = { base, onDrop };
   });
+  /** The live order, written synchronously with every reorder. A release can
+   *  arrive before React has committed the last pointermove's reorder, and
+   *  `order` (the state) is then a render behind: dropping it snapped the
+   *  module back. A ref set in a `setOrder` updater would lag the same way,
+   *  since updaters run at render, so the order is computed here instead. */
+  const live = useRef<SidebarEntry[] | null>(null);
+  const setLive = (next: SidebarEntry[] | null) => {
+    live.current = next;
+    setOrder(next);
+  };
 
   /** Ends a drag: drops `drop` if a drag was under way, puts everything back
    *  otherwise. A press that never became a drag drops nothing. Whatever
@@ -66,6 +76,7 @@ export function useModuleDrag({ grid, cells, base, onDrop }: ModuleDragOptions) 
       drag.current = null;
       lastTarget.current = null;
       if (drop && d?.active) caller.current.onDrop(drop, d.id);
+      live.current = null;
       setOrder(null);
       setDragId(null);
       x.set(0);
@@ -115,13 +126,10 @@ export function useModuleDrag({ grid, cells, base, onDrop }: ModuleDragOptions) 
     if (target === lastTarget.current) return;
     lastTarget.current = target;
     if (!target) return;
-    const { base } = caller.current;
-    setOrder((current) => {
-      const list = current ?? base();
-      const from = list.findIndex((e) => e.id === d.id);
-      const to = list.findIndex((e) => e.id === target);
-      return from === -1 || to === -1 || from === to ? list : moveModule(list, from, to);
-    });
+    const list = live.current ?? caller.current.base();
+    const from = list.findIndex((e) => e.id === d.id);
+    const to = list.findIndex((e) => e.id === target);
+    if (from !== -1 && to !== -1 && from !== to) setLive(moveModule(list, from, to));
   };
 
   const down = (e: ReactPointerEvent<HTMLElement>, id: string) => {
@@ -154,7 +162,7 @@ export function useModuleDrag({ grid, cells, base, onDrop }: ModuleDragOptions) 
     // A mouse moving with no button down lost its release to a gap or outside
     // the column: drop where it is.
     if (e.pointerType === "mouse" && e.buttons === 0) {
-      end(order);
+      end(live.current);
       return;
     }
     pointer.current = { x: e.clientX, y: e.clientY };
@@ -162,14 +170,14 @@ export function useModuleDrag({ grid, cells, base, onDrop }: ModuleDragOptions) 
       if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < DRAG_THRESHOLD) return;
       d.active = true;
       setDragId(d.id);
-      setOrder(caller.current.base());
+      setLive(caller.current.base());
     }
     follow();
     retarget();
   };
 
   const up = (e: ReactPointerEvent<HTMLElement>) => {
-    if (e.pointerId === drag.current?.pointerId) end(order);
+    if (e.pointerId === drag.current?.pointerId) end(live.current);
   };
 
   const cancelPointer = (e: ReactPointerEvent<HTMLElement>) => {
