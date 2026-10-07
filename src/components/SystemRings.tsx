@@ -259,8 +259,14 @@ export function Ring({
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={known ? rounded : undefined}
+      // The wide size's detail line is drawn `aria-hidden`, so its quantity
+      // (RAM used of total, SSD free, GPU load) is spoken here instead.
       aria-valuetext={
-        !known ? "unavailable" : alarm ? `${rounded} percent — nearly full` : undefined
+        !known
+          ? "unavailable"
+          : alarm || detail
+            ? [`${rounded} percent`, alarm ? "nearly full" : null, detail ?? null].filter(Boolean).join(", ")
+            : undefined
       }
       aria-label={label}
       className={

@@ -33,11 +33,13 @@ pub struct AppEntry {
 /// is what tests and the smoke check use.
 pub fn scan_dir(dir: &Path, icon_cache: Option<&Path>) -> Vec<AppEntry> {
     let mut entries = Vec::new();
-    walk(dir, icon_cache, &mut entries);
+    walk(dir, icon_cache, &mut entries, true);
     entries
 }
 
-fn walk(dir: &Path, icon_cache: Option<&Path>, out: &mut Vec<AppEntry>) {
+/// `top` is true for a Start Menu root itself, the only level where Windows' own
+/// Startup folder lives.
+fn walk(dir: &Path, icon_cache: Option<&Path>, out: &mut Vec<AppEntry>, top: bool) {
     let Ok(read) = std::fs::read_dir(dir) else {
         return; // an unreadable Start Menu subfolder should not sink the whole index
     };
@@ -49,13 +51,16 @@ fn walk(dir: &Path, icon_cache: Option<&Path>, out: &mut Vec<AppEntry>) {
             // an Edge web app set to open at login leaves a second shortcut
             // there whose arguments differ only by its login mode, and the
             // apps themselves are already listed once (Start Menu or shell).
-            if path
-                .file_name()
-                .is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case("Startup"))
+            // Only at the root: a vendor's own subfolder named Startup holds
+            // ordinary launch shortcuts.
+            if top
+                && path
+                    .file_name()
+                    .is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case("Startup"))
             {
                 continue;
             }
-            walk(&path, icon_cache, out);
+            walk(&path, icon_cache, out, false);
             continue;
         }
         if !path
@@ -898,9 +903,14 @@ mod tests {
         let exe = Path::new(r"C:\Windows\System32\notepad.exe");
         make_lnk(&dir.join("Notepad.lnk"), exe);
         make_lnk_with_args(&startup.join("Login thing.lnk"), exe, "--at-login");
+        // A vendor's own folder that happens to be called Startup is kept.
+        let vendor = dir.join("Contoso").join("Startup");
+        std::fs::create_dir_all(&vendor).unwrap();
+        make_lnk_with_args(&vendor.join("Contoso Launcher.lnk"), exe, "--contoso");
 
-        let names: Vec<String> = scan_dir(&dir, None).into_iter().map(|e| e.name).collect();
-        assert_eq!(names, vec!["Notepad".to_string()]);
+        let mut names: Vec<String> = scan_dir(&dir, None).into_iter().map(|e| e.name).collect();
+        names.sort();
+        assert_eq!(names, vec!["Contoso Launcher".to_string(), "Notepad".to_string()]);
 
         std::fs::remove_dir_all(&dir).unwrap();
     }

@@ -211,17 +211,31 @@ function ConfigError({ message }: { message: string }) {
  * overlay flashing before the entrance starts.
  */
 function Entrance({ showKey, shown, children }: { showKey: string; shown: boolean; children: ReactNode }) {
-  const { entrance } = useMotion();
+  // Read through a ref, so the entrance plays on a showing and nothing else:
+  // the vocabulary is rebuilt when the OS reduced-motion setting flips, and as
+  // a dependency that replayed the whole entrance under a user mid-task.
+  const { entrance: current } = useMotion();
+  const spec = useRef(current);
+  spec.current = current;
   const shell = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
     const root = shell.current;
+    const entrance = spec.current;
     // Never while hidden: a branch settling at startup would otherwise play
     // the entrance unseen and leave the first showing to open on a drawn
     // overlay.
     if (!root || !shown) return;
     if (!entrance.shell) {
+      // A section can carry an earlier entrance's inline state — parked on
+      // its first keyframe, or stopped mid-fade by a hide — and the instant
+      // preset animates nothing that would overwrite it; left alone, it
+      // stayed invisible.
       root.style.opacity = "1";
+      for (const el of root.querySelectorAll<HTMLElement>("[data-flux-beat]")) {
+        el.style.removeProperty("opacity");
+        el.style.removeProperty("transform");
+      }
       return;
     }
     const running = [animate(root, entrance.shell.keyframes, entrance.shell.transition)];
@@ -241,7 +255,7 @@ function Entrance({ showKey, shown, children }: { showKey: string; shown: boolea
       }
     }
     return () => running.forEach((a) => a.stop());
-  }, [showKey, shown, entrance]);
+  }, [showKey, shown]);
 
   useLayoutEffect(() => {
     if (!shown && shell.current) shell.current.style.opacity = "0";
@@ -327,7 +341,7 @@ function App() {
   // The entrance replays on a showing and on a branch change (see `Entrance`);
   // the key is both.
   const entranceKey = `${refreshKey}:${branch}`;
-  const shownForEntrance = useVisibility();
+  const visible = useVisibility();
 
   // What is actually drawn, for the view request handler below — which needs the
   // branch and not `view`, because during onboarding and the first-load blank
@@ -536,7 +550,6 @@ function App() {
 
   // Whether the overlay is up. A hidden overlay pauses every CSS animation it
   // holds (theme.css), so its loops never run behind the desktop all day.
-  const visible = useVisibility();
   useEffect(() => {
     document.documentElement.dataset.fluxShown = String(visible);
   }, [visible]);
@@ -560,7 +573,7 @@ function App() {
               <html> carries while the launcher follows the widgets; its card
               rules match nothing here. */}
           {followsWidgets && userTheme && <style>{userTheme.css}</style>}
-          <Entrance showKey={entranceKey} shown={shownForEntrance}>
+          <Entrance showKey={entranceKey} shown={visible}>
             {!config ? (
               // No config at all: either still loading, or a load that failed
               // and must not be papered over with defaults.

@@ -374,7 +374,6 @@
 }
 
 /* A soft round light, the building block of several themes. */
-:root[data-launcher-theme="widgets"] [data-flux-themebg] > span.flux-blob,
 :root[data-launcher-theme="widgets"]:is([data-widget-theme="slate"], [data-widget-theme="glass"], [data-widget-theme="everforest"]) [data-flux-themebg] > span:is([data-layer="a"], [data-layer="b"]) {
   display: block;
   width: 60vmax;
