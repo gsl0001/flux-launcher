@@ -423,6 +423,11 @@ jobs:
   # not sit in front of the tests.
   supply-chain:
     runs-on: windows-latest
+    # `rustsec/audit-check` reports through a check run, which the default
+    # pull-request token is not allowed to create.
+    permissions:
+      contents: read
+      checks: write
 
     steps:
       - uses: actions/checkout@v4
