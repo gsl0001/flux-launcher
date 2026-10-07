@@ -111,7 +111,11 @@ fn dedup_key(entry: &AppEntry) -> String {
         .ok()
         .and_then(|link| link.string_data().command_line_arguments().clone())
         .unwrap_or_default();
-    format!("{}\u{0}{}", entry.target.to_lowercase(), args.trim().to_lowercase())
+    format!(
+        "{}\u{0}{}",
+        entry.target.to_lowercase(),
+        args.trim().to_lowercase()
+    )
 }
 
 /// Reads a `.lnk` from disk and returns the path it points at. The only entry
@@ -873,7 +877,11 @@ mod tests {
             .args(["-NoProfile", "-NonInteractive", "-Command", &script])
             .output()
             .expect("powershell should be available on Windows");
-        assert!(out.status.success() && lnk.exists(), "failed to create {}", lnk.display());
+        assert!(
+            out.status.success() && lnk.exists(),
+            "failed to create {}",
+            lnk.display()
+        );
     }
 
     /// A browser and its web apps share an executable and differ only in
@@ -883,13 +891,25 @@ mod tests {
         let dir = temp_dir("dedup-args");
         let exe = Path::new(r"C:\Windows\System32\notepad.exe");
         make_lnk(&dir.join("Browser.lnk"), exe);
-        make_lnk_with_args(&dir.join("Web app.lnk"), exe, "--app-id=webapp --profile-directory=Default");
+        make_lnk_with_args(
+            &dir.join("Web app.lnk"),
+            exe,
+            "--app-id=webapp --profile-directory=Default",
+        );
         make_lnk(&dir.join("Browser copy.lnk"), exe);
 
         let entries = scan_dir(&dir, None);
         let key = |name: &str| dedup_key(entries.iter().find(|e| e.name == name).unwrap());
-        assert_ne!(key("Browser"), key("Web app"), "a web app must not hide its browser");
-        assert_eq!(key("Browser"), key("Browser copy"), "a duplicate shortcut still collapses");
+        assert_ne!(
+            key("Browser"),
+            key("Web app"),
+            "a web app must not hide its browser"
+        );
+        assert_eq!(
+            key("Browser"),
+            key("Browser copy"),
+            "a duplicate shortcut still collapses"
+        );
 
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -910,7 +930,10 @@ mod tests {
 
         let mut names: Vec<String> = scan_dir(&dir, None).into_iter().map(|e| e.name).collect();
         names.sort();
-        assert_eq!(names, vec!["Contoso Launcher".to_string(), "Notepad".to_string()]);
+        assert_eq!(
+            names,
+            vec!["Contoso Launcher".to_string(), "Notepad".to_string()]
+        );
 
         std::fs::remove_dir_all(&dir).unwrap();
     }
