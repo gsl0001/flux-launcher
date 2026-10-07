@@ -4,6 +4,7 @@ version = "0.2.0"
 description = "Flux — full-screen overlay launcher for Windows"
 authors = ["Flux"]
 edition = "2021"
+publish = false
 # WS-57's `flux-testwin` is a second `[[bin]]`, so the crate has two binaries and
 # cargo has no default. Every CI job names one with `--bin`, but `tauri build`
 # does not: it asks cargo for the package's default binary to find what to bundle,
