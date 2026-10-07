@@ -447,11 +447,16 @@ jobs:
 
       # All four checks PA-61 names. `src-tauri/deny.toml` is the configuration,
       # and it already records the one deliberate duplicate in the tree.
-      - name: cargo deny
-        uses: EmbarkStudios/cargo-deny-action@v2
+      # Installed as a prebuilt binary rather than through
+      # `EmbarkStudios/cargo-deny-action`: that is a container action, and
+      # container actions only run on Linux, so on this runner it failed before
+      # checking anything.
+      - uses: taiki-e/install-action@v2
         with:
-          manifest-path: src-tauri/Cargo.toml
-          command: check advisories bans licenses sources
+          tool: cargo-deny
+
+      - name: cargo deny
+        run: cargo deny --manifest-path src-tauri/Cargo.toml check advisories bans licenses sources
 
       - name: cargo audit
         uses: rustsec/audit-check@v2
@@ -781,7 +786,7 @@ jobs:
           " so this run would promote a report with both sizes absent."
             exit 1
           fi
-          node -e "const f=require('./perf-report.local.json').fields||{};for(const k of ['installer_bytes','installed_footprint_bytes'])if(!f[k]){console.log('::error::PA-30: '+k+' is missing from the bundle job'\''s report.');process.exit(1)}console.log('PA-30: installer_bytes='+f.installer_bytes.value+' installed_footprint_bytes='+f.installed_footprint_bytes.value)"
+          node -e "const f=require('./perf-report.local.json').fields||{};for(const k of ['installer_bytes','installed_footprint_bytes'])if(!f[k]){console.log('::error::PA-30: '+k+' is missing from the report the bundle job uploaded.');process.exit(1)}console.log('PA-30: installer_bytes='+f.installer_bytes.value+' installed_footprint_bytes='+f.installed_footprint_bytes.value)"
 
       # SI-84, SI-85, PA-27. `--no-file-parallelism` because two benchmark files
       # running at once on four vCPUs measure each other.
