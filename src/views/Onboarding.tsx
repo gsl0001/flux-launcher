@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
+import { disable, enable, isEnabled } from "../lib/autostart";
 
 import Card from "../components/Card";
 import {

@@ -16,6 +16,7 @@ mod recent;
 mod settings_index;
 mod shellverbs;
 mod snippets;
+mod startup;
 mod stats;
 mod themes;
 mod thumbs;
@@ -1181,6 +1182,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             config::get_config,
             config::set_config,
+            startup::autostart_is_enabled,
+            startup::autostart_enable,
+            startup::autostart_disable,
             apps::index_apps,
             apps::launch_app,
             apps::run_program,

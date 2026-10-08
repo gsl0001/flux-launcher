@@ -16,7 +16,7 @@ vi.mock("@tauri-apps/api/core", () => ({
   },
 }));
 
-vi.mock("@tauri-apps/plugin-autostart", () => ({
+vi.mock("../lib/autostart", () => ({
   isEnabled: async () => false,
   enable: async () => {},
   disable: async () => {},

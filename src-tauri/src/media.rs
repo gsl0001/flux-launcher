@@ -47,7 +47,7 @@ impl Wake for ThreadWaker {
 /// `block_on`, because the point is *which* thread runs the rest of the work —
 /// see the note at the top of this file. Parking is the whole mechanism: the
 /// completion callback wakes this thread, and nothing else ever polls.
-fn block_on<F: Future>(future: F) -> F::Output {
+pub(crate) fn block_on<F: Future>(future: F) -> F::Output {
     let mut future = pin!(future);
     let waker = Waker::from(Arc::new(ThreadWaker(std::thread::current())));
     let mut context = Context::from_waker(&waker);

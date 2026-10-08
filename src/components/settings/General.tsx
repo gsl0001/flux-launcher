@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
+import { disable, enable, isEnabled } from "../../lib/autostart";
 
 import Card from "../Card";
 import HotkeyCapture from "../HotkeyCapture";

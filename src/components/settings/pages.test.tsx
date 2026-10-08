@@ -60,7 +60,7 @@ vi.mock("../../lib/notify", async (importOriginal) => ({
   useNotify: () => notified,
 }));
 
-vi.mock("@tauri-apps/plugin-autostart", () => ({
+vi.mock("../../lib/autostart", () => ({
   isEnabled: async () => false,
   enable: async () => {},
   disable: async () => {},
