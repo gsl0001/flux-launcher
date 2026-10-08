@@ -112,6 +112,15 @@ a:hover { color: var(--cyan); }
 .stat .v { font: 400 22px var(--data); margin-top: 6px; }
 .stat .v.live { color: var(--cyan); }
 
+/* Screenshots */
+.shots { border-bottom: 1px solid var(--wire); padding-block: clamp(40px, 6vw, 80px); }
+.shots h2 { margin: 0 0 24px; font-size: clamp(30px, 4vw, 44px); font-weight: 700; line-height: 1; }
+.shot { display: block; border: 1px solid var(--wire); background: var(--panel); }
+.shot:hover, .shot:focus-visible { border-color: var(--magenta); }
+.shot img { display: block; width: 100%; height: auto; }
+.shot-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 16px; margin-top: 16px; }
+.shot-row figure { margin: 0; display: flex; flex-direction: column; gap: 10px; }
+
 /* Sections */
 main .body { display: flex; flex-direction: column; gap: clamp(32px, 5vw, 56px); padding-block: clamp(40px, 6vw, 80px); }
 .sec { display: flex; flex-wrap: wrap; gap: 24px 48px; }
