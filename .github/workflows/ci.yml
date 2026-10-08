@@ -3,6 +3,11 @@ name: CI
 # Windows only, and deliberately: the Rust half of Flux is `windows`-crate code
 # from top to bottom and does not build anywhere else, so a Linux job would be
 # testing a program nobody runs.
+#
+# Every job runs on the self-hosted runner on the development PC (label
+# `flux-desktop`, C:\actions-runner-flux), started at sign-in in the desktop
+# session so the integration rows have a real foreground to take. One runner
+# means the jobs run one after another rather than in parallel.
 on:
   pull_request:
   push:
@@ -10,7 +15,7 @@ on:
 
 jobs:
   build:
-    runs-on: windows-latest
+    runs-on: [self-hosted, flux-desktop]
 
     steps:
       - uses: actions/checkout@v4
@@ -422,7 +427,7 @@ jobs:
   # PA-61's supply-chain gates, in their own job so a slow advisory fetch does
   # not sit in front of the tests.
   supply-chain:
-    runs-on: windows-latest
+    runs-on: [self-hosted, flux-desktop]
     # `rustsec/audit-check` reports through a check run, which the default
     # pull-request token is not allowed to create.
     permissions:
@@ -509,7 +514,7 @@ jobs:
   # a job that did not stamp it would tell the SI-95 comparison it came from a
   # developer's desk.
   bundle:
-    runs-on: windows-latest
+    runs-on: [self-hosted, flux-desktop]
     # A release link of the crate at one codegen unit, plus WiX, plus the
     # bundler. The `reproducible` job budgets 90 minutes for two such links from
     # a cold cache; one link and a bundle is comfortably inside 60, and well
@@ -597,7 +602,7 @@ jobs:
             fi
           done
         env:
-          FLUX_PERF_RUNNER: windows-latest (GitHub-hosted)
+          FLUX_PERF_RUNNER: flux-desktop (self-hosted)
 
       # PA-30's second ceiling: the installed footprint, 40 MB, "the sum of file
       # sizes under `%ProgramFiles%\Flux\` after install".
@@ -672,7 +677,7 @@ jobs:
             exit 1
           fi
         env:
-          FLUX_PERF_RUNNER: windows-latest (GitHub-hosted)
+          FLUX_PERF_RUNNER: flux-desktop (self-hosted)
 
       # PA-48's symbol half, which needs no certificate: archive the PDB with
       # the build that produced it and a crash file's addresses become names
@@ -744,7 +749,7 @@ jobs:
   # in `docs/KNOWN-ISSUES.md`. `perf-report.json` says which fields a run
   # actually measured, and no number that is not in it may be published (QA-3).
   perf:
-    runs-on: windows-latest
+    runs-on: [self-hosted, flux-desktop]
     # For PA-30's two fields, and for nothing else. The gate below names
     # `ci-bundle` among the harnesses this run had, so an absent
     # `installer_bytes` fails it; without the dependency the promote would write
@@ -799,7 +804,7 @@ jobs:
         run: npm run perf:bench
         env:
           FLUX_BENCH: "1"
-          FLUX_PERF_RUNNER: windows-latest (GitHub-hosted)
+          FLUX_PERF_RUNNER: flux-desktop (self-hosted)
 
       # WS-20, WS-59 and the cost of PA-29's reading. Release profile: a debug
       # build's enumeration is several times the shipped one's, and a budget
@@ -814,7 +819,7 @@ jobs:
         env:
           FLUX_BENCH: "1"
           FLUX_BENCH_REQUIRED: "1"
-          FLUX_PERF_RUNNER: windows-latest (GitHub-hosted)
+          FLUX_PERF_RUNNER: flux-desktop (self-hosted)
 
       # SI-95's baseline, kept before the promote overwrites it: the tracked
       # report as it was committed is the previously promoted run's numbers, and
@@ -886,7 +891,7 @@ jobs:
   # a number somebody reads on every PR catches the slow drift that a threshold
   # only catches once it is already too late.
   bundle-size:
-    runs-on: windows-latest
+    runs-on: [self-hosted, flux-desktop]
 
     steps:
       - uses: actions/checkout@v4
@@ -937,7 +942,7 @@ jobs:
   # counts what is on the desktop, and two of those at once is one test
   # measuring the other's windows.
   integration:
-    runs-on: windows-latest
+    runs-on: [self-hosted, flux-desktop]
     # A row here drives real windows, and a real window can stop pumping
     # messages. `Harness::command` has its own ten-second deadline so the
     # failure names the command that stalled; this is the backstop for
@@ -1077,7 +1082,7 @@ jobs:
   # build` here would compare Vite against itself on the same machine, which
   # proves nothing about a fresh container.
   reproducible:
-    runs-on: windows-latest
+    runs-on: [self-hosted, flux-desktop]
     # Two release links of the crate with a cold dependency cache in front of
     # them; well over that means something is stuck rather than slow. Raised
     # from 60 with `codegen-units = 1`, which more than doubles a clean link of
