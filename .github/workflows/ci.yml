@@ -13,6 +13,13 @@ on:
   push:
     branches: [master]
 
+# Git Bash for every step that names no shell. Without it a self-hosted Windows
+# runner falls back to Windows PowerShell 5.1, which rejects `&&`; hosted
+# runners default to PowerShell 7, which hid that.
+defaults:
+  run:
+    shell: bash
+
 jobs:
   build:
     runs-on: [self-hosted, flux-desktop]
