@@ -1099,6 +1099,17 @@ pub fn run() {
     diag::init();
     tracing::info!(version = env!("CARGO_PKG_VERSION"), "flux starting");
 
+    // A release exe built without the Tauri CLI has no embedded page: it loads
+    // the dev server, `navigation_guard` refuses that, and every window opens
+    // full-screen and empty over the desktop, which is how Store 0.2.0 shipped.
+    // Exiting is the kind failure.
+    if !cfg!(debug_assertions) && tauri::is_dev() {
+        tracing::error!(
+            "flux: this release build has no embedded frontend; build it with `tauri build`"
+        );
+        std::process::exit(1);
+    }
+
     tauri::Builder::default()
         .plugin(navigation_guard())
         .plugin(tauri_plugin_opener::init())
