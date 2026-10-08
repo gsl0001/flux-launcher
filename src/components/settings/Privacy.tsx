@@ -92,6 +92,11 @@ export const DATA_INVENTORY: Readonly<Record<string, InventoryProse>> = {
     retention: "Until deleted",
     deleteBy: "Delete the file — the shipped catalogue is unaffected",
   },
+  widget_themes: {
+    encrypted: "No — you wrote them",
+    retention: "Until deleted",
+    deleteBy: "Delete the file — the built-in themes are unaffected",
+  },
   thumbs: {
     encrypted: "No",
     retention: "500 MB, 30 days",
@@ -399,7 +404,7 @@ export function Privacy({ update }: PrivacyProps) {
           <button
             type="button"
             onClick={() => setWiping(true)}
-            className="danger-action h-8 rounded-lg border px-3 text-xs transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            className="danger-action h-8 rounded-lg border px-3 text-xs transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
           >
             Delete everything Flux has stored
           </button>

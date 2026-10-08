@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
+import { disable, enable, isEnabled } from "../../lib/autostart";
 
 import Card from "../Card";
 import HotkeyCapture from "../HotkeyCapture";
@@ -130,7 +130,7 @@ function Autostart({ config, update }: SectionProps) {
         aria-label="Start Flux with Windows"
         disabled={on === null || busy}
         onClick={() => void toggle()}
-        className={`relative h-6 w-11 shrink-0 rounded-full border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+        className={`relative h-6 w-11 shrink-0 rounded-full border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] ${
           checked
             ? "border-[var(--accent)] bg-[var(--accent-soft)]"
             : "border-white/15 bg-white/5"
@@ -446,7 +446,8 @@ function AudioFavourites({ config, update }: SectionProps) {
 }
 
 /**
- * QT-1's `quick_toggles`: the order the Quick Actions card draws in.
+ * QT-1's `quick_toggles`: the order toggles appear in search, and in the
+ * overlay's right column until the user arranges it.
  *
  * Order and nothing else, deliberately. `quick_toggles` cannot express "off":
  * `in_draw_order` in `toggles.rs` sorts and drops nothing, so a toggle the list
@@ -517,7 +518,8 @@ function QuickToggleOrder({ config, update }: SectionProps) {
   return (
     <div className="flex flex-col gap-2">
       <p className="text-xs text-[var(--text-secondary)]">
-        The order the Quick Actions card draws these in. Every toggle this build offers is here;
+        The order toggles appear in search, and in the overlay's right column until you arrange
+        it yourself (hover the column and press Edit). Every toggle this build offers is here;
         the list sets where each one sits, not whether it appears.
       </p>
       <ul aria-label="Quick toggles" className="flex flex-col gap-1">
@@ -686,7 +688,7 @@ export function General({ config, update, apps }: GeneralProps) {
       </Card>
 
       {/* QT-1 and QT-2's two settings. They live on General because the toggles
-          themselves live in the overlay's Quick Actions rather than on a page
+          themselves live in the overlay's right column rather than on a page
           of their own, and nine rail entries is the ceiling. */}
       <Card title="Quick toggles">
         <div className="flex flex-col gap-5">
@@ -797,7 +799,7 @@ function Switch({
         if (blocked) return;
         onToggle();
       }}
-      className={`relative h-6 w-11 shrink-0 rounded-full border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+      className={`relative h-6 w-11 shrink-0 rounded-full border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] ${
         checked ? "border-[var(--accent)] bg-[var(--accent-soft)]" : "border-white/15 bg-white/5"
       } ${disabled || blocked ? "opacity-50" : ""}`}
     >

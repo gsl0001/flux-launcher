@@ -28,6 +28,7 @@ vi.mock("@tauri-apps/api/core", () => ({
   invoke: async (cmd: string, args: Record<string, unknown> = {}) => {
     tauri.calls.push({ cmd, args });
     if (cmd === "get_config") return CONFIG;
+    if (cmd === "list_widget_themes") return USER_THEMES;
     return null;
   },
 }));
@@ -63,6 +64,17 @@ const CONFIG = {
   launch_columns: 5,
   launch_vertical: false,
 };
+
+/** What the themes folder holds, for the theme-file tests. */
+const USER_THEMES = [
+  {
+    id: "user:neon",
+    name: "Neon",
+    hint: "",
+    base: "carbon",
+    css: '[data-part="time"] { color: rgb(1, 2, 3); }',
+  },
+];
 
 /** The card the presses land on.
  *
@@ -292,5 +304,33 @@ describe("remembering where a card was dragged to", () => {
     await moveWindow();
 
     expect(saved(), "a move nobody asked for was saved as a placement").toHaveLength(0);
+  });
+});
+
+describe("a theme file", () => {
+  afterEach(() => {
+    CONFIG.widget_theme = "slate";
+  });
+
+  it("is injected on top of its base", async () => {
+    CONFIG.widget_theme = "user:neon";
+    const card = await open();
+
+    await waitFor(() => expect(card.body().getAttribute("data-widget-theme")).toBe("carbon"));
+    expect(card.body().getAttribute("data-user-theme")).toBe("neon");
+    expect(card.body().querySelector("style")?.textContent).toContain('[data-part="time"]');
+    // The hook the stylesheet aims at is really on the card.
+    expect(card.body().querySelector('[data-card="clock"] [data-part="time"]')).not.toBeNull();
+  });
+
+  it("that has been deleted falls back to the default with no stylesheet", async () => {
+    CONFIG.widget_theme = "user:gone";
+    const card = await open();
+
+    await waitFor(() =>
+      expect(tauri.calls.some((c) => c.cmd === "list_widget_themes")).toBe(true),
+    );
+    expect(card.body().getAttribute("data-widget-theme")).toBe("noir");
+    expect(card.body().querySelector("style")).toBeNull();
   });
 });

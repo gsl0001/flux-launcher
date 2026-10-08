@@ -100,7 +100,7 @@ export function RecentFiles({ files, apps, usage, loaded }: RecentFilesProps) {
             // `min-h-6` and the flex centring are AX-9's 24 px floor: the label
             // alone measured 17.7 px tall against the running app, so the box
             // is set rather than left to the line height.
-            className="inline-flex min-h-6 items-center rounded px-1 text-[var(--text-secondary)] transition hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            className="inline-flex min-h-6 items-center rounded px-1 text-[var(--text-secondary)] transition hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
           >
             {expanded ? "Show less" : "View all"}
           </button>
@@ -135,7 +135,7 @@ export function RecentFiles({ files, apps, usage, loaded }: RecentFilesProps) {
                 // Both lines truncate, and the full path is the only thing that
                 // tells two entries with the same name in different trees apart.
                 title={`${item.name}\n${item.path}`}
-                className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1 text-left transition hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1 text-left transition hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
               >
                 <AppIcon name={item.name} icon={item.icon} size={24} glyph={item.kind === "folder" ? "folder" : undefined} />
                 <span className="min-w-0 flex-1">

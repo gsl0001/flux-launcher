@@ -1,0 +1,134 @@
+/*
+ * name: Sticky Note
+ * hint: Handwritten in blue ink on a taped-up yellow note
+ * base: paper
+ */
+
+[data-widget-theme] {
+  --w-font: "Ink Free", "Segoe Print", "Comic Sans MS", cursive;
+  --w-font-num: "Ink Free", "Segoe Print", cursive;
+  --w-font-label: "Segoe Print", "Ink Free", cursive;
+  --w-font-var: normal;
+  --w-label-case: none;
+  --w-label-tracking: 0em;
+  --w-label-style: normal;
+  --w-tracking: 0em;
+  --w-num-tracking: 0em;
+  --w-radius: 3px;
+  --w-tile-radius: 10%;
+
+  --w-bg: #fff27a;
+  --w-text: #22305a;
+  --w-text-2: rgb(34 48 90 / 0.82);
+  --w-text-3: rgb(34 48 90 / 0.5);
+  --w-line: rgb(34 48 90 / 0.35);
+  --w-field: rgb(255 255 255 / 0.55);
+  --w-panel: rgb(255 255 255 / 0.35);
+  --w-track: rgb(34 48 90 / 0.1);
+  --w-tile: #fffbe3;
+  --w-edge: rgb(34 48 90 / 0.4);
+  --w-hover: rgb(34 48 90 / 0.08);
+  --w-live: #2f8f4e;
+  --w-warn: #d9822b;
+  --w-alert: #d33a2c;
+  --w-alert-soft: rgb(211 58 44 / 0.2);
+  --w-mark: #22305a;
+  --accent: #d33a2c;
+  /* A curl of shadow along the bottom edge, as if the corner lifts. */
+  --w-ring: inset 0 -22px 26px -20px rgb(140 110 0 / 0.4);
+}
+
+/* Ruled lines and a sheen across the paper. */
+[data-part="surface"] {
+  background-image:
+    linear-gradient(165deg, rgb(255 255 255 / 0.35), transparent 45%),
+    repeating-linear-gradient(180deg, transparent 0 27px, rgb(70 110 200 / 0.22) 27px 28px) !important;
+}
+
+/* A strip of tape holding it to the desktop. */
+[data-part="card"]::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  left: 50%;
+  width: 96px;
+  height: 22px;
+  background: rgb(255 255 255 / 0.55);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
+  transform: translateX(-50%) rotate(-3deg);
+  pointer-events: none;
+}
+
+[data-part="heading"] {
+  font-size: 19px;
+  font-weight: 400;
+  text-decoration: underline wavy var(--accent) 1.5px;
+  text-underline-offset: 5px;
+}
+[data-part="quiet"],
+[data-part="task-text"],
+[data-part="row-label"],
+[data-part="row-value"] {
+  font-size: 16px !important;
+}
+
+/* Clock: scribbled time, the weekday circled in red pen. */
+[data-card="clock"] [data-part="time"] {
+  font-size: 66px;
+  font-weight: 400;
+  transform: rotate(-2deg);
+}
+[data-card="clock"] [data-part="weekday"] {
+  padding: 0 10px;
+  border: 2px solid var(--accent);
+  border-radius: 50% 42% 55% 46%;
+  font-size: 18px;
+  transform: rotate(-4deg);
+}
+[data-card="clock"] [data-part="day"] {
+  font-size: 17px;
+}
+[data-part="calendar-day"][data-today] {
+  background: transparent !important;
+  color: var(--accent) !important;
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+/* Meters: pencil shading in a hand-drawn box. */
+[data-part="meter"] {
+  --ink: var(--w-live);
+}
+[data-part="meter"][data-level="warn"] {
+  --ink: var(--w-warn);
+}
+[data-part="meter"][data-level="alert"] {
+  --ink: var(--w-alert);
+}
+[data-part="meter-track"] {
+  height: 16px;
+  border-radius: 4px 2px 5px 3px;
+  background: transparent !important;
+  box-shadow: inset 0 0 0 1.5px var(--w-text);
+}
+[data-part="meter-fill"] {
+  border-radius: 0;
+  background: repeating-linear-gradient(-60deg, var(--ink) 0 2px, transparent 2px 5px) !important;
+}
+[data-part="meter-value"] {
+  font-size: 18px;
+}
+
+/* Tiles: little photos stuck on at angles. */
+[data-part="tile"] {
+  transform: rotate(-3deg);
+  box-shadow: 0 2px 4px rgb(0 0 0 / 0.18);
+}
+[data-part="tiles"] > :nth-child(even) [data-part="tile"],
+[data-part="tiles"] > [data-part="tile"]:nth-child(even) {
+  transform: rotate(3deg);
+}
+[data-part="check"] {
+  border-radius: 3px 5px 2px 4px !important;
+  border-width: 2px !important;
+}

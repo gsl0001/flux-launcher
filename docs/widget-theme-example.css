@@ -1,0 +1,131 @@
+/*
+ * name: Neon Example
+ * hint: Copy me — glow, segmented meters, round tiles
+ * base: carbon
+ */
+
+/* A Flux widget theme is this: one .css file in
+ * %LocalAppData%\Flux\themes\. Pick it in Settings → Appearance → Widget theme.
+ * Save the file and the widgets on your desktop redraw within a second.
+ *
+ * The comment above is optional. `name` and `hint` are what Settings shows;
+ * `base` is the built-in theme painted underneath (slate, glass, carbon, paper,
+ * everforest, kanagawa, dawn, matrix, halftone), so you only write what differs.
+ *
+ * Three levels of change, from least to most:
+ *   1. Tokens — the --w-* custom properties on [data-widget-theme].
+ *   2. Parts  — every card is [data-card="clock|system|launch|recent|weather|
+ *               audio|tools|tasks|workspace"], and its pieces are [data-part=…].
+ *   3. Layout — parts are ordinary elements, so grid, flex `order`, `display:
+ *               none`, ::before/::after and transforms all work on them.
+ *
+ * Some parts set colours and sizes inline; overriding those takes !important.
+ * The full list of tokens and parts is docs/widget-themes.md in the repo.
+ *
+ * Rules the widgets impose: no scripts, and nothing loaded from the internet
+ * (url() to a website and @import are blocked). Fonts installed on Windows work
+ * by name; images work as data: URIs. Avoid backdrop-filter: blurring the
+ * wallpaper behind several always-on windows stalls the app within a minute.
+ */
+
+/* 1. Tokens */
+[data-widget-theme] {
+  --w-font: "Segoe UI Variable Display", "Segoe UI", sans-serif;
+  --w-font-num: "Cascadia Mono", Consolas, monospace;
+  --w-label-case: uppercase;
+  --w-label-tracking: 0.2em;
+  --w-radius: 18px;
+  --w-tile-radius: 50%;
+
+  --w-bg: rgb(12 6 24 / 0.9);
+  --w-text: #f5e9ff;
+  --w-text-2: rgb(245 233 255 / 0.65);
+  --w-text-3: rgb(245 233 255 / 0.35);
+  --w-line: rgb(255 61 200 / 0.35);
+  --w-track: rgb(255 61 200 / 0.12);
+  --w-tile: radial-gradient(circle at 30% 25%, #3a1d5c, #170a28);
+  --w-edge: rgb(255 61 200 / 0.5);
+  --w-live: #3dffc8;
+  --w-warn: #ffd23d;
+  --w-alert: #ff3d6e;
+  --w-mark: #ff3dc8;
+  --w-ring: inset 0 0 0 1px rgb(255 61 200 / 0.55), inset 0 0 24px rgb(255 61 200 / 0.18);
+}
+
+/* 2. Parts — the card surface gets a scanline texture. */
+[data-part="surface"] {
+  background-image: repeating-linear-gradient(
+    0deg,
+    rgb(255 255 255 / 0.025) 0 1px,
+    transparent 1px 3px
+  ) !important;
+}
+
+/* Headings become a tag pinned to the card's top edge. */
+[data-part="heading"] {
+  align-self: flex-start;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgb(255 61 200 / 0.15);
+  color: var(--w-mark) !important;
+  font-size: 10px;
+}
+
+/* 3. Layout — the clock stacks: a glowing time over a one-line date. */
+[data-card="clock"] [data-part="face"] {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+[data-card="clock"] [data-part="time"] {
+  font-size: 64px !important;
+  text-shadow: 0 0 18px rgb(255 61 200 / 0.7), 0 0 2px #fff;
+}
+[data-card="clock"] [data-part="date"] {
+  flex-direction: row;
+  gap: 8px;
+}
+[data-card="clock"] [data-part="weekday"] {
+  color: var(--w-live) !important;
+}
+[data-part="calendar-day"][data-today] {
+  background: var(--w-mark) !important;
+  box-shadow: 0 0 12px var(--w-mark);
+}
+
+/* Meters: the bar becomes ten segments, and the reading glows when it is high. */
+[data-part="meter-track"] {
+  height: 10px !important;
+  border-radius: 2px !important;
+  -webkit-mask: repeating-linear-gradient(90deg, #000 0 8%, transparent 8% 10%);
+  mask: repeating-linear-gradient(90deg, #000 0 8%, transparent 8% 10%);
+}
+[data-part="meter-fill"] {
+  border-radius: 0 !important;
+}
+[data-part="meter"][data-level="alert"] [data-part="meter-value"] {
+  color: var(--w-alert) !important;
+  text-shadow: 0 0 10px var(--w-alert);
+}
+
+/* Tiles are discs with a glow on the ones that are running. */
+[data-part="tile"] {
+  box-shadow: inset 0 0 0 1px var(--w-edge);
+}
+[data-part="tile"][data-running] {
+  box-shadow: inset 0 0 0 1px var(--w-live), 0 0 10px rgb(61 255 200 / 0.5);
+}
+[data-part="running-dot"] {
+  display: none;
+}
+
+/* Weather: a bigger, glowing temperature. */
+[data-card="weather"] [data-part="temp"] {
+  font-size: 44px !important;
+  text-shadow: 0 0 16px rgb(61 255 200 / 0.6);
+}
+
+/* Tasks: late ones glow around their checkbox. */
+[data-part="task"][data-late] [data-part="check"] {
+  box-shadow: 0 0 8px var(--w-alert);
+}

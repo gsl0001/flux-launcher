@@ -162,7 +162,7 @@ export function ConfirmDialog({
             type="button"
             ref={cancelRef}
             onClick={() => answer(onCancel)}
-            className="rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-[var(--text-secondary)] transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0a0a0e]"
+            className="flux-btn rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-[var(--text-secondary)] transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0a0a0e]"
           >
             {cancelLabel}
           </button>
@@ -176,7 +176,7 @@ export function ConfirmDialog({
             // selected settings row were all the same warm pink. The class
             // carries a red that no accent can reach, and changes to a solid
             // fill under rose so the button is separated by form as well.
-            className="danger-action rounded-lg border px-3 py-1.5 text-xs transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0a0a0e]"
+            className="flux-btn danger-action rounded-lg border px-3 py-1.5 text-xs transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0a0a0e]"
           >
             {confirmLabel}
           </button>

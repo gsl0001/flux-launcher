@@ -70,19 +70,19 @@ describe("AX-4: the full matrix clears AA", () => {
   const cells = buildMatrix();
 
   it("enumerates every surface, dim, accent and wallpaper", () => {
-    // 3 surfaces × 4 wallpapers × their dim steps × 6 accents × 10 roles, plus
-    // the popover's own 60. The count is spelled out per axis rather than as a
+    // 4 surfaces × 4 wallpapers × their dim steps × 7 accents × 10 roles, plus
+    // the popover's own 70. The count is spelled out per axis rather than as a
     // floor, so dropping an axis fails here instead of quietly shrinking the
     // sweep: a `toBeGreaterThan` still passes with a wallpaper or an accent
     // missing, which is exactly the regression this exists to catch.
     const dimSteps = SURFACES.reduce((total, surface) => total + dimsFor(surface).length, 0);
-    expect(dimSteps).toBe(25);
+    expect(dimSteps).toBe(36);
     const panelCells = dimSteps * Object.keys(WALLPAPERS).length * ACCENTS.length * ROLES.length;
     const popoverCells = ACCENTS.length * ROLES.length;
-    expect(panelCells).toBe(6_000);
-    expect(popoverCells).toBe(60);
-    expect(cells.length).toBe(6_060);
-    expect(new Set(cells.map((c) => c.surface)).size).toBe(4);
+    expect(panelCells).toBe(10_080);
+    expect(popoverCells).toBe(70);
+    expect(cells.length).toBe(10_150);
+    expect(new Set(cells.map((c) => c.surface)).size).toBe(5);
     expect(new Set(cells.map((c) => c.wallpaper)).size).toBe(5);
   });
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
+import { disable, enable, isEnabled } from "../lib/autostart";
 
 import Card from "../components/Card";
 import {
@@ -575,7 +575,7 @@ export function Onboarding({ config, onUpdate, onFinished, steps }: OnboardingPr
               aria-label={cursor > 0 ? `Back to ${STEPS[order[cursor - 1]].title}` : "Back"}
               disabled={saving || cursor === 0 || startupRefused}
               onClick={() => go(cursor - 1)}
-              className="rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-[var(--text-secondary)] transition hover:bg-white/10 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+              className="rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-[var(--text-secondary)] transition hover:bg-white/10 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
             >
               Back
             </button>
@@ -594,10 +594,22 @@ export function Onboarding({ config, onUpdate, onFinished, steps }: OnboardingPr
             {!startupRefused && (
               <button
                 type="button"
-                aria-label={last ? "Skip the workspace and finish" : "Skip the rest of setup"}
+                aria-label={last ? "Skip and finish" : "Skip the rest of setup"}
                 disabled={saving}
-                onClick={() => void finish(false)}
-                className="rounded-lg px-3 py-1.5 text-xs text-[var(--text-tertiary)] transition hover:text-[var(--text-primary)] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                // A workspace built on an earlier step is kept, as the comment
+                // above promises — but only a valid one, so Skip never stops on
+                // a "give it a name" problem.
+                onClick={() => {
+                  const name = draft.name.trim();
+                  const workspaceStep = order.indexOf(STEPS.findIndex((s) => s.title === "Workspace"));
+                  const keep =
+                    workspaceStep !== -1 &&
+                    workspaceStep < cursor &&
+                    name !== "" &&
+                    !config.workspaces.some((w) => key(w.name) === key(name));
+                  void finish(keep);
+                }}
+                className="rounded-lg px-3 py-1.5 text-xs text-[var(--text-tertiary)] transition hover:text-[var(--text-primary)] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
               >
                 {last ? "Skip" : "Skip setup"}
               </button>
@@ -616,7 +628,7 @@ export function Onboarding({ config, onUpdate, onFinished, steps }: OnboardingPr
               onClick={() =>
                 startupRefused ? onFinished() : last ? void finish(true) : go(cursor + 1)
               }
-              className="rounded-lg border border-[var(--accent)] bg-[var(--accent-soft)] px-4 py-1.5 text-xs text-[var(--text-primary)] transition hover:bg-[var(--accent-glow)] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+              className="flux-btn flux-btn-primary rounded-lg border border-[var(--accent)] bg-[var(--accent-soft)] px-4 py-1.5 text-xs text-[var(--text-primary)] transition hover:bg-[var(--accent-glow)] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
             >
               {saving ? "Saving…" : startupRefused ? "Done" : STEPS[step].next}
             </button>

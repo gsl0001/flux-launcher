@@ -515,10 +515,16 @@ pub struct NightLightBlob {
 /// is a corrupted CloudStore value and a user whose night light never comes
 /// back.
 pub fn parse_night_light(bytes: &[u8]) -> Option<NightLightBlob> {
-    if bytes.len() < layout::MIN_LEN || bytes.len() > layout::MAX_LEN {
+    // The ceiling is for the off form; turning on grows a blob by
+    // `ON_PAYLOAD`, so an off-blob at the ceiling must still produce an
+    // on-blob this accepts — the mirror of the floor's reasoning above.
+    if bytes.len() < layout::MIN_LEN || bytes.len() > layout::MAX_LEN + layout::ON_PAYLOAD.len() {
         return None;
     }
     if bytes[..4] != layout::MAGIC {
+        return None;
+    }
+    if bytes.get(layout::STATE_INDEX) == Some(&layout::STATE_OFF) && bytes.len() > layout::MAX_LEN {
         return None;
     }
     match bytes[layout::STATE_INDEX] {

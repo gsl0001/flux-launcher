@@ -18,6 +18,41 @@ whenever they move (PA-22):
 in a way migration cannot fix. `1.0.0` is the first release with the signed MSI,
 the helper and `uiAccess` — that is what "production" means here.
 
+## [Unreleased]
+
+### Added
+
+- **Signal noir, the new default look.** A new install starts on the Flux
+  magenta accent, the Noir panel surface (opaque hull, wire edge, square
+  corners) and the Noir widget theme. The whole app now uses the Signal noir
+  neutrals and readings — void ground, bone/fog/ghost text, cyan, caution and
+  ember for CPU/RAM/SSD — and three bundled faces: Tektur for titles, Geist for
+  the interface, Geist Mono for data. They ship inside the app, so no font is
+  fetched. Every earlier accent, surface and widget theme is still in Settings →
+  Appearance, and an install that already chose one keeps it. `DESIGN.md`
+  records the system; `docs/a11y/contrast-matrix.md` measures it.
+- **A website.** `site/` is a static page (HTML, CSS and a small script that
+  draws the vector art), with its fonts self-hosted.
+
+- **Widget themes you write yourself.** Any `.css` file in
+  `%LocalAppData%\Flux\themes\` appears under Settings → Appearance → Widget
+  theme, painted over a built-in base it names. Every card part now carries a
+  `data-card` / `data-part` hook, so a theme can restyle layout, type and shape
+  rather than only colours, and saving the file redraws the desktop within a
+  second. `docs/widget-themes.md` lists every token and part; the folder's
+  first-run `example.css` shows them in use. Themes are CSS only: the existing
+  content security policy keeps scripts and network loads out.
+- **The overlay's right column is yours to arrange.** Tools, the CPU/RAM/SSD
+  rings, the network row, the power actions and the quick toggles are now
+  modules on one grid, with Now Playing and a volume slider to add. Hover the
+  column and press Edit (or right-click, or hold any module) and the column
+  works like iOS Control Center: modules wiggle, a minus badge removes one, a
+  corner badge cycles it between small, wide and large, you drag to reorder, and
+  Add control brings anything back. Every edit works from the keyboard too, and
+  Esc pressed inside the column leaves edit mode before it closes the overlay.
+  The layout is saved in `flux.config.json` as `sidebar`; an install that never
+  presses Edit keeps today's column.
+
 ## [0.2.0] - 2026-09-05
 
 Horizon 1 of the production specification: everything that needs no new

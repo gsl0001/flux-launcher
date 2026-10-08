@@ -57,7 +57,7 @@ const KINDS: Array<{ id: CommandKind; label: string; hint: string; placeholder: 
 ];
 
 const field =
-  "w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-[var(--text-primary)] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]";
+  "w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-[var(--text-primary)] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]";
 
 /** A fresh draft. `crypto.randomUUID` is available in the webview and in jsdom. */
 const blank = (): CustomCommand => ({
@@ -167,7 +167,7 @@ export function Commands({ config, update }: CommandsProps) {
                   type="button"
                   onClick={() => startEdit(command)}
                   style={{ fontSize: "var(--text-label)" }}
-                  className="shrink-0 rounded px-2 py-1 text-[var(--text-secondary)] transition hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                  className="shrink-0 rounded px-2 py-1 text-[var(--text-secondary)] transition hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
                 >
                   Edit
                 </button>
@@ -175,7 +175,7 @@ export function Commands({ config, update }: CommandsProps) {
                   type="button"
                   onClick={() => setDeleting(command)}
                   style={{ fontSize: "var(--text-label)" }}
-                  className="shrink-0 rounded px-2 py-1 text-[var(--text-secondary)] transition hover:text-[var(--text-danger,#ff6b6b)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                  className="shrink-0 rounded px-2 py-1 text-[var(--text-secondary)] transition hover:text-[var(--text-danger,#ff6b6b)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
                 >
                   Delete
                 </button>
@@ -199,7 +199,7 @@ export function Commands({ config, update }: CommandsProps) {
                 aria-pressed={draft.kind === option.id}
                 onClick={() => setDraft((d) => ({ ...d, kind: option.id, target: "" }))}
                 style={{ fontSize: "var(--text-label)" }}
-                className={`rounded-lg border px-3 py-2 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                className={`rounded-lg border px-3 py-2 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] ${
                   draft.kind === option.id
                     ? "border-[var(--accent)] text-[var(--text-primary)]"
                     : "border-white/10 text-[var(--text-secondary)] hover:border-white/20"
@@ -247,7 +247,7 @@ export function Commands({ config, update }: CommandsProps) {
                     aria-pressed={draft.target === builtin.target}
                     onClick={() => setDraft((d) => ({ ...d, target: builtin.target }))}
                     style={{ fontSize: "var(--text-label)" }}
-                    className={`rounded-lg border px-3 py-2 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                    className={`rounded-lg border px-3 py-2 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] ${
                       draft.target === builtin.target
                         ? "border-[var(--accent)] text-[var(--text-primary)]"
                         : "border-white/10 text-[var(--text-secondary)] hover:border-white/20"
@@ -331,7 +331,7 @@ export function Commands({ config, update }: CommandsProps) {
             <button
               type="button"
               onClick={save}
-              className="rounded-lg border border-[var(--accent)] px-4 py-2 text-[var(--text-primary)] transition hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+              className="flux-btn flux-btn-primary rounded-lg border border-[var(--accent)] px-4 py-2 text-[var(--text-primary)] transition hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
             >
               {editing ? "Save" : "Add command"}
             </button>
@@ -339,7 +339,7 @@ export function Commands({ config, update }: CommandsProps) {
               <button
                 type="button"
                 onClick={cancel}
-                className="rounded-lg border border-white/10 px-4 py-2 text-[var(--text-secondary)] transition hover:border-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                className="rounded-lg border border-white/10 px-4 py-2 text-[var(--text-secondary)] transition hover:border-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
               >
                 Cancel
               </button>

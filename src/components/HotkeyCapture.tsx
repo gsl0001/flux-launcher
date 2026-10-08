@@ -239,7 +239,7 @@ export function HotkeyCapture({
             setStatus(null);
             setArming((on) => !on);
           }}
-          className={`flex h-10 min-w-[13rem] items-center justify-center rounded-xl border px-4 font-mono text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+          className={`flex h-10 min-w-[13rem] items-center justify-center rounded-xl border px-4 font-mono text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] ${
             arming
               ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text-primary)]"
               : "border-white/10 bg-black/25 text-[var(--text-primary)] hover:border-white/25 hover:bg-black/40"

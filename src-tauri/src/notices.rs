@@ -75,7 +75,7 @@ fn balloon_into<E: std::fmt::Display>(
     show: impl FnOnce(&str, &str) -> Result<(), E>,
 ) {
     if let Err(e) = show(title, body) {
-        tracing::warn!("flux: could not show the notification for \"{body}\": {e}");
+        tracing::warn!("flux: could not show a notification: {e}");
     }
 }
 
@@ -152,7 +152,13 @@ pub fn raise<R: Runtime>(app: &tauri::AppHandle<R>, message: impl Into<String>) 
 /// prevent.
 pub fn enqueue(message: impl Into<String>) {
     let message = message.into();
-    tracing::warn!("flux: {message}");
+    // Not the text: messages name the window a paste was going to, and window
+    // titles (documents, mail subjects) must not reach the log or the
+    // diagnostics tail built from it.
+    tracing::warn!(
+        "flux: a failure was queued for the next showing ({} chars)",
+        message.len()
+    );
     *queue() = Some(Queued {
         message,
         at_ms: crate::window_store::now_ms(),

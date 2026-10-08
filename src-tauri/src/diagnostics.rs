@@ -292,6 +292,15 @@ pub fn redacted_config(cfg: &crate::config::FluxConfig) -> String {
                         *target = basename(s).into();
                     }
                 }
+                // Arguments carry profile paths and sometimes tokens; whether
+                // there were any is all a diagnosis needs.
+                if let Some(obj) = command.as_object_mut() {
+                    for field in ["args", "description"] {
+                        if obj.contains_key(field) {
+                            obj.insert(field.into(), "[redacted]".into());
+                        }
+                    }
+                }
             }
         }
     }

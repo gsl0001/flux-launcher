@@ -80,6 +80,22 @@
       ]
     },
     {
+      "id": "column",
+      "title": "Arranging the right column",
+      "requirement": "AX-8",
+      "keys": [
+        { "chord": "Enter", "label": "Enter", "owner": "native", "effect": "On Edit, which Tab reaches, starts edit mode; on Done, ends it" },
+        { "chord": "ArrowLeft", "label": "←", "owner": "sidebar", "effect": "Moves the focused module one place earlier" },
+        { "chord": "ArrowUp", "label": "↑", "owner": "sidebar", "effect": "Moves the focused module one place earlier" },
+        { "chord": "ArrowRight", "label": "→", "owner": "sidebar", "effect": "Moves the focused module one place later" },
+        { "chord": "ArrowDown", "label": "↓", "owner": "sidebar", "effect": "Moves the focused module one place later" },
+        { "chord": "Delete", "label": "Delete", "owner": "sidebar", "effect": "Removes the focused module; Add control brings it back" },
+        { "chord": "Backspace", "label": "Backspace", "owner": "sidebar", "effect": "Removes the focused module, as Delete does" },
+        { "chord": "S", "label": "S", "owner": "sidebar", "effect": "Cycles the focused module through the sizes it offers" },
+        { "chord": "Escape", "label": "Esc", "owner": "sidebar", "effect": "Cancels a drag, then closes Add control, then leaves edit mode — one per press" }
+      ]
+    },
+    {
       "id": "widgets",
       "title": "A desktop widget, once its grip has focus",
       "requirement": "AX-8",
@@ -113,6 +129,9 @@
       "Picking an app to pin",
       "An open preview",
       "Clipboard history, or selection actions",
+      "A module you are dragging, which goes back where it was",
+      "The sheet that Add control opens",
+      "Editing the right column, when focus is in it",
       "The text in the search field",
       "Flux itself"
     ]

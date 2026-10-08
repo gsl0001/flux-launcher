@@ -126,6 +126,16 @@ pub const INVENTORY: &[InventoryRow] = &[
         wipe: true,
     },
     InventoryRow {
+        id: "widget_themes",
+        what: "Your own widget themes",
+        root: Root::Local,
+        // `themes.rs` reads every `.css` file here; Flux writes only the
+        // example it seeds the first time the folder is opened.
+        rel: "themes",
+        shape: Shape::Dir,
+        wipe: true,
+    },
+    InventoryRow {
         id: "thumbs",
         what: "Window thumbnails",
         root: Root::Local,
@@ -445,6 +455,11 @@ pub fn wipe_all_data(app: AppHandle) -> Result<WipeReport, String> {
         wipe_row(row.what, targets, &mut report);
     }
 
+    // The snippet store and the keyboard hook each hold their own copy; without
+    // this, triggers keep expanding and the next edit rewrites the deleted file.
+    crate::snippets::forget();
+    crate::keyhook::refresh(&app);
+
     // Last, and unconditionally: PR-3's acceptance is that the data folder is
     // left holding a freshly written default config and Flux keeps running. A
     // rewrite that failed is reported beside what was deleted rather than
@@ -560,7 +575,9 @@ pub fn reset_config(app: AppHandle) -> Result<crate::config::FluxConfig, String>
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
     let json = serde_json::to_string_pretty(&fresh).map_err(|e| e.to_string())?;
-    std::fs::write(&path, json).map_err(|e| e.to_string())?;
+    // Atomic like every other config writer: a torn write here loses
+    // `onboarded` and sends the next start back through setup.
+    crate::config::write_atomic(&path, json.as_bytes())?;
 
     // The file is only the record. Two things hold their own copy of it and
     // would otherwise keep answering with the settings that were just thrown

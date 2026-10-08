@@ -45,9 +45,9 @@ function Chips<T extends string>({
           aria-pressed={value === option.id}
           onClick={() => onChange(option.id)}
           style={{ fontSize: "var(--text-label)" }}
-          className={`rounded-lg px-2.5 py-1 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+          className={`rounded-lg px-2.5 py-1 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] ${
             value === option.id
-              ? "bg-[var(--accent-soft)] text-[var(--accent-text)]"
+              ? "bg-[var(--seam)] text-[var(--text-primary)]"
               : "bg-white/5 text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]"
           }`}
         >
@@ -59,7 +59,7 @@ function Chips<T extends string>({
 }
 
 const field =
-  "w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-[var(--text-primary)] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]";
+  "w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-[var(--text-primary)] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]";
 
 // ---------------------------------------------------------------- All Apps
 
@@ -131,7 +131,7 @@ export function AllAppsView({ apps, indexing }: AllAppsViewProps) {
                       onClick={() => void launch(app)}
                       aria-label={`Launch ${app.name}`}
                       title={app.name}
-                      className="flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left transition hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                      className="flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left transition hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
                     >
                       <AppIcon name={app.name} icon={app.icon} size={26} />
                       <span
@@ -218,7 +218,7 @@ export function WorkspacesView({
                 disabled={launching}
                 onClick={() => void open(workspace)}
                 style={{ fontSize: "var(--text-label)" }}
-                className="flex-1 rounded-lg border border-[var(--accent)] px-3 py-2 text-[var(--text-primary)] transition hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-50"
+                className="flux-btn flux-btn-primary flex-1 rounded-lg border border-[var(--accent)] px-3 py-2 text-[var(--text-primary)] transition hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 Launch all
               </button>
@@ -226,7 +226,7 @@ export function WorkspacesView({
                 type="button"
                 onClick={onOpenSettings}
                 style={{ fontSize: "var(--text-label)" }}
-                className="rounded-lg border border-white/10 px-3 py-2 text-[var(--text-secondary)] transition hover:border-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                className="rounded-lg border border-white/10 px-3 py-2 text-[var(--text-secondary)] transition hover:border-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
               >
                 Edit
               </button>
@@ -238,7 +238,7 @@ export function WorkspacesView({
           type="button"
           onClick={onOpenSettings}
           aria-label="New workspace, in Settings"
-          className="flex min-h-[180px] flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-white/15 p-4 text-[var(--text-tertiary)] transition hover:border-white/25 hover:text-[var(--text-secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          className="flex min-h-[180px] flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-white/15 p-4 text-[var(--text-tertiary)] transition hover:border-white/25 hover:text-[var(--text-secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
         >
           <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/5 text-xl">+</span>
           <span style={{ fontSize: "var(--text-label)" }}>New workspace</span>
@@ -305,7 +305,7 @@ export function FilesView({ recents, loaded }: FilesViewProps) {
                 onClick={() => void open(item)}
                 aria-label={`Open ${item.kind} ${item.name}`}
                 title={`${item.name}\n${item.path}`}
-                className="flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left transition hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                className="flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left transition hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
               >
                 <AppIcon
                   name={item.name}

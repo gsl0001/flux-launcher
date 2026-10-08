@@ -165,7 +165,15 @@ describe("KB-12: the help page and the bindings are one list", () => {
   });
 
   it("gives every documented key an owner and a sentence", () => {
-    const owners = new Set(["search-bar", "clipboard-mode", "global", "pins", "native", "widget"]);
+    const owners = new Set([
+      "search-bar",
+      "clipboard-mode",
+      "global",
+      "pins",
+      "native",
+      "widget",
+      "sidebar",
+    ]);
     for (const section of KEYS.sections) {
       for (const key of section.keys) {
         expect(owners.has(key.owner), `${key.chord} has owner ${key.owner}`).toBe(true);
@@ -326,8 +334,8 @@ describe("KB-12: the help page and the bindings are one list", () => {
     await waitFor(() => expect(sample().prevented, `${chord} did nothing`).toBe(true));
   });
 
-  it("documents all six Esc layers and every KB-8 row", () => {
-    expect(KEYS.escape.layers).toHaveLength(6);
+  it("documents all nine Esc layers and every KB-8 row", () => {
+    expect(KEYS.escape.layers).toHaveLength(9);
     expect(KEYS.enter.rows.map((row) => row.kind)).toContain("Folder");
   });
 });

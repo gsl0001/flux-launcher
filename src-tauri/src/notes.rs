@@ -98,20 +98,35 @@ pub fn load(path: &Path) -> Notes {
         })
 }
 
-/// Keeps a copy of a file that would not parse, once.
+/// Keeps a copy of a file that would not parse, once per distinct content.
 ///
 /// The config does this by renaming the original aside, which it can afford
 /// because it returns defaults and the user is expected to notice. This one is
 /// about to be overwritten by whatever the card saves next, so the copy is what
 /// stands between a typo in an editor and a lost list.
+///
+/// A `.bak` left by an earlier incident must not stop this one being kept, so a
+/// second distinct file goes to `.bak.<n>`; the same bytes are never copied twice.
 fn back_up(path: &Path) {
-    let mut name = path.as_os_str().to_owned();
-    name.push(".bak");
-    let backup = PathBuf::from(name);
-    if backup.exists() {
+    let Ok(bytes) = std::fs::read(path) else {
         return;
+    };
+    let mut backup = PathBuf::new();
+    for n in 0..100 {
+        let mut name = path.as_os_str().to_owned();
+        name.push(if n == 0 {
+            ".bak".to_string()
+        } else {
+            format!(".bak.{n}")
+        });
+        backup = PathBuf::from(name);
+        match std::fs::read(&backup) {
+            Ok(existing) if existing == bytes => return,
+            Ok(_) => continue,
+            Err(_) => break,
+        }
     }
-    if let Err(e) = std::fs::copy(path, &backup) {
+    if let Err(e) = std::fs::write(&backup, &bytes) {
         tracing::warn!("flux: failed to keep a copy of the unreadable notes: {e}");
     }
 }
@@ -168,7 +183,10 @@ pub fn set_notes(app: AppHandle, notes: Notes) -> Result<(), String> {
     // it now refuses to save a list it never managed to load, but that guard
     // lives on the other side of an IPC boundary and this file is the only copy
     // of something nobody can retype from memory. It has already been lost once.
-    if notes.tasks.is_empty() && !load(&path).tasks.is_empty() {
+    let before = load(&path);
+    if (notes.tasks.is_empty() && !before.tasks.is_empty())
+        || (notes.note.is_empty() && !before.note.is_empty())
+    {
         keep_a_copy(&path);
     }
 

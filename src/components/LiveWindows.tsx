@@ -29,6 +29,10 @@ const CONCURRENCY = 3;
  *  is on (PA-24, WS-27). */
 const REFRESH_MS = 1000;
 
+/** How long a clicked tile's lock-on plays before the switch. Matches the
+ *  `flux-lock` keyframes in theme.css. */
+const LOCK_MS = 260;
+
 /** Re-exported for the strip's own tests. The floor lives with the timestamps
  *  it guards, in `shotCache`, because the background sweep answers to it too. */
 export { RECAPTURE_FLOOR_MS };
@@ -156,8 +160,16 @@ export function LiveWindows({ windows, onRefresh, live = false }: LiveWindowsPro
   );
   const keys = useMemo(() => new Map(keyed.map((w) => [w.hwnd, w.key])), [keyed]);
 
+  // A trigger that lands while a pass is running is owed one more pass, not
+  // dropped: a tile scrolled into view mid-pass otherwise waited for some
+  // unrelated input before it was ever captured.
+  const again = useRef(false);
+  const latestPass = useRef<() => Promise<void>>(async () => {});
   const capturePass = useCallback(async () => {
-    if (capturing.current) return;
+    if (capturing.current) {
+      again.current = true;
+      return;
+    }
     const queue = dueForCapture({
       windows: keyed,
       onScreen,
@@ -205,7 +217,12 @@ export function LiveWindows({ windows, onRefresh, live = false }: LiveWindowsPro
       capturing.current = false;
     }
     if (stale) refresh.current();
+    if (again.current) {
+      again.current = false;
+      void latestPass.current();
+    }
   }, [keyed, onScreen, live, keys]);
+  latestPass.current = capturePass;
 
   // One pass when the overlay appears, and — only with the setting on — once a
   // second after that (PA-24, WS-27). A null interval is the still default: one
@@ -253,7 +270,84 @@ export function LiveWindows({ windows, onRefresh, live = false }: LiveWindowsPro
     return () => observer.disconnect();
   }, [tiles]);
 
+  // The wheel slides the strip sideways. A native listener because React's
+  // wheel handler is passive and cannot stop the page from scrolling instead;
+  // only a vertical wheel over a strip that can still move is taken, so the
+  // page keeps its scroll at either end and a trackpad's own sideways swipe
+  // passes straight through.
+  useEffect(() => {
+    const root = strip.current;
+    if (!root) return;
+    const onWheel = (e: WheelEvent) => {
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      const max = root.scrollWidth - root.clientWidth;
+      if (max <= 0) return;
+      const atEnd = e.deltaY > 0 ? root.scrollLeft >= max - 1 : root.scrollLeft <= 0;
+      if (atEnd) return;
+      e.preventDefault();
+      // A notch is a pixel, line or page delta depending on the device; a
+      // pixel or line notch moves about one tile, a page notch a strip's width.
+      const step =
+        e.deltaMode === 2
+          ? e.deltaY * root.clientWidth * 0.8
+          : e.deltaMode === 1
+            ? e.deltaY * 52
+            : e.deltaY * 1.6;
+      root.scrollBy({ left: step, behavior: "smooth" });
+    };
+    root.addEventListener("wheel", onWheel, { passive: false });
+    return () => root.removeEventListener("wheel", onWheel);
+  }, [tiles]);
+
+  // The tile being launched, for its lock-on animation (see theme.css). The
+  // refs guard a second click during it, and record the overlay hiding.
+  const [launching, setLaunching] = useState<number | null>(null);
+  const lockOn = useRef(false);
+  const cancelled = useRef(false);
+  useEffect(() => {
+    if (!visible) cancelled.current = true;
+  }, [visible]);
+
+  // Whether the strip can move either way, for the header's arrows.
+  const [edges, setEdges] = useState({ back: false, on: false });
+  const measureEdges = useCallback(() => {
+    const root = strip.current;
+    if (!root) return;
+    const max = root.scrollWidth - root.clientWidth;
+    const next = { back: root.scrollLeft > 1, on: root.scrollLeft < max - 1 };
+    setEdges((prev) => (prev.back === next.back && prev.on === next.on ? prev : next));
+  }, []);
+  useEffect(() => {
+    measureEdges();
+    const root = strip.current;
+    if (!root || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measureEdges);
+    observer.observe(root);
+    return () => observer.disconnect();
+  }, [tiles, measureEdges]);
+  const slide = (direction: 1 | -1) => {
+    const root = strip.current;
+    root?.scrollBy({ left: direction * root.clientWidth * 0.8, behavior: "smooth" });
+  };
+
   const focus = async (target: WindowInfo) => {
+    // The lock-on plays before the switch, because the switch hides the
+    // overlay. Skipped outright when motion is off, so it never costs a wait.
+    const still =
+      document.documentElement.dataset.motion === "instant" ||
+      (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches);
+    if (lockOn.current) return;
+    if (!still) {
+      lockOn.current = true;
+      cancelled.current = false;
+      setLaunching(target.hwnd);
+      await new Promise((r) => setTimeout(r, LOCK_MS));
+      lockOn.current = false;
+      setLaunching(null);
+      // Esc, or a click away, during the lock-on is a cancel: the overlay is
+      // gone and the window the user walked away from must not come forward.
+      if (cancelled.current) return;
+    }
     try {
       // WS-5's verified chain, with WS-13's re-resolution by identity.
       const outcome = await switchToWindow(target.hwnd, target.identity_key);
@@ -280,11 +374,19 @@ export function LiveWindows({ windows, onRefresh, live = false }: LiveWindowsPro
       tone="quiet"
       action={
         windows.length > 0 && (
-          <span
-            style={{ fontSize: "var(--text-label)" }}
-            className="font-mono tabular-nums text-[var(--text-tertiary)]"
-          >
-            {windows.length}
+          <span className="flex items-center gap-1">
+            <span
+              style={{ fontSize: "var(--text-label)" }}
+              className="mr-1 font-mono tabular-nums text-[var(--text-tertiary)]"
+            >
+              {windows.length}
+            </span>
+            {(edges.back || edges.on) && (
+              <>
+                <StripStep label="Scroll back" back disabled={!edges.back} onClick={() => slide(-1)} />
+                <StripStep label="Scroll on" disabled={!edges.on} onClick={() => slide(1)} />
+              </>
+            )}
           </span>
         )
       }
@@ -294,7 +396,11 @@ export function LiveWindows({ windows, onRefresh, live = false }: LiveWindowsPro
           Nothing is open.
         </p>
       ) : (
-        <ul ref={strip} className="flux-scroll flex gap-2 overflow-x-auto pb-1">
+        <ul
+          ref={strip}
+          onScroll={measureEdges}
+          className="flux-scroll flex gap-2 overflow-x-auto pb-1"
+        >
           {windows.map((w) => {
             // The remembered still first, so the tile has a picture before this
             // showing has captured anything (WS-27). A fresh shot replaces it
@@ -307,17 +413,24 @@ export function LiveWindows({ windows, onRefresh, live = false }: LiveWindowsPro
                   type="button"
                   onClick={() => void focus(w)}
                   aria-label={`Focus ${w.title}`}
-                  title={w.title}
-                  className="flex w-[148px] flex-col gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] p-1.5 text-left transition hover:border-white/20 hover:bg-white/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                  title={`${w.title} · ${w.exe_name}`}
+                  data-flux-launching={launching === w.hwnd ? "" : undefined}
+                  className="flux-tile relative flex w-[148px] flex-col gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] p-1.5 text-left transition hover:border-white/20 hover:bg-white/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
                 >
-                  <span className="relative flex h-[82px] w-full items-center justify-center overflow-hidden rounded-lg bg-black/40">
+                  <span data-flux-thumb="" className="relative flex h-[82px] w-full [@media(max-height:900px)]:h-[60px] items-center justify-center overflow-hidden rounded-lg bg-black/40">
                     {w.minimized && shot && (
-                      <span
-                        style={{ fontSize: "var(--text-badge)" }}
-                        className="absolute right-1 top-1 z-10 rounded bg-black/70 px-1 py-0.5 text-[var(--text-secondary)]"
-                      >
-                        Minimized
-                      </span>
+                      <span className="flux-tag absolute right-1 top-1 z-10">Min</span>
+                    )}
+                    {/* The lock-on: brackets close on the picture, a scan line
+                        crosses it, and the tag says what is happening. */}
+                    {launching === w.hwnd && (
+                      <>
+                        <span aria-hidden="true" data-flux-lock="brackets" className="absolute z-20" />
+                        <span aria-hidden="true" data-flux-lock="scan" className="absolute inset-0 z-20" />
+                        <span aria-hidden="true" className="flux-tag absolute bottom-1 left-1 z-20" data-tone="hot" data-flux-lock="tag">
+                          Switch
+                        </span>
+                      </>
                     )}
                     {shot ? (
                       /* object-contain rather than cover: cover crops the
@@ -344,6 +457,34 @@ export function LiveWindows({ windows, onRefresh, live = false }: LiveWindowsPro
         </ul>
       )}
     </Card>
+  );
+}
+
+/** A header arrow that slides the strip a page either way. */
+function StripStep({
+  label,
+  back = false,
+  disabled,
+  onClick,
+}: {
+  label: string;
+  back?: boolean;
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      disabled={disabled}
+      onClick={onClick}
+      className="flux-cut-6 flex h-5 w-6 items-center justify-center bg-[var(--seam)] text-[var(--text-secondary)] transition hover:text-[var(--text-primary)] disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
+    >
+      <svg viewBox="0 0 12 12" aria-hidden="true" className="h-2.5 w-2.5">
+        <path d={back ? "M7.5 2.5 4 6l3.5 3.5" : "M4.5 2.5 8 6 4.5 9.5"} fill="none" stroke="currentColor" strokeWidth="1.5" />
+      </svg>
+    </button>
   );
 }
 

@@ -16,7 +16,9 @@ mod recent;
 mod settings_index;
 mod shellverbs;
 mod snippets;
+mod startup;
 mod stats;
+mod themes;
 mod thumbs;
 mod toggles;
 mod usage;
@@ -172,8 +174,35 @@ fn move_to_cursor_monitor<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
     let _ = window.set_fullscreen(true);
 }
 
+/// Turns off DWM's own show/hide transition for the overlay. Windows fades a
+/// window it shows; under the frontend's entrance that is a second animation
+/// running against the first, on a full-screen transparent surface, and it is
+/// what made opening feel smeared. The entrance is the overlay's only motion.
+#[cfg(windows)]
+fn disable_dwm_transitions<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_TRANSITIONS_FORCEDISABLED};
+    let Ok(hwnd) = window.hwnd() else {
+        return;
+    };
+    let off: i32 = 1;
+    // SAFETY: a live window handle, and a 4-byte BOOL the call only reads.
+    unsafe {
+        let _ = DwmSetWindowAttribute(
+            HWND(hwnd.0 as _),
+            DWMWA_TRANSITIONS_FORCEDISABLED,
+            &off as *const i32 as *const _,
+            std::mem::size_of::<i32>() as u32,
+        );
+    }
+}
+
 fn show_overlay<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
     move_to_cursor_monitor(window);
+    // Every showing rather than once at setup: cheap, and it survives the
+    // window being recreated after a webview crash.
+    #[cfg(windows)]
+    disable_dwm_transitions(window);
     if window.show().is_err() {
         return;
     }
@@ -701,7 +730,10 @@ fn set_hotkey(
             hotkeys::cancel_retry();
             Ok(())
         }
-        Err(e) if hotkeys::refusal(&e.to_string()) == hotkeys::Refusal::AlreadyOurs => {
+        Err(e)
+            if hotkeys::refusal(&e.to_string(), shortcuts.is_registered(shortcut))
+                == hotkeys::Refusal::AlreadyOurs =>
+        {
             // The plugin's registry already holds the chord for Flux, so the
             // registration asked for exists; only this state had not caught up.
             *held = Some(shortcut);
@@ -710,7 +742,8 @@ fn set_hotkey(
             Ok(())
         }
         Err(e) => {
-            let refused = hotkeys::refusal(&e.to_string()).state();
+            let refused =
+                hotkeys::refusal(&e.to_string(), shortcuts.is_registered(shortcut)).state();
             if let Some(previous) = previous {
                 if let Err(back) = shortcuts.register(previous) {
                     // The combo is gone: the state has to say so, or the next
@@ -836,7 +869,7 @@ pub fn rebind_from_config(app: &AppHandle, cfg: &crate::config::FluxConfig) {
                     // the combo this reset replaced would register it back.
                     hotkeys::cancel_retry();
                 }
-                Err(e) => match hotkeys::refusal(&e.to_string()) {
+                Err(e) => match hotkeys::refusal(&e.to_string(), shortcuts.is_registered(combo)) {
                     hotkeys::Refusal::AlreadyOurs => {
                         *held = Some(combo);
                         record(SLOT_LAUNCHER, HotkeyStatus::registered());
@@ -859,7 +892,8 @@ pub fn rebind_from_config(app: &AppHandle, cfg: &crate::config::FluxConfig) {
                         record(&slot, HotkeyStatus::registered());
                     }
                     Err(e) => {
-                        let refused = hotkeys::refusal(&e.to_string());
+                        let refused =
+                            hotkeys::refusal(&e.to_string(), shortcuts.is_registered(combo));
                         // "Already ours" is only a bound slot when the holder
                         // is not the launcher: the handler answers the launcher
                         // first, so a named slot on the same chord never fires
@@ -998,7 +1032,10 @@ fn set_named_hotkey(
             held.insert(slot, shortcut);
             Ok(())
         }
-        Err(e) if hotkeys::refusal(&e.to_string()) == hotkeys::Refusal::AlreadyOurs => {
+        Err(e)
+            if hotkeys::refusal(&e.to_string(), shortcuts.is_registered(shortcut))
+                == hotkeys::Refusal::AlreadyOurs =>
+        {
             // Flux's own registry already holds this chord for this slot; the
             // registration asked for exists.
             statuses.record(&slot, HotkeyStatus::registered());
@@ -1006,7 +1043,8 @@ fn set_named_hotkey(
             Ok(())
         }
         Err(e) => {
-            let refused = hotkeys::refusal(&e.to_string()).state();
+            let refused =
+                hotkeys::refusal(&e.to_string(), shortcuts.is_registered(shortcut)).state();
             tracing::warn!("flux: Windows refused {shortcut} for {slot}: {e}");
             if let Some(previous) = previous {
                 match shortcuts.register(previous) {
@@ -1144,6 +1182,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             config::get_config,
             config::set_config,
+            startup::autostart_is_enabled,
+            startup::autostart_enable,
+            startup::autostart_disable,
             apps::index_apps,
             apps::launch_app,
             apps::run_program,
@@ -1189,6 +1230,8 @@ pub fn run() {
             widgets::set_widget_tools,
             packaged::get_app_logo,
             widgets::set_widget_theme,
+            themes::list_widget_themes,
+            themes::open_themes_folder,
             widgets::sync_widgets,
             widgets::open_widget_settings,
             clipboard::clipboard_list,
@@ -1342,7 +1385,10 @@ pub fn run() {
                             statuses.record(slot, HotkeyStatus::registered());
                         }
                         Err(e) => {
-                            let refused = hotkeys::refusal(&e.to_string());
+                            let refused = hotkeys::refusal(
+                                &e.to_string(),
+                                app.global_shortcut().is_registered(combo),
+                            );
                             let launcher_holds_it =
                                 *lock_hotkeys(&app.state::<HotkeyState>().0) == Some(combo);
                             if refused == hotkeys::Refusal::AlreadyOurs && !launcher_holds_it {
@@ -1384,6 +1430,7 @@ pub fn run() {
                     tracing::warn!("flux: could not open the desktop widgets: {e}");
                 }
             }
+            themes::watch(app.handle().clone());
 
             // AU-2's capability probe and the AU-3, AU-5, QT-1 and QT-2
             // settings, seeded before the first showing. The probe is a COM
@@ -1601,7 +1648,7 @@ fn arm_launcher(app: &AppHandle, combo: Shortcut) -> hotkeys::Armed {
                 HotkeyStatus::registered()
             }
             Err(e) => {
-                let refused = hotkeys::refusal(&e.to_string());
+                let refused = hotkeys::refusal(&e.to_string(), shortcuts.is_registered(combo));
                 if refused == hotkeys::Refusal::AlreadyOurs {
                     if let Some(state) = app.try_state::<HotkeyState>() {
                         *lock_hotkeys(&state.0) = Some(combo);
@@ -1751,6 +1798,11 @@ fn recreate_window(app: &AppHandle, label: &str) {
     // that is neither the overlay nor a widget is not ours to rebuild.
     let is_widget = label.starts_with(widgets::LABEL_PREFIX);
     if label != "main" && !is_widget {
+        return;
+    }
+    // A card the layer closed on purpose is not a crash: rebuilding it undid
+    // the switch, and spent that card's crash budget on every toggle.
+    if is_widget && widgets::closed_on_purpose(label) {
         return;
     }
 

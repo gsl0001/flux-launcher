@@ -274,8 +274,13 @@ impl Refusal {
 }
 
 /// Reads the plugin's error text (PA-35).
-pub fn refusal(message: &str) -> Refusal {
-    if message.to_ascii_lowercase().contains("already registered") {
+///
+/// Windows answers `ERROR_HOTKEY_ALREADY_REGISTERED` whoever holds the chord,
+/// and global-hotkey turns that into "already registered" either way, so the
+/// text alone cannot tell Flux from another app. `ours` is the plugin's own
+/// map (`is_registered`), which only lists what Flux registered.
+pub fn refusal(message: &str, ours: bool) -> Refusal {
+    if ours && message.to_ascii_lowercase().contains("already registered") {
         Refusal::AlreadyOurs
     } else {
         Refusal::Taken
@@ -618,9 +623,9 @@ mod tests {
     /// without claiming to know which process.
     #[test]
     fn a_refused_registration_is_taken() {
-        assert_eq!(refusal("failed to register hotkey"), Refusal::Taken);
+        assert_eq!(refusal("failed to register hotkey", false), Refusal::Taken);
         assert_eq!(
-            refusal("RegisterHotKey failed").state(),
+            refusal("RegisterHotKey failed", false).state(),
             Registration::Taken
         );
         let reason = Registration::Taken.reason().expect("Taken explains itself");
@@ -642,9 +647,17 @@ mod tests {
     #[test]
     fn a_chord_flux_already_holds_is_not_taken() {
         let message = "HotKey already registered: HotKey { id: 1, key: Space }";
-        assert_eq!(refusal(message), Refusal::AlreadyOurs);
-        assert_eq!(refusal(message).state(), Registration::Registered);
-        assert!(refusal(message).state().is_live());
+        assert_eq!(refusal(message, true), Refusal::AlreadyOurs);
+        assert_eq!(refusal(message, true).state(), Registration::Registered);
+        assert!(refusal(message, true).state().is_live());
+    }
+
+    /// The same text when another app holds the chord: Windows gives one error
+    /// for both, so only Flux's own map can say it is ours.
+    #[test]
+    fn already_registered_by_another_app_is_taken() {
+        let message = "HotKey already registered: HotKey { id: 1, key: Space }";
+        assert_eq!(refusal(message, false), Refusal::Taken);
     }
 
     /// PA-35's acceptance, third of three, and PA-37: `Win+Space` is

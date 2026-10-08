@@ -4,6 +4,7 @@ import AppIcon from "./AppIcon";
 import hide from "../lib/hide";
 import { useNotify } from "../lib/notify";
 import { launchApp, type AppEntry } from "../lib/commands";
+import { MAX_PINS } from "../lib/limits";
 
 /** "…\Start Menu\Programs\Foo.lnk" → "Foo"; an AUMID passes through whole. */
 const basename = (path: string) => {
@@ -94,8 +95,13 @@ export function PinStrip({
   if (pins.length === 0) return null;
 
   return (
+    // One row of up to nine, each up to 64px and narrowing with the column
+    // rather than wrapping — a second row cost a short monitor the bottom of
+    // the overlay. MAX_PINS is a UI limit, not a config one, so a hand-edited
+    // config's extra pins wrap onto further rows of nine instead of squashing.
     <ul
-      className={`flex flex-wrap gap-1.5 ${align === "center" ? "justify-center" : "justify-start"}`}
+      className={`grid gap-1.5 ${align === "center" ? "justify-center" : "justify-start"}`}
+      style={{ gridTemplateColumns: `repeat(${Math.min(pins.length, MAX_PINS)}, minmax(0, 64px))` }}
     >
       {pins.map((path, i) => {
         const app = byPath.get(path) ?? null;
@@ -110,16 +116,26 @@ export function PinStrip({
               onClick={() => void launch(path, name)}
               aria-label={digit ? `Launch ${name} (Alt+${digit})` : `Launch ${name}`}
               title={name}
-              className="relative flex h-11 w-11 items-center justify-center rounded-lg bg-white/5 transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] disabled:opacity-40"
+              // A tile: tile fill and a 6px cut under Signal noir; slot number
+              // top-left, 24px icon, fog caption (DESIGN.md › Panels › Tiles inside).
+              className="flux-tile relative flex h-16 w-full flex-col items-center justify-center gap-1 rounded-lg bg-white/5 px-1 pt-2 transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] disabled:opacity-40"
             >
-              <AppIcon name={name} icon={app?.icon ?? null} size={28} />
+              <AppIcon name={name} icon={app?.icon ?? null} size={24} />
+              <span
+                aria-hidden="true"
+                style={{ fontSize: "var(--text-badge)" }}
+                className="max-w-full truncate leading-tight text-[var(--text-secondary)]"
+              >
+                {name}
+              </span>
               {digit && (
                 <span
                   aria-hidden="true"
                   // --text-badge is the scale's floor — "pin digits, status
                   // chips. Nothing smaller." — and this is exactly a pin digit.
                   style={{ fontSize: "var(--text-badge)" }}
-                  className="absolute right-0.5 top-0.5 font-mono leading-none text-[var(--text-tertiary)]"
+                  data-flux-pin-digit=""
+                  className="absolute left-1.5 top-1 font-mono leading-none text-[var(--text-tertiary)]"
                 >
                   {digit}
                 </span>

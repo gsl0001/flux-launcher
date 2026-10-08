@@ -301,6 +301,24 @@ describe("the action source", () => {
     ]);
   });
 
+  // The setters resolve with an outcome rather than rejecting, so a refusal has
+  // to become a rejection here or the overlay hides as if it had worked.
+  it("rejects when the backend reports the switch did not happen", async () => {
+    const d = deps({
+      listToggles: async () => [toggle({ id: "bluetooth", label: "Bluetooth" })],
+      listAudioDevices: async () => ({
+        switching_available: true,
+        endpoints: [endpoint({ id: "{0.0.0}", name: "Speakers" })],
+      }),
+      setDefaultAudioDevice: async () => ({ status: "failed", device: "x", message: "no audio" }),
+      setToggle: async () => ({ status: "denied", id: "bluetooth", message: "radio denied" }),
+    });
+    const source = createActionSource(d);
+    const [audio, radio] = (await shown(source)).map((item) => source.toResult(item));
+    await expect(audio.primary()).rejects.toThrow("no audio");
+    await expect(radio.primary()).rejects.toThrow("radio denied");
+  });
+
   it("offers the communications family only when the user keeps one (AU-3)", async () => {
     const devices = async () => ({
       switching_available: true,

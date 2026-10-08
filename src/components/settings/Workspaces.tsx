@@ -139,7 +139,7 @@ export function Workspaces({ config, update, apps }: WorkspacesProps) {
                 setError(null);
               }
             }}
-            className="h-9 w-48 rounded-lg border border-white/10 bg-black/25 px-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus-visible:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            className="h-9 w-48 rounded-lg border border-white/10 bg-black/25 px-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus-visible:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
           />
 
           <IconPicker value={icon} onChange={setIcon} label="Icon for the new workspace" />
@@ -147,7 +147,7 @@ export function Workspaces({ config, update, apps }: WorkspacesProps) {
           <button
             type="button"
             onClick={create}
-            className="rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-[var(--text-secondary)] transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            className="rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-[var(--text-secondary)] transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
           >
             Create
           </button>
@@ -200,7 +200,7 @@ function IconPicker({
           aria-label={capitalize(name)}
           title={capitalize(name)}
           onClick={() => onChange(name)}
-          className={`flex h-8 w-8 items-center justify-center rounded-lg border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+          className={`flex h-8 w-8 items-center justify-center rounded-lg border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] ${
             value === name
               ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text-primary)]"
               : "border-white/10 text-[var(--text-tertiary)] hover:border-white/25 hover:text-[var(--text-primary)]"
@@ -282,7 +282,7 @@ function WorkspaceCard({
           type="button"
           aria-label={`Delete workspace ${workspace.name}`}
           onClick={onDelete}
-          className="rounded-md px-2 py-1 text-xs text-[var(--text-secondary)] transition hover:bg-red-500/20 hover:text-red-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          className="rounded-md px-2 py-1 text-xs text-[var(--text-secondary)] transition hover:bg-red-500/20 hover:text-red-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
         >
           Delete
         </button>
@@ -301,7 +301,7 @@ function WorkspaceCard({
           }}
           onBlur={commit}
           onKeyDown={onKeyDown}
-          className="h-9 w-48 rounded-lg border border-white/10 bg-black/25 px-3 text-sm text-[var(--text-primary)] focus-visible:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          className="h-9 w-48 rounded-lg border border-white/10 bg-black/25 px-3 text-sm text-[var(--text-primary)] focus-visible:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
         />
         <IconPicker
           value={workspace.icon}
@@ -341,7 +341,7 @@ function WorkspaceCard({
                 onClick={() => onRemoveApp(path)}
                 // `min-h-6` is AX-9's floor: `py-0.5` on a 12 px line drew a
                 // 20 px box against the running app.
-                className="inline-flex min-h-6 items-center rounded-md px-2 py-0.5 text-xs text-[var(--text-secondary)] transition hover:bg-red-500/20 hover:text-red-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                className="inline-flex min-h-6 items-center rounded-md px-2 py-0.5 text-xs text-[var(--text-secondary)] transition hover:bg-red-500/20 hover:text-red-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
               >
                 Remove
               </button>

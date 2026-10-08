@@ -1,0 +1,147 @@
+/*
+ * name: Brutalist
+ * hint: Black ink on bone, thick rules, hard shadows
+ * base: paper
+ */
+
+[data-widget-theme] {
+  --w-font: "Arial Black", "Segoe UI Black", Impact, sans-serif;
+  --w-font-num: "Arial Black", Impact, sans-serif;
+  --w-font-label: "Arial Black", Impact, sans-serif;
+  --w-font-var: normal;
+  --w-label-case: uppercase;
+  --w-label-tracking: 0.04em;
+  --w-label-style: normal;
+  --w-tracking: -0.01em;
+  --w-num-tracking: -0.06em;
+  --w-radius: 0px;
+  --w-tile-radius: 0%;
+
+  --w-bg: #f1ede4;
+  --w-text: #0a0a0a;
+  --w-text-2: #0a0a0a;
+  --w-text-3: rgb(10 10 10 / 0.55);
+  --w-line: #0a0a0a;
+  --w-field: #ffffff;
+  --w-panel: #ffffff;
+  --w-track: #ffffff;
+  --w-tile: #ffffff;
+  --w-edge: #0a0a0a;
+  --w-hover: #ffe500;
+  --w-live: #0a0a0a;
+  --w-warn: #ff6a00;
+  --w-alert: #ff2d2d;
+  --w-alert-soft: rgb(255 45 45 / 0.3);
+  --w-mark: #0a0a0a;
+  --accent: #ff2d2d;
+  --w-ring: inset 0 0 0 4px #0a0a0a;
+}
+
+[data-part="divider"] {
+  height: 4px;
+  background: #0a0a0a !important;
+}
+
+/* Headings are a black label slapped on at an angle. */
+[data-part="heading"] {
+  align-self: flex-start;
+  padding: 3px 10px;
+  background: #0a0a0a;
+  color: #ffe500 !important;
+  font-size: 14px;
+  transform: rotate(-2deg);
+}
+
+/* Clock: a poster. Huge numerals, a rule, the day on a yellow strip. */
+[data-card="clock"] [data-part="face"] {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+[data-card="clock"] [data-part="time"] {
+  font-size: 92px;
+  line-height: 0.85;
+}
+[data-card="clock"] [data-part="meridiem"] {
+  align-self: flex-start;
+  padding: 2px 6px;
+  background: #0a0a0a;
+  color: #f1ede4 !important;
+  font-size: 14px;
+  letter-spacing: 0;
+}
+[data-card="clock"] [data-part="date"] {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 8px;
+  border-top: 4px solid #0a0a0a;
+}
+[data-card="clock"] [data-part="weekday"] {
+  padding: 2px 8px;
+  background: #ffe500;
+  color: #0a0a0a !important;
+  text-transform: uppercase;
+}
+[data-card="clock"] [data-part="day"] {
+  font-size: 13px;
+  text-transform: uppercase;
+}
+[data-part="calendar-day"] {
+  border-radius: 0 !important;
+}
+[data-part="calendar-day"][data-today] {
+  background: #ff2d2d !important;
+  box-shadow: 3px 3px 0 #0a0a0a;
+}
+
+/* Meters: fat outlined bars, filled with hatching. */
+[data-part="meter-track"] {
+  height: 22px;
+  border-radius: 0;
+  box-shadow: inset 0 0 0 3px #0a0a0a;
+}
+[data-part="meter-fill"] {
+  border-radius: 0;
+  background: repeating-linear-gradient(-45deg, #0a0a0a 0 4px, transparent 4px 8px) !important;
+}
+[data-part="meter"][data-level="warn"] [data-part="meter-fill"] {
+  background: repeating-linear-gradient(-45deg, #ff6a00 0 4px, transparent 4px 8px) !important;
+}
+[data-part="meter"][data-level="alert"] [data-part="meter-fill"] {
+  background: #ff2d2d !important;
+}
+[data-part="meter-value"] {
+  font-size: 20px;
+}
+
+/* Tiles: white boxes with a hard offset shadow. */
+[data-part="tile"] {
+  box-shadow:
+    inset 0 0 0 3px #0a0a0a,
+    4px 4px 0 #0a0a0a;
+}
+[data-part="tile"][data-running] {
+  background: #ffe500 !important;
+}
+/* The yellow tile says "running"; the dot would sit on the card's rule. */
+[data-part="running-dot"] {
+  display: none;
+}
+[data-part="pip"] {
+  border-radius: 0 !important;
+}
+[data-part="check"] {
+  border-radius: 0 !important;
+  border-width: 3px !important;
+  border-color: #0a0a0a !important;
+}
+[data-part="record"] {
+  filter: grayscale(1) contrast(1.8);
+}
+[data-part="sky-icon"] {
+  filter: grayscale(1) brightness(0);
+}
+[data-part="temp"] {
+  font-size: 48px;
+}

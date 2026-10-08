@@ -1013,6 +1013,30 @@ mod tests {
         /// are printed, so a run that only just passed says so.
         const ATTEMPTS: usize = 5;
 
+        /// The keystroke that precedes every real switch. Flux only switches
+        /// after the user pressed its hotkey, and Windows lets the process that
+        /// produced the last input event take the foreground. A test process
+        /// nobody typed into has no such right, so on a hosted runner, where
+        /// nothing ever types, every step of the chain was refused and the row
+        /// timed out on every run. F24 is bound to nothing.
+        fn press_hotkey() {
+            use windows::Win32::UI::Input::KeyboardAndMouse::{
+                SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_F24,
+            };
+            let key = |flags| INPUT {
+                r#type: INPUT_KEYBOARD,
+                Anonymous: INPUT_0 {
+                    ki: KEYBDINPUT {
+                        wVk: VK_F24,
+                        dwFlags: flags,
+                        ..Default::default()
+                    },
+                },
+            };
+            let inputs = [key(Default::default()), key(KEYEVENTF_KEYUP)];
+            unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) };
+        }
+
         fn resolve(key: &str) -> Option<isize> {
             listed()
                 .into_iter()
@@ -1046,7 +1070,9 @@ mod tests {
 
             let mut timings = Vec::with_capacity(ATTEMPTS);
             for _ in 0..ATTEMPTS {
+                press_hotkey();
                 switch_to_window(away, None).expect("the away window is live");
+                press_hotkey();
 
                 // Through the command the overlay calls, not through `switch`
                 // beneath it. WS-2 and SI-10 put the MRU stamp on the switch

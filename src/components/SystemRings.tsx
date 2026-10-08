@@ -3,18 +3,20 @@ import {
   animate,
   motion,
   useMotionValue,
+  useMotionValueEvent,
   useReducedMotion,
   useTransform,
 } from "framer-motion";
 
-import Card from "./Card";
 import { useMotion } from "../lib/MotionProvider";
 import useVisiblePoll from "../lib/useVisiblePoll";
 import { getStats, type Stats } from "../lib/commands";
 
 /**
- * CPU / RAM / SSD rings plus a Wi-Fi row, sampled only while the overlay is on
- * screen — `useVisiblePoll` owns that half of the problem.
+ * The command sheet's line of CPU / RAM / SSD readings, plus the pieces the
+ * column's modules draw with: `Ring`, `WifiRow` and `useStatsSample`. Stats are
+ * sampled only while the overlay is on screen — `useVisiblePoll` owns that
+ * half of the problem.
  */
 
 const POLL_MS = 2000;
@@ -38,7 +40,9 @@ const PRIME_MS = 300;
  * them already did, and told you nothing about the number.
  */
 const CAUTION_PCT = 70;
-const WARNING_PCT = 80;
+// Signal noir's fixed telemetry scale (DESIGN.md › The Fixed Telemetry Rule):
+// under 70 cyan, 70 to 84 caution, 85 and above ember.
+const WARNING_PCT = 85;
 
 /** Above this the SSD ring alarms — deliberately the same number the colour
  *  turns at, so the word and the hue can never disagree. */
@@ -50,7 +54,7 @@ const SSD_ALARM_PCT = WARNING_PCT;
  * An unknown value takes the text tier rather than `--nominal`: a ring with
  * nothing in it is not a healthy ring, and green would say it was.
  */
-const signalColor = (pct: number | undefined) => {
+export const signalColor = (pct: number | undefined) => {
   if (pct === undefined || !Number.isFinite(pct)) return "var(--text-tertiary)";
   if (pct >= WARNING_PCT) return "var(--warning)";
   if (pct >= CAUTION_PCT) return "var(--caution)";
@@ -70,24 +74,21 @@ interface Sample {
   cpuKnown: boolean;
 }
 
-interface SystemRingsProps {
-  /**
-   * `card` is the panel of three rings the workbench shows. `line` is one row
-   * of numbers for the command sheet, where there is no room for a panel and
-   * the telemetry is a footnote rather than a section.
-   *
-   * One component and not two, because the thresholds, the CPU-baseline dance
-   * and the visible-only polling are the hard parts and both variants need all
-   * three.
-   */
-  variant?: "card" | "line";
-}
-
-export function SystemRings({ variant = "card" }: SystemRingsProps) {
+/**
+ * The stats sample the command sheet's line and the column's modules read,
+ * with the CPU-baseline handling in one place. `enabled` false polls nothing:
+ * a column with no ring or network module asks for no stats.
+ */
+export function useStatsSample(enabled = true): {
+  stats: Stats | null;
+  cpu: number | undefined;
+  failed: boolean;
+} {
   const [sample, setSample] = useState<Sample | null>(null);
   const [failed, setFailed] = useState(false);
 
   const poll = async () => {
+    if (!enabled) return;
     let stats: Stats;
     try {
       stats = await getStats();
@@ -103,38 +104,24 @@ export function SystemRings({ variant = "card" }: SystemRingsProps) {
     setFailed(false);
   };
 
-  // Until the baseline has a successor the CPU ring reads "—", so it is chased
-  // at PRIME_MS instead of leaving a hole on screen for a whole poll period.
-  // Slowing back down restarts the loop, which is one extra sample, once.
-  useVisiblePoll(poll, sample?.cpuKnown ? POLL_MS : PRIME_MS);
+  // Until the baseline has a successor the CPU reads "—", so it is chased at
+  // PRIME_MS instead of leaving a hole on screen for a whole poll period.
+  useVisiblePoll(poll, !enabled ? null : sample?.cpuKnown ? POLL_MS : PRIME_MS);
 
-  const stats = failed ? null : sample?.stats;
-  const cpu = sample?.cpuKnown ? stats?.cpu_pct : undefined;
+  const stats = failed ? null : (sample?.stats ?? null);
+  return { stats, cpu: sample?.cpuKnown ? stats?.cpu_pct : undefined, failed };
+}
 
-  if (variant === "line") {
-    return (
-      <div className="flex items-center gap-4" aria-label="System">
-        <Reading label="CPU" pct={cpu} />
-        <Reading label="RAM" pct={stats?.ram_pct} />
-        <Reading label="SSD" pct={stats?.disk_pct} />
-      </div>
-    );
-  }
-
+/** CPU, RAM and SSD as one line of numbers, for the command sheet. The
+ *  column's rings are modules now (`RingModule`). */
+export function SystemRings() {
+  const { stats, cpu } = useStatsSample();
   return (
-    <Card title="System" tone="quiet" className="shrink-0">
-      <div className="grid grid-cols-3 gap-2">
-        <Ring label="CPU" pct={cpu} color={signalColor(cpu)} />
-        <Ring label="RAM" pct={stats?.ram_pct} color={signalColor(stats?.ram_pct)} />
-        <Ring
-          label="SSD"
-          pct={stats?.disk_pct}
-          color={signalColor(stats?.disk_pct)}
-          alarm={ssdAlarm(stats?.disk_pct)}
-        />
-      </div>
-      <WifiRow ssid={stats?.wifi_ssid ?? null} failed={failed} />
-    </Card>
+    <div className="flex items-center gap-4" aria-label="System">
+      <Reading label="CPU" pct={cpu} />
+      <Reading label="RAM" pct={stats?.ram_pct} />
+      <Reading label="SSD" pct={stats?.disk_pct} />
+    </div>
   );
 }
 
@@ -174,12 +161,28 @@ function Reading({ label, pct }: { label: string; pct: number | undefined }) {
 }
 
 /** The one ring worth alarming about — and only past the threshold. */
-const ssdAlarm = (pct: number | undefined) => pct !== undefined && pct > SSD_ALARM_PCT;
+export const ssdAlarm = (pct: number | undefined) => pct !== undefined && pct > SSD_ALARM_PCT;
 
-const RING_RADIUS = 28;
-const CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
+/**
+ * Signal noir's segmented gauge (DESIGN.md › Readings): a 270° arc, open at the
+ * bottom, broken into 18 segments at 62% duty. Lit segments take the telemetry
+ * colour, unlit ones the seam. The paths never change, so they are built once.
+ */
+const SEGMENTS = 18;
+const SEGMENT_PATHS = (() => {
+  const r = 26;
+  const at = (deg: number) => {
+    const t = (deg * Math.PI) / 180;
+    return `${(32 + r * Math.cos(t)).toFixed(2)} ${(32 + r * Math.sin(t)).toFixed(2)}`;
+  };
+  return Array.from({ length: SEGMENTS }, (_, i) => {
+    const start = 135 + (i * 270) / SEGMENTS;
+    const end = start + (270 / SEGMENTS) * 0.62;
+    return `M${at(start)}A${r} ${r} 0 0 1 ${at(end)}`;
+  });
+})();
 
-const offsetFor = (pct: number) => CIRCUMFERENCE * (1 - pct / 100);
+const litFor = (pct: number) => Math.round((pct / 100) * SEGMENTS);
 
 /**
  * `pct` is undefined while the value is unknown (first sample, or a failed poll).
@@ -190,16 +193,31 @@ const offsetFor = (pct: number) => CIRCUMFERENCE * (1 - pct / 100);
  * announced "SSD, 87" exactly the way it announced "SSD, 47". So: a warning
  * glyph, a word appended to the visible label, and a spelled-out value text.
  */
-function Ring({
+export function Ring({
   label,
   pct,
   color,
-  alarm = false,
+  alarm,
+  maxWidth,
+  compact,
+  row = false,
+  detail,
 }: {
   label: string;
   pct: number | undefined;
   color: string;
-  alarm?: boolean;
+  alarm: boolean;
+  /** The ring's largest size in pixels; a large module draws it bigger. */
+  maxWidth: number;
+  /** The wide module: the label beside the ring rather than under it, with
+   *  room for a second line. */
+  row?: boolean;
+  /** The quantity behind the percentage ("11.8 / 16 GB"), on the wide size. */
+  detail?: string;
+  /** For a cell barely taller than the ring: a tighter stack, and the alarm
+   *  drawn as the glyph beside the bare label rather than "SSD full", which
+   *  would wrap. `aria-valuetext` still says "nearly full". */
+  compact: boolean;
 }) {
   const reduceMotion = useReducedMotion();
   const { ringSpring } = useMotion();
@@ -217,8 +235,11 @@ function Ring({
    * on the same frame.
    */
   const value = useMotionValue(0);
-  const strokeDashoffset = useTransform(value, offsetFor);
   const readout = useTransform(value, (v) => `${Math.round(v)}%`);
+  // The segments light from the same motion value as the number, so the arc
+  // fills with the count rather than jumping ahead of it.
+  const [lit, setLit] = useState(0);
+  useMotionValueEvent(value, "change", (v) => setLit(litFor(v)));
 
   // The preset, not a hardcoded spring. `instant` exists precisely so someone
   // can turn motion off without touching an OS setting, and three ~600ms
@@ -238,72 +259,94 @@ function Ring({
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={known ? rounded : undefined}
+      // The wide size's detail line is drawn `aria-hidden`, so its quantity
+      // (RAM used of total, SSD free, GPU load) is spoken here instead.
       aria-valuetext={
-        !known ? "unavailable" : alarm ? `${rounded} percent — nearly full` : undefined
+        !known
+          ? "unavailable"
+          : alarm || detail
+            ? [`${rounded} percent`, alarm ? "nearly full" : null, detail ?? null].filter(Boolean).join(", ")
+            : undefined
       }
       aria-label={label}
-      className="flex flex-col items-center gap-1"
+      className={
+        row
+          ? "flex w-full items-center gap-2 px-1"
+          : `flex flex-col items-center ${compact ? "gap-0.5" : "gap-1"}`
+      }
     >
-      <div className="relative w-full max-w-[70px]">
+      <div className="relative w-full shrink-0" style={{ maxWidth, ...(row ? { width: maxWidth } : {}) }}>
         <svg viewBox="0 0 64 64" aria-hidden="true" className="w-full">
-          <circle
-            cx="32"
-            cy="32"
-            r={RING_RADIUS}
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="6"
-            className="text-white/10"
-          />
-          <motion.circle
-            cx="32"
-            cy="32"
-            r={RING_RADIUS}
-            fill="none"
-            stroke={color}
-            strokeWidth="6"
-            strokeLinecap="round"
-            strokeDasharray={CIRCUMFERENCE}
-            // Drawn from 12 o'clock; SVG arcs start at 3 o'clock.
-            transform="rotate(-90 32 32)"
-            style={{ strokeDashoffset }}
-          />
+          {SEGMENT_PATHS.map((d, i) => (
+            <path
+              key={d}
+              d={d}
+              fill="none"
+              strokeWidth="5"
+              data-flux-segment={i < lit ? "lit" : "unlit"}
+              stroke={known && i < lit ? color : "var(--seam)"}
+            />
+          ))}
         </svg>
         <span
           aria-hidden="true"
+          data-flux-ring-value=""
           // Mono: this is a reading, not a label, and it changes in place every
           // two seconds. `tabular-nums` kept the digits from shuffling; the
           // data face is what stops 11% and 88% being two different widths of
           // the same fact.
-          className="absolute inset-0 flex items-center justify-center font-mono text-xs font-medium tabular-nums text-[var(--text-primary)]"
+          className={`absolute inset-0 flex items-center justify-center font-mono font-medium tabular-nums text-[var(--text-primary)] ${
+            compact ? "text-xs" : "text-sm"
+          }`}
         >
           {known ? <motion.span>{readout}</motion.span> : "—"}
         </span>
       </div>
-      <span
-        aria-hidden="true"
-        className="flex items-center gap-1 text-[10px] uppercase tracking-wider"
-        // `--warning`, not `--danger-text`: this is the machine reporting a
-        // number, not a control offering to destroy something, and the two
-        // scales are deliberately separate. It measures 6.3:1 on the panel, so
-        // the word can carry the colour as well as the meaning.
-        style={{ color: alarm ? "var(--warning)" : "var(--text-tertiary)" }}
-      >
-        {alarm && (
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="var(--warning)"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            className="h-3 w-3 shrink-0"
+      {row ? (
+        <span aria-hidden="true" className="flex min-w-0 flex-col gap-0.5">
+          <span
+            className="flex items-center gap-1 font-mono text-xs uppercase tracking-[0.16em]"
+            style={{ color: alarm ? "var(--warning)" : "var(--text-secondary)" }}
           >
-            <path d="M12 4 2.5 20.5h19L12 4ZM12 10v4M12 17.5v.01" />
-          </svg>
+            {alarm && (
+              <svg viewBox="0 0 24 24" fill="none" stroke="var(--warning)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-3 w-3 shrink-0">
+                <path d="M12 4 2.5 20.5h19L12 4ZM12 10v4M12 17.5v.01" />
+              </svg>
+            )}
+            {label}
+          </span>
+          {detail && (
+            <span className="truncate font-mono text-[11px] tabular-nums text-[var(--text-tertiary)]">{detail}</span>
+          )}
+        </span>
+      ) : (
+        <span
+          aria-hidden="true"
+          className={`flex items-center gap-1 font-mono text-[11px] uppercase tracking-[0.16em] ${
+            compact ? "leading-none" : ""
+          }`}
+          // `--warning`, not `--danger-text`: this is the machine reporting a
+          // number, not a control offering to destroy something, and the two
+          // scales are deliberately separate. It measures 6.3:1 on the panel, so
+          // the word can carry the colour as well as the meaning.
+          style={{ color: alarm ? "var(--warning)" : "var(--text-tertiary)" }}
+        >
+          {alarm && (
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="var(--warning)"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="h-3 w-3 shrink-0"
+            >
+              <path d="M12 4 2.5 20.5h19L12 4ZM12 10v4M12 17.5v.01" />
+            </svg>
         )}
-        {alarm ? `${label} full` : label}
+        {alarm && !compact ? `${label} full` : label}
       </span>
+      )}
     </div>
   );
 }
@@ -313,28 +356,36 @@ function Ring({
  * online" — an Ethernet desktop reports none while perfectly connected. So the
  * empty case is stated flatly, with no red dot and no word "offline".
  */
-function WifiRow({ ssid, failed }: { ssid: string | null; failed: boolean }) {
+export function WifiRow({ ssid, failed }: { ssid: string | null; failed: boolean }) {
   const on = ssid !== null;
   return (
-    <div className="mt-3 flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2">
-      <span
+    <div className="flex w-full items-center gap-2.5 px-3 py-2">
+      {/* The Wi-Fi glyph, in `--nominal` like the rings when a network is
+          associated — the machine saying "fine" — and struck through and dim
+          when none is. No glow: light belongs to vector lines only
+          (DESIGN.md › Elevation). */}
+      <svg
         aria-hidden="true"
-        // `--nominal`, like the rings: an associated network is the machine
-        // saying "fine", and it was a hardcoded emerald that happened to be one
-        // shade off the emerald accent.
-        className="h-2 w-2 shrink-0 rounded-full"
-        style={
-          on
-            ? { background: "var(--nominal)", boxShadow: "0 0 8px rgb(74 222 128 / 0.6)" }
-            : { background: "var(--text-tertiary)", opacity: 0.4 }
-        }
-      />
+        viewBox="0 0 24 24"
+        fill="none"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className="h-5 w-5 shrink-0"
+        style={{ stroke: on ? "var(--nominal)" : "var(--text-tertiary)", opacity: on ? 1 : 0.6 }}
+      >
+        <path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.8 16a4.8 4.8 0 0 1 6.4 0" />
+        <path d="M12 19.5h.01" strokeWidth="2.6" />
+        {!on && <path d="M3 3l18 18" />}
+      </svg>
       <span
-        className="min-w-0 flex-1 truncate text-xs text-[var(--text-secondary)]"
+        className="min-w-0 flex-1 truncate text-sm text-[var(--text-secondary)]"
         title={
-          on || failed
-            ? undefined
-            : "No Wi-Fi network is associated. Wired connections are not reported."
+          on
+            ? (ssid ?? undefined)
+            : failed
+              ? undefined
+              : "No Wi-Fi network is associated. Wired connections are not reported."
         }
       >
         {failed ? "Stats unavailable" : on ? ssid : "No Wi-Fi"}

@@ -9,11 +9,11 @@ interface CardProps {
    * The overlay's eight panel headings were one recipe at one volume, which told
    * the user that Search and Active Apps are peers when one of them is the app
    * and the rest are shelves. `quiet` is the second rank, for the ambient
-   * panels: Tools, System, Quick Actions, Workspaces, Active Apps.
+   * panels: Workspaces, Active Apps.
    */
   tone?: "primary" | "quiet";
   /**
-   * Inner padding. A flat `p-4` ran from the 340px System card to the 950px
+   * Inner padding. A flat `p-4` ran from the narrowest cards to the 950px
    * Recent one, so the largest surfaces were the tightest relative to their
    * content; `roomy` is for the three that carry the overlay's primary content.
    */
@@ -48,7 +48,7 @@ export function Card({
   return (
     <div
       data-flux-surface=""
-      className={`rounded-2xl border ${padding === "roomy" ? "p-4" : "p-3"} ${className}`}
+      className={`flux-card rounded-2xl border ${padding === "roomy" ? "p-4" : "p-3"} ${className}`}
       style={{
         background: "var(--panel-bg)",
         borderColor: "var(--panel-border)",
@@ -56,7 +56,7 @@ export function Card({
       }}
     >
       {title && (
-        <div className="mb-2 flex items-center justify-between">
+        <div className="flux-card-head mb-2 flex items-center justify-between">
           <h2 className={tone === "quiet" ? "flux-eyebrow-quiet" : "flux-eyebrow"}>{title}</h2>
           {action}
         </div>

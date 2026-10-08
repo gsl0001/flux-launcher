@@ -7,10 +7,14 @@ import {
   type MouseEvent,
   type ReactNode,
 } from "react";
-import { motion, useAnimationControls } from "framer-motion";
+import { animate, type Transition } from "framer-motion";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import Card from "./components/Card";
+import NoirBackdrop from "./components/NoirBackdrop";
+import ThemeBackdrop from "./components/ThemeBackdrop";
+import { useUserTheme } from "./lib/useUserTheme";
+import { resolveWidgetTheme } from "./lib/widgetTheme";
 import {
   applyHighContrast,
   resolveAccent,
@@ -41,6 +45,7 @@ import {
   useIsShowing,
   useRecheckVisibility,
   useRefresh,
+  useVisibility,
 } from "./lib/RefreshProvider";
 import { useConfig } from "./lib/useConfig";
 import useShotSweep from "./lib/useShotSweep";
@@ -118,9 +123,22 @@ function SaveError({ message, onDismiss }: { message: string; onDismiss: () => v
     <div
       data-flux-surface=""
       role="alert"
-      className="pointer-events-auto flex items-start gap-3 border-b border-red-400/30 bg-red-950/80 px-4 py-2 backdrop-blur-xl"
+      // The failure notice (DESIGN.md › Notices): ember wash, ember edge, the
+      // warning triangle, and a plain sentence.
+      className="flux-notice-failure pointer-events-auto flex items-start gap-3 px-4 py-2"
     >
-      <p className="min-w-0 flex-1 text-xs text-red-200">
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="var(--warning)"
+        strokeWidth="1.5"
+        className="mt-0.5 h-4 w-4 shrink-0"
+      >
+        <path d="M12 3 21 19H3z" />
+        <path d="M12 10v4M12 17v.5" />
+      </svg>
+      <p className="min-w-0 flex-1 text-xs text-[var(--text-primary)]">
         <span className="font-semibold">That change was not saved. </span>
         {message}
       </p>
@@ -128,7 +146,7 @@ function SaveError({ message, onDismiss }: { message: string; onDismiss: () => v
         type="button"
         aria-label="Dismiss the save error"
         onClick={onDismiss}
-        className="shrink-0 rounded-md px-2 py-0.5 text-xs text-red-200 transition hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
+        className="flux-btn shrink-0 rounded-md px-2 py-0.5 text-xs text-[var(--danger-text)] transition hover:bg-white/10 hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
       >
         Dismiss
       </button>
@@ -171,23 +189,82 @@ function ConfigError({ message }: { message: string }) {
   );
 }
 
-type EntranceControls = ReturnType<typeof useAnimationControls>;
-
 /**
- * The element carrying the entrance variants, split out so it can read the
+ * The element carrying the showing's entrance, split out so it can read the
  * vocabulary through the hook.
  *
  * `App` renders the provider, so a `useMotion()` call in `App` itself would
  * read the default vocabulary above it rather than the user's preset — the
  * shell would keep animating on `subtle` whatever was chosen. A child sees the
  * provider it is rendered inside.
+ *
+ * Each showing runs Motion's `animate()` on the shell and on every
+ * `[data-flux-beat]` section inside it, delayed by its beat. `animate()` puts
+ * opacity and transform on the compositor, so the entrance keeps moving while
+ * the showing's renders land; the variant cascade this replaced ran on the main
+ * thread and stalled with them (see `EntranceSpec`). A section mounted after
+ * the showing began simply appears — it was never mid-entrance.
+ *
+ * `shown` false drops the shell to opacity 0 at once. The webview keeps
+ * drawing while its window is hidden (measured), so that blank is the frame
+ * the window shows when it next comes up, rather than the last showing's
+ * overlay flashing before the entrance starts.
  */
-function Entrance({ controls, children }: { controls: EntranceControls; children: ReactNode }) {
-  const { shell } = useMotion();
+function Entrance({ showKey, shown, children }: { showKey: string; shown: boolean; children: ReactNode }) {
+  // Read through a ref, so the entrance plays on a showing and nothing else:
+  // the vocabulary is rebuilt when the OS reduced-motion setting flips, and as
+  // a dependency that replayed the whole entrance under a user mid-task.
+  const { entrance: current } = useMotion();
+  const spec = useRef(current);
+  spec.current = current;
+  const shell = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const root = shell.current;
+    const entrance = spec.current;
+    // Never while hidden: a branch settling at startup would otherwise play
+    // the entrance unseen and leave the first showing to open on a drawn
+    // overlay.
+    if (!root || !shown) return;
+    if (!entrance.shell) {
+      // A section can carry an earlier entrance's inline state — parked on
+      // its first keyframe, or stopped mid-fade by a hide — and the instant
+      // preset animates nothing that would overwrite it; left alone, it
+      // stayed invisible.
+      root.style.opacity = "1";
+      for (const el of root.querySelectorAll<HTMLElement>("[data-flux-beat]")) {
+        el.style.removeProperty("opacity");
+        el.style.removeProperty("transform");
+      }
+      return;
+    }
+    const running = [animate(root, entrance.shell.keyframes, entrance.shell.transition)];
+    const section = entrance.section;
+    if (section) {
+      for (const el of root.querySelectorAll<HTMLElement>("[data-flux-beat]")) {
+        const delay = Number(el.dataset.fluxBeat) * entrance.stagger;
+        // Parked on the first keyframe before the animation is created. A
+        // native animation does not hold its first keyframe through its delay,
+        // so a later beat — the right column, the rail, the footer — showed at
+        // full opacity until its turn came, then blinked out and faded in.
+        for (const [prop, frames] of Object.entries(section.keyframes)) {
+          el.style.setProperty(prop, String(frames[0]));
+        }
+        const { opacity, ...rest } = section.transition as Transition & { opacity?: Transition };
+        running.push(animate(el, section.keyframes, { ...rest, delay, opacity: { ...opacity, delay } }));
+      }
+    }
+    return () => running.forEach((a) => a.stop());
+  }, [showKey, shown]);
+
+  useLayoutEffect(() => {
+    if (!shown && shell.current) shell.current.style.opacity = "0";
+  }, [shown]);
+
   return (
-    <motion.div className="relative h-full" variants={shell} initial="hidden" animate={controls}>
+    <div ref={shell} className="relative h-full">
       {children}
-    </motion.div>
+    </div>
   );
 }
 
@@ -259,13 +336,12 @@ function App() {
    * restart re-issues them. The visible side effect is that swapping views
    * within a showing fades too, which reads as the same thing arriving.
    */
-  const entrance = useAnimationControls();
   const branch: FluxBranch =
     !config || onboarded === null ? "loading" : onboarded ? view : "onboarding";
-  useLayoutEffect(() => {
-    entrance.set("hidden");
-    void entrance.start("show");
-  }, [refreshKey, branch, entrance]);
+  // The entrance replays on a showing and on a branch change (see `Entrance`);
+  // the key is both.
+  const entranceKey = `${refreshKey}:${branch}`;
+  const visible = useVisibility();
 
   // What is actually drawn, for the view request handler below — which needs the
   // branch and not `view`, because during onboarding and the first-load blank
@@ -424,15 +500,38 @@ function App() {
   // including the error card rendered when there is no config at all. Resolved
   // here rather than written raw, so a hand-edited nonsense value — or an old
   // config still saying "orange" — still paints.
+  // "Launcher matches widget theme": the widget theme's tokens resolve on
+  // <html> and theme.css reads the launcher's own from them. Noir keeps its
+  // whole component layer; every other theme sits on the neutral `solid`
+  // treatment, whose tokens the bridge then overrides.
+  const followsWidgets = !!config?.launcher_follows_widgets;
+  const userTheme = useUserTheme(config?.widget_theme, followsWidgets);
+  const widgetBase = resolveWidgetTheme(userTheme?.base ?? config?.widget_theme);
   useEffect(() => {
     const root = document.documentElement;
     root.dataset.accent = resolveAccent(config?.accent);
-    root.dataset.surface = resolveSurface(config?.surface);
+    root.dataset.surface = followsWidgets
+      ? widgetBase === "noir"
+        ? "noir"
+        : "solid"
+      : resolveSurface(config?.surface);
+    // Under the built-in Noir the launcher already is the Noir surface, which
+    // the Noir widget theme was drawn from; bridging it again would only swap
+    // Geist Mono for the widgets' Tektur readouts in the paths and tags. A
+    // theme *file* built on Noir is different: its own token block targets
+    // `[data-widget-theme]` and has to reach the launcher through the bridge.
+    if (followsWidgets && (widgetBase !== "noir" || userTheme !== null)) {
+      root.dataset.launcherTheme = "widgets";
+      root.dataset.widgetTheme = widgetBase;
+    } else {
+      delete root.dataset.launcherTheme;
+      delete root.dataset.widgetTheme;
+    }
     // ST-14 / AX-6. Only `always` writes an attribute: `auto` is the
     // stylesheet's `@media (forced-colors: active)` doing the work, which needs
     // nothing from here and cannot lag a change by a frame.
     applyHighContrast(root, config?.high_contrast);
-  }, [config?.accent, config?.surface, config?.high_contrast]);
+  }, [config?.accent, config?.surface, config?.high_contrast, followsWidgets, widgetBase, userTheme]);
 
   // Dim strength is the user's overlay opacity; until the config loads, the
   // stylesheet default holds. Resolved rather than read raw, because ST-13's
@@ -444,6 +543,17 @@ function App() {
     document.documentElement.style.setProperty("--dim", String(dim));
   }, [config?.opacity, config?.surface]);
 
+  // The motion preset, for the CSS-only ambient animations: `instant` stills them.
+  useEffect(() => {
+    document.documentElement.dataset.motion = config?.motion ?? "subtle";
+  }, [config?.motion]);
+
+  // Whether the overlay is up. A hidden overlay pauses every CSS animation it
+  // holds (theme.css), so its loops never run behind the desktop all day.
+  useEffect(() => {
+    document.documentElement.dataset.fluxShown = String(visible);
+  }, [visible]);
+
   return (
     // An absent or unknown preset falls back to `subtle` inside the provider,
     // which is exactly the behaviour before presets existed.
@@ -453,10 +563,17 @@ function App() {
       <NotifyProvider>
         <div className="relative h-full" onMouseDown={onBackgroundMouseDown}>
           <div
+            data-flux-dim=""
             className="pointer-events-none absolute inset-0"
-            style={{ background: "rgb(var(--dim-rgb) / var(--dim))" }}
+            style={{ backgroundColor: "rgb(var(--dim-rgb) / var(--dim))" }}
           />
-          <Entrance controls={entrance}>
+          <NoirBackdrop />
+          <ThemeBackdrop />
+          {/* A theme file's token block targets `[data-widget-theme]`, which
+              <html> carries while the launcher follows the widgets; its card
+              rules match nothing here. */}
+          {followsWidgets && userTheme && <style>{userTheme.css}</style>}
+          <Entrance showKey={entranceKey} shown={visible}>
             {!config ? (
               // No config at all: either still loading, or a load that failed
               // and must not be papered over with defaults.

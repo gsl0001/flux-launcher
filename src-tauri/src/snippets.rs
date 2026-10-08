@@ -947,6 +947,13 @@ static STORE: Mutex<Option<SnippetFile>> = Mutex::new(None);
 /// The one-line message the next showing should put in the red strip, if any.
 static PENDING_STRIP: Mutex<Option<String>> = Mutex::new(None);
 
+/// Drops the cache so the next read reloads from disk. The data wipe calls this
+/// after deleting the file; otherwise the next edit would write every deleted
+/// snippet straight back.
+pub fn forget() {
+    *STORE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
 fn with_store<T>(app: &AppHandle, f: impl FnOnce(&mut SnippetFile) -> T) -> Result<T, String> {
     let mut guard = STORE.lock().unwrap_or_else(|e| e.into_inner());
     if guard.is_none() {
@@ -957,6 +964,14 @@ fn with_store<T>(app: &AppHandle, f: impl FnOnce(&mut SnippetFile) -> T) -> Resu
         if let Ok(legacy) = legacy_snippets_path(app) {
             if migrate_from_roaming(&legacy, &path) {
                 tracing::info!("flux: moved snippets.json to {path:?} (PA-40)");
+            }
+        }
+        // A file that exists but cannot be read right now (antivirus, a backup
+        // tool holding it) must not be cached as an empty set: the next save
+        // would write that over every snippet. Refuse, and try again next call.
+        if let Err(e) = std::fs::metadata(&path).and_then(|_| std::fs::File::open(&path)) {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                return Err(format!("Flux could not read your snippets ({e})."));
             }
         }
         let (file, warning) = load(&path);
@@ -1116,7 +1131,10 @@ pub fn snippets_import(app: AppHandle, text: String) -> Result<ImportReport, Str
     // no later save can rescue.
     commit_store(&app, |f| {
         for mut s in incoming {
-            if s.id.is_empty() {
+            // Re-importing an export brings ids the store already has, and
+            // `collision` skips a same-id match, so the row would be pushed a
+            // second time under the same id.
+            if s.id.is_empty() || f.snippets.iter().any(|e| e.id == s.id) {
                 s.id = uuid_v4();
             }
             match collision(&f.snippets, &s) {

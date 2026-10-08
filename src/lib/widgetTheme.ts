@@ -21,6 +21,7 @@
  * it can see.
  */
 export const WIDGET_THEMES = [
+  "noir",
   "slate",
   "glass",
   "carbon",
@@ -35,16 +36,23 @@ export const WIDGET_THEMES = [
 export type WidgetTheme = (typeof WIDGET_THEMES)[number];
 
 /**
- * Slate is the fallback, because it is what every widget already looks like:
- * an install that has never heard of this setting must not change appearance
- * the first time it reads a config written by a newer build.
+ * Noir is the fallback, matching what a new install is written with (Signal
+ * noir, DESIGN.md). Every config Flux has written since this setting existed
+ * names its theme, so an existing install keeps the one it already has.
  */
 export function resolveWidgetTheme(name: string | undefined): WidgetTheme {
   const key = name ?? "";
-  return (WIDGET_THEMES as readonly string[]).includes(key) ? (key as WidgetTheme) : "slate";
+  return (WIDGET_THEMES as readonly string[]).includes(key) ? (key as WidgetTheme) : "noir";
 }
 
+/** What `widget_theme` stores for a theme file — must match `ID_PREFIX` in
+ *  `themes.rs`. */
+export const USER_THEME_PREFIX = "user:";
+
+export const isUserTheme = (name: string | undefined) => !!name?.startsWith(USER_THEME_PREFIX);
+
 export const WIDGET_THEME_LABELS: Record<WidgetTheme, string> = {
+  noir: "Noir",
   slate: "Slate",
   glass: "Glass",
   carbon: "Carbon",
@@ -59,6 +67,7 @@ export const WIDGET_THEME_LABELS: Record<WidgetTheme, string> = {
 /** What each one is, in the words you would use to point at it — the face and
  *  the edge first, because those are what tell them apart at a glance. */
 export const WIDGET_THEME_HINTS: Record<WidgetTheme, string> = {
+  noir: "Chamfered readouts, square wire edge",
   slate: "Neutral sans, round, no edge",
   glass: "Airy and wide, lit top edge",
   carbon: "Monospaced readout, square bezel",

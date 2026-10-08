@@ -166,6 +166,34 @@ export const KIND_PRIOR: Record<ResultKind, number> = {
 
 export const kindPrior = (kind: ResultKind) => KIND_PRIOR[kind] ?? 0;
 
+/** The kind tag a result row carries in its first column (DESIGN.md › Result
+ *  rows). Short, because it is set in tracked mono caps in an 84px cell. */
+export const KIND_TAG: Record<ResultKind, string> = {
+  app: "App",
+  window: "Window",
+  setting: "Setting",
+  file: "File",
+  clip: "Clip",
+  snippet: "Snippet",
+  action: "Action",
+  tool: "Tool",
+  semantic: "Found",
+};
+
+/** What Enter does, as the one word the field's ENTER tag shows. The long
+ *  form is `RowActions`' menu label; this is the same verb, clipped. */
+export const ENTER_VERB: Record<ResultKind, string> = {
+  app: "Launch",
+  window: "Switch",
+  setting: "Open",
+  file: "Open",
+  clip: "Paste",
+  snippet: "Insert",
+  action: "Run",
+  tool: "Run",
+  semantic: "Open",
+};
+
 /**
  * The diversity quota (SI-68), applied after ranking by dropping the
  * lowest-ranked surplus. It caps composition; it does not order.

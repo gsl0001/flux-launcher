@@ -36,8 +36,7 @@ vi.mock("../components/PinStrip", () => ({
 }));
 vi.mock("../components/SystemRings", () => ({ default: () => <div>rings</div> }));
 vi.mock("../components/LiveWindows", () => ({ default: () => <div>windows</div> }));
-vi.mock("../components/QuickActions", () => ({ default: () => <div>actions</div> }));
-vi.mock("../components/ToolsGrid", () => ({ default: () => <div>tools</div> }));
+vi.mock("../components/sidebar/Sidebar", () => ({ default: () => <div>controls</div> }));
 vi.mock("../components/WorkspaceBar", () => ({ default: () => <div>workspaces</div> }));
 vi.mock("../components/WorkbenchTabs", () => ({
   AllAppsView: () => <div>apps</div>,

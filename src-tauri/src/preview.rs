@@ -645,7 +645,10 @@ pub fn validate_path(raw: &str) -> Result<PathBuf, String> {
     // process' current drive — not the path the row named.
     // A drive letter and a UNC share are both `Prefix` components; `RootDir`
     // without one is not.
-    let rooted = matches!(path.components().next(), Some(Component::Prefix(_)));
+    // And a prefix alone is not enough: `C:foo` is relative to that drive's
+    // current directory. `is_absolute` needs the root after a drive letter.
+    let rooted =
+        matches!(path.components().next(), Some(Component::Prefix(_))) && path.is_absolute();
     if !rooted {
         return Err("path is not absolute".into());
     }

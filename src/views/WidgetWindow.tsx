@@ -15,7 +15,8 @@ import {
   WorkspaceCard,
 } from "../components/WidgetCards";
 import { startsADrag } from "../lib/dragRegion";
-import { resolveWidgetTheme } from "../lib/widgetTheme";
+import { USER_THEME_PREFIX, resolveWidgetTheme } from "../lib/widgetTheme";
+import { useUserTheme } from "../lib/useUserTheme";
 import {
   WIDGETS_CHANGED_EVENT,
   getConfig,
@@ -148,6 +149,10 @@ export function WidgetWindow() {
       stop?.();
     };
   }, []);
+
+  // A theme file, when one is picked (shared with the launcher, which can
+  // wear the same theme).
+  const userTheme = useUserTheme(config?.widget_theme);
 
   // The window is sized to the card rather than to a guess in Rust: how tall a
   // card is depends on what it has to show, and Rust would have to duplicate
@@ -507,7 +512,10 @@ export function WidgetWindow() {
       data-flux-key-equivalent="Enter"
       // Every card's colours are custom properties; this is what decides which
       // set they resolve to. One attribute, and the whole layer is redressed.
-      data-widget-theme={resolveWidgetTheme(config?.widget_theme)}
+      // A theme file sits on top of its `base`, so it only has to say what it
+      // changes; its own stylesheet is the `<style>` below.
+      data-widget-theme={resolveWidgetTheme(userTheme?.base ?? config?.widget_theme)}
+      data-user-theme={userTheme?.id.slice(USER_THEME_PREFIX.length)}
       className="group relative flex cursor-pointer flex-col"
       // A transform rather than a width: one number carries the whole card,
       // including the things a width alone would leave at their old size — the
@@ -518,6 +526,7 @@ export function WidgetWindow() {
       // end. Shrinking to fit is what lets `fit` below measure the difference.
       style={{ width: "max-content", transform: `scale(${scale})`, transformOrigin: "0 0" }}
     >
+      {userTheme && <style>{userTheme.css}</style>}
       {CARD === "clock" && <ClockCard expanded={expanded} />}
       {CARD === "weather" && (
         <WeatherCard place={config?.weather_place ?? ""} expanded={expanded} />

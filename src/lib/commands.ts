@@ -19,6 +19,15 @@ export interface Workspace {
   apps: string[];
 }
 
+/** How much of the right column's grid a module covers: 1×1, 2×1 or 2×2. */
+export type ModuleSize = "small" | "wide" | "large";
+
+/** One module on the right column, as saved. See `sidebarModules.ts`. */
+export interface SidebarEntry {
+  id: string;
+  size: ModuleSize;
+}
+
 export interface FluxConfig {
   /** Which shape the file on disk is in (PA-40). Rust migrates on load, so what
    *  arrives here is always the current schema — or a higher one, which means
@@ -27,7 +36,7 @@ export interface FluxConfig {
   onboarded: boolean;
   hotkey: string;
   accent: string;
-  /** "glass" | "solid" | "minimal"; resolved through `resolveSurface`. */
+  /** "noir" | "glass" | "solid" | "minimal"; resolved through `resolveSurface`. */
   surface: string;
   /** "workbench" | "sheet"; resolved through `resolveLayout`. How much of
    *  itself the overlay shows around the search field. */
@@ -103,6 +112,10 @@ export interface FluxConfig {
   quick_toggles_experimental: boolean;
   /** Writes only `AppsUseLightTheme`, leaving the taskbar light (QT-1). */
   dark_mode_apps_only: boolean;
+  /** The overlay's right column as arranged in edit mode, in draw order.
+   *  Empty means never arranged: the column draws `defaultLayout`. Rust checks
+   *  only the shape; `sidebarModules.ts` owns what the ids mean. */
+  sidebar: SidebarEntry[];
   /** Quick Look's opt-out from KB-9 (QL-1). Off by default: Space types a
    *  space unless it cannot be part of the query. On, Space always previews. */
   quicklook_space_always: boolean;
@@ -134,6 +147,10 @@ export interface FluxConfig {
   /** PA-38's opt-out from the exclusive-fullscreen guard. Off, which is the
    *  guard on; borderless fullscreen is unaffected either way. */
   show_over_fullscreen: boolean;
+
+  /** The launcher dresses itself in `widget_theme` instead of its surface.
+   *  Off by default — see `launcher_follows_widgets` in config.rs. */
+  launcher_follows_widgets: boolean;
 
   /** ST-4 §4.2's per-source switches, keyed by `SOURCE_KINDS`. A missing key
    *  means on: SI-13 turns a source off only when the user said so. */
@@ -655,6 +672,26 @@ export const setLaunchColumns = (columns: number) =>
 
 /** Dresses every widget. One value, every card. */
 export const setWidgetTheme = (theme: string) => invoke<void>("set_widget_theme", { theme });
+
+/** A theme file from `%LocalAppData%\Flux\themes\` — see `themes.rs`. */
+export interface UserTheme {
+  /** `user:<file stem>`, which is what `widget_theme` stores. */
+  id: string;
+  name: string;
+  hint: string;
+  /** The built-in theme whose tokens apply underneath this one. */
+  base: string;
+  css: string;
+}
+
+export const listWidgetThemes = () => invoke<UserTheme[]>("list_widget_themes");
+
+/** Broadcast when a file in the themes folder changes. Must match
+ *  `THEMES_CHANGED_EVENT` in `themes.rs`. */
+export const THEMES_CHANGED_EVENT = "flux:themes-changed";
+
+/** Opens the themes folder in Explorer, seeding an example the first time. */
+export const openThemesFolder = () => invoke<void>("open_themes_folder");
 
 /** Broadcast by Rust whenever something a widget draws from has changed on
  *  disk. Must match `WIDGETS_CHANGED_EVENT` in `widgets.rs`. */

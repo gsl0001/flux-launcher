@@ -88,7 +88,10 @@ pub fn terminal_launch_plan(dir: &str, windows_terminal: bool) -> TerminalPlan {
     TerminalPlan {
         program: program.into(),
         args: if windows_terminal {
-            vec!["-d".into(), dir.into()]
+            // `.` rather than the path: wt splits its own argv on `;`, even
+            // inside one quoted argument, so a folder named `a; nt calc` would
+            // start a second command. The working directory is already `dir`.
+            vec!["-d".into(), ".".into()]
         } else {
             Vec::new()
         },
@@ -519,7 +522,7 @@ mod tests {
                 // and `wt` needs it there — but never inside a string that
                 // another program will split again.
                 assert!(
-                    plan.args.iter().all(|arg| arg == "-d" || arg == dir),
+                    plan.args.iter().all(|arg| arg == "-d" || arg == "."),
                     "{dir} was folded into a command line: {:?}",
                     plan.args
                 );
@@ -569,10 +572,8 @@ mod tests {
     fn windows_terminal_is_preferred_when_it_is_installed() {
         let plan = terminal_launch_plan(r"C:\Program Files\a b", true);
         assert_eq!(plan.program, "wt.exe");
-        assert_eq!(
-            plan.args,
-            vec!["-d".to_string(), r"C:\Program Files\a b".to_string()]
-        );
+        assert_eq!(plan.args, vec!["-d".to_string(), ".".to_string()]);
+        assert_eq!(plan.cwd, r"C:\Program Files\a b");
     }
 
     #[test]

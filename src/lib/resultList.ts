@@ -168,6 +168,25 @@ export function selectEdge(model: ListModel, edge: "first" | "last"): ListModel 
 }
 
 /**
+ * Rows the *user* just deleted (CL-17's Delete, clear-all). Unlike `markStale`
+ * they go: the user asked for exactly this, and a frozen list otherwise kept
+ * them on screen through every later arrival, so a second Delete hit the same
+ * id. The cursor takes the row that slid into the deleted one's place.
+ */
+export function removeRows(model: ListModel, keys: Iterable<string>): ListModel {
+  const gone = new Set(keys);
+  const at = selectedIndex(model);
+  const rows = model.rows.filter((row) => !gone.has(row.key));
+  if (rows.length === model.rows.length) return model;
+  const removedBefore = model.rows.slice(0, model.committed).filter((r) => gone.has(r.key)).length;
+  const selectedKey =
+    model.selectedKey !== null && !gone.has(model.selectedKey)
+      ? model.selectedKey
+      : (rows[Math.min(Math.max(at, 0), rows.length - 1)]?.key ?? null);
+  return { ...model, rows, committed: model.committed - removedBefore, selectedKey };
+}
+
+/**
  * A row's target disappeared — a window closed, a file deleted (SI-75).
  *
  * The row is dimmed, not removed. Removing it would shift every row below it

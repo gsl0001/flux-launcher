@@ -11,20 +11,24 @@ import { getVersion } from "@tauri-apps/api/app";
 
 import ClipboardNote from "../components/ClipboardNote";
 import Card from "../components/Card";
+import FluxMark from "../components/FluxMark";
 import LiveWindows from "../components/LiveWindows";
 import PinStrip, { usePinHotkeys } from "../components/PinStrip";
-import QuickActions from "../components/QuickActions";
 import QuickLook, { type PreviewScroll } from "../components/QuickLook";
 import RecentFiles from "../components/RecentFiles";
 import SearchBar from "../components/SearchBar";
+import Sidebar from "../components/sidebar/Sidebar";
 import SystemRings from "../components/SystemRings";
-import ToolsGrid from "../components/ToolsGrid";
 import WorkspaceBar from "../components/WorkspaceBar";
 import { AllAppsView, FilesView, WorkspacesView } from "../components/WorkbenchTabs";
 import useWindowList, { useMonitorCount } from "../lib/useWindowList";
 import { resolveLayout } from "../lib/appearance";
 import { useFocusTrap } from "../lib/a11y/focus";
 import { useRefresh } from "../lib/RefreshProvider";
+import { keepIfSame } from "../lib/keepIfSame";
+
+/** Past the longest entrance (`cinematic`'s last beat lands by ~550ms). */
+const REREAD_AFTER_ENTRANCE_MS = 600;
 import { useMotion } from "../lib/MotionProvider";
 import { MAX_PINS } from "../lib/limits";
 import { CLIPBOARD_PREFIX } from "../lib/customCommands";
@@ -65,22 +69,29 @@ const RAIL: Array<{ key: WorkbenchTab; title: string; d: string }> = [
 const SETTINGS_GLYPH =
   "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Zm0-5 1.5 2.6 3-.4.6 3 2.6 1.5-1.6 2.6 1.6 2.6-2.6 1.5-.6 3-3-.4L12 23l-1.5-2.6-3 .4-.6-3L4.3 16.3 5.9 13.7 4.3 11l2.6-1.5.6-3 3 .4L12 4Z";
 
-/** Left icon rail: four tabs and, at the bottom, Settings. */
+/** A lone field: the command sheet. */
+const SHEET_GLYPH = "M3 9.5h18v5H3zM6.5 12h5";
+/** Four panels: the workbench. */
+const WORKBENCH_GLYPH = "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z";
+
+/** Left icon rail: four tabs and, at the bottom, the layout switch and Settings. */
 function IconRail({
   tab,
   onTabChange,
   onOpenSettings,
+  onCompact,
 }: {
   tab: WorkbenchTab;
   onTabChange: (next: WorkbenchTab) => void;
   onOpenSettings: () => void;
+  /** Switches the overlay to the command sheet (ST-1's layout, otherwise
+   *  only reachable deep in Settings › General). */
+  onCompact: () => void;
 }) {
-  const { section } = useMotion();
 
   return (
     <motion.nav
-      variants={section}
-      custom={3}
+      data-flux-beat={3}
       aria-label="Sections"
       data-flux-surface=""
       // The rail reads the panel tokens for the same reason `Card` does: a
@@ -93,7 +104,8 @@ function IconRail({
       //
       // Hidden below the breakpoint because every vertical pixel there is spoken
       // for and these five buttons are inert; the one that is not — Settings —
-      // is also in the Tools card and in search, so nothing becomes unreachable.
+      // is also in the footer and in search, so nothing becomes unreachable.
+      // (The column's Settings tool does not count: the user can remove it.)
       className="short:hidden flex w-12 shrink-0 flex-col items-center gap-1.5 self-start rounded-xl border py-2"
       style={{
         background: "var(--panel-bg)",
@@ -101,6 +113,11 @@ function IconRail({
         backdropFilter: "blur(var(--panel-blur))",
       }}
     >
+      {/* The mark heads the rail, where the sheet's wordmark sits on the brand
+          board (DESIGN.md › Layout). */}
+      <span className="mb-1 flex h-8 w-8 items-center justify-center">
+        <FluxMark size={24} />
+      </span>
       {RAIL.map((item) => (
         <button
           key={item.key}
@@ -111,9 +128,11 @@ function IconRail({
           onClick={() => onTabChange(item.key)}
           // Keep the focus-visible ring on every control: it is the only
           // keyboard affordance the overlay has.
-          className={`flex h-8 w-8 items-center justify-center rounded-lg transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+          // The current section is a tonal step, not the accent: the accent is
+          // spent on the one action (DESIGN.md › The Spent Neon Rule).
+          className={`flex h-8 w-8 items-center justify-center rounded-lg transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] ${
             tab === item.key
-              ? "bg-[var(--accent-soft)] text-[var(--accent-text)]"
+              ? "bg-[var(--seam)] text-[var(--text-primary)]"
               : "text-[var(--text-tertiary)] hover:bg-white/10 hover:text-[var(--text-primary)]"
           }`}
         >
@@ -132,10 +151,21 @@ function IconRail({
       ))}
       <button
         type="button"
+        title="Switch to command sheet"
+        aria-label="Switch to command sheet"
+        onClick={onCompact}
+        className="mt-1.5 flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-tertiary)] transition hover:bg-white/10 hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className="h-[18px] w-[18px]">
+          <path d={SHEET_GLYPH} />
+        </svg>
+      </button>
+      <button
+        type="button"
         title="Settings"
         aria-label="Settings"
         onClick={onOpenSettings}
-        className="mt-1.5 flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-tertiary)] transition hover:bg-white/10 hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+        className="mt-1.5 flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-tertiary)] transition hover:bg-white/10 hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
       >
         <svg
           viewBox="0 0 24 24"
@@ -154,7 +184,6 @@ function IconRail({
 }
 
 function Footer({ version, onOpenSettings }: { version: string; onOpenSettings: () => void }) {
-  const { section } = useMotion();
 
   return (
     // Three permanent strings and a version number, all of which the user has
@@ -166,8 +195,7 @@ function Footer({ version, onOpenSettings }: { version: string; onOpenSettings: 
     // "key" instead is the face — `Esc` and `Alt+1-9` are literally what you
     // press, so they are set in the data face, as is the version number.
     <motion.footer
-      variants={section}
-      custom={3}
+      data-flux-beat={3}
       data-flux-surface=""
       className="short:flex-col short:items-stretch short:gap-2 mt-auto flex items-center justify-between gap-4 text-[length:var(--text-label)] text-[color:var(--text-tertiary)]"
     >
@@ -175,33 +203,24 @@ function Footer({ version, onOpenSettings }: { version: string; onOpenSettings: 
           the status badge at one corner, the tip in the middle where it is
           actually read, and the dismissal at the other corner. */}
       <span className="flex shrink-0 items-center gap-2.5 rounded-xl px-3 py-2" style={CHIP}>
-        <span
-          aria-hidden="true"
-          className="flex h-6 w-6 items-center justify-center rounded-lg font-semibold"
-          style={{ background: "var(--accent-soft)", color: "var(--accent-text)" }}
-        >
-          F
-        </span>
+        <FluxMark size={20} />
+        <span className="flux-display text-[13px] font-extrabold text-[var(--text-primary)]">Flux</span>
         <span className="h-2 w-2 rounded-full" style={{ background: "var(--nominal)" }} />
         <span className="text-[var(--text-secondary)]">Flux is active</span>
-        {version && <span>v{version}</span>}
+        {version && <span className="font-mono">v{version}</span>}
       </span>
 
+      {/* The keyboard, as key chips (DESIGN.md › Tags and key chips). No emoji
+          and no accent: the one accent on this screen is the selected row. */}
       <span className="flex min-w-0 items-center gap-3 rounded-xl px-4 py-2" style={CHIP}>
-        <span aria-hidden="true" style={{ color: "var(--accent-text)" }}>
-          ⚡
-        </span>
         <span className="truncate">
-          <span className="font-semibold" style={{ color: "var(--accent-text)" }}>
-            Pro Tip:
-          </span>{" "}
           Press <kbd className="rounded bg-white/10 px-1.5 py-0.5">1-9</kbd> to launch pinned items
           instantly
         </span>
         <button
           type="button"
           onClick={onOpenSettings}
-          className="ml-2 shrink-0 rounded-lg px-2 py-1 text-[var(--text-secondary)] transition hover:bg-white/10 hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          className="ml-2 shrink-0 rounded-lg px-2 py-1 font-mono uppercase tracking-[0.12em] text-[var(--text-secondary)] transition hover:bg-white/10 hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
         >
           Settings
         </button>
@@ -253,7 +272,9 @@ function useQuickLook() {
   const [targets, setTargets] = useState<PreviewTarget[]>([]);
   const scrollRef = useRef<((cmd: PreviewScroll) => void) | null>(null);
   const refreshKey = useRefresh();
-  useEffect(() => setTargets([]), [refreshKey]);
+  // Functional, so an already-empty list is kept rather than replaced by a new
+  // empty array, which would re-render the overlay on every showing.
+  useEffect(() => setTargets((t) => (t.length === 0 ? t : [])), [refreshKey]);
   return {
     targets,
     scrollRef,
@@ -278,11 +299,14 @@ function CommandSheet({
   onPin,
   pins,
   onOpenSettings,
+  onWorkbench,
   searchInput,
   keepCommsDevice,
   sourceSwitches,
   quicklookSpaceAlways,
 }: {
+  /** Switches back to the workbench, the rail's layout switch in reverse. */
+  onWorkbench: () => void;
   apps: AppEntry[];
   commands: CustomCommand[];
   recents: RecentFile[];
@@ -307,7 +331,6 @@ function CommandSheet({
   /** `quicklook_space_always` (QL-1). */
   quicklookSpaceAlways: boolean;
 }) {
-  const { section } = useMotion();
   const preview = useQuickLook();
 
   return (
@@ -326,7 +349,7 @@ function CommandSheet({
             workbench. Above the field, because it is the first thing the user is
             meant to see. */}
         <ClipboardNote />
-        <motion.div variants={section} custom={0} className="relative z-30">
+        <motion.div data-flux-beat={0} className="relative z-30">
           <SearchBar
             apps={apps}
             commands={commands}
@@ -355,8 +378,7 @@ function CommandSheet({
             panel. `Esc` returns to the results either way (KB-10). */}
         {preview.open && (
           <motion.div
-            variants={section}
-            custom={1}
+            data-flux-beat={1}
             className="flex max-h-[min(46vh,520px)] min-h-0 flex-col"
           >
             <QuickLook targets={preview.targets} scrollRef={preview.scrollRef} />
@@ -367,13 +389,12 @@ function CommandSheet({
             The sheet shipped without it, which left the footer naming a shortcut
             nothing on screen showed. Beat 1 — the slot the workbench gives its
             pins. Launch-only: managing pins stays a workbench/Settings job. */}
-        <motion.div variants={section} custom={1} className="relative z-20 shrink-0">
+        <motion.div data-flux-beat={1} className="relative z-20 shrink-0">
           <PinStrip apps={apps} indexing={indexing} pins={pins} />
         </motion.div>
 
         <motion.div
-          variants={section}
-          custom={2}
+          data-flux-beat={2}
           className="flex max-h-[min(38vh,420px)] min-h-0 flex-col"
         >
           <RecentFiles files={recents} apps={apps} usage={usage} loaded={recentsLoaded} />
@@ -383,8 +404,7 @@ function CommandSheet({
             doing. Both at the quietest tier the palette allows — this strip is
             the price of dropping the panels, not a replacement for them. */}
         <motion.div
-          variants={section}
-          custom={3}
+          data-flux-beat={3}
           data-flux-surface=""
           className="short:flex-col short:items-start short:gap-1 flex shrink-0 items-center justify-between gap-4 px-1 text-[length:var(--text-label)] text-[color:var(--text-tertiary)]"
         >
@@ -395,8 +415,19 @@ function CommandSheet({
             <span>
               <kbd className="font-mono text-[var(--text-secondary)]">Esc</kbd> close
             </span>
+            <button
+              type="button"
+              onClick={onWorkbench}
+              title="Switch to the workbench layout"
+              className="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-[var(--text-secondary)] transition hover:bg-white/10 hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" aria-hidden="true" className="h-3.5 w-3.5">
+                <path d={WORKBENCH_GLYPH} />
+              </svg>
+              Workbench
+            </button>
           </div>
-          <SystemRings variant="line" />
+          <SystemRings />
         </motion.div>
       </div>
     </div>
@@ -469,48 +500,72 @@ export function Overlay({ config, onUpdate, onOpenSettings, initialQuery = "" }:
     // Both lists are cheap to re-read and stale ones are worse than a blank
     // frame: a launcher that offers an app you uninstalled is a dead end.
     let live = true;
-    setIndexing(true);
-    setRecentsLoaded(false);
-    // A rejected scan clears the flag too. The flag means "still waiting", and a
-    // failed index is not waiting — leaving it set would mean a pin that really
-    // did go missing was never allowed to say so.
-    indexApps().then(
-      (list) => {
-        if (!live) return;
-        setApps(list);
-        setIndexing(false);
-      },
-      (e) => {
-        console.error("flux: app index failed", e);
-        if (live) setIndexing(false);
-      },
-    );
-    getRecentFiles().then(
-      (list) => {
-        if (!live) return;
-        setRecents(list);
-        setRecentsLoaded(true);
-      },
-      (e) => {
-        console.error("flux: recent files failed", e);
-        if (live) setRecentsLoaded(true);
-      },
-    );
-    // Re-read per showing so a launch from the last showing already counts.
-    // Failing leaves `{}`, which ranks by match score alone — the old order.
-    getUsage().then(
-      (history) => live && setUsage(history),
-      (e) => console.error("flux: usage history failed", e),
-    );
+    // Only the first showing waits with empty lists. After that the last
+    // showing's lists stay up while the re-read runs, and a re-read that comes
+    // back the same keeps them (`keepIfSame`): flipping these flags and
+    // swapping in identical arrays re-rendered the overlay four or five times
+    // in the middle of its entrance.
+    setIndexing((was) => was || apps.length === 0);
+    // The re-read waits for the entrance to finish on every showing but the
+    // first. The entrance is animated on the main thread, and the lists
+    // landing mid-fade — each a render of the whole overlay — stalled it for a
+    // frame or two, measured on the running app. The last showing's lists are
+    // on screen meanwhile, so nothing waits on this but the refresh itself.
+    const reread = () => {
+      // A rejected scan clears the flag too. The flag means "still waiting", and a
+      // failed index is not waiting — leaving it set would mean a pin that really
+      // did go missing was never allowed to say so.
+      indexApps().then(
+        (list) => {
+          if (!live) return;
+          setApps(keepIfSame(list));
+          setIndexing(false);
+        },
+        (e) => {
+          console.error("flux: app index failed", e);
+          if (live) setIndexing(false);
+        },
+      );
+      getRecentFiles().then(
+        (list) => {
+          if (!live) return;
+          setRecents(keepIfSame(list));
+          setRecentsLoaded(true);
+        },
+        (e) => {
+          console.error("flux: recent files failed", e);
+          if (live) setRecentsLoaded(true);
+        },
+      );
+      // Re-read per showing so a launch from the last showing already counts.
+      // Failing leaves `{}`, which ranks by match score alone — the old order.
+      getUsage().then(
+        (history) => live && setUsage(keepIfSame(history)),
+        (e) => console.error("flux: usage history failed", e),
+      );
+    };
+    const later = apps.length === 0 ? (reread(), undefined) : setTimeout(reread, REREAD_AFTER_ENTRANCE_MS);
     return () => {
       live = false;
+      clearTimeout(later);
     };
   }, [refreshKey]);
 
   // Showing the overlay is a fresh invocation (App resets the view for the same
   // reason), so neither a stale query, a half-finished add-mode nor a tab left
   // open last time survives it.
+  //
+  // Not on mount: state already starts there, and the search bar's mount effect
+  // (a child's, so it runs first) has just replayed PA-32's preboot buffer into
+  // the query — a reset here wiped what was typed before React was up. Keyed so
+  // StrictMode's second run of the same showing does not reset either.
+  const resetFor = useRef<string | null>(null);
   useEffect(() => {
+    const key = `${refreshKey}|${initialQuery}`;
+    const mounting = resetFor.current === null;
+    if (resetFor.current === key) return;
+    resetFor.current = key;
+    if (mounting) return;
     // Not blindly "": CL-15's clipboard hotkey asks for a showing that starts
     // in the mode, and that request arrives as `initialQuery` before this
     // effect runs. A showing nobody named still lands on an empty field.
@@ -558,13 +613,18 @@ export function Overlay({ config, onUpdate, onOpenSettings, initialQuery = "" }:
    * input would break that promise the moment focus moved to a tile — Esc
    * would reach App's window listener and hide the whole overlay instead.
    * Capture phase runs before that bubble-phase listener, so stopping
-   * propagation here keeps the overlay up.
+   * propagation here keeps the overlay up. A press inside an editing column
+   * (`data-flux-esc-layer`) is the column's, and a press this does take is
+   * stopped for the column's own window listener too, so one Esc never ends
+   * both, whichever listener was registered first.
    */
   useEffect(() => {
     if (!addMode) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
+      if ((e.target as Element | null)?.closest?.("[data-flux-esc-layer]")) return;
       e.stopPropagation();
+      e.stopImmediatePropagation();
       setAddMode(false);
       setQuery("");
       searchInput.current?.focus();
@@ -611,6 +671,7 @@ export function Overlay({ config, onUpdate, onOpenSettings, initialQuery = "" }:
           onPin={pin}
           pins={config.pins}
           onOpenSettings={onOpenSettings}
+          onWorkbench={() => void onUpdate({ layout: "workbench" })}
           searchInput={searchInput}
           keepCommsDevice={config.audio_keep_comms_device}
           sourceSwitches={config.sources}
@@ -669,7 +730,12 @@ export function Overlay({ config, onUpdate, onOpenSettings, initialQuery = "" }:
         {/* Center column: rail on its left edge, then the open tab. */}
         {/* gap-4 like every other gap in the overlay; it was the lone gap-3. */}
         <div className="flex min-w-0 flex-1 gap-3">
-          <IconRail tab={tab} onTabChange={setTab} onOpenSettings={onOpenSettings} />
+          <IconRail
+            tab={tab}
+            onTabChange={setTab}
+            onOpenSettings={onOpenSettings}
+            onCompact={() => void onUpdate({ layout: "sheet" })}
+          />
 
           {tab === "apps" && (
             <motion.div variants={section} initial="hidden" animate="show" custom={0} className="flex h-[78vh] min-h-0 min-w-0 flex-1 flex-col">
@@ -744,7 +810,7 @@ export function Overlay({ config, onUpdate, onOpenSettings, initialQuery = "" }:
                     onClick={toggleAdd}
                     aria-pressed={addMode}
                     style={{ fontSize: "var(--text-label)" }}
-                    className="rounded px-1 text-[var(--text-secondary)] transition hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                    className="rounded px-1 font-mono uppercase tracking-[0.12em] text-[var(--text-secondary)] transition hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
                   >
                     {addMode ? "Cancel" : "+ Add"}
                   </button>
@@ -818,24 +884,17 @@ export function Overlay({ config, onUpdate, onOpenSettings, initialQuery = "" }:
           )}
         </div>
 
-        {/* Right column: tools, system stats, quick actions. All ambient, which
-            each card says for itself through `Card`'s `tone="quiet"`.
-            Stacked, it goes two-up rather than full width: Tools is a fixed
-            three-column grid of aspect-square tiles, so handing it 1010px blew
-            one 257px card up to 708px and cost the folded region a whole
-            screen of scrolling. */}
+        {/* Right column: the user's Control Center — tools, readings, actions
+            and toggles as modules they arrange themselves (Edit). Full width
+            on a short screen, where the grid goes to eight columns. */}
         <motion.div
-          variants={section}
-          custom={1}
-          className="short:grid short:w-full short:grid-cols-2 flex w-[clamp(250px,22vw,300px)] shrink-0 flex-col gap-3"
+          data-flux-beat={1}
+          className="short:w-full flex w-[clamp(250px,22vw,300px)] shrink-0 flex-col gap-3"
         >
-          <ToolsGrid onOpenSettings={onOpenSettings} onOpenClipboard={openClipboard} />
-          <SystemRings />
-          {/* QT-1: `quick_toggles` is the draw order, and it is passed rather
-              than read inside the card so a change in Settings redraws the
-              tiles without the card holding a second copy of the config. */}
-          <QuickActions
-            quickToggles={config.quick_toggles}
+          <Sidebar
+            config={config}
+            onUpdate={onUpdate}
+            onOpenSettings={onOpenSettings}
             onOpenClipboard={openClipboard}
           />
         </motion.div>

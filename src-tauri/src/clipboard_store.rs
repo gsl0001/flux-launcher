@@ -635,7 +635,11 @@ impl Store {
                 items: Vec::new(),
             },
             Err(e) => {
+                // Moved aside rather than left: the first capture would flush
+                // the empty index over it, and a sharing violation from
+                // antivirus or a backup tool is usually gone a second later.
                 tracing::warn!("flux: could not read the clipboard store ({e}); starting empty");
+                back_up(&path);
                 Index {
                     schema: SCHEMA,
                     items: Vec::new(),
@@ -685,7 +689,10 @@ impl Store {
             #[cfg(test)]
             fail_blob_after: None,
         };
-        if recovered.is_some() {
+        // Not after a decrypt failure: that can be transient (the profile's
+        // keys not yet available at an early autostart), and the blobs are
+        // the payloads the backed-up index still points at.
+        if recovered == Some(Recovery::Unreadable) {
             store.sweep_orphan_blobs();
         }
         // Once, at open, rather than once per row per keystroke. A blob that
@@ -1142,13 +1149,24 @@ impl Store {
     }
 }
 
+/// Moves the index aside. A `.bak` left by an earlier incident does not stop
+/// this one: the file is about to be overwritten by the next flush, so a
+/// skipped rename was the end of it.
 fn back_up(path: &Path) {
-    let mut name = path.as_os_str().to_owned();
-    name.push(".bak");
-    let backup = PathBuf::from(name);
-    if backup.exists() {
+    let Some(backup) = (0..100)
+        .map(|n| {
+            let mut name = path.as_os_str().to_owned();
+            name.push(if n == 0 {
+                ".bak".to_string()
+            } else {
+                format!(".bak.{n}")
+            });
+            PathBuf::from(name)
+        })
+        .find(|p| !p.exists())
+    else {
         return;
-    }
+    };
     if let Err(e) = std::fs::rename(path, &backup) {
         tracing::warn!("flux: could not keep a copy of the unreadable clipboard store: {e}");
     }

@@ -23,7 +23,7 @@ import {
   type Result,
 } from "../lib/buildResults";
 import { defaultSources, toolKey, type AnySource, type ToolEntry } from "../lib/sources";
-import { KEY_PREFIX } from "../lib/kinds";
+import { ENTER_VERB, KEY_PREFIX, KIND_TAG } from "../lib/kinds";
 import {
   emptyList,
   freeze,
@@ -31,6 +31,7 @@ import {
   moveSelection,
   receive,
   selectEdge,
+  removeRows,
   selectKey,
   selectedIndex,
   selectedRow,
@@ -1197,6 +1198,7 @@ export function SearchBar({
   const removeClip = async (row: Result) => {
     try {
       await clipboardDelete(clipIdOf(row));
+      setList((model) => removeRows(model, [row.key]));
       setClipRevision((n) => n + 1);
       announce("Deleted.");
     } catch (e) {
@@ -1228,6 +1230,7 @@ export function SearchBar({
    * left it.
    */
   const leaveClipMode = () => {
+    if (previewOpen) onPreviewChange?.(null);
     onQueryChange(clipQuery ?? "");
     inputRef.current?.focus();
   };
@@ -1259,13 +1262,15 @@ export function SearchBar({
       // eating the second slash and dropping the user into command mode.
       if (e.key === "Backspace" && query.trimStart() === CLIPBOARD_PREFIX) {
         e.preventDefault();
+        if (previewOpen) onPreviewChange?.(null);
         onQueryChange("");
         return;
       }
       // KB-10 layer 4, which sits *above* layer 5: the mode is peeled before
       // the query is cleared. What is left is the text the user typed, now an
-      // ordinary search — "return to ordinary search", literally.
-      if (e.key === "Escape") {
+      // ordinary search — "return to ordinary search", literally. An open
+      // preview is layer 3 and goes first, below.
+      if (e.key === "Escape" && !previewOpen) {
         e.preventDefault();
         e.stopPropagation();
         leaveClipMode();
@@ -1527,18 +1532,19 @@ export function SearchBar({
       <span aria-live="polite" role="status" className="sr-only">
         <span key={announcement.id}>{announcement.text}</span>
       </span>
-      <div className="relative">
+      <div className="flux-field relative">
+      {/* Signal noir's search glyph: an octagon, the chamfer geometry every
+          icon shares (DESIGN.md › Shapes). */}
       <svg
         aria-hidden="true"
         viewBox="0 0 24 24"
         fill="none"
         stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        className="pointer-events-none absolute left-4 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-[var(--text-tertiary)]"
+        strokeWidth="1.5"
+        className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-[var(--text-secondary)]"
       >
-        <circle cx="11" cy="11" r="7" />
-        <path d="m16.6 16.6 4.4 4.4" />
+        <path d="M8.5 3.5h5l4 4v5l-4 4h-5l-4-4v-5z" />
+        <path d="m16 16 5 5" />
       </svg>
       <input
         ref={inputRef}
@@ -1579,7 +1585,7 @@ export function SearchBar({
         // stayed lit on the field the target had just left — two answers to
         // "what will Enter do". Focus stays visible as a neutral ring, which is
         // also the fallback if the reticle is ever not on screen.
-        className="h-14 w-full rounded-xl border border-white/10 bg-black/25 pl-12 pr-32 leading-none text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus-visible:border-white/25 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/20"
+        className="h-14 w-full rounded-xl border border-white/10 bg-black/25 pl-12 pr-60 leading-none text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus-visible:border-white/25 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/20"
       />
       {/* The field's own state, at its right edge: "type to search" while it is
           empty, and how many results are behind the dropdown once it is not.
@@ -1594,12 +1600,22 @@ export function SearchBar({
             <kbd className="font-mono text-[var(--text-secondary)]">␣</kbd> preview
           </span>
         )}
-        {clipMode
-          ? `${clipStatus?.items ?? 0} item${clipStatus?.items === 1 ? "" : "s"}`
-          : query
-            ? `${results.length} result${results.length === 1 ? "" : "s"}`
-            : "Type to search"}
-        <span className="h-1.5 w-1.5 rounded-full" style={{ background: "var(--nominal)" }} />
+        <span className="font-mono uppercase tracking-[0.08em]">
+          {clipMode
+            ? `${clipStatus?.items ?? 0} item${clipStatus?.items === 1 ? "" : "s"}`
+            : query
+              ? `${results.length} result${results.length === 1 ? "" : "s"}`
+              : "Type to search"}
+        </span>
+        {/* The search field's trailing tag names what Enter will do to the
+            highlighted row (DESIGN.md › Search field). */}
+        {open && results[active] && !results[active].hint ? (
+          <span data-flux-enter-tag="" className="flux-tag" data-tone="hot">
+            {`Enter · ${ENTER_VERB[results[active].kind]}`}
+          </span>
+        ) : (
+          <span data-flux-status-dot="" className="h-1.5 w-1.5 rounded-full" style={{ background: "var(--nominal)" }} />
+        )}
       </span>
       </div>
 
@@ -1620,7 +1636,7 @@ export function SearchBar({
               requirement scopes it to first enable, and a sentence about
               another app's clipboard on every showing of this one is noise
               where the user came to pick something. */}
-          <span className="rounded-md border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-2 py-0.5 text-[var(--accent-text)]">
+          <span className="flux-tag" data-tone="bone">
             Clipboard
           </span>
         </div>
@@ -1705,6 +1721,18 @@ export function SearchBar({
                     result.stale ? "opacity-50" : ""
                   }`}
                 >
+                  {!result.hint && (
+                    // The kind column (DESIGN.md › Result rows): accent on the
+                    // selected row, cyan for a running window, seam otherwise.
+                    <span
+                      aria-hidden
+                      data-flux-kind-tag=""
+                      className="flux-tag w-[84px] justify-center"
+                      data-tone={i === active ? "hot" : result.kind === "window" ? "live" : undefined}
+                    >
+                      {KIND_TAG[result.kind]}
+                    </span>
+                  )}
                   <AppIcon name={result.name} icon={result.icon} size={28} glyph={result.glyph} />
                   <span className="min-w-0 flex-1">
                     {/* An app or file name is a long title — arbitrary text,
@@ -1715,21 +1743,24 @@ export function SearchBar({
                     >
                       {result.name}
                     </span>
-                    {/* The second line is a folder for most rows and a category
-                        for the rest — "Tool", "Store app", a domain — so the
-                        face follows the content rather than the row's kind: a
-                        path is machine data, a category is a label. Kind is the
-                        wrong axis for it, because a packaged app is `kind:
-                        "app"` and its detail is the words "Store app". */}
+                    {/* The second line is ghost mono whatever it holds — a
+                        folder, "Store app", "cmd.exe · Minimized" (DESIGN.md ›
+                        Result rows). */}
                     <span
                       style={{ fontSize: "var(--text-label)" }}
-                      className={`block truncate text-[var(--text-tertiary)] ${
-                        /[\\/]/.test(result.detail) ? "font-mono" : ""
-                      }`}
+                      className="block truncate font-mono text-[var(--text-tertiary)]"
                     >
                       {result.detail}
                     </span>
                   </span>
+                  {/* The selected row names its key at its right edge
+                      (DESIGN.md › Result rows). Ahead of the state badges so a
+                      row's "Gone" still reads last. */}
+                  {i === active && !result.hint && !addMode && (
+                    <span aria-hidden data-flux-row-enter="" className="flux-tag" data-tone="hot">
+                      Enter
+                    </span>
+                  )}
                   {/* WS-26's preview slot. Only the selected row's window is
                       ever captured, so only the selected row can show one; T8's
                       Quick Look owns the full-size preview and this is the
@@ -1969,6 +2000,12 @@ export function SearchBar({
               setConfirmClear(false);
               void clipboardClear().then(
                 () => {
+                  setList((model) =>
+                    removeRows(
+                      model,
+                      model.rows.filter((r) => r.clip).map((r) => r.key),
+                    ),
+                  );
                   setClipRevision((n) => n + 1);
                   readClipStatus();
                   announce("Clipboard history cleared.");

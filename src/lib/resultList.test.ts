@@ -7,6 +7,7 @@ import {
   markStale,
   moveSelection,
   receive,
+  removeRows,
   selectKey,
   selectedIndex,
   selectedRow,
@@ -240,5 +241,25 @@ describe("markStale on a list that does not show the row", () => {
     // And marking one that is already stale is not news either.
     const once = markStale(list, ["a"]);
     expect(markStale(once, ["a"])).toBe(once);
+  });
+});
+
+describe("removeRows", () => {
+  it("drops deleted rows from a frozen list and moves the cursor to the next one", () => {
+    let m = receive(startEpoch(emptyList(), 1), 1, [row("a"), row("b"), row("c")]);
+    m = selectKey(m, "b");
+    const after = removeRows(m, ["b"]);
+    expect(after.rows.map((r) => r.key)).toEqual(["a", "c"]);
+    expect(after.committed).toBe(2);
+    expect(after.selectedKey).toBe("c");
+    // A later arrival must not bring the deleted row back.
+    const later = receive(after, 1, [row("a"), row("c")]);
+    expect(later.rows.map((r) => r.key)).toEqual(["a", "c"]);
+  });
+
+  it("keeps an untouched selection and leaves the list alone when nothing matches", () => {
+    const m = selectKey(receive(startEpoch(emptyList(), 1), 1, [row("a"), row("b")]), "a");
+    expect(removeRows(m, ["b"]).selectedKey).toBe("a");
+    expect(removeRows(m, ["zzz"])).toBe(m);
   });
 });

@@ -443,7 +443,7 @@ export function Snippets({ config, update }: SnippetsProps) {
                       }}
                       aria-current={selected === snippet.id ? "true" : undefined}
                       onClick={() => open(snippet)}
-                      className={`flex w-full min-h-[2.5rem] flex-col rounded-lg px-3 py-1.5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                      className={`flex w-full min-h-[2.5rem] flex-col rounded-lg px-3 py-1.5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] ${
                         selected === snippet.id
                           ? "bg-[var(--accent-soft)] text-[var(--text-primary)]"
                           : "text-[var(--text-secondary)] hover:bg-white/10"
@@ -501,7 +501,7 @@ export function Snippets({ config, update }: SnippetsProps) {
                   rows={6}
                   value={draft.body}
                   onChange={(e) => setDraft({ ...draft, body: e.target.value })}
-                  className="flux-scroll rounded-lg border border-white/10 bg-black/25 p-3 font-mono text-sm text-[var(--text-primary)] focus-visible:border-white/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                  className="flux-scroll rounded-lg border border-white/10 bg-black/25 p-3 font-mono text-sm text-[var(--text-primary)] focus-visible:border-white/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
                 />
               </label>
 
@@ -548,7 +548,7 @@ export function Snippets({ config, update }: SnippetsProps) {
                   type="button"
                   onClick={() => void save()}
                   disabled={problem !== null}
-                  className="h-9 rounded-lg border border-[var(--accent)] bg-[var(--accent-soft)] px-4 text-xs text-[var(--text-primary)] transition hover:bg-[var(--accent-glow)] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                  className="flux-btn flux-btn-primary h-9 rounded-lg border border-[var(--accent)] bg-[var(--accent-soft)] px-4 text-xs text-[var(--text-primary)] transition hover:bg-[var(--accent-glow)] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
                 >
                   Save
                 </button>
@@ -556,7 +556,7 @@ export function Snippets({ config, update }: SnippetsProps) {
                   <button
                     type="button"
                     onClick={() => setDeleting(draft)}
-                    className="h-9 rounded-lg border border-[var(--danger)] bg-[var(--danger-soft)] px-3 text-xs text-[var(--danger-text)] transition hover:bg-[var(--danger)]/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                    className="h-9 rounded-lg border border-[var(--danger)] bg-[var(--danger-soft)] px-3 text-xs text-[var(--danger-text)] transition hover:bg-[var(--danger)]/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
                   >
                     Delete
                   </button>

@@ -1,14 +1,15 @@
 // @vitest-environment jsdom
 //
 // KB-10: Esc peels exactly one layer per press, innermost first, and the
-// overlay survives the first five.
+// overlay survives every press but the last.
 //
-// One session rather than six tests, which is what the requirement asks for and
+// One session rather than nine tests, which is what the requirement asks for and
 // also what makes it worth writing: each layer is handled by a different piece
 // of code — the actions menu by `SearchBar`, add-mode by `Overlay`'s capture
 // listener, the preview by the panel's owner, the mode and the query by the
-// field, and the last press by App's window listener — and the way this breaks
-// is two of them answering the same press.
+// field, a drag, the Add control sheet and edit mode by the right column's
+// capture listener, and the last press by App's window listener — and the way
+// this breaks is two of them answering the same press.
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -62,9 +63,10 @@ const config = (): FluxConfig =>
     audio_keep_comms_device: false,
     quicklook_space_always: false,
     quick_toggles: [],
+    sidebar: [],
   }) as unknown as FluxConfig;
 
-/** App's own window listener — layer 6, and the thing the first five presses
+/** App's own window listener — layer 9, and the thing the first eight presses
  *  must never reach. Registered the way App registers it: bubble phase. */
 const hidden = vi.fn();
 
@@ -92,7 +94,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("KB-10: Esc, layer by layer, in one session", () => {
-  it("peels exactly one layer per press and hides only on the sixth", async () => {
+  it("peels exactly one layer per press and hides only on the ninth", async () => {
     render(
       <MotionProvider name="instant">
         <Overlay config={config()} onUpdate={vi.fn()} onOpenSettings={vi.fn()} />
@@ -164,18 +166,122 @@ describe("KB-10: Esc, layer by layer, in one session", () => {
       await waitFor(() => expect(screen.queryByText(/press Esc to cancel/)).toBeNull());
       expect(hidden).not.toHaveBeenCalled();
 
-      // Layer 5 — a query with something in it.
+      // Layer 8 — a query with something in it.
       await type("report");
       escape();
       await waitFor(() => expect(input().value).toBe(""));
       expect(hidden).not.toHaveBeenCalled();
 
-      // Layer 6 — an empty field. Nothing in the overlay answers, and the press
-      // reaches the window, where App hides the window.
+      // Layers 5 to 7 belong to the right column, and it answers only a press
+      // made inside it, so the session moves there: Edit is focused as well as
+      // clicked, as a click on a button focuses it in the browser.
+      const edit = screen.getByRole("button", { name: "Edit controls" }) as HTMLButtonElement;
+      // Disabled until the quick toggles load, so an edit cannot drop them.
+      await waitFor(() => expect(edit.disabled).toBe(false));
+      edit.focus();
+      fireEvent.click(edit);
+      const editing = () => screen.queryByRole("button", { name: "Done editing controls" }) !== null;
+      expect(editing()).toBe(true);
+
+      // Layer 5 — a module being dragged.
+      const terminal = () => document.querySelector<HTMLElement>('[data-module-id="tool:terminal"]')!;
+      const lifted = () => document.querySelector("[data-module-id].cursor-grabbing") !== null;
+      const pointerAt = (x: number) => ({ pointerId: 1, button: 0, buttons: 1, clientX: x, clientY: 10 });
+      fireEvent.pointerDown(terminal(), pointerAt(10));
+      fireEvent.pointerMove(terminal(), pointerAt(40));
+      await waitFor(() => expect(lifted()).toBe(true));
+      escape();
+      await waitFor(() => expect(lifted()).toBe(false));
+      expect(editing()).toBe(true);
+      expect(hidden).not.toHaveBeenCalled();
+
+      // Layer 6 — the Add control sheet, which takes focus when it opens.
+      fireEvent.click(screen.getByRole("button", { name: "Add control" }));
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Add a control" })).not.toBeNull());
+      escape();
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Add a control" })).toBeNull());
+      expect(editing()).toBe(true);
+      expect(hidden).not.toHaveBeenCalled();
+
+      // Layer 7 — edit mode. The overlay stays.
+      escape();
+      await waitFor(() => expect(editing()).toBe(false));
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Edit controls" }));
+      expect(hidden).not.toHaveBeenCalled();
+
+      // Layer 9 — nothing left to peel. Leaving edit mode put focus on Edit,
+      // nothing in the overlay answers there, and the press reaches the window,
+      // where App hides the window.
       escape();
       expect(hidden).toHaveBeenCalledTimes(1);
     } finally {
       window.removeEventListener("keydown", onEscape);
     }
+  });
+});
+
+describe("KB-10: add-mode and an editing column, open together", () => {
+  // Both answer Esc from a capture listener on the window, and of two listeners
+  // there the one registered first runs first, so each order is driven: the
+  // way this broke was one press ending both.
+  const onEscape = (e: KeyboardEvent) => {
+    if (e.key === "Escape") hidden();
+  };
+  beforeEach(() => window.addEventListener("keydown", onEscape));
+  afterEach(() => window.removeEventListener("keydown", onEscape));
+
+  const escape = () => fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+  const addMode = () => screen.queryByText(/press Esc to cancel/) !== null;
+  const editing = () => screen.queryByRole("button", { name: "Done editing controls" }) !== null;
+  const editButton = () => screen.getByRole("button", { name: "Edit controls" }) as HTMLButtonElement;
+
+  async function show() {
+    render(
+      <MotionProvider name="instant">
+        <Overlay config={config()} onUpdate={vi.fn()} onOpenSettings={vi.fn()} />
+      </MotionProvider>,
+    );
+    // Disabled until the quick toggles load.
+    await waitFor(() => expect(editButton().disabled).toBe(false));
+  }
+  /** Focused as well as clicked, as a click on a button focuses it. */
+  async function enterEditMode() {
+    const edit = editButton();
+    edit.focus();
+    fireEvent.click(edit);
+    await waitFor(() => expect(editing()).toBe(true));
+  }
+  async function enterAddMode() {
+    fireEvent.click(screen.getByRole("button", { name: "+ Add" }));
+    await waitFor(() => expect(addMode()).toBe(true));
+  }
+
+  it("a press in the column leaves edit mode and keeps add-mode; the next ends add-mode", async () => {
+    await show();
+    await enterAddMode();
+    await enterEditMode();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Done editing controls" }));
+
+    escape();
+    await waitFor(() => expect(editing()).toBe(false));
+    expect(addMode()).toBe(true);
+    expect(hidden).not.toHaveBeenCalled();
+
+    escape();
+    await waitFor(() => expect(addMode()).toBe(false));
+    expect(hidden).not.toHaveBeenCalled();
+  });
+
+  it("a press in the search field ends add-mode and keeps edit mode", async () => {
+    await show();
+    await enterEditMode();
+    // Add-mode puts focus in the search field.
+    await enterAddMode();
+    expect(document.activeElement).toBe(screen.getByRole("combobox"));
+
+    escape();
+    await waitFor(() => expect(addMode()).toBe(false));
+    expect(editing()).toBe(true);
+    expect(hidden).not.toHaveBeenCalled();
   });
 });

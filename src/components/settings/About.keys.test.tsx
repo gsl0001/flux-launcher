@@ -47,7 +47,7 @@ describe("KB-12: the in-app help", () => {
     ]);
   });
 
-  it("shows the six Esc layers in order", () => {
+  it("shows the nine Esc layers in order", () => {
     render(<KeysHelp />);
     const layers = screen.getAllByRole("listitem").map((item) => item.textContent);
     expect(layers).toEqual(KEYS.escape.layers);

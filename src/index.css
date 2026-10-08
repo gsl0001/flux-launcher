@@ -9,7 +9,14 @@
    Workbench draws its glyphs as dots, and the two dotted themes use it
    for readouts and labels only — see the theme blocks at the foot. */
 @import "@fontsource-variable/workbench";
+/* Signal noir's three faces (DESIGN.md): titles, interface, data. Bundled, not
+   fetched — a webfont request would be a network call the privacy statement
+   does not list. */
+@import "@fontsource-variable/tektur";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
 @import "./theme.css";
+@import "./launcher-themes.css";
 
 /* Tailwind's `font-mono` is repointed at the data role rather than at a family,
    so the ~20 call sites that already say "this is machine data" keep saying it
@@ -53,9 +60,10 @@ body {
  *
  * A window title is arbitrary text the user did not write, often a path or a
  * sentence, and the grotesk's tight apertures and narrow `g` are exactly the
- * wrong thing to read forty of at 12px. This is the one place Inter is still
- * correct, and naming it `.flux-title` keeps the reason attached to the call
- * site — `font-[family-name:…]` at eight of them would not. */
+ * wrong thing to read forty of at 12px. Signal noir sets it in Geist, never
+ * the Tektur display face, which is for words Flux itself writes. Naming it
+ * `.flux-title` keeps the reason attached to the call site —
+ * `font-[family-name:…]` at eight of them would not. */
 .flux-title {
   font-family: var(--font-title);
 }
@@ -618,4 +626,192 @@ body {
   --w-alert: #c0261a;
   --w-alert-soft: rgb(192 38 26 / 0.16);
   --w-mark: rgb(26 26 28 / 0.7);
+}
+
+/* Noir — Signal noir on the desktop, and the default for a new install.
+ * Opaque hull with a wire ring and an almost-square corner; readouts in Tektur,
+ * labels in tracked Geist Mono caps. Cyan is a live reading, caution and ember
+ * the high ones, the same thresholds the overlay's rings use. */
+[data-widget-theme="noir"] {
+  --w-font: "Geist Variable", Geist, system-ui, sans-serif;
+  --w-font-num: "Tektur Variable", Tektur, "Geist Variable", sans-serif;
+  --w-font-label: "Geist Mono Variable", "Geist Mono", ui-monospace, monospace;
+  --w-tracking: 0em;
+  --w-num-tracking: 0.01em;
+  --w-label-case: uppercase;
+  --w-label-tracking: 0.16em;
+  --w-label-style: normal;
+  --w-radius: 3px;
+  --w-tile-radius: 6%;
+  --w-ring: inset 0 0 0 1px #2a2a3d;
+  --w-hover: rgb(255 46 136 / 0.12);
+
+  --w-bg: rgb(13 13 20 / 0.94);
+  --w-text: #ecebf5;
+  --w-text-2: #a6a5bd;
+  --w-text-3: #8a89a3;
+  --w-line: #2a2a3d;
+  --w-field: rgb(236 235 245 / 0.06);
+  --w-panel: rgb(236 235 245 / 0.04);
+  --w-track: #1d1d2b;
+  --w-tile: #151520;
+  --w-edge: #34344a;
+  --w-live: #27e8ff;
+  --w-warn: #ffd60a;
+  --w-alert: #ff5a36;
+  --w-alert-soft: rgb(255 90 54 / 0.18);
+  --w-mark: #ff2e88;
+}
+
+/* Noir's component layer: the card is a chamfered panel, not a rounded one.
+ * Everything below hangs off the cards' `data-part` hooks, so no card knows. */
+[data-widget-theme="noir"] [class*="rounded"] {
+  border-radius: 0 !important;
+}
+
+/* The surface draws the wire edge itself — a 1px ring cannot follow a cut —
+ * as a wire fill with the void interior and its dot grid 1px inside it. */
+/* Its own layer, so the clock ticking and the meters moving over it never
+ * re-rasterise the dot grid under them. */
+[data-widget-theme="noir"] [data-part="surface"] {
+  will-change: transform;
+  background: #2a2a3d !important;
+  box-shadow: none !important;
+  clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
+}
+[data-widget-theme="noir"] [data-part="surface"]::before {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  background:
+    radial-gradient(circle at 1px 1px, #1d1d2b 1px, transparent 1.5px) 0 0 / 12px 12px,
+    var(--w-bg);
+  clip-path: inherit;
+}
+/* The one accent on a card: a magenta flag in the uncut top-left corner. */
+[data-widget-theme="noir"] [data-part="surface"]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 10px;
+  height: 10px;
+  background: var(--w-mark);
+  clip-path: polygon(0 0, 100% 0, 0 100%);
+}
+
+/* Headings and row labels: the mono label voice, a seam tick before it. */
+[data-widget-theme="noir"] [data-part="heading"] {
+  font-size: 11px !important;
+  font-weight: 500 !important;
+}
+[data-widget-theme="noir"] [data-part="heading"]::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 8px;
+  vertical-align: 1px;
+  background: var(--w-text-3);
+}
+
+/* Meters are segmented, like the overlay's rings: lit cells in the telemetry
+ * colour over unlit seam cells. The mask cuts both layers at the same pitch. */
+[data-widget-theme="noir"] [data-part="meter-track"] {
+  height: 8px;
+  -webkit-mask: repeating-linear-gradient(90deg, #000 0 5px, transparent 5px 7px);
+  mask: repeating-linear-gradient(90deg, #000 0 5px, transparent 5px 7px);
+}
+[data-widget-theme="noir"] [data-part="meter-label"] {
+  font-size: 11px !important;
+}
+
+/* Tiles and fields: tile fill, 6px cut. */
+[data-widget-theme="noir"] [data-part="tile"] {
+  background: #151520 !important;
+  clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 6px 100%, 0 calc(100% - 6px));
+}
+[data-widget-theme="noir"] [data-part="tile"]:hover {
+  background: #1d1d2b !important;
+}
+[data-widget-theme="noir"] [data-part="tile"]:focus-visible {
+  clip-path: none;
+  outline: 2px solid #27e8ff;
+  outline-offset: -2px;
+}
+[data-widget-theme="noir"] [data-part="running-dot"] {
+  width: 8px;
+  height: 2px;
+}
+[data-widget-theme="noir"] [data-part="divider"] {
+  background: #1d1d2b !important;
+}
+
+/* Noir's motion. A widget is on screen all day, so nothing here loops: the card
+ * boots once — a cyan scan line runs down it, the flag cuts in — and after that
+ * only a reading moving moves anything. Meters fill in segment-sized steps, so
+ * a change reads as cells lighting rather than a bar sliding. */
+/* A full-height layer with the line on its top edge, moved by its own height. */
+@keyframes flux-w-scan {
+  0% { transform: translateY(0); opacity: 0.9; }
+  90% { opacity: 0.9; }
+  100% { transform: translateY(100%); opacity: 0; }
+}
+@keyframes flux-w-flag {
+  from { clip-path: polygon(0 0, 0 0, 0 0); }
+  to { clip-path: polygon(0 0, 100% 0, 0 100%); }
+}
+@keyframes flux-w-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-widget-theme="noir"] [data-part="card"]::after {
+    content: "";
+    position: absolute;
+    inset: 0 1px;
+    background: linear-gradient(#27e8ff, #27e8ff) top / 100% 1px no-repeat;
+    pointer-events: none;
+    opacity: 0;
+    animation: flux-w-scan 900ms cubic-bezier(0.65, 0, 0.35, 1) 150ms both;
+  }
+  [data-widget-theme="noir"] [data-part="surface"]::before {
+    animation: flux-w-fade 400ms ease-out both;
+  }
+  [data-widget-theme="noir"] [data-part="surface"]::after {
+    animation: flux-w-flag 220ms ease-out 900ms both;
+  }
+  [data-widget-theme="noir"] [data-part="meter-fill"] {
+    transition: width 600ms steps(10, end) !important;
+  }
+  [data-widget-theme="noir"] [data-part="tile"] {
+    transition: background-color 120ms ease-out;
+  }
+}
+
+/* The overlay column's edit mode: every module rocks a little, the way iOS
+ * says "these can be moved". `rotate`, not `transform`, so it composes with
+ * the transform framer writes while modules slide into new places. Reduced
+ * motion keeps them still and dashes the edge instead, which says the same
+ * thing without moving. */
+@keyframes flux-jiggle {
+  0%,
+  100% {
+    rotate: -1.2deg;
+  }
+  50% {
+    rotate: 1.2deg;
+  }
+}
+
+.flux-jiggle {
+  animation: flux-jiggle 280ms ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flux-jiggle {
+    animation: none;
+    border-style: dashed;
+    border-color: rgb(255 255 255 / 0.35);
+  }
 }

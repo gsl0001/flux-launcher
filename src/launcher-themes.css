@@ -1,0 +1,592 @@
+/* The launcher in each widget theme ("Launcher matches widget theme").
+ *
+ * theme.css's bridge hands the launcher a theme's colours, type and radii; this
+ * file gives it the theme's *objects* — the edge it draws, what a tile is, what
+ * the search field is, how a chosen row is marked, and what lies behind the
+ * panel — the same way Noir has cuts, wire and a key visual. Each block reads
+ * the theme's own `--w-*` tokens, so a theme file built on a base inherits its
+ * base's treatment in its own colours.
+ *
+ * Noir is not here: under it the launcher is the Noir surface, whose layer
+ * lives in theme.css. High contrast is never touched. Everything is static
+ * paint — patterns, edges, fills — so none of it costs a frame.
+ */
+
+/* ── Shared: every theme ─────────────────────────────────────────────────── */
+
+/* Labels speak in the theme's label voice: its case, tracking and slant, and
+ * the dotted themes' variable axes. */
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) :is(.flux-eyebrow, .flux-eyebrow-quiet) {
+  text-transform: var(--w-label-case);
+  letter-spacing: var(--w-label-tracking);
+  font-style: var(--w-label-style);
+  font-variation-settings: var(--w-font-var);
+}
+
+/* The reticle brackets are the glass surfaces' way of saying "this is what
+ * Enter acts on"; every theme here says it with its own selected row. */
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) [data-flux-reticle] {
+  display: none;
+}
+
+/* Window previews sit on the theme's field rather than a black tint, which on
+ * a light theme is a block of grey. */
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) [data-flux-thumb] {
+  background: var(--w-field);
+}
+
+/* A pinned slot's number keeps clear of the corner however round it is. */
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) [data-flux-pin-digit] {
+  left: max(6px, calc(var(--w-radius) * 0.22));
+  top: max(4px, calc(var(--w-radius) * 0.15));
+}
+
+/* Panel headers: a band with the theme's hairline under it. */
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) .flux-card-head {
+  padding-bottom: 6px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--w-line);
+}
+
+/* The sheet draws the theme's own edge, as the widget card does. */
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) .flux-sheet {
+  box-shadow: var(--w-ring);
+}
+
+/* Tiles — pinned slots, window cards, the column's modules — are the theme's
+ * tile: its fill, its edge, its corner. */
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) :is(.flux-tile, .flux-tile-frame) {
+  background: var(--w-tile);
+  /* Pinned slots draw no border of their own; give every tile one to colour. */
+  border: 1px solid var(--w-line);
+  border-radius: calc(var(--w-radius) * 0.55);
+}
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) .flux-tile:hover:not(:disabled) {
+  border-color: var(--w-edge);
+}
+
+/* The column's cells and the control drawn inside them share one corner, so a
+ * pressed toggle's ring sits on the cell's edge; and a pressed cell drops its
+ * own edge, or the two read as a double outline. */
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) .flux-tile-frame > div,
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) .flux-tile-frame > div > button,
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) .flux-tile-frame > div > div,
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) .flux-tile-frame > div > div > button {
+  border-radius: inherit;
+}
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) .flux-tile-frame:has([aria-pressed="true"]) {
+  border-color: transparent;
+  box-shadow: none;
+}
+
+/* A gauge's reading takes the theme's numeral face, which is wider than the
+ * mono the ring was sized for; set it a step smaller and tighter so it stays
+ * inside the arc. */
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) [data-flux-ring-value] {
+  font-size: 10.5px;
+  letter-spacing: -0.04em;
+}
+
+/* The search field: the theme's field, edge and corner. */
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) [role="combobox"] {
+  border-radius: calc(var(--w-radius) * 0.6);
+  box-shadow: var(--w-ring);
+}
+
+/* The chosen result: the theme's hover wash and a mark-coloured bar. */
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) [role="option"][aria-selected="true"] > button:first-child {
+  background: var(--w-hover);
+}
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) [role="option"][aria-selected="true"]::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 18%;
+  bottom: 18%;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--w-mark);
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* Key chips in the theme's field and face. */
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) kbd {
+  font-family: var(--font-data);
+  font-variation-settings: var(--w-font-var);
+  background: var(--w-field);
+  border: 1px solid var(--w-line);
+  border-radius: calc(var(--w-radius) * 0.2);
+  padding: 0 5px;
+}
+
+/* ── Slate: the platform's own widget ────────────────────────────────────── */
+/* Soft and round with no edge at all: pill field, pill selection, tiles that
+ * are rounded squares with the gradient lift of an app icon. */
+:root[data-launcher-theme="widgets"][data-widget-theme="slate"]:not([data-high-contrast="always"]) [role="combobox"] {
+  border-radius: 999px;
+  border-color: transparent;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="slate"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] > button:first-child {
+  border-radius: 14px;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="slate"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"]::before {
+  display: none;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="slate"]:not([data-high-contrast="always"]) :is(.flux-tile, .flux-tile-frame) {
+  border-color: transparent;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="slate"]:not([data-high-contrast="always"]) .flux-sheet {
+  border-color: transparent;
+}
+
+/* ── Glass: a pane, lit from above ───────────────────────────────────────── */
+/* The sheet frosts what is behind it; every pane on it — tiles, the field,
+ * the chosen row — catches light along its top lip. */
+:root[data-launcher-theme="widgets"][data-widget-theme="glass"]:not([data-high-contrast="always"]) .flux-sheet {
+  backdrop-filter: blur(32px) saturate(1.4);
+  border-color: rgb(255 255 255 / 0.1);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="glass"]:not([data-high-contrast="always"]) :is(.flux-tile, .flux-tile-frame, [role="combobox"]) {
+  background: rgb(255 255 255 / 0.07);
+  border-color: rgb(255 255 255 / 0.08);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.32);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="glass"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] > button:first-child {
+  background: rgb(255 255 255 / 0.12);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.35);
+  border-radius: 14px;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="glass"]:not([data-high-contrast="always"]) [data-flux-dim] {
+  background-image: radial-gradient(120% 70% at 50% -10%, rgb(255 255 255 / 0.1), transparent 60%);
+}
+
+/* ── Carbon: a monospaced readout in a square bezel ──────────────────────── */
+/* Square everything, a double bezel on every tile, phosphor scanlines across
+ * the sheet and the screen, and the chosen row lit as a readout bar. */
+:root[data-launcher-theme="widgets"][data-widget-theme="carbon"]:not([data-high-contrast="always"]) .flux-sheet {
+  background-image: repeating-linear-gradient(0deg, transparent 0 2px, rgb(122 235 190 / 0.025) 2px 3px);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="carbon"]:not([data-high-contrast="always"]) :is(.flux-tile, .flux-tile-frame) {
+  border-radius: 2px;
+  box-shadow: inset 0 0 0 1px var(--w-edge), inset 0 0 0 3px rgb(0 0 0 / 0.55);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="carbon"]:not([data-high-contrast="always"]) [role="combobox"] {
+  border-radius: 2px;
+  box-shadow: inset 0 0 0 1px var(--w-edge), inset 0 0 0 3px rgb(0 0 0 / 0.55);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="carbon"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"]::before {
+  width: 6px;
+  border-radius: 0;
+  top: 0;
+  bottom: 0;
+  background: var(--w-live);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="carbon"]:not([data-high-contrast="always"]) [data-flux-dim] {
+  background-image: repeating-linear-gradient(0deg, transparent 0 3px, rgb(0 0 0 / 0.18) 3px 4px);
+}
+
+/* ── Paper: serif and italic, ruled in ink ───────────────────────────────── */
+/* A ruled sheet with a margin line; the field is a line you write on, the
+ * tiles are boxes drawn in ink, and the chosen row is underlined. */
+:root[data-launcher-theme="widgets"][data-widget-theme="paper"]:not([data-high-contrast="always"]) .flux-sheet {
+  background-image:
+    linear-gradient(90deg, transparent 54px, rgb(192 38 26 / 0.28) 54px 55px, transparent 55px),
+    repeating-linear-gradient(180deg, transparent 0 31px, rgb(22 22 26 / 0.05) 31px 32px);
+  box-shadow: 0 1px 0 rgb(22 22 26 / 0.06), inset 0 0 0 1px rgb(22 22 26 / 0.18);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="paper"]:not([data-high-contrast="always"]) [role="combobox"] {
+  background-color: transparent;
+  border-width: 0 0 2px;
+  border-color: var(--w-text);
+  border-radius: 0;
+  box-shadow: none;
+  font-style: italic;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="paper"]:not([data-high-contrast="always"]) :is(.flux-tile, .flux-tile-frame) {
+  background: transparent;
+  border-color: rgb(22 22 26 / 0.45);
+  border-radius: 2px;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="paper"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] > button:first-child {
+  background: transparent;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="paper"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] .flux-title {
+  text-decoration: underline 2px var(--w-text);
+  text-underline-offset: 4px;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="paper"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"]::before {
+  border-radius: 0;
+  background: rgb(192 38 26 / 0.8);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="paper"]:not([data-high-contrast="always"]) .flux-card-head {
+  border-bottom: 1.5px solid var(--w-text);
+}
+
+/* ── Everforest: geometric sans, deeply rounded ──────────────────────────── */
+/* Pebbles: deep corners, soft green-tinted fills, a pill field, and the chosen
+ * row as a moss-washed pill. */
+:root[data-launcher-theme="widgets"][data-widget-theme="everforest"]:not([data-high-contrast="always"]) :is(.flux-tile, .flux-tile-frame) {
+  border-color: transparent;
+  border-radius: 20px;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="everforest"]:not([data-high-contrast="always"]) [role="combobox"] {
+  border-radius: 999px;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="everforest"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] > button:first-child {
+  background: color-mix(in srgb, var(--w-live) 16%, transparent);
+  border-radius: 999px;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="everforest"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"]::before {
+  display: none;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="everforest"]:not([data-high-contrast="always"]) [data-flux-dim] {
+  background-image: radial-gradient(90% 60% at 20% 110%, rgb(131 192 146 / 0.12), transparent 60%);
+}
+
+/* ── Kanagawa: a sand frame, numbers in mono ─────────────────────────────── */
+/* The sheet sits in a double sand frame; tiles are framed in sand; and the
+ * great wave's scales — seigaiha — wash faintly across the screen. */
+:root[data-launcher-theme="widgets"][data-widget-theme="kanagawa"]:not([data-high-contrast="always"]) .flux-sheet {
+  border: 2px solid var(--w-edge);
+  box-shadow: inset 0 0 0 4px var(--w-bg), inset 0 0 0 5px var(--w-line);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="kanagawa"]:not([data-high-contrast="always"]) :is(.flux-tile, .flux-tile-frame) {
+  border-color: var(--w-edge);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="kanagawa"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"]::before {
+  width: 2px;
+  background: var(--w-edge);
+}
+
+/* ── Dawn: warm and open, an embossed lip ────────────────────────────────── */
+/* Everything is pressed into warm paper: tiles and the field raised with a
+ * light top lip and a soft lower shade; the chosen row sits pressed in. */
+:root[data-launcher-theme="widgets"][data-widget-theme="dawn"]:not([data-high-contrast="always"]) :is(.flux-tile, .flux-tile-frame) {
+  border-color: transparent;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.85), inset 0 -1px 0 rgb(70 66 97 / 0.12), 0 1px 2px rgb(70 66 97 / 0.08);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="dawn"]:not([data-high-contrast="always"]) [role="combobox"] {
+  border-color: transparent;
+  box-shadow: inset 0 1px 2px rgb(70 66 97 / 0.14), inset 0 -1px 0 rgb(255 255 255 / 0.8);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="dawn"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] > button:first-child {
+  border-radius: 12px;
+  box-shadow: inset 0 1px 2px rgb(70 66 97 / 0.14);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="dawn"]:not([data-high-contrast="always"]) [data-flux-dim] {
+  background-image: radial-gradient(100% 70% at 80% -10%, rgb(255 200 150 / 0.12), transparent 60%);
+}
+
+/* ── The two dotted themes: dots for labels, not for data ─────────────────── */
+/* The widgets set only short labels and big readings in the dot face. The
+ * launcher's data — paths, kind tags, ages, gauge readings at 10px — is
+ * unreadable in it, so data keeps a plain mono and the dot face is the label
+ * voice alone. */
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="matrix"], [data-widget-theme="halftone"]):not([data-high-contrast="always"]) {
+  --font-data: "Geist Mono Variable", "Geist Mono", ui-monospace, monospace;
+}
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="matrix"], [data-widget-theme="halftone"]):not([data-high-contrast="always"]) .tabular-nums {
+  font-family: var(--font-data);
+  font-variation-settings: normal;
+}
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="matrix"], [data-widget-theme="halftone"]):not([data-high-contrast="always"]) :is(.flux-eyebrow, .flux-eyebrow-quiet, .flux-display) {
+  font-family: var(--w-font-label);
+}
+
+/* ── Matrix: dotted amber on a lit board ─────────────────────────────────── */
+/* A lit board: the sheet is a dot grid, its text glows, tiles are outlined
+ * cells, and the chosen row is lit solid amber with its text cut out. */
+:root[data-launcher-theme="widgets"][data-widget-theme="matrix"]:not([data-high-contrast="always"]) .flux-sheet {
+  background-image: radial-gradient(circle at 1px 1px, rgb(255 179 64 / 0.07) 1px, transparent 1.4px);
+  background-size: 6px 6px;
+  text-shadow: 0 0 6px rgb(255 179 64 / 0.35);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="matrix"]:not([data-high-contrast="always"]) :is(.flux-tile, .flux-tile-frame, [role="combobox"]) {
+  background: rgb(255 179 64 / 0.05);
+  border-color: rgb(255 179 64 / 0.3);
+  border-radius: 3px;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="matrix"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] {
+  --text-primary: rgb(from var(--w-bg) r g b / 1);
+  --text-secondary: rgb(from var(--w-bg) r g b / 0.75);
+  --text-tertiary: rgb(from var(--w-bg) r g b / 0.6);
+  text-shadow: none;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="matrix"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] > button:first-child {
+  background: var(--w-text);
+  border-radius: 3px;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="matrix"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"]::before {
+  display: none;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="matrix"]:not([data-high-contrast="always"]) [data-flux-dim] {
+  background-image: radial-gradient(circle at 2px 2px, rgb(255 179 64 / 0.05) 1.2px, transparent 1.8px);
+  background-size: 10px 10px;
+}
+
+/* ── Halftone: the same dots, printed in ink ─────────────────────────────── */
+/* Newsprint: a halftone screen across the sheet, tiles in hard ink rules, and
+ * the chosen row shaded with a denser screen rather than a wash. */
+:root[data-launcher-theme="widgets"][data-widget-theme="halftone"]:not([data-high-contrast="always"]) .flux-sheet {
+  background-image: radial-gradient(circle at 2px 2px, rgb(26 26 28 / 0.06) 1px, transparent 1.4px);
+  background-size: 5px 5px;
+  box-shadow: inset 0 0 0 1.5px rgb(26 26 28 / 0.7);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="halftone"]:not([data-high-contrast="always"]) :is(.flux-tile, .flux-tile-frame, [role="combobox"]) {
+  background: transparent;
+  border: 1.5px solid rgb(26 26 28 / 0.75);
+  border-radius: 2px;
+  box-shadow: none;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="halftone"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] > button:first-child {
+  background-color: transparent;
+  background-image: radial-gradient(circle at 1.5px 1.5px, rgb(26 26 28 / 0.22) 1.1px, transparent 1.5px);
+  background-size: 3px 3px;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="halftone"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"]::before {
+  width: 4px;
+  border-radius: 0;
+  top: 0;
+  bottom: 0;
+  background: var(--w-text);
+}
+
+/* ═══ Backdrops: each theme's moving picture behind the panel ═══════════════
+ * ThemeBackdrop.tsx draws three bare layers (a, b, c); each theme turns on the
+ * ones it uses and gives them a shape here. Shapes are static paint; motion is
+ * transform and opacity only, added in the media block at the end so the
+ * picture still stands, unmoving, under reduced motion and the instant preset.
+ * A pattern that drifts moves by exactly one tile and loops, so it never
+ * jumps; a layer that moves is oversized by that much so no edge shows. */
+[data-flux-themebg] {
+  display: none;
+}
+[data-flux-themebg] > span {
+  position: absolute;
+  display: none;
+  will-change: transform, opacity;
+}
+@media not (forced-colors: active) {
+  :root[data-launcher-theme="widgets"]:not([data-high-contrast="always"]) [data-flux-themebg] {
+    display: block;
+  }
+}
+
+/* A soft round light, the building block of several themes. */
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="slate"], [data-widget-theme="glass"], [data-widget-theme="everforest"]) [data-flux-themebg] > span:is([data-layer="a"], [data-layer="b"]) {
+  display: block;
+  width: 60vmax;
+  height: 60vmax;
+  border-radius: 50%;
+}
+
+/* Slate: two neutral lights drifting, cool and warm-grey. */
+:root[data-launcher-theme="widgets"][data-widget-theme="slate"] [data-flux-themebg] > [data-layer="a"] {
+  left: -10vmax; top: -18vmax;
+  background: radial-gradient(circle, rgb(130 140 170 / 0.32), transparent 65%);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="slate"] [data-flux-themebg] > [data-layer="b"] {
+  right: -14vmax; bottom: -22vmax;
+  background: radial-gradient(circle, rgb(170 160 150 / 0.26), transparent 65%);
+}
+
+/* Glass: two highlights drifting, and a sheen that crosses now and then. */
+:root[data-launcher-theme="widgets"][data-widget-theme="glass"] [data-flux-themebg] > [data-layer="a"] {
+  left: 8vw; top: -25vmax;
+  background: radial-gradient(circle, rgb(255 255 255 / 0.24), transparent 62%);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="glass"] [data-flux-themebg] > [data-layer="b"] {
+  right: -12vmax; bottom: -30vmax;
+  background: radial-gradient(circle, rgb(170 200 255 / 0.22), transparent 62%);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="glass"] [data-flux-themebg] > [data-layer="c"] {
+  display: block;
+  top: -20vh; bottom: -20vh; left: 0; width: 18vw;
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.12), transparent);
+  transform: translateX(-30vw) rotate(12deg);
+}
+
+/* Carbon: a faint phosphor grid, and a scan band rolling down it. */
+:root[data-launcher-theme="widgets"][data-widget-theme="carbon"] [data-flux-themebg] > [data-layer="a"] {
+  display: block;
+  inset: 0;
+  background:
+    repeating-linear-gradient(0deg, transparent 0 39px, rgb(122 235 190 / 0.05) 39px 40px),
+    repeating-linear-gradient(90deg, transparent 0 39px, rgb(122 235 190 / 0.05) 39px 40px);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="carbon"] [data-flux-themebg] > [data-layer="b"] {
+  display: block;
+  left: 0; right: 0; top: 0; height: 22vh;
+  background: linear-gradient(180deg, transparent, rgb(122 235 190 / 0.14) 70%, rgb(122 235 190 / 0.32) 98%, transparent);
+  transform: translateY(-25vh);
+}
+
+/* Paper: an ink dot grid drifting, and a soft graphite smudge. */
+:root[data-launcher-theme="widgets"][data-widget-theme="paper"] [data-flux-themebg] > [data-layer="a"] {
+  display: block;
+  inset: -28px;
+  background: radial-gradient(circle at 2px 2px, rgb(246 246 244 / 0.18) 1.2px, transparent 1.6px) 0 0 / 28px 28px;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="paper"] [data-flux-themebg] > [data-layer="b"] {
+  display: block;
+  width: 70vmax; height: 40vmax; left: 30vw; top: 45vh; border-radius: 50%;
+  background: radial-gradient(ellipse, rgb(246 246 244 / 0.12), transparent 65%);
+}
+
+/* Everforest: green glows drifting, and fireflies rising. */
+:root[data-launcher-theme="widgets"][data-widget-theme="everforest"] [data-flux-themebg] > [data-layer="a"] {
+  left: -15vmax; bottom: -30vmax;
+  background: radial-gradient(circle, rgb(131 192 146 / 0.3), transparent 62%);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="everforest"] [data-flux-themebg] > [data-layer="b"] {
+  right: -10vmax; top: -30vmax;
+  background: radial-gradient(circle, rgb(167 192 128 / 0.22), transparent 62%);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="everforest"] [data-flux-themebg] > [data-layer="c"] {
+  display: block;
+  inset: 0;
+  background:
+    radial-gradient(circle at 12% 78%, rgb(219 223 140 / 0.7) 0 1.5px, transparent 3px),
+    radial-gradient(circle at 27% 64%, rgb(219 223 140 / 0.55) 0 1.2px, transparent 2.5px),
+    radial-gradient(circle at 44% 86%, rgb(219 223 140 / 0.6) 0 1.5px, transparent 3px),
+    radial-gradient(circle at 63% 72%, rgb(219 223 140 / 0.5) 0 1.2px, transparent 2.5px),
+    radial-gradient(circle at 79% 90%, rgb(219 223 140 / 0.65) 0 1.5px, transparent 3px),
+    radial-gradient(circle at 91% 68%, rgb(219 223 140 / 0.5) 0 1.2px, transparent 2.5px),
+    radial-gradient(circle at 6% 92%, rgb(219 223 140 / 0.45) 0 1.2px, transparent 2.5px),
+    radial-gradient(circle at 55% 95%, rgb(219 223 140 / 0.55) 0 1.2px, transparent 2.5px);
+}
+
+/* Kanagawa: seigaiha flowing, under a breathing moon. */
+:root[data-launcher-theme="widgets"][data-widget-theme="kanagawa"] [data-flux-themebg] > [data-layer="a"] {
+  display: block;
+  inset: 0 -42px 0 0;
+  background:
+    radial-gradient(circle at 50% 100%, transparent 0 10px, rgb(220 215 186 / 0.06) 10px 11px, transparent 11px 15px, rgb(220 215 186 / 0.06) 15px 16px, transparent 16px 20px, rgb(220 215 186 / 0.06) 20px 21px, transparent 21px),
+    radial-gradient(circle at 0 50%, transparent 0 10px, rgb(220 215 186 / 0.06) 10px 11px, transparent 11px 15px, rgb(220 215 186 / 0.06) 15px 16px, transparent 16px 20px, rgb(220 215 186 / 0.06) 20px 21px, transparent 21px);
+  background-size: 42px 21px;
+  background-position: 0 0, 21px 10.5px;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="kanagawa"] [data-flux-themebg] > [data-layer="b"] {
+  display: block;
+  width: 34vmax; height: 34vmax; right: -4vw; bottom: -12vmax; border-radius: 50%;
+  background: radial-gradient(circle, rgb(220 215 186 / 0.22) 0 30%, rgb(220 215 186 / 0.07) 48%, transparent 66%);
+}
+
+/* Dawn: a sun breathing low on the horizon, its rays turning slowly. */
+:root[data-launcher-theme="widgets"][data-widget-theme="dawn"] [data-flux-themebg] > [data-layer="a"] {
+  display: block;
+  width: 80vmax; height: 80vmax; left: calc(50% - 40vmax); top: 58vh; border-radius: 50%;
+  background: radial-gradient(circle, rgb(255 196 140 / 0.34), rgb(255 160 120 / 0.12) 40%, transparent 65%);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="dawn"] [data-flux-themebg] > [data-layer="b"] {
+  display: block;
+  width: 160vmax; height: 160vmax; left: calc(50% - 80vmax); top: calc(80vh - 80vmax); border-radius: 50%;
+  background: repeating-conic-gradient(rgb(255 210 160 / 0.08) 0deg 4deg, transparent 4deg 15deg);
+  -webkit-mask-image: radial-gradient(circle, #000 0, transparent 55%);
+  mask-image: radial-gradient(circle, #000 0, transparent 55%);
+}
+
+/* Matrix: a band of lit amber dots sweeping down the board. */
+:root[data-launcher-theme="widgets"][data-widget-theme="matrix"] [data-flux-themebg] > [data-layer="a"] {
+  display: block;
+  left: 0; right: 0; top: 0; height: 26vh;
+  background: radial-gradient(circle at 2px 2px, rgb(255 179 64 / 0.5) 1.2px, transparent 1.8px) 0 0 / 10px 10px;
+  -webkit-mask-image: linear-gradient(180deg, transparent, #000 75%, transparent);
+  mask-image: linear-gradient(180deg, transparent, #000 75%, transparent);
+  transform: translateY(-30vh);
+}
+
+/* Halftone: the screen drifting diagonally, and a cluster of dots breathing. */
+:root[data-launcher-theme="widgets"][data-widget-theme="halftone"] [data-flux-themebg] > [data-layer="a"] {
+  display: block;
+  inset: -12px;
+  background: radial-gradient(circle at 3px 3px, rgb(247 245 239 / 0.07) 1.4px, transparent 1.9px) 0 0 / 12px 12px;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="halftone"] [data-flux-themebg] > [data-layer="b"] {
+  display: block;
+  width: 56vmax; height: 56vmax; left: -10vmax; bottom: -24vmax; border-radius: 50%;
+  background: radial-gradient(circle at 4px 4px, rgb(247 245 239 / 0.3) 2.6px, transparent 3.2px) 0 0 / 9px 9px;
+  -webkit-mask-image: radial-gradient(circle, #000 0, transparent 62%);
+  mask-image: radial-gradient(circle, #000 0, transparent 62%);
+}
+
+@keyframes flux-bg-drift-a {
+  from { transform: translate(0, 0); }
+  to { transform: translate(9vmax, 6vmax); }
+}
+@keyframes flux-bg-drift-b {
+  from { transform: translate(0, 0); }
+  to { transform: translate(-8vmax, -7vmax); }
+}
+@keyframes flux-bg-breathe {
+  from { transform: scale(1); opacity: 0.75; }
+  to { transform: scale(1.08); opacity: 1; }
+}
+@keyframes flux-bg-spin {
+  to { transform: rotate(360deg); }
+}
+@keyframes flux-bg-sheen {
+  0%, 55% { transform: translateX(-30vw) rotate(12deg); }
+  100% { transform: translateX(130vw) rotate(12deg); }
+}
+@keyframes flux-bg-scan {
+  from { transform: translateY(-25vh); }
+  to { transform: translateY(105vh); }
+}
+@keyframes flux-bg-tile-28 {
+  to { transform: translate(28px, 28px); }
+}
+@keyframes flux-bg-tile-12 {
+  to { transform: translate(12px, 12px); }
+}
+@keyframes flux-bg-flow-42 {
+  to { transform: translateX(-42px); }
+}
+@keyframes flux-bg-rise {
+  0% { transform: translateY(0); opacity: 0.2; }
+  50% { opacity: 1; }
+  100% { transform: translateY(-14vh); opacity: 0.2; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-launcher-theme="widgets"]:not([data-motion="instant"]) [data-flux-themebg] > [data-layer="a"] {
+    animation: flux-bg-drift-a 26s ease-in-out infinite alternate;
+  }
+  :root[data-launcher-theme="widgets"]:not([data-motion="instant"]) [data-flux-themebg] > [data-layer="b"] {
+    animation: flux-bg-drift-b 32s ease-in-out infinite alternate;
+  }
+  :root[data-launcher-theme="widgets"][data-widget-theme="glass"]:not([data-motion="instant"]) [data-flux-themebg] > [data-layer="c"] {
+    animation: flux-bg-sheen 9s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  }
+  :root[data-launcher-theme="widgets"][data-widget-theme="carbon"]:not([data-motion="instant"]) [data-flux-themebg] > [data-layer="a"] {
+    animation: none;
+  }
+  :root[data-launcher-theme="widgets"][data-widget-theme="carbon"]:not([data-motion="instant"]) [data-flux-themebg] > [data-layer="b"] {
+    animation: flux-bg-scan 6s linear infinite;
+  }
+  :root[data-launcher-theme="widgets"][data-widget-theme="paper"]:not([data-motion="instant"]) [data-flux-themebg] > [data-layer="a"] {
+    animation: flux-bg-tile-28 14s linear infinite;
+  }
+  :root[data-launcher-theme="widgets"][data-widget-theme="everforest"]:not([data-motion="instant"]) [data-flux-themebg] > [data-layer="c"] {
+    animation: flux-bg-rise 7s ease-in-out infinite;
+  }
+  :root[data-launcher-theme="widgets"][data-widget-theme="kanagawa"]:not([data-motion="instant"]) [data-flux-themebg] > [data-layer="a"] {
+    animation: flux-bg-flow-42 5s linear infinite;
+  }
+  :root[data-launcher-theme="widgets"]:is([data-widget-theme="kanagawa"], [data-widget-theme="halftone"]):not([data-motion="instant"]) [data-flux-themebg] > [data-layer="b"] {
+    animation: flux-bg-breathe 6s ease-in-out infinite alternate;
+  }
+  :root[data-launcher-theme="widgets"][data-widget-theme="dawn"]:not([data-motion="instant"]) [data-flux-themebg] > [data-layer="a"] {
+    animation: flux-bg-breathe 8s ease-in-out infinite alternate;
+  }
+  :root[data-launcher-theme="widgets"][data-widget-theme="dawn"]:not([data-motion="instant"]) [data-flux-themebg] > [data-layer="b"] {
+    animation: flux-bg-spin 120s linear infinite;
+  }
+  :root[data-launcher-theme="widgets"][data-widget-theme="matrix"]:not([data-motion="instant"]) [data-flux-themebg] > [data-layer="a"] {
+    animation: flux-bg-scan 4.5s linear infinite;
+  }
+  :root[data-launcher-theme="widgets"][data-widget-theme="halftone"]:not([data-motion="instant"]) [data-flux-themebg] > [data-layer="a"] {
+    animation: flux-bg-tile-12 6s linear infinite;
+  }
+}

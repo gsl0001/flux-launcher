@@ -60,7 +60,7 @@ vi.mock("../../lib/notify", async (importOriginal) => ({
   useNotify: () => notified,
 }));
 
-vi.mock("@tauri-apps/plugin-autostart", () => ({
+vi.mock("../../lib/autostart", () => ({
   isEnabled: async () => false,
   enable: async () => {},
   disable: async () => {},
@@ -99,6 +99,7 @@ const config = (over: Partial<FluxConfig> = {}): FluxConfig =>
     audio_keep_comms_device: false,
     audio_favourites: [],
     quick_toggles: ["wifi", "bluetooth", "dark_mode"],
+    sidebar: [],
     quick_toggles_experimental: false,
     dark_mode_apps_only: false,
     quicklook_space_always: false,
@@ -110,6 +111,7 @@ const config = (over: Partial<FluxConfig> = {}): FluxConfig =>
     clipboard_store_files: true,
     clipboard_max_items: 10_000,
     show_over_fullscreen: false,
+    launcher_follows_widgets: false,
     sources: { apps: true, windows: true, settings: true, snippets: true, web: true },
     ...over,
   }) as FluxConfig;
@@ -1557,6 +1559,16 @@ describe("Appearance", () => {
     render(<Appearance config={config()} update={update} />);
     fireEvent.click(screen.getByRole("button", { name: /Always on/ }));
     expect(update).toHaveBeenCalledWith({ high_contrast: "always" });
+  });
+
+  /** The launcher wearing the widget theme: drawn off, writing its field. */
+  it("writes launcher_follows_widgets", () => {
+    const update = vi.fn(async () => true);
+    render(<Appearance config={config()} update={update} />);
+    const toggle = screen.getByRole("switch", { name: "Launcher matches widget theme" });
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(toggle);
+    expect(update).toHaveBeenCalledWith({ launcher_follows_widgets: true });
   });
 
   /** ST-14: an unknown value on disk lights the fallback, not nothing. */

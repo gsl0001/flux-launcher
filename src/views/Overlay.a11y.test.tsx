@@ -35,7 +35,7 @@ vi.mock("@tauri-apps/api/core", () => ({
 }));
 vi.mock("@tauri-apps/api/app", () => ({ getVersion: async () => "1.0.0" }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {}, emit: async () => {} }));
-vi.mock("@tauri-apps/plugin-autostart", () => ({
+vi.mock("../lib/autostart", () => ({
   isEnabled: async () => false,
   enable: async () => {},
   disable: async () => {},
@@ -67,6 +67,7 @@ const config = (over: Partial<FluxConfig> = {}): FluxConfig =>
     audio_keep_comms_device: false,
     quicklook_space_always: false,
     quick_toggles: [],
+    sidebar: [],
     ...over,
   }) as FluxConfig;
 

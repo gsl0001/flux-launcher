@@ -39,6 +39,20 @@ use crate::clipboard_store::{
     MIN_BUDGET_BYTES as CLIPBOARD_BUDGET_MIN,
 };
 
+/// One module on the overlay's right column (`FluxConfig::sidebar`).
+///
+/// `default` because the one on `FluxConfig` does not reach a nested struct: an
+/// entry missing a field would otherwise fail the whole parse and the file would
+/// be treated as corrupt. Missing becomes empty, and `sanitize` drops it.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+#[serde(default)]
+pub struct SidebarEntry {
+    /// A module id from the frontend's catalogue (`sidebarModules.ts`).
+    pub id: String,
+    /// `small`, `wide` or `large`.
+    pub size: String,
+}
+
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(default)]
 pub struct FluxConfig {
@@ -52,8 +66,8 @@ pub struct FluxConfig {
     pub onboarded: bool,
     pub hotkey: String,
     pub accent: String,
-    /// How panels are drawn: "glass" | "solid" | "minimal". Unknown values
-    /// resolve to glass in the frontend rather than rendering untokenised.
+    /// How panels are drawn: "noir" | "glass" | "solid" | "minimal". Unknown
+    /// values resolve to noir in the frontend rather than rendering untokenised.
     pub surface: String,
     /// How much the overlay shows: "workbench" | "sheet". Unknown values
     /// resolve to workbench in the frontend, which is what every install had
@@ -164,6 +178,10 @@ pub struct FluxConfig {
     pub quick_toggles_experimental: bool,
     /// Writes only `AppsUseLightTheme`, leaving the taskbar light (QT-1).
     pub dark_mode_apps_only: bool,
+    /// The overlay's right column as the user arranged it in edit mode, in draw
+    /// order. Empty means never arranged, and the frontend draws its default.
+    /// The ids belong to the frontend's catalogue; this side checks the shape.
+    pub sidebar: Vec<SidebarEntry>,
 
     /// Quick Look's opt-out from KB-9's disambiguation (04, QL-1).
     ///
@@ -219,6 +237,12 @@ pub struct FluxConfig {
     /// `#[serde(default)]`, so a file written before this key existed loads as
     /// the shipped default.
     pub show_over_fullscreen: bool,
+
+    /// Whether the launcher dresses itself in `widget_theme` rather than in its
+    /// own surface. Off by default: the surfaces are what the contrast matrix
+    /// covers, and the widget themes include light ones the overlay was never
+    /// drawn for. Needs no migration for the same `#[serde(default)]` reason.
+    pub launcher_follows_widgets: bool,
 
     /// ST-4 §4.2's per-source switches, keyed by `SOURCE_KINDS`.
     ///
@@ -295,11 +319,12 @@ impl Default for FluxConfig {
             schema: CURRENT_SCHEMA,
             onboarded: false,
             hotkey: "Ctrl+Space".into(),
-            // The canonical name since the palette grew to six. `orange` still
-            // *reads* as this (see `resolveAccent`), and migration 1→2 rewrites
-            // it on disk, so nothing new is ever written saying `orange`.
-            accent: "amber".into(),
-            surface: "glass".into(),
+            // Signal noir (DESIGN.md) is what a new install is written with.
+            // Every existing file names its own accent and surface, so this
+            // changes nobody who already has one; `orange` still reads as amber
+            // (see `resolveAccent`) and migration 1→2 rewrites it on disk.
+            accent: "flux".into(),
+            surface: "noir".into(),
             layout: "workbench".into(),
             motion: "subtle".into(),
             autostart: false,
@@ -310,7 +335,7 @@ impl Default for FluxConfig {
             widget_scale: BTreeMap::new(),
             // Clock and meters: the two that need no setup and no network.
             widget_cards: vec!["clock".into(), "system".into()],
-            widget_theme: "slate".into(),
+            widget_theme: "noir".into(),
             // The four that open something and cannot cost you work. The rest
             // of the catalogue is added from the card itself.
             widget_tools: vec![
@@ -340,6 +365,7 @@ impl Default for FluxConfig {
             quick_toggles: vec!["wifi".into(), "bluetooth".into(), "dark_mode".into()],
             quick_toggles_experimental: false,
             dark_mode_apps_only: false,
+            sidebar: Vec::new(),
             // KB-9 is the default rule; this removes its condition (QL-1).
             quicklook_space_always: false,
             snippets_expand_enabled: false,
@@ -352,6 +378,7 @@ impl Default for FluxConfig {
             clipboard_store_files: true,
             clipboard_max_items: crate::clipboard_store::MAX_ITEMS,
             show_over_fullscreen: false,
+            launcher_follows_widgets: false,
             sources: default_sources(),
         }
     }
@@ -547,6 +574,16 @@ fn sanitize(mut cfg: FluxConfig) -> FluxConfig {
     // the same way: a favourite listed twice would make the cycle stutter.
     cfg.audio_favourites = dedup_non_empty(cfg.audio_favourites);
     cfg.quick_toggles = dedup_non_empty(cfg.quick_toggles);
+    // The column's layout. A blank id or an unknown size is a module nothing
+    // can draw, and a repeated id would draw one module twice. The cap only
+    // stops a hand-edited file asking for thousands: the catalogue is under 40.
+    let mut seen = std::collections::HashSet::new();
+    cfg.sidebar.retain(|e| {
+        !e.id.trim().is_empty()
+            && matches!(e.size.as_str(), "small" | "wide" | "large")
+            && seen.insert(e.id.clone())
+    });
+    cfg.sidebar.truncate(MAX_SIDEBAR_ENTRIES);
     // SN-11: exe base names, same rule and same reason as `clipboard_exclude`.
     // A path or a glob here would match nothing and the user would believe an
     // app was excluded when it was not — which on this list means a snippet
@@ -591,6 +628,10 @@ fn sanitize(mut cfg: FluxConfig) -> FluxConfig {
 /// same number is in `src/components/settings/General.tsx`, which is where a
 /// person meets it.
 pub const MAX_WIDGET_CARDS: usize = 6;
+
+/// How many modules the right column may hold. Well above the catalogue, so it
+/// only ever trims a file nobody arranged by hand.
+pub const MAX_SIDEBAR_ENTRIES: usize = 64;
 
 /// ST-4 §4.4's floor for the entry cap.
 pub const CLIPBOARD_MIN_ITEMS: usize = 100;
@@ -812,8 +853,9 @@ mod tests {
         let cfg = load(&dir.join("flux.config.json")).unwrap();
 
         assert_eq!(cfg.hotkey, "Ctrl+Space");
-        assert_eq!(cfg.accent, "amber");
-        assert_eq!(cfg.surface, "glass");
+        assert_eq!(cfg.accent, "flux");
+        assert_eq!(cfg.surface, "noir");
+        assert_eq!(cfg.widget_theme, "noir");
         assert_eq!(cfg.motion, "subtle");
         assert_eq!(cfg.opacity, 0.85);
         assert!(!cfg.onboarded);
@@ -891,9 +933,9 @@ mod tests {
 
         assert!(cfg.onboarded);
         assert_eq!(cfg.hotkey, "Ctrl+Space");
-        assert_eq!(cfg.accent, "amber");
+        assert_eq!(cfg.accent, "flux");
         // The two fields an existing install's file predates.
-        assert_eq!(cfg.surface, "glass");
+        assert_eq!(cfg.surface, "noir");
         assert_eq!(cfg.motion, "subtle");
         assert_eq!(cfg.opacity, 0.85);
         assert!(!cfg.autostart);
@@ -906,6 +948,8 @@ mod tests {
         // on, and it arrived with no migration: the schema below is what this
         // asserts as much as the value itself.
         assert!(!cfg.show_over_fullscreen);
+        // The launcher keeps its own surface in a file that predates the switch.
+        assert!(!cfg.launcher_follows_widgets);
         assert_eq!(cfg.schema, CURRENT_SCHEMA);
         assert!(
             !dir.join("flux.config.json.bak").exists(),
@@ -973,6 +1017,103 @@ mod tests {
         assert!(
             !dir.join("flux.config.json.bak").exists(),
             "too many cards is a value to trim, not corruption"
+        );
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The column's layout is the frontend's to interpret; this side only
+    /// refuses entries nothing could draw, and draws each module once.
+    #[test]
+    fn the_sidebar_drops_bad_entries_and_repeats() {
+        let dir = temp_dir("sidebar");
+        let path = dir.join("flux.config.json");
+        std::fs::write(
+            &path,
+            r#"{"sidebar": [
+                {"id": "tool:terminal", "size": "small"},
+                {"id": "", "size": "small"},
+                {"id": "ring:cpu", "size": "huge"},
+                {"id": "tool:terminal", "size": "wide"},
+                {"id": "media", "size": "large"}
+            ]}"#,
+        )
+        .unwrap();
+
+        let cfg = load(&path).unwrap();
+
+        assert_eq!(
+            cfg.sidebar,
+            vec![
+                SidebarEntry {
+                    id: "tool:terminal".into(),
+                    size: "small".into()
+                },
+                SidebarEntry {
+                    id: "media".into(),
+                    size: "large".into()
+                },
+            ]
+        );
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Absent means never arranged, which the frontend draws as its default.
+    #[test]
+    fn a_config_without_a_sidebar_loads_as_never_arranged() {
+        let dir = temp_dir("sidebar-absent");
+        let path = dir.join("flux.config.json");
+        std::fs::write(&path, r#"{"widgets": true}"#).unwrap();
+
+        assert!(load(&path).unwrap().sidebar.is_empty());
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_sidebar_is_capped() {
+        let dir = temp_dir("sidebar-cap");
+        let path = dir.join("flux.config.json");
+        let entries: Vec<String> = (0..100)
+            .map(|i| format!(r#"{{"id":"m{i}","size":"small"}}"#))
+            .collect();
+        std::fs::write(&path, format!(r#"{{"sidebar":[{}]}}"#, entries.join(","))).unwrap();
+
+        assert_eq!(load(&path).unwrap().sidebar.len(), MAX_SIDEBAR_ENTRIES);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// `#[serde(default)]` on `FluxConfig` does not reach a nested struct, so an
+    /// entry missing a field used to fail the whole parse and the file was
+    /// treated as corrupt. It is one bad entry to drop, not a config to lose.
+    #[test]
+    fn a_sidebar_entry_missing_a_field_does_not_discard_the_config() {
+        let dir = temp_dir("sidebar-partial");
+        let path = dir.join("flux.config.json");
+        std::fs::write(
+            &path,
+            r#"{"hotkey": "Alt+A", "sidebar": [{"id": "media"}, {"id": "tool:terminal", "size": "small"}]}"#,
+        )
+        .unwrap();
+
+        let cfg = load(&path).unwrap();
+
+        assert_eq!(
+            cfg.hotkey, "Alt+A",
+            "the rest of the file was read, not replaced by defaults"
+        );
+        assert_eq!(
+            cfg.sidebar,
+            vec![SidebarEntry {
+                id: "tool:terminal".into(),
+                size: "small".into()
+            }]
+        );
+        assert!(
+            !dir.join("flux.config.json.bak").exists(),
+            "one bad entry is a value to drop, not corruption"
         );
 
         std::fs::remove_dir_all(&dir).unwrap();
