@@ -1,17 +1,15 @@
 # Packs the Microsoft Store build: target\msix\Flux_<version>_x64.msix, from the
 # release flux.exe and src-tauri\msix\AppxManifest.xml.
 #
-# The three identity values come from Partner Center › your app › Product
-# identity. Until the name is reserved, the defaults below make a package that
-# installs locally with Developer Mode on:
+# The defaults are the reserved Store identity, from Partner Center ›
+# Flux-Launcher › Product identity. The Store signs what it publishes, so the
+# .msix is uploaded unsigned. To try the package locally, turn on Developer Mode
+# and register the unpacked layout:
 #   Add-AppxPackage -Register src-tauri\target\msix\layout\AppxManifest.xml
-# The Store signs what it publishes, so the .msix is uploaded unsigned.
-#
-#   .\scripts\make-msix.ps1 -IdentityName 1234Name.Flux -Publisher "CN=..." -PublisherDisplayName "..."
 param(
-  [string]$IdentityName = "Flux.Dev",
-  [string]$Publisher = "CN=FluxDev",
-  [string]$PublisherDisplayName = "Flux",
+  [string]$IdentityName = "Gsl0001.Flux-Launcher",
+  [string]$Publisher = "CN=7712DD07-531D-44A2-829D-9364A7627410",
+  [string]$PublisherDisplayName = "Gsl0001",
   [switch]$SkipBuild
 )
 $ErrorActionPreference = "Stop"
