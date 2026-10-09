@@ -20,6 +20,18 @@ the helper and `uiAccess` — that is what "production" means here.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-10-08
+
+The first working Microsoft Store release.
+
+### Fixed
+
+- **The Store package opened as a frozen, empty screen.** The 0.2.0 Store
+  package was built with a bare `cargo build --release`, which leaves out the
+  embedded interface, so every window loaded nothing and covered the desktop.
+  `scripts/make-msix.ps1` now builds through the Tauri CLI, and a release build
+  that has no embedded interface exits at startup instead of opening.
+
 ### Added
 
 - **Signal noir, the new default look.** A new install starts on the Flux

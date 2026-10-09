@@ -20,14 +20,14 @@ $tauri = Join-Path $root "src-tauri"
 $version = (Get-Content (Join-Path $tauri "Cargo.toml") | Select-String '^version = "(.+)"').Matches[0].Groups[1].Value
 $msixVersion = "$version.0"
 
+# Through the Tauri CLI, never a bare `cargo build --release`: the CLI is what
+# turns on `tauri/custom-protocol`. Without it the exe loads its page from the
+# dev server at localhost:1420, the release navigation guard refuses that, and
+# every window opens full-screen and empty — which is how 0.2.0 shipped.
 if (-not $SkipBuild) {
   Push-Location $root
-  npm run build
-  if ($LASTEXITCODE) { throw "frontend build failed" }
-  Pop-Location
-  Push-Location $tauri
-  cargo build --release --locked --bin flux
-  if ($LASTEXITCODE) { throw "cargo build failed" }
+  npm run tauri -- build --no-bundle
+  if ($LASTEXITCODE) { throw "tauri build failed" }
   Pop-Location
 }
 
