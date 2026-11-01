@@ -352,6 +352,458 @@
   background: var(--w-text);
 }
 
+/* ── Aura: vivid colour behind a thick white glass rim ───────────────────── */
+/* The widgets' recipe, on every pane of the launcher. Each panel is a lozenge
+ * of colour with a crisp white edge and a milky band inside it; the search
+ * panel takes the magenta-to-ember glow, the lists the slate-teal of the
+ * clock card. Everything that sits on a pane — the field, the chosen row, the
+ * kind tags, the key chips — is a frosted white pill, never a solid block, so
+ * the colour underneath always shows through. */
+:root[data-launcher-theme="widgets"][data-widget-theme="aura"]:not([data-high-contrast="always"]) {
+  --font-data: var(--w-font);
+  --aura-rim:
+    inset 0 0 0 1.5px rgb(255 255 255 / 0.75),
+    inset 0 0 14px 6px rgb(255 255 255 / 0.4);
+  --aura-chip-rim:
+    inset 0 0 0 1px rgb(255 255 255 / 0.45),
+    inset 0 0 8px 1px rgb(255 255 255 / 0.22);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="aura"]:not([data-high-contrast="always"]) :is(.flux-card, .flux-sheet) {
+  border-color: transparent;
+  border-radius: 30px;
+  box-shadow: var(--aura-rim);
+  /* `!important` because the panels paint `--panel-bg` inline. */
+  background:
+    radial-gradient(70% 80% at 20% 15%, #6f8aa8, transparent 80%),
+    radial-gradient(70% 90% at 90% 100%, #3fc0cc, transparent 78%),
+    radial-gradient(60% 90% at 5% 100%, #9a72b0, transparent 78%),
+    #3d5470 !important;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="aura"]:not([data-high-contrast="always"]) .flux-card:has([role="combobox"]) {
+  background:
+    radial-gradient(70% 120% at 15% 0%, #ff6fd8, transparent 78%),
+    radial-gradient(70% 140% at 95% 100%, #ff9a4a, transparent 76%),
+    radial-gradient(60% 120% at 50% 110%, #5a2a6a, transparent 80%),
+    #7a3d8a !important;
+}
+/* The workbench sheet holds the panes, so it steps back: dark frosted glass
+ * with a quiet rim, or the coloured panes on it would merge into one slab. */
+:root[data-launcher-theme="widgets"][data-widget-theme="aura"]:not([data-high-contrast="always"]) .flux-sheet {
+  background:
+    radial-gradient(60% 50% at 15% 0%, rgb(255 111 216 / 0.14), transparent 70%),
+    radial-gradient(60% 50% at 90% 100%, rgb(63 192 204 / 0.12), transparent 70%),
+    rgb(18 20 46 / 0.72) !important;
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.22),
+    inset 0 0 18px 2px rgb(255 255 255 / 0.06);
+  border-radius: 36px;
+}
+/* Words on colour hold with a shadow under them, as on the cards. */
+:root[data-launcher-theme="widgets"][data-widget-theme="aura"]:not([data-high-contrast="always"]) :is(.flux-card, .flux-sheet) {
+  text-shadow: 0 1px 3px rgb(20 10 40 / 0.3);
+}
+
+/* The field: a frosted pill sunk into the pane. */
+:root[data-launcher-theme="widgets"][data-widget-theme="aura"]:not([data-high-contrast="always"]) [role="combobox"] {
+  border-radius: 999px;
+  border-color: transparent;
+  background-color: rgb(255 255 255 / 0.18);
+  box-shadow: var(--aura-chip-rim);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="aura"]:not([data-high-contrast="always"]) [role="combobox"]::placeholder {
+  color: rgb(255 255 255 / 0.7);
+}
+
+/* The results float as their own pane of indigo glass. */
+:root[data-launcher-theme="widgets"][data-widget-theme="aura"]:not([data-high-contrast="always"]) [role="listbox"] {
+  border-color: transparent;
+  border-radius: 26px;
+  padding: 6px;
+  box-shadow: var(--aura-rim), 0 18px 40px rgb(10 8 40 / 0.45);
+  background:
+    radial-gradient(80% 90% at 15% 0%, #8f8cff, transparent 80%),
+    radial-gradient(70% 90% at 100% 100%, #3fb8c8, transparent 78%),
+    #34368a;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="aura"]:not([data-high-contrast="always"]) [role="option"] > button:first-child {
+  border-radius: 999px;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="aura"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] > button:first-child {
+  background: rgb(255 255 255 / 0.22);
+  box-shadow: var(--aura-chip-rim);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="aura"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"]::before {
+  display: none;
+}
+
+/* Tiles: frosted chips the icon sits on. */
+:root[data-launcher-theme="widgets"][data-widget-theme="aura"]:not([data-high-contrast="always"]) :is(.flux-tile, .flux-tile-frame) {
+  border-color: transparent;
+  border-radius: 18px;
+  background: rgb(255 255 255 / 0.16);
+  box-shadow: var(--aura-chip-rim);
+}
+
+/* Kind tags and key chips: small frosted pills in the text face, not solid
+ * white blocks in mono capitals. */
+:root[data-launcher-theme="widgets"][data-widget-theme="aura"]:not([data-high-contrast="always"]) .flux-tag {
+  background: rgb(255 255 255 / 0.16) !important;
+  color: #fff !important;
+  border-color: transparent !important;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.4);
+  font-family: var(--w-font);
+  letter-spacing: 0.06em;
+  clip-path: none;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="aura"]:not([data-high-contrast="always"]) kbd {
+  font-family: var(--w-font);
+  background: rgb(255 255 255 / 0.16);
+  color: #fff;
+  border: 0;
+  border-radius: 999px;
+  padding: 0 8px;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.4);
+}
+
+/* The screen behind: the wallpaper, washed with the same two glows. */
+:root[data-launcher-theme="widgets"][data-widget-theme="aura"]:not([data-high-contrast="always"]) [data-flux-dim] {
+  background-image:
+    radial-gradient(50% 45% at 30% 30%, rgb(255 111 216 / 0.16), transparent 70%),
+    radial-gradient(50% 45% at 70% 75%, rgb(63 192 204 / 0.14), transparent 70%);
+}
+
+/* ── Holo and Gunmetal: chamfered HUD frames ─────────────────────────────── */
+/* Every pane is the widgets' frame: cut corners, a wire that follows the cuts
+ * (drawn as diagonal bands in each corner, since a ring cannot turn a cut),
+ * the accent stripe along the big bottom-right cut, and tick runs on the
+ * edges. The field and the chosen row are smaller cuts of the same wire. */
+:root[data-launcher-theme="widgets"][data-widget-theme="holo"]:not([data-high-contrast="always"]) {
+  --hud-wire: #3fe0ff;
+  --hud-hull: rgb(5 16 24 / 0.94);
+  --hud-sheet: rgb(2 9 15 / 0.88);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="gunmetal"]:not([data-high-contrast="always"]) {
+  --hud-wire: #6c727b;
+  --hud-hull: rgb(11 12 15 / 0.96);
+  --hud-sheet: rgb(6 7 9 / 0.9);
+}
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) {
+  --hud-w: var(--hud-frame-w);
+  --font-data: "JetBrains Mono Variable", ui-monospace, monospace;
+}
+/* Panels wear the frame on a layer behind their content, because a clip on
+ * the panel itself would also cut off the results list hanging below the
+ * search panel. The lists and the sheet clip directly. */
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) .flux-card {
+  position: relative;
+  isolation: isolate;
+  border-color: transparent;
+  box-shadow: none;
+  background: transparent !important;
+}
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) .flux-card:has([role="combobox"]) {
+  z-index: 30;
+}
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) .flux-card::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  z-index: -1;
+  pointer-events: none;
+}
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) .flux-card::before,
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) :is(.flux-sheet, [role="listbox"]) {
+  border-color: transparent;
+  border-radius: 0;
+  clip-path: var(--hud-cut);
+  box-shadow: inset 0 0 0 var(--hud-w) var(--hud-wire), var(--hud-glow);
+  background:
+    linear-gradient(to bottom right, transparent calc(50% - var(--hud-w) / 2), var(--hud-wire) calc(50% - var(--hud-w) / 2) calc(50% + var(--hud-w) / 2), transparent calc(50% + var(--hud-w) / 2)) 0 0 / 14px 14px no-repeat,
+    linear-gradient(to top right, transparent calc(50% - var(--hud-w) / 2), var(--hud-wire) calc(50% - var(--hud-w) / 2) calc(50% + var(--hud-w) / 2), transparent calc(50% + var(--hud-w) / 2)) 100% 0 / 14px 14px no-repeat,
+    linear-gradient(to top right, transparent calc(50% - var(--hud-w) / 2), var(--hud-wire) calc(50% - var(--hud-w) / 2) calc(50% + var(--hud-w) / 2), transparent calc(50% + var(--hud-w) / 2)) 0 100% / 14px 14px no-repeat,
+    linear-gradient(to bottom right, transparent calc(50% - 5px), var(--hud-accent) calc(50% - 5px) calc(50% + var(--hud-w) / 2), transparent calc(50% + var(--hud-w) / 2)) 100% 100% / 22px 22px no-repeat,
+    linear-gradient(var(--hud-accent), var(--hud-accent)) calc(100% - 26px) 100% / 56px 3px no-repeat,
+    repeating-linear-gradient(90deg, var(--hud-tick) 0 3px, transparent 3px 6px) calc(100% - 56px) var(--hud-w) / 21px 2px no-repeat,
+    repeating-linear-gradient(180deg, var(--hud-tick) 0 2px, transparent 2px 6px) calc(100% - var(--hud-w) - 4px) 30% / 2px 26px no-repeat,
+    repeating-linear-gradient(180deg, var(--hud-tick) 0 2px, transparent 2px 6px) calc(var(--hud-w) + 4px) 70% / 2px 20px no-repeat,
+    var(--hud-hull) !important;
+}
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) .flux-sheet {
+  background-color: var(--hud-sheet) !important;
+}
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) [role="listbox"] {
+  padding: 6px;
+}
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) [role="combobox"] {
+  border-radius: 0;
+  border-color: var(--w-edge);
+  box-shadow: inset 0 0 12px rgb(0 0 0 / 0.35);
+  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+  /* The clip takes the border off the two cuts; draw it back across them. */
+  background-image:
+    linear-gradient(to bottom right, transparent calc(50% - 0.5px), var(--w-edge) calc(50% - 0.5px) calc(50% + 0.5px), transparent calc(50% + 0.5px)),
+    linear-gradient(to bottom right, transparent calc(50% - 0.5px), var(--w-edge) calc(50% - 0.5px) calc(50% + 0.5px), transparent calc(50% + 0.5px));
+  background-position: 0 0, 100% 100%;
+  background-size: 8px 8px;
+  background-repeat: no-repeat;
+  background-origin: border-box;
+}
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) [role="option"] > button:first-child {
+  border-radius: 0;
+}
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) [role="option"][aria-selected="true"] > button:first-child {
+  background:
+    linear-gradient(to top right, transparent calc(50% - 0.5px), var(--w-edge) calc(50% - 0.5px) calc(50% + 0.5px), transparent calc(50% + 0.5px)) 100% 0 / 8px 8px no-repeat,
+    var(--w-hover);
+  box-shadow: inset 0 0 0 1px var(--w-edge);
+  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%);
+}
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) [role="option"][aria-selected="true"]::before {
+  border-radius: 0;
+  width: 3px;
+  background: var(--hud-accent);
+}
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) :is(.flux-tile, .flux-tile-frame) {
+  border-radius: 2px;
+  border-color: var(--w-edge);
+  background: var(--w-tile);
+}
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) .flux-tag {
+  background: transparent !important;
+  color: var(--w-mark) !important;
+  border: 1px solid var(--w-mark) !important;
+  border-radius: 0;
+  letter-spacing: 0.12em;
+  clip-path: none;
+}
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) kbd {
+  border-radius: 0;
+  border-color: var(--w-edge);
+  color: var(--w-text-2);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="holo"]:not([data-high-contrast="always"]) :is(.flux-display, [data-flux-ring-value]) {
+  text-shadow: 0 0 10px rgb(63 224 255 / 0.45);
+}
+/* The screen behind: a faint plotting grid in the wire colour. */
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) [data-flux-dim] {
+  background-image:
+    repeating-linear-gradient(0deg, transparent 0 47px, color-mix(in srgb, var(--hud-wire) 9%, transparent) 47px 48px),
+    repeating-linear-gradient(90deg, transparent 0 47px, color-mix(in srgb, var(--hud-wire) 9%, transparent) 47px 48px);
+}
+
+/* ── Poster: condensed capitals, black, bone and red ─────────────────────── */
+/* Square black slabs ruled in bone; the field is a bone strip printed with
+ * black ink, the chosen row a red bar, and every label a heavy condensed cap. */
+:root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) {
+  --font-data: var(--w-font);
+  font-stretch: 58%;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) body {
+  font-weight: 600;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) :is(.flux-card, .flux-sheet, [role="listbox"]) {
+  border-radius: 0;
+  border-color: transparent;
+  box-shadow: inset 0 0 0 1.5px rgb(241 239 232 / 0.85);
+  background: rgb(13 13 14 / 0.97) !important;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) [role="listbox"] {
+  padding: 6px;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) :is(.flux-eyebrow, .flux-eyebrow-quiet) {
+  font-weight: 800;
+  font-size: 15px;
+  color: var(--w-text);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) .flux-card-head {
+  border-bottom: 2px solid var(--w-text);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) [role="combobox"] {
+  border-radius: 0;
+  border-color: transparent;
+  box-shadow: none;
+  background-color: #ecebe6;
+  color: #111;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) [role="combobox"]::placeholder {
+  color: rgb(17 17 17 / 0.5);
+}
+/* The glass, the count and the hint sit on the bone field, so they are inked
+ * the other way round. */
+:root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) .flux-field > :not(input) {
+  color: rgb(17 17 17 / 0.62);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) .flux-field :is(.flux-tag, kbd) {
+  background: #111 !important;
+  color: #ecebe6 !important;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) [role="option"] > button:first-child {
+  border-radius: 0;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] > button:first-child {
+  background: #e0301e;
+}
+/* The result's letter chip is a faint wash, which disappears into the red. */
+:root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] [class*="bg-[var(--hull)]"] {
+  background: #111 !important;
+  color: #ecebe6 !important;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"]::before {
+  display: none;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) :is(.flux-tile, .flux-tile-frame) {
+  border-radius: 0;
+  border: 1.5px solid rgb(241 239 232 / 0.55);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) :is(.flux-tag, kbd) {
+  background: #ecebe6 !important;
+  color: #111 !important;
+  border-color: transparent !important;
+  border-radius: 0;
+  font-family: var(--w-font);
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  clip-path: none;
+}
+
+/* ── Tokyo: an industrial panel, labelled ────────────────────────────────── */
+/* Black panels on a hairline frame, an orange square before each heading,
+ * crop marks in the corners, orange for the chosen row and the tags. */
+:root[data-launcher-theme="widgets"][data-widget-theme="tokyo"]:not([data-high-contrast="always"]) {
+  --font-data: var(--w-font);
+  font-stretch: 82%;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="tokyo"]:not([data-high-contrast="always"]) :is(.flux-card, .flux-sheet, [role="listbox"]) {
+  border-radius: 2px;
+  border-color: rgb(236 235 228 / 0.16);
+  box-shadow: none;
+  background:
+    linear-gradient(rgb(236 235 228 / 0.4), rgb(236 235 228 / 0.4)) 8px calc(100% - 12px) / 9px 1px no-repeat,
+    linear-gradient(rgb(236 235 228 / 0.4), rgb(236 235 228 / 0.4)) 12px calc(100% - 8px) / 1px 9px no-repeat,
+    linear-gradient(rgb(236 235 228 / 0.4), rgb(236 235 228 / 0.4)) calc(100% - 8px) calc(100% - 12px) / 9px 1px no-repeat,
+    linear-gradient(rgb(236 235 228 / 0.4), rgb(236 235 228 / 0.4)) calc(100% - 12px) calc(100% - 8px) / 1px 9px no-repeat,
+    rgb(21 21 21 / 0.96) !important;
+}
+/* The list is all rows edge to edge, so crop marks there would land on one. */
+:root[data-launcher-theme="widgets"][data-widget-theme="tokyo"]:not([data-high-contrast="always"]) [role="listbox"] {
+  padding: 6px;
+  background: rgb(21 21 21 / 0.96) !important;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="tokyo"]:not([data-high-contrast="always"]) .flux-card-head :is(.flux-eyebrow, .flux-eyebrow-quiet)::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 7px;
+  vertical-align: 1px;
+  background: var(--w-mark);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="tokyo"]:not([data-high-contrast="always"]) :is(.flux-eyebrow, .flux-eyebrow-quiet) {
+  font-weight: 700;
+  color: var(--w-text);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="tokyo"]:not([data-high-contrast="always"]) [role="combobox"] {
+  border-radius: 0;
+  border-color: rgb(236 235 228 / 0.3);
+  box-shadow: none;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="tokyo"]:not([data-high-contrast="always"]) [role="option"] > button:first-child {
+  border-radius: 0;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="tokyo"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] > button:first-child {
+  background: rgb(255 90 31 / 0.14);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="tokyo"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"]::before {
+  border-radius: 0;
+  top: 0;
+  bottom: 0;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="tokyo"]:not([data-high-contrast="always"]) :is(.flux-tile, .flux-tile-frame) {
+  border-radius: 3px;
+  box-shadow: 0 2px 0 rgb(0 0 0 / 0.25);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="tokyo"]:not([data-high-contrast="always"]) .flux-tag {
+  background: var(--w-mark) !important;
+  color: #151515 !important;
+  border-color: transparent !important;
+  border-radius: 0;
+  font-family: var(--w-font);
+  font-weight: 700;
+  clip-path: none;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="tokyo"]:not([data-high-contrast="always"]) kbd {
+  font-family: var(--w-font);
+  border-radius: 0;
+  background: rgb(232 228 214 / 0.92);
+  color: #151515;
+  border-color: transparent;
+}
+
+/* ── Caelestia: a quiet desktop shell ─────────────────────────────────────── */
+/* Soft charcoal panes with deep corners and almost no edge; the field and the
+ * chosen row are rounded wells, tags lavender pills, keys set in mono. */
+:root[data-launcher-theme="widgets"][data-widget-theme="caelestia"]:not([data-high-contrast="always"]) :is(.flux-card, [role="listbox"]) {
+  border-color: transparent;
+  border-radius: 22px;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.06);
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 0.035), transparent 45%),
+    rgb(30 30 37 / 0.96) !important;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="caelestia"]:not([data-high-contrast="always"]) .flux-sheet {
+  border-color: transparent;
+  border-radius: 28px;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.05);
+  background: rgb(20 20 26 / 0.9) !important;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="caelestia"]:not([data-high-contrast="always"]) [role="listbox"] {
+  padding: 6px;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="caelestia"]:not([data-high-contrast="always"]) .flux-card-head {
+  border-bottom-color: transparent;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="caelestia"]:not([data-high-contrast="always"]) [role="combobox"] {
+  border-radius: 14px;
+  border-color: transparent;
+  box-shadow: none;
+  background-color: rgb(255 255 255 / 0.05);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="caelestia"]:not([data-high-contrast="always"]) [role="option"] > button:first-child {
+  border-radius: 12px;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="caelestia"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] > button:first-child {
+  background: rgb(180 190 254 / 0.12);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="caelestia"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"]::before {
+  display: none;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="caelestia"]:not([data-high-contrast="always"]) :is(.flux-tile, .flux-tile-frame) {
+  border-color: transparent;
+  border-radius: 14px;
+  background: #2b2b35;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="caelestia"]:not([data-high-contrast="always"]) .flux-tag {
+  background: rgb(180 190 254 / 0.16) !important;
+  color: #b4befe !important;
+  border-color: transparent !important;
+  border-radius: 999px;
+  font-family: var(--w-font-num);
+  clip-path: none;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="caelestia"]:not([data-high-contrast="always"]) kbd {
+  border-color: transparent;
+  border-radius: 6px;
+  background: rgb(255 255 255 / 0.07);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="caelestia"]:not([data-high-contrast="always"]) [data-flux-dim] {
+  background-image:
+    radial-gradient(50% 45% at 25% 30%, rgb(180 190 254 / 0.1), transparent 70%),
+    radial-gradient(50% 45% at 75% 75%, rgb(243 139 168 / 0.07), transparent 70%);
+}
+
 /* ═══ Backdrops: each theme's moving picture behind the panel ═══════════════
  * ThemeBackdrop.tsx draws three bare layers (a, b, c); each theme turns on the
  * ones it uses and gives them a shape here. Shapes are static paint; motion is

@@ -208,8 +208,8 @@ reconciled from the config rather than opened and closed call by call, and the
 reconciliation runs on the main thread because building a webview from inside a
 command handler deadlocks the message loop.
 
-Nine themes (Slate, Glass, Carbon, Paper, Everforest, Kanagawa, Dawn, Matrix
-and Halftone) each set one attribute on the widget root. No card names a colour, a
+Sixteen themes (Noir, Slate, Glass, Carbon, Paper, Everforest, Kanagawa, Dawn,
+Matrix, Halftone, Aura, Holo, Gunmetal, Poster, Tokyo and Caelestia) each set one attribute on the widget root. No card names a colour, a
 typeface or a corner: each is written against `--w-bg`, `--w-font`, `--w-ring`,
 `--w-radius` and their neighbours, and a theme is a block of CSS plus one entry
 in `src/lib/widgetTheme.ts`. Slate is the fallback, so a config that has never

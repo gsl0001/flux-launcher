@@ -9,6 +9,12 @@
    Workbench draws its glyphs as dots, and the two dotted themes use it
    for readouts and labels only — see the theme blocks at the foot. */
 @import "@fontsource-variable/workbench";
+/* Round dots rather than Workbench's scanlines: Aura's hero readouts. `full`
+   for the ROND axis, which is what makes the dots dots. */
+@import "@fontsource-variable/doto/full.css";
+/* One face, three widths: the HUD themes at its normal width, Tokyo's
+   labels a step narrower, Poster's at its narrowest. `wdth` for the axis. */
+@import "@fontsource-variable/saira/wdth.css";
 /* Signal noir's three faces (DESIGN.md): titles, interface, data. Bundled, not
    fetched — a webfont request would be a network call the privacy statement
    does not list. */
@@ -626,6 +632,618 @@ body {
   --w-alert: #c0261a;
   --w-alert-soft: rgb(192 38 26 / 0.16);
   --w-mark: rgb(26 26 28 / 0.7);
+}
+
+/* Aura — a frosted lozenge with a glow of colour caught inside it.
+ *
+ * The only theme here whose cards are not all one colour. Each card holds its
+ * own aurora — magenta into ember for the system meters, ember into gold for
+ * the weather, indigo into teal for the rest — as soft blobs under a milky lit
+ * rim, with a dotted hairline drawn just inside the edge the way a sticker is
+ * die-cut. The readouts are Workbench's dots in white, a lighter bleed than
+ * Matrix: dots of light on a coloured pane rather than a lit board.
+ *
+ * The colour lives in four per-card properties (`--aura-*`) that the surface
+ * paints, so a theme file can recolour a single card by setting them under its
+ * `[data-card="…"]`. `--w-bg` is the indigo the launcher and anything without
+ * a surface falls back to.
+ *
+ * White on a saturated fill is the trade this look makes, so the fills are
+ * kept deep at their centres and the text carries a faint shadow; the light
+ * ends of each gradient sit on the corners, under the rim, not under a number. */
+[data-widget-theme="aura"] {
+  --w-font: "Inter Variable", Inter, system-ui, sans-serif;
+  /* Plain figures everywhere but the two hero readouts below: a calendar of
+     dotted numerals at 13px is noise, not texture. */
+  --w-font-num: "Inter Variable", Inter, system-ui, sans-serif;
+  --w-tracking: 0.005em;
+  --w-num-tracking: -0.02em;
+  --w-label-tracking: 0.01em;
+  --w-radius: 34px;
+  --w-tile-radius: 36%;
+  --w-hover: rgb(255 255 255 / 0.16);
+  /* Matte: no lit lip and no gloss, only a soft, even haze standing inside
+     the rim, the way light sits on frosted acrylic rather than on glass. */
+  /* The glass rim: a crisp white edge with a thick milky band of light just
+     inside it, so the vivid colour sits deep in the middle of the pane. */
+  --w-ring:
+    inset 0 0 0 1.5px rgb(255 255 255 / 0.75),
+    inset 0 0 14px 6px rgb(255 255 255 / 0.45);
+
+  --w-bg: rgb(60 63 136 / 0.94);
+  --w-text: #ffffff;
+  --w-text-2: rgb(255 255 255 / 0.85);
+  --w-text-3: rgb(255 255 255 / 0.66);
+  --w-line: rgb(255 255 255 / 0.26);
+  --w-field: rgb(255 255 255 / 0.16);
+  --w-panel: rgb(255 255 255 / 0.12);
+  --w-track: rgb(255 255 255 / 0.28);
+  --w-tile: linear-gradient(160deg, rgb(255 255 255 / 0.28), rgb(255 255 255 / 0.1));
+  --w-edge: rgb(255 255 255 / 0.5);
+  --w-live: #a6ffd6;
+  --w-warn: #ffe27a;
+  --w-alert: #ffc2cf;
+  --w-alert-soft: rgb(255 194 207 / 0.3);
+  --w-mark: #ffffff;
+
+  /* Indigo into teal: every card not named below. */
+  --aura-a: #8f8cff;
+  --aura-b: #3fb8c8;
+  --aura-c: #2f2c8c;
+  --aura-base: #3c3f88;
+}
+/* Magenta into ember. */
+[data-widget-theme="aura"] [data-card="system"],
+[data-widget-theme="aura"] [data-card="tasks"] {
+  --aura-a: #ff6fd8;
+  --aura-b: #ff9a4a;
+  --aura-c: #5a2a6a;
+  --aura-base: #7a3d8a;
+}
+/* Ember into gold. */
+[data-widget-theme="aura"] [data-card="weather"] {
+  --aura-a: #ff5a3c;
+  --aura-b: #ffb444;
+  --aura-c: #d63c28;
+  --aura-base: #c0462c;
+}
+/* The big slate pane of the reference: teal low down, mauve on the right. */
+[data-widget-theme="aura"] :is([data-card="clock"], [data-card="workspace"]) {
+  --aura-a: #6f8aa8;
+  --aura-b: #3fc0cc;
+  --aura-c: #9a72b0;
+  --aura-base: #3d5470;
+}
+/* Mint into periwinkle. */
+[data-widget-theme="aura"] [data-card="recent"] {
+  --aura-a: #4fd8c8;
+  --aura-b: #6c7cff;
+  --aura-c: #1e5a6c;
+  --aura-base: #2c5f78;
+}
+
+[data-widget-theme="aura"] [data-part="card"] {
+  text-shadow: 0 1px 3px rgb(20 10 40 / 0.3);
+}
+/* Headings whisper: small, regular weight, a little open. */
+[data-widget-theme="aura"] [data-part="heading"] {
+  font-size: 12px !important;
+  font-weight: 400 !important;
+  letter-spacing: 0.02em;
+  color: var(--w-text-2) !important;
+}
+/* The two hero readouts, and only those, in round dots of light. */
+[data-widget-theme="aura"] :is([data-part="time"], [data-part="temp"]) {
+  font-family: "Doto Variable", "Doto", ui-monospace, monospace;
+  font-variation-settings: "ROND" 100;
+  font-weight: 900 !important;
+  letter-spacing: 0 !important;
+  text-shadow: 0 1px 3px rgb(40 30 70 / 0.3);
+}
+/* The accent is the user's, and a magenta weekday on a magenta-to-slate pane
+ * vanishes. White, as every other word on these cards is. */
+[data-widget-theme="aura"] [data-part="weekday"] {
+  color: var(--w-text) !important;
+}
+/* Tiles as frosted chips light enough that a coloured glyph sits on them,
+ * not in them. */
+[data-widget-theme="aura"] [data-part="tile"] {
+  background: rgb(255 255 255 / 0.2) !important;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.18);
+}
+/* A tool's own tint vanishes on the frosted tile; white glyphs read on all
+ * five colours. */
+[data-widget-theme="aura"] [data-card="tools"] [data-part="tile"] {
+  color: #fff !important;
+}
+/* The surface is the card's own layer and never repaints, so the gradient
+ * stack and the grain above it cost one raster, not one per tick. The milky
+ * sheen across the top and the soft blobs are what read as frosted glass;
+ * every stop fades long, so no blob has an edge. */
+[data-widget-theme="aura"] [data-part="surface"] {
+  will-change: transform;
+  /* Matte comes from the grain below and the absence of any sheen, not from
+     greying the colour — a grey veil turns these pastels to dishwater. */
+  background:
+    radial-gradient(70% 70% at 25% 20%, var(--aura-a), transparent 80%),
+    radial-gradient(70% 80% at 85% 90%, var(--aura-b), transparent 78%),
+    radial-gradient(60% 80% at 10% 95%, var(--aura-c), transparent 78%),
+    var(--aura-base) !important;
+}
+/* Film grain, which is what turns a CSS gradient into a frosted one. */
+[data-widget-theme="aura"] [data-part="surface"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  mix-blend-mode: soft-light;
+  opacity: 0.25;
+  pointer-events: none;
+}
+
+/* Holo and Gunmetal — a heads-up display, in two metals.
+ *
+ * Both draw the card as a chamfered frame: the surface paints the frame
+ * colour, its `::before` paints the hull one frame-width inside it, and its
+ * `::after` lays the instrument marks on top — tick runs on the edges, a
+ * coloured stripe along the big bottom-right cut. Each card carries a
+ * `SYS://` tag in its top margin, in `--hud-tag`, so a theme file can rename
+ * one. Holo is a single lit cyan wire; Gunmetal a thick bevelled steel frame
+ * with violet on its corners. */
+[data-widget-theme="holo"] {
+  --w-font: "Saira Variable", Saira, "Inter Variable", sans-serif;
+  --w-font-num: "Saira Variable", Saira, "Inter Variable", sans-serif;
+  --w-tracking: 0.01em;
+  --w-num-tracking: 0em;
+  --w-label-tracking: 0.02em;
+  --w-radius: 2px;
+  --w-tile-radius: 24%;
+  --w-ring: none;
+  --w-hover: rgb(63 224 255 / 0.12);
+
+  --w-bg: rgb(5 16 24 / 0.93);
+  --w-text: #dcfaff;
+  --w-text-2: rgb(150 228 242 / 0.78);
+  --w-text-3: rgb(110 200 225 / 0.5);
+  --w-line: rgb(63 224 255 / 0.2);
+  --w-field: rgb(63 224 255 / 0.07);
+  --w-panel: rgb(63 224 255 / 0.05);
+  --w-track: rgb(63 224 255 / 0.12);
+  --w-tile: rgb(63 224 255 / 0.06);
+  --w-edge: rgb(63 224 255 / 0.38);
+  --w-live: #c6ff3d;
+  --w-warn: #ffb02e;
+  --w-alert: #ff4fa3;
+  --w-alert-soft: rgb(255 79 163 / 0.24);
+  --w-mark: #3fe0ff;
+
+  --hud-frame: #3fe0ff;
+  --hud-frame-w: 1.5px;
+  --hud-glow: inset 0 0 14px rgb(63 224 255 / 0.16);
+  --hud-tick: rgb(63 224 255 / 0.75);
+  --hud-accent: #ff4fa3;
+  --hud-time: #5ff0ff;
+}
+[data-widget-theme="gunmetal"] {
+  --w-font: "Saira Variable", Saira, "Inter Variable", sans-serif;
+  --w-font-num: "Saira Variable", Saira, "Inter Variable", sans-serif;
+  --w-tracking: 0.01em;
+  --w-num-tracking: 0em;
+  --w-label-tracking: 0.02em;
+  --w-radius: 2px;
+  --w-tile-radius: 24%;
+  --w-ring: none;
+  --w-hover: rgb(164 107 255 / 0.12);
+
+  --w-bg: rgb(11 12 15 / 0.95);
+  --w-text: #eceef2;
+  --w-text-2: #a2aab4;
+  --w-text-3: #6d757f;
+  --w-line: rgb(160 168 178 / 0.2);
+  --w-field: rgb(160 168 178 / 0.08);
+  --w-panel: rgb(160 168 178 / 0.05);
+  --w-track: rgb(160 168 178 / 0.14);
+  --w-tile: rgb(160 168 178 / 0.07);
+  --w-edge: rgb(160 168 178 / 0.4);
+  --w-live: #9cc43c;
+  --w-warn: #ffb02e;
+  --w-alert: #e05aff;
+  --w-alert-soft: rgb(224 90 255 / 0.22);
+  --w-mark: #a46bff;
+
+  --hud-frame: linear-gradient(160deg, #8a9099, #4b5058 45%, #5d636c);
+  --hud-frame-w: 5px;
+  --hud-glow: inset 0 0 0 1px rgb(0 0 0 / 0.7), inset 0 1px 0 1px rgb(255 255 255 / 0.04);
+  --hud-tick: rgb(176 182 192 / 0.75);
+  --hud-accent: #a46bff;
+  --hud-time: #e4e7ec;
+}
+:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]) {
+  --hud-cut: polygon(14px 0, calc(100% - 14px) 0, 100% 14px, 100% calc(100% - 22px), calc(100% - 22px) 100%, 14px 100%, 0 calc(100% - 14px), 0 14px);
+}
+:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]) [data-card="clock"] { --hud-tag: "SYS://TIME"; }
+:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]) [data-card="system"] { --hud-tag: "SYS://MONITOR"; }
+:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]) [data-card="launch"] { --hud-tag: "SYS://LAUNCH"; }
+:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]) [data-card="recent"] { --hud-tag: "SYS://RECENT"; }
+:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]) [data-card="weather"] { --hud-tag: "SYS://WEATHER"; }
+:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]) [data-card="audio"] { --hud-tag: "SYS://PLAYER"; }
+:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]) [data-card="tools"] { --hud-tag: "TOOLS"; }
+:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]) [data-card="tasks"] { --hud-tag: "SYS://TODO"; }
+:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]) [data-card="workspace"] { --hud-tag: "SYS://WORKSPACES"; }
+
+:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]) [data-part="surface"] {
+  will-change: transform;
+  background: var(--hud-frame) !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+  clip-path: var(--hud-cut);
+}
+:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]) [data-part="surface"]::before {
+  content: "";
+  position: absolute;
+  inset: var(--hud-frame-w);
+  background: var(--w-bg);
+  box-shadow: var(--hud-glow);
+  clip-path: var(--hud-cut);
+}
+/* The instrument marks: tick runs top and bottom, dotted rails down both
+ * sides, and the accent stripe laid along the big cut. */
+:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]) [data-part="surface"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(to bottom right, transparent calc(50% - 4px), var(--hud-accent) calc(50% - 4px) calc(50% - 1px), transparent calc(50% - 1px)) 100% 100% / 22px 22px no-repeat,
+    linear-gradient(var(--hud-accent), var(--hud-accent)) calc(100% - 26px) calc(100% - 1px) / 46px 2px no-repeat,
+    repeating-linear-gradient(90deg, var(--hud-tick) 0 3px, transparent 3px 6px) calc(100% - 48px) 0 / 21px 2px no-repeat,
+    repeating-linear-gradient(90deg, var(--hud-tick) 0 6px, transparent 6px 9px) 38% 100% / 27px 2px no-repeat,
+    repeating-linear-gradient(180deg, var(--hud-tick) 0 2px, transparent 2px 6px) calc(100% - 7px) 32% / 2px 26px no-repeat,
+    repeating-linear-gradient(180deg, var(--hud-tick) 0 2px, transparent 2px 6px) 7px 64% / 2px 20px no-repeat,
+    radial-gradient(circle, var(--hud-accent) 0 2px, transparent 2.5px) 5px calc(100% - 20px) / 6px 6px no-repeat;
+}
+/* The tag, in the margin above the content. */
+:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]) [data-part="card"]::before {
+  content: var(--hud-tag, "");
+  position: absolute;
+  top: 7px;
+  right: 38px;
+  font: 500 8.5px/1 "JetBrains Mono Variable", ui-monospace, monospace;
+  letter-spacing: 0.14em;
+  color: var(--w-text-3);
+  pointer-events: none;
+}
+:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]) [data-part="heading"] {
+  font-size: 15px !important;
+  font-weight: 500 !important;
+  color: var(--w-text) !important;
+}
+:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]) :is([data-part="time"], [data-part="temp"]) {
+  font-weight: 300 !important;
+  color: var(--hud-time) !important;
+}
+[data-widget-theme="holo"] :is([data-part="time"], [data-part="temp"]) {
+  text-shadow: 0 0 12px rgb(63 224 255 / 0.45);
+}
+:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]) [data-part="weekday"] {
+  color: #ffb02e !important;
+}
+:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]) [data-part="high-low"] {
+  color: var(--w-alert) !important;
+}
+[data-widget-theme="gunmetal"] [data-part="quiet"] {
+  color: #4aa3ff !important;
+}
+/* Meters: an outlined rail with a lit bar riding inside it. */
+:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]) [data-part="meter-track"] {
+  height: 7px;
+  border-radius: 1px !important;
+  background: transparent !important;
+  box-shadow: inset 0 0 0 1px var(--w-track), inset 0 0 0 1.5px rgb(0 0 0 / 0.2);
+}
+:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]) [data-part="meter-fill"] {
+  inset: 2px auto 2px 2px !important;
+  border-radius: 1px !important;
+  max-width: calc(100% - 4px);
+}
+[data-widget-theme="holo"] [data-part="meter-fill"] {
+  box-shadow: 0 0 6px rgb(198 255 61 / 0.55);
+}
+:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]) [data-part="meter-value"] {
+  color: var(--hud-time) !important;
+}
+:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]) [data-part="tile"] {
+  background: var(--w-tile) !important;
+  box-shadow: inset 0 0 0 1px var(--w-edge);
+}
+
+/* Poster — condensed capitals, black, bone and one red.
+ *
+ * Saira at its narrowest and heaviest, everything in capitals, square to the
+ * last pixel. Most cards are black with a bone hairline; the to-do, workspace
+ * and clock cards are printed the other way round, bone with black ink, and red
+ * is spent on one thing per card. */
+[data-widget-theme="poster"] {
+  --w-font: "Saira Variable", Saira, "Inter Variable", sans-serif;
+  --w-font-num: "Saira Variable", Saira, "Inter Variable", sans-serif;
+  --w-tracking: 0.01em;
+  --w-num-tracking: -0.01em;
+  --w-label-case: uppercase;
+  --w-label-tracking: 0.02em;
+  --w-radius: 0px;
+  --w-tile-radius: 0%;
+  --w-ring: inset 0 0 0 1.5px rgb(241 239 232 / 0.8);
+  --w-hover: rgb(241 239 232 / 0.1);
+
+  --w-bg: rgb(13 13 14 / 0.97);
+  --w-text: #f1efe8;
+  --w-text-2: rgb(241 239 232 / 0.74);
+  --w-text-3: rgb(241 239 232 / 0.46);
+  --w-line: rgb(241 239 232 / 0.3);
+  --w-field: rgb(241 239 232 / 0.08);
+  --w-panel: rgb(241 239 232 / 0.06);
+  --w-track: rgb(241 239 232 / 0.16);
+  --w-tile: rgb(241 239 232 / 0.07);
+  --w-edge: rgb(241 239 232 / 0.55);
+  --w-live: #f1efe8;
+  --w-warn: #ffd23f;
+  --w-alert: #e0301e;
+  --w-alert-soft: rgb(224 48 30 / 0.24);
+  --w-mark: #e0301e;
+
+  font-stretch: 56%;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+[data-widget-theme="poster"] :is([data-card="tasks"], [data-card="workspace"], [data-card="clock"]) {
+  --w-ring: inset 0 0 0 1.5px #111;
+  --w-hover: rgb(17 17 17 / 0.08);
+  --w-bg: rgb(236 235 230 / 0.98);
+  --w-text: #111111;
+  --w-text-2: rgb(17 17 17 / 0.72);
+  --w-text-3: rgb(17 17 17 / 0.46);
+  --w-line: rgb(17 17 17 / 0.6);
+  --w-field: rgb(17 17 17 / 0.06);
+  --w-panel: rgb(17 17 17 / 0.05);
+  --w-track: rgb(17 17 17 / 0.14);
+  --w-tile: rgb(17 17 17 / 0.07);
+  --w-edge: rgb(17 17 17 / 0.5);
+  --w-live: #111111;
+}
+[data-widget-theme="poster"] [class*="rounded"] {
+  border-radius: 0 !important;
+}
+[data-widget-theme="poster"] [data-part="heading"] {
+  font-size: 24px !important;
+  font-weight: 800 !important;
+  line-height: 1 !important;
+  color: var(--w-text) !important;
+  padding-bottom: 6px;
+  border-bottom: 2px solid var(--w-text);
+}
+[data-widget-theme="poster"] :is([data-part="time"], [data-part="temp"], [data-part="meter-value"]) {
+  font-weight: 800 !important;
+  font-stretch: 50%;
+}
+[data-widget-theme="poster"] [data-part="meter-value"] {
+  font-size: 22px !important;
+}
+[data-widget-theme="poster"] [data-part="meter-label"] {
+  font-weight: 800;
+  font-size: 18px !important;
+  color: var(--w-text) !important;
+}
+[data-widget-theme="poster"] [data-part="meter-track"] {
+  height: 12px;
+}
+[data-widget-theme="poster"] [data-part="weekday"] {
+  color: var(--w-mark) !important;
+  font-weight: 800 !important;
+}
+[data-widget-theme="poster"] [data-part="tile"] {
+  background: var(--w-tile) !important;
+  box-shadow: inset 0 0 0 1.5px var(--w-edge);
+}
+/* Buttons reset text-transform, so the tool labels need telling twice; and the
+ * tools' own colours would be a fourth colour. */
+[data-widget-theme="poster"] button {
+  text-transform: inherit;
+}
+[data-widget-theme="poster"] [data-card="tools"] [data-part="tile"] {
+  color: var(--w-text) !important;
+}
+[data-widget-theme="poster"] [data-part="tile"][data-running="true"] {
+  background: var(--w-mark) !important;
+}
+
+/* Tokyo — an industrial control panel, labelled twice.
+ *
+ * Black panels and bone ones, a hairline frame, orange spent on the readings
+ * and on the small square before every heading. Each heading carries its
+ * Japanese name after it and each card an ID tag in its top margin, both in
+ * `--tk-*` so a theme file can rename them. The kana are Windows' own Yu
+ * Gothic, so nothing is downloaded. Crop marks sit in the left corners, clear
+ * of the grip and the resize corner on the right. */
+[data-widget-theme="tokyo"] {
+  --w-font: "Saira Variable", Saira, "Inter Variable", sans-serif;
+  --w-font-num: "Saira Variable", Saira, "Inter Variable", sans-serif;
+  --w-tracking: 0.01em;
+  --w-num-tracking: 0em;
+  --w-label-case: uppercase;
+  --w-label-tracking: 0.04em;
+  --w-radius: 2px;
+  --w-tile-radius: 14%;
+  --w-ring: inset 0 0 0 1px rgb(236 235 228 / 0.16);
+  --w-hover: rgb(255 90 31 / 0.12);
+
+  --w-bg: rgb(21 21 21 / 0.96);
+  --w-text: #ecebe4;
+  --w-text-2: rgb(236 235 228 / 0.7);
+  --w-text-3: rgb(236 235 228 / 0.42);
+  --w-line: rgb(236 235 228 / 0.18);
+  --w-field: rgb(236 235 228 / 0.07);
+  --w-panel: rgb(236 235 228 / 0.05);
+  --w-track: rgb(236 235 228 / 0.12);
+  --w-tile: rgb(236 235 228 / 0.07);
+  --w-edge: rgb(236 235 228 / 0.3);
+  --w-live: #ff6a26;
+  --w-warn: #ffb02e;
+  --w-alert: #ff3b30;
+  --w-alert-soft: rgb(255 59 48 / 0.22);
+  --w-mark: #ff5a1f;
+
+  font-stretch: 82%;
+}
+[data-widget-theme="tokyo"] :is([data-card="recent"], [data-card="tasks"], [data-card="workspace"]) {
+  --w-ring: inset 0 0 0 1px rgb(21 21 21 / 0.25);
+  --w-hover: rgb(21 21 21 / 0.08);
+  --w-bg: rgb(232 228 214 / 0.97);
+  --w-text: #151515;
+  --w-text-2: rgb(21 21 21 / 0.7);
+  --w-text-3: rgb(21 21 21 / 0.56);
+  --w-line: rgb(21 21 21 / 0.22);
+  --w-field: rgb(21 21 21 / 0.06);
+  --w-panel: rgb(21 21 21 / 0.04);
+  --w-track: rgb(21 21 21 / 0.12);
+  --w-tile: rgb(21 21 21 / 0.06);
+  --w-edge: rgb(21 21 21 / 0.3);
+}
+[data-widget-theme="tokyo"] [data-card="clock"] { --tk-id: "TM-01"; }
+[data-widget-theme="tokyo"] [data-card="system"] { --tk-id: "SYS-04"; }
+[data-widget-theme="tokyo"] [data-card="launch"] { --tk-id: "ID-08"; }
+[data-widget-theme="tokyo"] [data-card="recent"] { --tk-id: "RC-06"; --tk-jp: "最近使用した項目"; }
+[data-widget-theme="tokyo"] [data-card="weather"] { --tk-id: "WT-01"; --tk-jp: "天気"; }
+[data-widget-theme="tokyo"] [data-card="audio"] { --tk-id: "MP-01"; }
+[data-widget-theme="tokyo"] [data-card="tools"] { --tk-id: "QT-04"; }
+[data-widget-theme="tokyo"] [data-card="tasks"] { --tk-id: "TD-01"; --tk-jp: "タスク"; }
+[data-widget-theme="tokyo"] [data-card="workspace"] { --tk-id: "WS-01"; --tk-jp: "ワークスペース"; }
+
+[data-widget-theme="tokyo"] [data-part="card"]::before {
+  content: var(--tk-id, "");
+  position: absolute;
+  top: 6px;
+  right: 38px;
+  font: 600 9px/1 "Saira Variable", sans-serif;
+  font-stretch: 82%;
+  letter-spacing: 0.1em;
+  color: var(--w-text-3);
+  pointer-events: none;
+}
+[data-widget-theme="tokyo"] [data-part="surface"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(var(--w-text-3), var(--w-text-3)) 8px calc(100% - 12px) / 9px 1px no-repeat,
+    linear-gradient(var(--w-text-3), var(--w-text-3)) 12px calc(100% - 8px) / 1px 9px no-repeat,
+    linear-gradient(var(--w-text-3), var(--w-text-3)) 8px 12px / 9px 1px no-repeat,
+    linear-gradient(var(--w-text-3), var(--w-text-3)) 12px 8px / 1px 9px no-repeat;
+}
+[data-widget-theme="tokyo"] [data-part="heading"] {
+  font-size: 13px !important;
+  font-weight: 700 !important;
+  color: var(--w-text) !important;
+  padding-bottom: 7px;
+  border-bottom: 1px solid var(--w-line);
+}
+[data-widget-theme="tokyo"] [data-part="heading"]::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 8px;
+  vertical-align: 1px;
+  background: var(--w-mark);
+}
+[data-widget-theme="tokyo"] [data-part="heading"]::after {
+  content: var(--tk-jp, "");
+  margin-left: 10px;
+  font: 400 9px "Yu Gothic UI", "Yu Gothic", Meiryo, sans-serif;
+  letter-spacing: 0.08em;
+  color: var(--w-text-3);
+}
+[data-widget-theme="tokyo"] :is([data-part="time"], [data-part="temp"]) {
+  font-weight: 500 !important;
+}
+[data-widget-theme="tokyo"] [data-part="weekday"] {
+  color: var(--w-mark) !important;
+  font-weight: 700 !important;
+}
+[data-widget-theme="tokyo"] [data-part="meter-value"] {
+  color: var(--w-mark) !important;
+  font-weight: 600 !important;
+}
+[data-widget-theme="tokyo"] [data-part="meter-track"] {
+  height: 6px;
+  border-radius: 0 !important;
+}
+[data-widget-theme="tokyo"] [data-part="meter-fill"] {
+  border-radius: 0 !important;
+}
+[data-widget-theme="tokyo"] [data-part="tile"] {
+  background: var(--w-tile) !important;
+  box-shadow: inset 0 0 0 1px var(--w-edge), 0 2px 0 rgb(0 0 0 / 0.18);
+}
+
+/* Caelestia — a quiet desktop shell.
+ *
+ * Soft charcoal panes with almost no edge, readouts and labels in JetBrains
+ * Mono, and pastel colour kept for the readings — lavender for the mark, mint,
+ * butter and rose for the meters. */
+[data-widget-theme="caelestia"] {
+  --w-font: "Geist Variable", Geist, "Inter Variable", sans-serif;
+  --w-font-num: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, monospace;
+  --w-font-label: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, monospace;
+  --w-tracking: 0em;
+  --w-num-tracking: -0.02em;
+  --w-label-tracking: 0em;
+  --w-radius: 22px;
+  --w-tile-radius: 32%;
+  --w-ring: inset 0 0 0 1px rgb(255 255 255 / 0.06);
+  --w-hover: rgb(180 190 254 / 0.1);
+
+  --w-bg: rgb(30 30 37 / 0.95);
+  --w-text: #e6e2f1;
+  --w-text-2: #aaa6ba;
+  --w-text-3: #716d82;
+  --w-line: rgb(255 255 255 / 0.07);
+  --w-field: rgb(255 255 255 / 0.05);
+  --w-panel: rgb(255 255 255 / 0.04);
+  --w-track: rgb(255 255 255 / 0.08);
+  --w-tile: #2b2b35;
+  --w-edge: rgb(255 255 255 / 0.1);
+  --w-live: #a6e3a1;
+  --w-warn: #f9e2af;
+  --w-alert: #f38ba8;
+  --w-alert-soft: rgb(243 139 168 / 0.22);
+  --w-mark: #b4befe;
+}
+[data-widget-theme="caelestia"] [data-part="surface"] {
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 0.035), transparent 45%),
+    var(--w-bg) !important;
+}
+[data-widget-theme="caelestia"] [data-part="heading"] {
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  color: var(--w-text) !important;
+}
+[data-widget-theme="caelestia"] :is([data-part="time"], [data-part="temp"]) {
+  font-weight: 700 !important;
+}
+[data-widget-theme="caelestia"] [data-part="weekday"] {
+  color: var(--w-text-2) !important;
+  font-family: var(--w-font-num);
+  font-weight: 500 !important;
+}
+[data-widget-theme="caelestia"] [data-part="meter-track"] {
+  height: 8px;
+}
+[data-widget-theme="caelestia"] [data-part="tile"] {
+  background: var(--w-tile) !important;
+  box-shadow: inset 0 0 0 1px var(--w-edge);
 }
 
 /* Noir — Signal noir on the desktop, and the default for a new install.

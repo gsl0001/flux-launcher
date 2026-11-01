@@ -7,7 +7,7 @@ import {
 } from "./widgetTheme";
 
 describe("widget themes", () => {
-  it("offers the ten, Signal noir's first", () => {
+  it("offers the sixteen, Signal noir's first", () => {
     expect([...WIDGET_THEMES]).toEqual([
       "noir",
       "slate",
@@ -19,6 +19,12 @@ describe("widget themes", () => {
       "dawn",
       "matrix",
       "halftone",
+      "aura",
+      "holo",
+      "gunmetal",
+      "poster",
+      "tokyo",
+      "caelestia",
     ]);
   });
 

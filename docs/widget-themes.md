@@ -24,7 +24,8 @@ any of them into the themes folder to use it.
 Every line is optional. `name` defaults to the file name, and `hint` is the
 small line under the name in Settings. `base` is the built-in theme painted
 underneath, and defaults to `slate`: `slate`, `glass`, `carbon`, `paper`,
-`everforest`, `kanagawa`, `dawn`, `matrix`, `halftone`. The header must be the
+`everforest`, `kanagawa`, `dawn`, `matrix`, `halftone`, `aura`, `holo`,
+`gunmetal`, `poster`, `tokyo`, `caelestia`. The header must be the
 first thing in the file.
 
 ## What a theme can reach
