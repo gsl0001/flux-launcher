@@ -467,10 +467,23 @@ jobs:
       # Installed as a prebuilt binary rather than through
       # `EmbarkStudios/cargo-deny-action`: that is a container action, and
       # container actions only run on Linux, so on this runner it failed before
-      # checking anything.
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-deny
+      # checking anything. Not through `taiki-e/install-action` either: on
+      # Windows it runs under PowerShell 7, which this runner does not have.
+      # The release and its SHA-256 are pinned; bump both together.
+      - name: Install cargo-deny
+        env:
+          DENY_VERSION: "0.20.2"
+          DENY_SHA256: "975a22143262fd27476d19ee00c7af67978426e40e1dee94eed6bbade1cf87dc"
+        run: |
+          name="cargo-deny-${DENY_VERSION}-x86_64-pc-windows-msvc"
+          # Relative names from here on: GNU tar reads `C:` as a remote host.
+          mkdir -p "$RUNNER_TEMP/cargo-deny"
+          cd "$RUNNER_TEMP/cargo-deny"
+          curl -fsSL -o "$name.tar.gz" \
+            "https://github.com/EmbarkStudios/cargo-deny/releases/download/${DENY_VERSION}/$name.tar.gz"
+          echo "$DENY_SHA256  $name.tar.gz" | sha256sum -c -
+          tar -xzf "$name.tar.gz"
+          cygpath -w "$PWD/$name" >> "$GITHUB_PATH"
 
       - name: cargo deny
         run: cargo deny --manifest-path src-tauri/Cargo.toml check advisories bans licenses sources
