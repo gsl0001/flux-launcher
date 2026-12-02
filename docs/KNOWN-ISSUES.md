@@ -35,8 +35,8 @@ thing being asserted.
 
 | Requirement | Issue | Status | What closes it |
 | --- | --- | --- | --- |
-| **WS-58** | The two rows that take the foreground are flaky on a desktop somebody else is using: whichever row asks for the foreground while another process holds the lock returns `TimedOut` or fails its `SwitchOutcome::Focused` assertion, and it is not always the same row. | Open, and not a regression: reproduced 2026-09-05 against an unmodified tree, on a machine running several concurrent builds. Run alone each row passes repeatedly. When the switch does land it measures 32 ms against WS-59's 450 ms, so this is `SetForegroundWindow` being refused rather than a slow chain, and the rows are not being loosened. | A session nothing else is driving. The recorded fallback if the hosted runner shows it is WS-58's own: `runs-on: [self-hosted, windows, interactive]`, not deleted rows. |
-| **SI-94** | `an_elevated_window_is_kept_and_marked_rather_than_dropped` is permanently vacuous on a hosted runner: nothing there runs elevated, so it passes without asserting anything. | Open and visible rather than a silent green tick: the `integration` job greps its stdout for the skip line and raises a `::warning::` carrying this reason. | An elevated window on the runner, which means the self-hosted fallback above. Until then WS-60 row 1 is the evidence. |
+| **WS-58** | The two rows that take the foreground are flaky on a desktop somebody else is using: whichever row asks for the foreground while another process holds the lock returns `TimedOut` or fails its `SwitchOutcome::Focused` assertion, and it is not always the same row. | Open, and not a regression: reproduced 2026-09-05 against an unmodified tree, on a machine running several concurrent builds. Run alone each row passes repeatedly. When the switch does land it measures 32 ms against WS-59's 450 ms, so this is `SetForegroundWindow` being refused rather than a slow chain, and the rows are not being loosened. | A session nothing else is driving. If the hosted runner shows it, the rows are run by hand with `cargo test -- --ignored --test-threads=1` on a quiet machine, not deleted. Self-hosted runners are not used: the repository is public. |
+| **SI-94** | `an_elevated_window_is_kept_and_marked_rather_than_dropped` is permanently vacuous on a hosted runner: nothing there runs elevated, so it passes without asserting anything. | Open and visible rather than a silent green tick: the `integration` job greps its stdout for the skip line and raises a `::warning::` carrying this reason. | An elevated window on the runner, which a hosted runner cannot give. Until then WS-60 row 1, run by hand, is the evidence. |
 | **AX-9** | The 24 px target-size sweep cannot be measured in CI: jsdom has no layout, so every box measures zero. | The automated half asserts what a headless DOM can answer, which is that every element with a click handler is focusable or names its keyboard equivalent (`lib/a11y/sweep.ts`). The measurement half was run by hand on 2026-09-05 and its defects are fixed. | A layout-capable runner, or a browser-driven sweep in CI. Until then a regression is caught by re-running the DevTools sweep `docs/release/verification-2026-09-05.md` describes, not by a test going red. |
 | **PR-2** | The real-root data walk is vacuous on a clean machine: a data root that does not exist is not a failure, so on fresh CI it finds nothing. | Answered rather than open, in the other direction: a second test over a fixture asserts the walk can still find an unclaimed store. | Nothing; the pair is the design. |
 | **PA-28, PA-29** | Two budgets need a built, installed app and a desktop session, which a GitHub runner cannot provide. | The `perf` job leaves those fields absent rather than writing a zero, and `scripts/perf-gate.mjs` fails on an absent field a named harness claims to produce, so a job that lost its environment cannot be green having measured nothing. | The release script on a desk (see §6). |
@@ -132,7 +132,7 @@ has four authors that do not run together.
 **PA-31 is here and not in §2.** It sat in the CI-runner group beside PA-28 and
 PA-29, whose own entry said in the same sentence that PA-31 "has no harness at
 all". Those are two different states: PA-28 and PA-29 have a harness a hosted
-runner cannot host, and a self-hosted interactive runner would close them, while
+runner cannot host, and a run by hand on an interactive desktop closes them, while
 PA-31 has nothing to run anywhere. No runner change closes it, so grouping it
 under "blocked on the CI runner" named the wrong obstacle. It is a residual
 measurement with **no harness**: nothing in the tree stamps process start and
@@ -184,7 +184,7 @@ rather than moving a number nobody reads.
 
 The first end-to-end exercise of the release path: the first MSI this project has
 produced, the two PA-30 steps run against it, and `scripts/verify-release.ps1`
-driven against the release binary. Machine `DESKTOP-FI74M0N`, Windows 11 26200,
+driven against the release binary. Measured on a development PC, Windows 11 26200,
 12 cores; build `139b6b3` for the MSI rows and `adebb59` for the memory and
 reproducibility rows; version 0.2.0. **A desk, not a fixed runner**, so by RL-1
 none of these may be published as the project's numbers; `perf-report.json` was
@@ -245,7 +245,7 @@ were written for it: the release script now takes both figures, reports both, an
 which is what the named API returns, and `perf.rs` says beside it that a reading
 there is an upper bound on this budget rather than the budget's own number.
 
-Three configurations on `DESKTOP-FI74M0N`, against a release build of
+Three configurations on a development PC, against a release build of
 `feat/production-h1` at `adebb59`, each launched into a profile pinned by the
 harness rather than whatever the desk had persisted, each sampled 45 s after
 launch with the overlay never shown.
@@ -321,7 +321,7 @@ on SendKeys, which reaches the focused window correctly and always did. Posting
 prove Flux's handler runs when told to and say nothing about whether Windows
 delivers the chord a user presses.
 
-**Measured, T20, on `DESKTOP-FI74M0N`.** A control test registered `Ctrl+F13`,
+**Measured, T20, on a development PC.** A control test registered `Ctrl+F13`,
 `Ctrl+Space` and `Alt+A` in a scratch process and had the helper press each five
 times: `WM_HOTKEY` arrived 5 of 5 for all three. Then `verify-release.ps1`'s
 PA-28 step, fifty invocations: **50 of 50 landed**, p50 **16.39 ms** and p99
