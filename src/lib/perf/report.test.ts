@@ -411,7 +411,9 @@ describe("the generated document (QA-40)", () => {
  * exists to publish.
  */
 describe("published claims (QA-3, QA-40)", () => {
-  const readme = read("README.md");
+  // The published prose is the user README plus the technical overview it
+  // links to; a figure in either is published, so both are checked as one.
+  const readme = `${read("README.md")}\n${read("docs/TECHNICAL-OVERVIEW.md")}`;
 
   it("every published claim names a field that exists", () => {
     for (const claim of PUBLISHED_CLAIMS) {

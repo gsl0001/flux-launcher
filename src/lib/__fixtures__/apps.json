@@ -6,7 +6,7 @@
     },
     {
         "name":  "7-Zip",
-        "path":  "C:\\Users\\Gurwinder Singh\\scoop\\apps\\7zip\\current\\7zFM.exe",
+        "path":  "C:\\Users\\me\\scoop\\apps\\7zip\\current\\7zFM.exe",
         "kind":  "win32"
     },
     {
@@ -431,27 +431,27 @@
     },
     {
         "name":  "Inno Setup Documentation",
-        "path":  "C:\\Users\\Gurwinder Singh\\AppData\\Local\\Programs\\Inno Setup 6\\ISetup.chm",
+        "path":  "C:\\Users\\me\\AppData\\Local\\Programs\\Inno Setup 6\\ISetup.chm",
         "kind":  "win32"
     },
     {
         "name":  "Inno Setup Documentation (Dark)",
-        "path":  "C:\\Users\\Gurwinder Singh\\AppData\\Local\\Programs\\Inno Setup 6\\ISetup-dark.chm",
+        "path":  "C:\\Users\\me\\AppData\\Local\\Programs\\Inno Setup 6\\ISetup-dark.chm",
         "kind":  "win32"
     },
     {
         "name":  "Inno Setup Example Scripts",
-        "path":  "C:\\Users\\Gurwinder Singh\\AppData\\Local\\Programs\\Inno Setup 6\\Examples",
+        "path":  "C:\\Users\\me\\AppData\\Local\\Programs\\Inno Setup 6\\Examples",
         "kind":  "win32"
     },
     {
         "name":  "Inno Setup FAQ",
-        "path":  "C:\\Users\\Gurwinder Singh\\AppData\\Local\\Programs\\Inno Setup 6\\isfaq.url",
+        "path":  "C:\\Users\\me\\AppData\\Local\\Programs\\Inno Setup 6\\isfaq.url",
         "kind":  "win32"
     },
     {
         "name":  "Inno Setup Revision History",
-        "path":  "C:\\Users\\Gurwinder Singh\\AppData\\Local\\Programs\\Inno Setup 6\\whatsnew.htm",
+        "path":  "C:\\Users\\me\\AppData\\Local\\Programs\\Inno Setup 6\\whatsnew.htm",
         "kind":  "win32"
     },
     {
@@ -571,7 +571,7 @@
     },
     {
         "name":  "moomoo OpenD",
-        "path":  "C:\\Users\\Gurwinder Singh\\AppData\\Roaming\\moomoo_OpenD\\moomoo_OpenD.exe",
+        "path":  "C:\\Users\\me\\AppData\\Roaming\\moomoo_OpenD\\moomoo_OpenD.exe",
         "kind":  "win32"
     },
     {
@@ -621,7 +621,7 @@
     },
     {
         "name":  "Ollama",
-        "path":  "C:\\Users\\Gurwinder Singh\\AppData\\Local\\Programs\\Ollama\\ollama app.exe",
+        "path":  "C:\\Users\\me\\AppData\\Local\\Programs\\Ollama\\ollama app.exe",
         "kind":  "win32"
     },
     {
@@ -686,12 +686,12 @@
     },
     {
         "name":  "Python 3.11 (64-bit)",
-        "path":  "C:\\Users\\Gurwinder Singh\\AppData\\Local\\Programs\\Python\\Python311\\python.exe",
+        "path":  "C:\\Users\\me\\AppData\\Local\\Programs\\Python\\Python311\\python.exe",
         "kind":  "win32"
     },
     {
         "name":  "Python 3.11 Manuals (64-bit)",
-        "path":  "C:\\Users\\Gurwinder Singh\\AppData\\Local\\Programs\\Python\\Python311\\Doc\\html\\index.html",
+        "path":  "C:\\Users\\me\\AppData\\Local\\Programs\\Python\\Python311\\Doc\\html\\index.html",
         "kind":  "win32"
     },
     {
@@ -866,7 +866,7 @@
     },
     {
         "name":  "Stremio",
-        "path":  "C:\\Users\\Gurwinder Singh\\AppData\\Local\\Programs\\Stremio\\stremio-shell-ng.exe",
+        "path":  "C:\\Users\\me\\AppData\\Local\\Programs\\Stremio\\stremio-shell-ng.exe",
         "kind":  "win32"
     },
     {
@@ -911,7 +911,7 @@
     },
     {
         "name":  "Thonny",
-        "path":  "C:\\Users\\Gurwinder Singh\\AppData\\Local\\Programs\\Thonny\\thonny.exe",
+        "path":  "C:\\Users\\me\\AppData\\Local\\Programs\\Thonny\\thonny.exe",
         "kind":  "win32"
     },
     {
@@ -956,7 +956,7 @@
     },
     {
         "name":  "uninstall",
-        "path":  "C:\\Users\\Gurwinder Singh\\AppData\\Roaming\\moomoo_OpenD\\uninstall.exe",
+        "path":  "C:\\Users\\me\\AppData\\Roaming\\moomoo_OpenD\\uninstall.exe",
         "kind":  "win32"
     },
     {

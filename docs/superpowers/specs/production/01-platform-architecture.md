@@ -1063,11 +1063,11 @@ artifact and names `ci-bundle` in `--measured-by`, so an absent size field fails
 the run rather than being promoted as unmeasured.
 
 **The two numbers below are therefore still a desk measurement.** 6,283,264 B
-and 17,802,721 B were taken on `DESKTOP-FI74M0N`, not on a fixed runner, and by
+and 17,802,721 B were taken on a development PC, not on a fixed runner, and by
 RL-1 they are not the project's published numbers. The first hosted run of the
 `bundle` job is what replaces them.
 
-Measured on `DESKTOP-FI74M0N` at 139b6b3, 0.2.0: the MSI is **6,283,264 bytes**
+Measured on a development PC at 139b6b3, 0.2.0: the MSI is **6,283,264 bytes**
 against the 12 MB ceiling, and the installed footprint is **17,802,721 bytes**
 against 40 MB. Both steps print those numbers rather than the "no bundle"
 message, and both exit 1 when the ceiling is forced under the artefact, so

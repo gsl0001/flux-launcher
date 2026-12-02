@@ -63,16 +63,16 @@ that rule carries a single round's numbers instead.
 
 ## Not measured by this run (RL-1)
 
-- **PA-28** Cold invoke, p50 — measured by `verify-release`. Read at a desk: 16.39 ms on DESKTOP-FI74M0N, 50 of 50 invocations against a debug build.
-- **PA-28** Cold invoke, p99 — measured by `verify-release`. Read at a desk: 33.91 ms on DESKTOP-FI74M0N, 50 of 50 invocations against a debug build.
+- **PA-28** Cold invoke, p50 — measured by `verify-release`. Read at a desk: 16.39 ms on a development PC, 50 of 50 invocations against a debug build.
+- **PA-28** Cold invoke, p99 — measured by `verify-release`. Read at a desk: 33.91 ms on a development PC, 50 of 50 invocations against a debug build.
 - **PA-31** Process start to tray icon and hotkey — measured by `verify-release`.
-- **PA-29** Working set, UI process tree, idle — measured by `verify-release`. Read at a desk: 137.4 MB on DESKTOP-FI74M0N with the shipped default cards, 2026-09-05.
+- **PA-29** Working set, UI process tree, idle — measured by `verify-release`. Read at a desk: 137.4 MB on a development PC with the shipped default cards, 2026-09-05.
 - **PA-29** Private commit, UI process tree, live — measured by `diagnostics-panel`.
 - **SI-50** Working set, indexing helper — measured by `verify-release`.
 - **SI-50** File index on disk — measured by `verify-release`.
-- **WS-59** Idle CPU, hooks installed, overlay hidden — measured by `verify-release`. Read at a desk: 0.4749 % on DESKTOP-FI74M0N over 60 samples, 2026-09-05.
-- **PA-30** Installer size — measured by `ci-bundle`. Read at a desk: 6,283,264 B on DESKTOP-FI74M0N at 139b6b3, 2026-09-05.
-- **PA-30** Installed footprint — measured by `ci-bundle`. Read at a desk: 17,802,721 B on DESKTOP-FI74M0N at 139b6b3, 2026-09-05.
+- **WS-59** Idle CPU, hooks installed, overlay hidden — measured by `verify-release`. Read at a desk: 0.4749 % on a development PC over 60 samples, 2026-09-05.
+- **PA-30** Installer size — measured by `ci-bundle`. Read at a desk: 6,283,264 B on a development PC at 139b6b3, 2026-09-05.
+- **PA-30** Installed footprint — measured by `ci-bundle`. Read at a desk: 17,802,721 B on a development PC at 139b6b3, 2026-09-05.
 
 A budget with no measurement above is not a budget that passed. No number
 absent from this table may appear in the README, in Settings or on the site.

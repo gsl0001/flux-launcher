@@ -200,7 +200,7 @@ const FIELDS = [
     requirement: "PA-28",
     measuredBy: "verify-release",
     deskMeasured:
-      "16.39 ms on DESKTOP-FI74M0N, 50 of 50 invocations against a debug build",
+      "16.39 ms on a development PC, 50 of 50 invocations against a debug build",
   },
   {
     name: "cold_invoke_p99",
@@ -210,7 +210,7 @@ const FIELDS = [
     requirement: "PA-28",
     measuredBy: "verify-release",
     deskMeasured:
-      "33.91 ms on DESKTOP-FI74M0N, 50 of 50 invocations against a debug build",
+      "33.91 ms on a development PC, 50 of 50 invocations against a debug build",
   },
   {
     name: "process_start_ms",
@@ -249,7 +249,7 @@ const FIELDS = [
     measuredBy: "verify-release",
     absent: "needs a ten-minute idle; scripts/verify-release.ps1 samples it",
     deskMeasured:
-      "137.4 MB on DESKTOP-FI74M0N with the shipped default cards, 2026-09-05",
+      "137.4 MB on a development PC with the shipped default cards, 2026-09-05",
   },
   {
     /**
@@ -307,7 +307,7 @@ const FIELDS = [
     requirement: "WS-59",
     measuredBy: "verify-release",
     absent: "needs a quiet desk; scripts/verify-release.ps1 samples it",
-    deskMeasured: "0.4749 % on DESKTOP-FI74M0N over 60 samples, 2026-09-05",
+    deskMeasured: "0.4749 % on a development PC over 60 samples, 2026-09-05",
   },
   {
     name: "installer_bytes",
@@ -317,7 +317,7 @@ const FIELDS = [
     requirement: "PA-30",
     measuredBy: "ci-bundle",
     absent: "the bundle job did not weigh an MSI on this run",
-    deskMeasured: "6,283,264 B on DESKTOP-FI74M0N at 139b6b3, 2026-09-05",
+    deskMeasured: "6,283,264 B on a development PC at 139b6b3, 2026-09-05",
   },
   {
     name: "installed_footprint_bytes",
@@ -327,7 +327,7 @@ const FIELDS = [
     requirement: "PA-30",
     measuredBy: "ci-bundle",
     absent: "the bundle job did not weigh an MSI on this run",
-    deskMeasured: "17,802,721 B on DESKTOP-FI74M0N at 139b6b3, 2026-09-05",
+    deskMeasured: "17,802,721 B on a development PC at 139b6b3, 2026-09-05",
   },
 ] as const;
 
