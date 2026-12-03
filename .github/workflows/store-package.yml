@@ -1,0 +1,54 @@
+name: Store package
+
+# Builds the Microsoft Store package (.msix) with scripts/make-msix.ps1 on a
+# GitHub-hosted Windows runner and keeps it as a downloadable artifact. The
+# Store signs what it publishes, so the package is uploaded to Partner Center
+# unsigned. Runs on release pull requests (a version change), on a `v*` tag,
+# and by hand from the Actions tab.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - package.json
+      - scripts/make-msix.ps1
+      - src-tauri/msix/**
+      - .github/workflows/store-package.yml
+
+permissions:
+  contents: read
+
+jobs:
+  msix:
+    runs-on: windows-latest
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@d1031067263f94b142dd6c0ce24c5eb9d02d52a0
+        with:
+          toolchain: "1.98.0"
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build the Store package
+        shell: pwsh
+        run: ./scripts/make-msix.ps1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flux-store-msix
+          path: src-tauri/target/msix/*.msix
+          if-no-files-found: error
