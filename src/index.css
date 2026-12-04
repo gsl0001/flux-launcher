@@ -1246,6 +1246,121 @@ body {
   box-shadow: inset 0 0 0 1px var(--w-edge);
 }
 
+/* Toybox — a white catalogue page with clay toys on it.
+ *
+ * Two voices and nothing between them: readouts in a heavy, tightly set
+ * grotesk, and every label in small tracked mono capitals with a grey catalogue
+ * number after it. The card is a cream clay tile with a solid darker lip along
+ * its bottom edge — a step, not a blur — and the tiles on it are white squircles
+ * pressed the same way. Ink is black; signal yellow is spent only on what the
+ * pointer touches and on what is running. Meter colours are the toy palette
+ * (sky, marigold, pink) taken dark enough to hold 3:1 on the cream. */
+[data-widget-theme="toybox"] {
+  --w-font: "Inter Variable", Inter, system-ui, sans-serif;
+  --w-font-num: "Inter Variable", Inter, system-ui, sans-serif;
+  --w-font-label: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, Consolas, monospace;
+  --w-tracking: -0.005em;
+  --w-num-tracking: -0.05em;
+  --w-label-case: uppercase;
+  --w-label-tracking: 0.08em;
+  --w-radius: 24px;
+  --w-tile-radius: 28%;
+  --w-ring:
+    inset 0 -5px 0 rgb(120 100 70 / 0.2),
+    inset 0 0 0 1px rgb(60 50 35 / 0.1);
+  --w-hover: rgb(255 178 0 / 0.28);
+
+  --w-bg: rgb(238 233 224 / 0.97);
+  --w-text: #111111;
+  --w-text-2: rgb(17 17 17 / 0.68);
+  --w-text-3: rgb(17 17 17 / 0.48);
+  --w-line: rgb(17 17 17 / 0.12);
+  --w-field: rgb(255 255 255 / 0.7);
+  --w-panel: rgb(255 255 255 / 0.5);
+  --w-track: rgb(17 17 17 / 0.1);
+  --w-tile: #ffffff;
+  --w-edge: rgb(17 17 17 / 0.14);
+  --w-live: #0e86a8;
+  --w-warn: #b86e00;
+  --w-alert: #d42a63;
+  --w-alert-soft: rgb(212 42 99 / 0.18);
+  --w-mark: #111111;
+  --accent: #ffb200;
+}
+[data-widget-theme="toybox"] [data-card="clock"] { --tb-no: "x001"; }
+[data-widget-theme="toybox"] [data-card="system"] { --tb-no: "x002"; }
+[data-widget-theme="toybox"] [data-card="launch"] { --tb-no: "x003"; }
+[data-widget-theme="toybox"] [data-card="recent"] { --tb-no: "x004"; }
+[data-widget-theme="toybox"] [data-card="weather"] { --tb-no: "x005"; }
+[data-widget-theme="toybox"] [data-card="audio"] { --tb-no: "x006"; }
+[data-widget-theme="toybox"] [data-card="tools"] { --tb-no: "x007"; }
+[data-widget-theme="toybox"] [data-card="tasks"] { --tb-no: "x008"; }
+[data-widget-theme="toybox"] [data-card="workspace"] { --tb-no: "x009"; }
+
+[data-widget-theme="toybox"] [data-part="heading"] {
+  font-family: var(--w-font-label);
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--w-text) !important;
+}
+/* The catalogue number: same mono, regular weight, mixed case, grey. */
+[data-widget-theme="toybox"] [data-part="heading"]::after {
+  content: var(--tb-no, "");
+  margin-left: 8px;
+  font-weight: 700;
+  text-transform: none;
+  letter-spacing: 0.06em;
+  color: var(--w-text-3);
+}
+[data-widget-theme="toybox"] :is([data-part="time"], [data-part="temp"]) {
+  font-weight: 800 !important;
+}
+[data-widget-theme="toybox"] [data-part="meter-value"] {
+  font-weight: 800 !important;
+}
+[data-widget-theme="toybox"] :is([data-part="weekday"], [data-part="meter-label"], [data-part="date"]) {
+  font-family: var(--w-font-label);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+[data-widget-theme="toybox"] [data-part="weekday"] {
+  color: var(--w-text) !important;
+  font-weight: 700 !important;
+}
+[data-widget-theme="toybox"] [data-part="meter-track"] {
+  height: 10px;
+  box-shadow: inset 0 1px 0 rgb(17 17 17 / 0.08);
+}
+/* Tiles are toys: white squircles with a pressed lip, filled yellow under the
+ * pointer and while their app runs. */
+[data-widget-theme="toybox"] [data-part="tile"] {
+  background: var(--w-tile) !important;
+  box-shadow: inset 0 -3px 0 rgb(120 100 70 / 0.18), inset 0 0 0 1px rgb(60 50 35 / 0.08);
+}
+[data-widget-theme="toybox"] [data-part="tile"]:hover,
+[data-widget-theme="toybox"] [data-part="tile"][data-running="true"] {
+  background: #ffb200 !important;
+}
+[data-widget-theme="toybox"] [data-part="running-dot"] {
+  background: var(--w-text) !important;
+}
+[data-widget-theme="toybox"] [data-part="tile-label"] {
+  font-family: var(--w-font-label);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-size: 9.5px !important;
+}
+[data-widget-theme="toybox"] button {
+  text-transform: inherit;
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-widget-theme="toybox"] [data-part="tile"] {
+    transition: background-color 140ms ease-out;
+  }
+}
+
 /* Noir — Signal noir on the desktop, and the default for a new install.
  * Opaque hull with a wire ring and an almost-square corner; readouts in Tektur,
  * labels in tracked Geist Mono caps. Cyan is a live reading, caution and ember

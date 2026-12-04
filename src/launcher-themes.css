@@ -804,6 +804,124 @@
     radial-gradient(50% 45% at 75% 75%, rgb(243 139 168 / 0.07), transparent 70%);
 }
 
+/* ── Toybox: a catalogue page with clay toys on it ───────────────────────── */
+/* The sheet is the white page; panels and the results are cream clay tiles
+ * with a solid lip along the bottom; tiles are white squircles pressed the same
+ * way. The field and the keys are outlined in black ink at a small corner, the
+ * chosen row is filled signal yellow, and every label and path is in tracked
+ * mono capitals. */
+:root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) {
+  --font-data: var(--w-font-label);
+  --tb-lip: inset 0 -5px 0 rgb(120 100 70 / 0.2), inset 0 0 0 1px rgb(60 50 35 / 0.1);
+  --tb-lip-sm: inset 0 -3px 0 rgb(120 100 70 / 0.18), inset 0 0 0 1px rgb(60 50 35 / 0.08);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) .flux-sheet {
+  border-color: transparent;
+  border-radius: 28px;
+  box-shadow: inset 0 -6px 0 rgb(17 17 17 / 0.08), inset 0 0 0 1px rgb(17 17 17 / 0.1);
+  background: rgb(255 255 255 / 0.97) !important;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) :is(.flux-card, [role="listbox"]) {
+  border-color: transparent;
+  border-radius: 24px;
+  box-shadow: var(--tb-lip);
+  background: rgb(238 233 224 / 0.98) !important;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) [role="listbox"] {
+  padding: 6px 6px 10px;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) :is(.flux-eyebrow, .flux-eyebrow-quiet) {
+  font-family: var(--w-font-label);
+  font-weight: 700;
+  color: var(--w-text);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) .flux-card-head {
+  border-bottom-color: transparent;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) .flux-display {
+  font-weight: 800;
+  letter-spacing: -0.04em;
+}
+/* The field: white, outlined in ink at the catalogue's small corner. */
+:root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) [role="combobox"] {
+  border: 1.5px solid #111;
+  border-radius: 6px;
+  box-shadow: none;
+  background-color: #fff;
+  font-weight: 600;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) [role="combobox"]::placeholder {
+  color: rgb(17 17 17 / 0.45);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) [role="option"] > button:first-child {
+  border-radius: 10px;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] > button:first-child {
+  background: #ffb200;
+  box-shadow: inset 0 -3px 0 rgb(120 70 0 / 0.25);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] {
+  --text-secondary: rgb(17 17 17 / 0.78);
+  --text-tertiary: rgb(17 17 17 / 0.66);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] [class*="bg-[var(--hull)]"] {
+  background: #fff !important;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"]::before {
+  display: none;
+}
+/* Tiles are toys: white squircles with a pressed lip, yellow under the pointer. */
+:root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) :is(.flux-tile, .flux-tile-frame) {
+  border-color: transparent;
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: var(--tb-lip-sm);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) .flux-tile:hover:not(:disabled) {
+  background: #ffb200;
+}
+/* Tags: black chips in mono capitals at a 4px corner; the hot one yellow. */
+:root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) .flux-tag {
+  background: #111 !important;
+  color: #fff !important;
+  border-color: transparent !important;
+  border-radius: 4px;
+  font-family: var(--w-font-label);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  clip-path: none;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) .flux-tag[data-tone="hot"] {
+  background: #ffb200 !important;
+  color: #111 !important;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] .flux-tag[data-tone="hot"] {
+  background: #111 !important;
+  color: #ffb200 !important;
+}
+/* Keys: little white caps with an ink outline and a thicker bottom edge. */
+:root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) kbd {
+  font-family: var(--w-font-label);
+  font-weight: 700;
+  background: #fff;
+  color: #111;
+  border: 1.5px solid #111;
+  border-bottom-width: 3px;
+  border-radius: 4px;
+}
+/* The sheet layout's key-and-rings strip has no panel of its own, so its ink
+ * would sit straight on the desktop: give it a white label strip. */
+:root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) div[data-flux-beat="3"][data-flux-surface] {
+  padding: 6px 12px 8px;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: inset 0 -3px 0 rgb(17 17 17 / 0.08), inset 0 0 0 1px rgb(17 17 17 / 0.08);
+}
+/* The screen behind: a faint warm wash; the dots are the backdrop's. */
+:root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) [data-flux-dim] {
+  background-image: radial-gradient(90% 70% at 50% 0%, rgb(255 244 220 / 0.12), transparent 65%);
+}
+
 /* ═══ Backdrops: each theme's moving picture behind the panel ═══════════════
  * ThemeBackdrop.tsx draws three bare layers (a, b, c); each theme turns on the
  * ones it uses and gives them a shape here. Shapes are static paint; motion is
@@ -963,6 +1081,24 @@
   mask-image: radial-gradient(circle, #000 0, transparent 62%);
 }
 
+/* Toybox: toy-coloured dots scattered on a tile that drifts by one tile, and a
+ * warm cream glow breathing low on the screen. */
+:root[data-launcher-theme="widgets"][data-widget-theme="toybox"] [data-flux-themebg] > [data-layer="a"] {
+  display: block;
+  inset: -240px;
+  background:
+    radial-gradient(circle at 34px 46px, rgb(255 178 0 / 0.5) 0 5px, transparent 5.6px),
+    radial-gradient(circle at 168px 92px, rgb(255 122 168 / 0.45) 0 3.5px, transparent 4.1px),
+    radial-gradient(circle at 96px 190px, rgb(79 208 232 / 0.5) 0 4.5px, transparent 5.1px),
+    radial-gradient(circle at 206px 214px, rgb(255 255 255 / 0.35) 0 2.5px, transparent 3.1px);
+  background-size: 240px 240px;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="toybox"] [data-flux-themebg] > [data-layer="b"] {
+  display: block;
+  width: 90vmax; height: 60vmax; left: calc(50% - 45vmax); bottom: -34vmax; border-radius: 50%;
+  background: radial-gradient(ellipse, rgb(238 233 224 / 0.2), transparent 65%);
+}
+
 @keyframes flux-bg-drift-a {
   from { transform: translate(0, 0); }
   to { transform: translate(9vmax, 6vmax); }
@@ -991,6 +1127,9 @@
 }
 @keyframes flux-bg-tile-12 {
   to { transform: translate(12px, 12px); }
+}
+@keyframes flux-bg-tile-240 {
+  to { transform: translate(240px, -240px); }
 }
 @keyframes flux-bg-flow-42 {
   to { transform: translateX(-42px); }
@@ -1040,5 +1179,11 @@
   }
   :root[data-launcher-theme="widgets"][data-widget-theme="halftone"]:not([data-motion="instant"]) [data-flux-themebg] > [data-layer="a"] {
     animation: flux-bg-tile-12 6s linear infinite;
+  }
+  :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-motion="instant"]) [data-flux-themebg] > [data-layer="a"] {
+    animation: flux-bg-tile-240 60s linear infinite;
+  }
+  :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-motion="instant"]) [data-flux-themebg] > [data-layer="b"] {
+    animation: flux-bg-breathe 8s ease-in-out infinite alternate;
   }
 }
