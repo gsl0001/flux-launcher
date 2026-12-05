@@ -1266,7 +1266,11 @@ body {
   --w-label-tracking: 0.08em;
   --w-radius: 10px;
   --w-tile-radius: 24%;
-  --w-ring: inset 0 0 0 1px #e0e0e0;
+  /* A moulded slab: a lit top lip, a hairline, and a thin underside. */
+  --w-ring:
+    inset 0 1px 0 #ffffff,
+    inset 0 0 0 1px #e0e0e0,
+    inset 0 -3px 0 rgb(0 0 0 / 0.06);
   --w-hover: rgb(255 178 0 / 0.3);
 
   --w-bg: rgb(255 255 255 / 0.98);
@@ -1293,7 +1297,7 @@ body {
 /* The bands: studio grey for the machine, signal yellow for the lists. */
 [data-widget-theme="toybox"] [data-card="system"] {
   --w-bg: rgb(224 224 224 / 0.98);
-  --w-ring: none;
+  --w-ring: inset 0 1px 0 rgb(255 255 255 / 0.7), inset 0 -3px 0 rgb(0 0 0 / 0.08);
   --w-track: #ffffff;
   --w-tile: #ffffff;
   --w-field: #ffffff;
@@ -1302,7 +1306,7 @@ body {
 }
 [data-widget-theme="toybox"] :is([data-card="tasks"], [data-card="workspace"]) {
   --w-bg: rgb(255 178 0 / 0.98);
-  --w-ring: none;
+  --w-ring: inset 0 1px 0 rgb(255 255 255 / 0.5), inset 0 -3px 0 rgb(150 90 0 / 0.35);
   --w-hover: rgb(0 0 0 / 0.08);
   --w-text-2: rgb(0 0 0 / 0.72);
   --w-text-3: rgb(0 0 0 / 0.58);
@@ -1373,27 +1377,64 @@ body {
 [data-widget-theme="toybox"] [data-part="tile-label"] {
   font-size: 9.5px !important;
 }
+/* Meters are grooves pressed into the card, filled with a glossy rod. */
 [data-widget-theme="toybox"] [data-part="meter-track"] {
-  height: 8px;
+  height: 10px;
+  box-shadow: inset 0 1.5px 2px rgb(0 0 0 / 0.28), inset 0 -1px 0 rgb(255 255 255 / 0.85);
 }
-/* Tiles are app icons on the shelf: grey squircles that light yellow under the
- * pointer and while their app runs. */
+[data-widget-theme="toybox"] :is([data-part="meter-fill"], [data-part="line-fill"], [data-part="pip"]) {
+  background-image: linear-gradient(180deg, rgb(255 255 255 / 0.55), rgb(255 255 255 / 0) 45%, rgb(0 0 0 / 0.22)) !important;
+  box-shadow: 0 1px 1.5px rgb(0 0 0 / 0.25);
+}
+[data-widget-theme="toybox"] [data-part="line-track"] {
+  height: 5px;
+  box-shadow: inset 0 1px 1.5px rgb(0 0 0 / 0.25);
+}
+/* Tiles are moulded keys on the shelf: a lit top, a side wall stepped below
+ * and a soft floor shadow. They lift and light yellow under the pointer, sink
+ * when pressed, and stay yellow while their app runs. */
 [data-widget-theme="toybox"] [data-part="tile"] {
-  background: var(--w-tile) !important;
+  background: linear-gradient(180deg, #fbfbfb, #e6e6e6) !important;
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    inset 0 -2px 0 rgb(0 0 0 / 0.08),
+    0 2.5px 0 #c4c4c4,
+    0 7px 10px -3px rgb(0 0 0 / 0.28);
 }
 [data-widget-theme="toybox"] [data-part="tile"]:hover,
 [data-widget-theme="toybox"] [data-part="tile"][data-running="true"] {
-  background: #ffb200 !important;
+  background: linear-gradient(180deg, #ffc944, #ffaa00) !important;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.65),
+    inset 0 -2px 0 rgb(150 90 0 / 0.25),
+    0 2.5px 0 #c98400,
+    0 8px 12px -3px rgb(120 70 0 / 0.38);
 }
+[data-widget-theme="toybox"] [data-part="tile"]:hover {
+  translate: 0 -1px;
+}
+[data-widget-theme="toybox"] [data-part="tile"]:active {
+  translate: 0 2px;
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.2), 0 0.5px 0 #c4c4c4;
+}
+/* Small round toys: the running dot is a ball, the check a raised key. */
 [data-widget-theme="toybox"] [data-part="running-dot"] {
-  background: #000 !important;
+  background: radial-gradient(circle at 35% 30%, #666, #000 70%) !important;
+  box-shadow: 0 1px 1px rgb(0 0 0 / 0.3);
+}
+[data-widget-theme="toybox"] [data-part="check"] {
+  background: linear-gradient(180deg, #ffffff, #ececec);
+  box-shadow: inset 0 1px 0 #fff, 0 1.5px 0 rgb(0 0 0 / 0.35), 0 3px 4px -1px rgb(0 0 0 / 0.25);
+}
+[data-widget-theme="toybox"] [data-part="record"] {
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.7), 0 2px 0 rgb(0 0 0 / 0.12), 0 8px 12px -4px rgb(0 0 0 / 0.35);
 }
 [data-widget-theme="toybox"] button {
   text-transform: inherit;
 }
 @media (prefers-reduced-motion: no-preference) {
   [data-widget-theme="toybox"] [data-part="tile"] {
-    transition: background-color 140ms ease-out;
+    transition: background-color 140ms ease-out, translate 140ms ease-out, box-shadow 140ms ease-out;
   }
 }
 

@@ -813,6 +813,12 @@
 :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) {
   --font-data: var(--w-font-label);
   --tb-yellow: #ffb200;
+  /* A moulded slab, and a moulded key: lit top, side wall, floor shadow. */
+  --tb-slab: inset 0 1px 0 #fff, inset 0 0 0 1px #e0e0e0, inset 0 -3px 0 rgb(0 0 0 / 0.06);
+  --tb-key-face: linear-gradient(180deg, #fbfbfb, #e6e6e6);
+  --tb-key: inset 0 1px 0 #fff, inset 0 -2px 0 rgb(0 0 0 / 0.08), 0 2.5px 0 #c4c4c4, 0 8px 12px -4px rgb(0 0 0 / 0.3);
+  --tb-key-hot-face: linear-gradient(180deg, #ffc944, #ffaa00);
+  --tb-key-hot: inset 0 1px 0 rgb(255 255 255 / 0.65), inset 0 -2px 0 rgb(150 90 0 / 0.25), 0 2.5px 0 #c98400, 0 9px 13px -4px rgb(120 70 0 / 0.4);
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) .flux-sheet {
   border-color: transparent;
@@ -823,13 +829,14 @@
 :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) :is(.flux-card, [role="listbox"]) {
   border-color: transparent;
   border-radius: 10px;
-  box-shadow: inset 0 0 0 1px #e0e0e0;
+  box-shadow: var(--tb-slab);
   background: rgb(255 255 255 / 0.98) !important;
 }
 /* The search panel is the yellow band; its field is a line you write on. */
 :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) .flux-card:has([role="combobox"]) {
-  box-shadow: none;
-  background: var(--tb-yellow) !important;
+  /* A thick yellow slab: lit lip, an amber underside and a shadow on the sheet. */
+  box-shadow: inset 0 1.5px 0 rgb(255 255 255 / 0.55), inset 0 -6px 0 #d08e00, 0 12px 22px -10px rgb(120 70 0 / 0.55);
+  background: linear-gradient(180deg, #ffbd1f, #ffb200 60%) !important;
   --text-tertiary: rgb(0 0 0 / 0.62);
   --text-secondary: rgb(0 0 0 / 0.75);
 }
@@ -847,7 +854,7 @@
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) [role="listbox"] {
   padding: 6px;
-  box-shadow: inset 0 0 0 1px #e0e0e0, 0 20px 44px rgb(0 0 0 / 0.2);
+  box-shadow: var(--tb-slab), 0 20px 44px rgb(0 0 0 / 0.2);
 }
 /* Headings: the page's headline voice, a short bold sentence. */
 :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) :is(.flux-eyebrow, .flux-eyebrow-quiet) {
@@ -875,7 +882,8 @@
   --text-tertiary: rgb(255 255 255 / 0.64);
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] > button:first-child {
-  background: #000;
+  background: linear-gradient(180deg, #2c2c2c, #050505);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.2), 0 2.5px 0 #000, 0 7px 12px -4px rgb(0 0 0 / 0.5);
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] [class*="bg-[var(--hull)]"] {
   background: rgb(255 255 255 / 0.16) !important;
@@ -886,11 +894,17 @@
 :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) :is(.flux-tile, .flux-tile-frame) {
   border-color: transparent;
   border-radius: 14px;
-  background: #ececec;
-  box-shadow: none;
+  background: var(--tb-key-face);
+  box-shadow: var(--tb-key);
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) .flux-tile:hover:not(:disabled) {
-  background: var(--tb-yellow);
+  background: var(--tb-key-hot-face);
+  box-shadow: var(--tb-key-hot);
+  translate: 0 -1px;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) .flux-tile:active:not(:disabled) {
+  translate: 0 2px;
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.2), 0 0.5px 0 #c4c4c4;
 }
 /* Tags and keys: outlined in ink at the page's 4px button corner. */
 :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) .flux-tag {
@@ -920,9 +934,10 @@
 :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) kbd {
   font-family: var(--w-font-label);
   font-weight: 700;
-  background: #fff;
+  background: linear-gradient(180deg, #fff, #ececec);
   color: #000;
   border: 1.5px solid #000;
+  border-bottom-width: 3px;
   border-radius: 4px;
 }
 /* The sheet layout's key-and-rings strip has no panel of its own, so its ink
@@ -931,11 +946,14 @@
   padding: 7px 12px;
   border-radius: 10px;
   background: #e0e0e0;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.7), inset 0 -3px 0 rgb(0 0 0 / 0.08);
   --text-tertiary: #555;
 }
 /* The screen behind: studio light falling from above. */
 :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) [data-flux-dim] {
-  background-image: radial-gradient(80% 60% at 50% -10%, rgb(255 255 255 / 0.16), transparent 70%);
+  background-image:
+    radial-gradient(80% 60% at 50% -10%, rgb(255 255 255 / 0.16), transparent 70%),
+    radial-gradient(60% 45% at 50% -5%, rgb(111 106 248 / 0.22), transparent 70%);
 }
 
 /* ═══ Backdrops: each theme's moving picture behind the panel ═══════════════
@@ -1098,8 +1116,9 @@
 }
 
 /* Toybox: toys on the studio floor — a cluster of matte black spheres low on
- * the left, a gloss red ball low on the right, and a periwinkle glow overhead.
- * The toys bob gently; nothing crosses the panel. */
+ * the left, a periwinkle ring lying tilted on the right, and a yellow capsule
+ * leaning between them, all under studio light. The toys bob gently; nothing
+ * crosses the panel. */
 :root[data-launcher-theme="widgets"][data-widget-theme="toybox"] [data-flux-themebg] > [data-layer="a"] {
   display: block;
   width: 34vmax; height: 20vmax; left: 3vw; bottom: -4vmax;
@@ -1112,18 +1131,25 @@
     radial-gradient(circle closest-side at 50% 50%, #262626 0, #141414 70%, #070707 97%, transparent 100%) 22vmax 7vmax / 9vmax 9vmax no-repeat,
     radial-gradient(ellipse at 50% 100%, rgb(0 0 0 / 0.35), transparent 65%) 0 100% / 100% 30% no-repeat;
 }
+/* The ring: a torus seen at an angle — an ellipse of periwinkle with its lit
+ * outer rim, its shaded inner wall and the hole showing through. */
 :root[data-launcher-theme="widgets"][data-widget-theme="toybox"] [data-flux-themebg] > [data-layer="b"] {
   display: block;
-  width: 13vmax; height: 13vmax; right: 7vw; bottom: 5vh; border-radius: 50%;
+  width: 22vmax; height: 11vmax; right: 5vw; bottom: 4vh; border-radius: 50%;
   background:
-    radial-gradient(circle at 32% 26%, rgb(255 255 255 / 0.95) 0 3%, rgb(255 255 255 / 0) 14%),
-    radial-gradient(circle at 40% 36%, #ff5a4a 0, #e3241b 42%, #8e0b05 72%, #5a0603 100%);
-  box-shadow: 0 3vmax 3vmax -1.5vmax rgb(0 0 0 / 0.35);
+    radial-gradient(ellipse 60% 40% at 38% 22%, rgb(255 255 255 / 0.55), transparent 70%),
+    radial-gradient(ellipse closest-side, transparent 0 42%, #2f2a9a 45%, #5b56e6 54%, #8f8bff 70%, #6f6af8 84%, #3f3ab5 97%, transparent 100%);
+  filter: drop-shadow(0 2.5vmax 1.6vmax rgb(0 0 0 / 0.35));
 }
+/* The capsule: a yellow pill, shaded as a cylinder and capped with a gloss. */
 :root[data-launcher-theme="widgets"][data-widget-theme="toybox"] [data-flux-themebg] > [data-layer="c"] {
   display: block;
-  width: 90vmax; height: 50vmax; left: calc(50% - 45vmax); top: -30vmax; border-radius: 50%;
-  background: radial-gradient(ellipse, rgb(111 106 248 / 0.26), transparent 65%);
+  width: 13vmax; height: 4.4vmax; left: 52vw; bottom: 9vh; border-radius: 999px;
+  background:
+    radial-gradient(ellipse 30% 22% at 30% 26%, rgb(255 255 255 / 0.85), transparent 75%),
+    linear-gradient(180deg, #ffe08a 0, #ffc21f 32%, #ffb200 55%, #c98400 88%, #8f5d00 100%);
+  box-shadow: 0 2.2vmax 1.8vmax -0.6vmax rgb(0 0 0 / 0.4);
+  transform: rotate(-16deg);
 }
 
 @keyframes flux-bg-drift-a {
@@ -1158,6 +1184,10 @@
 @keyframes flux-bg-bob {
   from { transform: translateY(0); }
   to { transform: translateY(-1.6vh); }
+}
+@keyframes flux-bg-bob-tilt {
+  from { transform: rotate(-16deg) translateY(0); }
+  to { transform: rotate(-13deg) translateY(-2vh); }
 }
 @keyframes flux-bg-flow-42 {
   to { transform: translateX(-42px); }
@@ -1212,9 +1242,9 @@
     animation: flux-bg-bob 7s ease-in-out infinite alternate;
   }
   :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-motion="instant"]) [data-flux-themebg] > [data-layer="b"] {
-    animation: flux-bg-bob 4.5s ease-in-out infinite alternate;
+    animation: flux-bg-bob 5.5s ease-in-out infinite alternate;
   }
   :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-motion="instant"]) [data-flux-themebg] > [data-layer="c"] {
-    animation: flux-bg-breathe 9s ease-in-out infinite alternate;
+    animation: flux-bg-bob-tilt 4.5s ease-in-out infinite alternate;
   }
 }
