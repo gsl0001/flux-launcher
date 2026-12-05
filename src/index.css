@@ -1460,6 +1460,166 @@ body {
   }
 }
 
+/* Playroom — the same studio, printed flat.
+ *
+ * Toybox's sibling, built from a measured extraction rather than an
+ * impression: white and light-grey grounds, black ink, mono capitals at 0.08em
+ * and no shadow, gradient or glow anywhere. Rank is size, not weight, so
+ * headings are large and regular. The one display colour is periwinkle, spent
+ * on the clock and the temperature as flat heavy type; signal yellow is a whole
+ * band, never a highlight. The only depth is the keys: cream squircles standing
+ * on a flat darker lip, like objects photographed on a white table. */
+[data-widget-theme="playroom"] {
+  --w-font: "Inter Variable", Inter, system-ui, sans-serif;
+  --w-font-num: "Inter Variable", Inter, system-ui, sans-serif;
+  --w-font-label: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, Consolas, monospace;
+  --w-tracking: -0.005em;
+  --w-num-tracking: -0.05em;
+  --w-label-case: uppercase;
+  --w-label-tracking: 0.08em;
+  --w-radius: 8px;
+  --w-tile-radius: 24%;
+  --w-ring: none;
+  --w-hover: #ececec;
+
+  --w-bg: rgb(255 255 255 / 0.99);
+  --w-text: #000000;
+  --w-text-2: #232323;
+  --w-text-3: #a0a0a0;
+  --w-line: #ececec;
+  --w-field: #ececec;
+  --w-panel: #ececec;
+  --w-track: #ececec;
+  --w-tile: #ede6dd;
+  --w-edge: #000000;
+  --w-live: #000000;
+  --w-warn: #c98a00;
+  --w-alert: #e0352b;
+  --w-alert-soft: rgb(224 53 43 / 0.14);
+  --w-mark: #807ef9;
+  --accent: #807ef9;
+}
+/* Bands, as the page lays them: grey for the statement, yellow for the lists. */
+[data-widget-theme="playroom"] [data-card="system"] {
+  --w-bg: rgb(224 224 224 / 0.99);
+  --w-track: #ffffff;
+  --w-field: #ffffff;
+  --w-line: rgb(0 0 0 / 0.08);
+  --w-text-3: #6e6e6e;
+}
+[data-widget-theme="playroom"] :is([data-card="tasks"], [data-card="workspace"]) {
+  --w-bg: rgb(255 178 0 / 0.99);
+  --w-hover: rgb(0 0 0 / 0.07);
+  --w-text-2: #000000;
+  --w-text-3: rgb(0 0 0 / 0.55);
+  --w-line: rgb(0 0 0 / 0.16);
+  --w-field: rgb(255 255 255 / 0.5);
+  --w-panel: rgb(255 255 255 / 0.35);
+  --w-track: rgb(0 0 0 / 0.14);
+  --w-tile: #ffffff;
+  --w-mark: #000000;
+  --w-alert: #a8130b;
+}
+[data-widget-theme="playroom"] [data-card="clock"] { --pr-no: "x001"; }
+[data-widget-theme="playroom"] [data-card="system"] { --pr-no: "x002"; }
+[data-widget-theme="playroom"] [data-card="launch"] { --pr-no: "x003"; }
+[data-widget-theme="playroom"] [data-card="recent"] { --pr-no: "x004"; }
+[data-widget-theme="playroom"] [data-card="weather"] { --pr-no: "x005"; }
+[data-widget-theme="playroom"] [data-card="audio"] { --pr-no: "x006"; }
+[data-widget-theme="playroom"] [data-card="tools"] { --pr-no: "x007"; }
+[data-widget-theme="playroom"] [data-card="tasks"] { --pr-no: "x008"; }
+[data-widget-theme="playroom"] [data-card="workspace"] { --pr-no: "x009"; }
+/* Headings rank by size: large, regular weight, sentence case. */
+[data-widget-theme="playroom"] [data-part="heading"] {
+  font-family: var(--w-font) !important;
+  font-size: 17px !important;
+  font-weight: 500 !important;
+  text-transform: none !important;
+  letter-spacing: -0.015em !important;
+  color: var(--w-text) !important;
+}
+[data-widget-theme="playroom"] [data-part="heading"]::after {
+  content: var(--pr-no, "");
+  margin-left: 8px;
+  font: 400 10px var(--w-font-label);
+  letter-spacing: 0.08em;
+  color: var(--w-text-3);
+  vertical-align: 2px;
+}
+/* The display face: flat heavy periwinkle, the page's one big word. */
+[data-widget-theme="playroom"] :is([data-part="time"], [data-part="temp"]) {
+  font-weight: 800 !important;
+  color: #807ef9 !important;
+}
+[data-widget-theme="playroom"] [data-part="meridiem"] {
+  font-family: var(--w-font-label);
+  font-weight: 700;
+  color: #000;
+}
+[data-widget-theme="playroom"] [data-part="meter-value"] {
+  font-weight: 600 !important;
+}
+[data-widget-theme="playroom"] :is([data-part="weekday"], [data-part="date"], [data-part="meter-label"], [data-part="tile-label"]) {
+  font-family: var(--w-font-label);
+  font-size: 11px !important;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+[data-widget-theme="playroom"] [data-part="weekday"] {
+  font-weight: 700 !important;
+  color: #000 !important;
+}
+[data-widget-theme="playroom"] [data-part="date"] {
+  color: var(--w-text-3) !important;
+}
+[data-widget-theme="playroom"] [data-part="meter-track"] {
+  height: 6px;
+  border-radius: 1px;
+}
+[data-widget-theme="playroom"] :is([data-part="meter-fill"], [data-part="line-fill"], [data-part="pip"]) {
+  border-radius: 1px;
+}
+/* Keys: cream squircles on a flat darker lip; they press flat into the table.
+ * Hover and running turn them signal yellow on an amber lip. */
+[data-widget-theme="playroom"] [data-part="tile"] {
+  background: #ede6dd !important;
+  box-shadow: 0 4px 0 #d9cfc2;
+}
+[data-widget-theme="playroom"] [data-part="tile"]:hover,
+[data-widget-theme="playroom"] [data-part="tile"][data-running="true"] {
+  background: #ffb200 !important;
+  box-shadow: 0 4px 0 #d19200;
+}
+[data-widget-theme="playroom"] [data-part="tile"]:active {
+  translate: 0 3px;
+  box-shadow: 0 1px 0 #d9cfc2;
+}
+[data-widget-theme="playroom"] :is([data-card="tasks"], [data-card="workspace"]) [data-part="tile"] {
+  background: #ffffff !important;
+  box-shadow: 0 4px 0 #d19200;
+}
+[data-widget-theme="playroom"] :is([data-part="tile"], [data-part="transports"]) svg {
+  color: #000 !important;
+  stroke-width: 2px;
+}
+[data-widget-theme="playroom"] [data-part="sky-icon"] svg {
+  stroke-width: 2px;
+}
+[data-widget-theme="playroom"] [data-part="running-dot"] {
+  background: #000 !important;
+}
+[data-widget-theme="playroom"] [data-part="check"] {
+  border-radius: 4px;
+}
+[data-widget-theme="playroom"] button {
+  text-transform: inherit;
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-widget-theme="playroom"] [data-part="tile"] {
+    transition: background-color 0.3s ease, translate 120ms ease-out, box-shadow 120ms ease-out;
+  }
+}
+
 /* Noir — Signal noir on the desktop, and the default for a new install.
  * Opaque hull with a wire ring and an almost-square corner; readouts in Tektur,
  * labels in tracked Geist Mono caps. Cyan is a live reading, caution and ember

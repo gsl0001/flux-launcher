@@ -1025,6 +1025,184 @@
     radial-gradient(60% 45% at 50% -5%, rgb(111 106 248 / 0.22), transparent 70%);
 }
 
+/* ── Playroom: the same studio, printed flat ─────────────────────────────── */
+/* Flat white panels at an 8px corner with no edge and no shadow of their own;
+ * the search panel is the yellow band with an underlined field, the chosen
+ * row the black 4px block, tags and keys mono capitals. Tiles are cream keys
+ * on a flat lip. The sheet is a page: one white sheet with the yellow band at
+ * its head and a grey band at its foot. Behind it, a quiet white wash. */
+:root[data-launcher-theme="widgets"][data-widget-theme="playroom"]:not([data-high-contrast="always"]) {
+  --font-data: var(--w-font-label);
+  --pr-yellow: #ffb200;
+  --pr-peri: #807ef9;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="playroom"]:not([data-high-contrast="always"]) .flux-sheet {
+  border-color: transparent;
+  border-radius: 8px;
+  box-shadow: none;
+  background: #ffffff !important;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="playroom"]:not([data-high-contrast="always"]) :is(.flux-card, [role="listbox"]) {
+  border-color: transparent;
+  border-radius: 8px;
+  box-shadow: none;
+  background: #ffffff !important;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="playroom"]:not([data-high-contrast="always"]) [role="listbox"] {
+  padding: 6px;
+  box-shadow: 0 0 0 1.5px #000;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="playroom"]:not([data-high-contrast="always"]) .flux-card:has([role="combobox"]) {
+  background: var(--pr-yellow) !important;
+  --text-tertiary: rgb(0 0 0 / 0.6);
+  --text-secondary: rgb(0 0 0 / 0.78);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="playroom"]:not([data-high-contrast="always"]) [role="combobox"] {
+  border: 0;
+  border-bottom: 1.5px solid #000;
+  border-radius: 0;
+  box-shadow: none;
+  background-color: transparent;
+  font-size: 22px;
+  font-weight: 400;
+  color: #000;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="playroom"]:not([data-high-contrast="always"]) [role="combobox"]::placeholder {
+  color: rgb(0 0 0 / 0.45);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="playroom"]:not([data-high-contrast="always"]) :is(.flux-eyebrow, .flux-eyebrow-quiet) {
+  font-family: var(--w-font);
+  font-size: 17px;
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: -0.015em;
+  color: #000;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="playroom"]:not([data-high-contrast="always"]) .flux-card-head {
+  border-bottom-color: transparent;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="playroom"]:not([data-high-contrast="always"]) .flux-display {
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  color: var(--pr-peri);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="playroom"]:not([data-high-contrast="always"]) [role="option"] > button:first-child {
+  border-radius: 4px;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="playroom"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] {
+  --text-primary: #fff;
+  --text-secondary: rgb(255 255 255 / 0.78);
+  --text-tertiary: rgb(255 255 255 / 0.62);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="playroom"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] > button:first-child {
+  background: #000;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="playroom"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"]::before {
+  display: none;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="playroom"]:not([data-high-contrast="always"]) :is(.flux-tile, .flux-tile-frame) {
+  border-color: transparent;
+  border-radius: 14px;
+  background: #ede6dd;
+  box-shadow: 0 4px 0 #d9cfc2;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="playroom"]:not([data-high-contrast="always"]) .flux-tile:hover:not(:disabled) {
+  background: var(--pr-yellow);
+  box-shadow: 0 4px 0 #d19200;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="playroom"]:not([data-high-contrast="always"]) .flux-tile:active:not(:disabled) {
+  translate: 0 3px;
+  box-shadow: 0 1px 0 #d9cfc2;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="playroom"]:not([data-high-contrast="always"]) svg[class*="h-[18px]"] {
+  stroke-width: 2px;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="playroom"]:not([data-high-contrast="always"]) button[class*="text-[var(--text-secondary)]"] > svg[class*="h-[18px]"] {
+  color: #000;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="playroom"]:not([data-high-contrast="always"]) svg[class*="bg-white/5"] {
+  border: 0;
+  border-radius: 6px;
+  color: #000;
+  stroke-width: 2px;
+  background: #ede6dd;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="playroom"]:not([data-high-contrast="always"]) :is(.flux-tile, [role="option"]) [class*="bg-[var(--hull)]"][class*="font-mono"] {
+  border-radius: 24%;
+  font-family: var(--w-font);
+  font-weight: 800;
+  color: #fff;
+  background: var(--pr-peri) !important;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="playroom"]:not([data-high-contrast="always"]) [data-flux-pin-digit] {
+  font: 700 10px var(--w-font-label);
+  color: #000;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="playroom"]:not([data-high-contrast="always"]) .flux-tag {
+  background: transparent !important;
+  color: #000 !important;
+  border-color: transparent !important;
+  box-shadow: inset 0 0 0 1.5px #000;
+  border-radius: 4px;
+  font-family: var(--w-font-label);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  clip-path: none;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="playroom"]:not([data-high-contrast="always"]) .flux-tag[data-tone="hot"] {
+  background: #000 !important;
+  color: #fff !important;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="playroom"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] .flux-tag {
+  color: #fff !important;
+  box-shadow: inset 0 0 0 1.5px #fff;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="playroom"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] .flux-tag[data-tone="hot"] {
+  background: var(--pr-yellow) !important;
+  color: #000 !important;
+  box-shadow: none;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="playroom"]:not([data-high-contrast="always"]) kbd {
+  font-family: var(--w-font-label);
+  font-weight: 700;
+  background: #fff;
+  color: #000;
+  border: 1.5px solid #000;
+  border-radius: 4px;
+}
+/* The sheet is one printed page: white, the yellow band at its head running
+ * edge to edge, recent on the white, and the key strip as the grey band at
+ * its foot. */
+:root[data-launcher-theme="widgets"][data-widget-theme="playroom"]:not([data-high-contrast="always"]) div:has(> div[data-flux-beat="3"][data-flux-surface]) {
+  gap: 18px;
+  padding: 0 0 0;
+  border-radius: 8px;
+  background: #ffffff;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="playroom"]:not([data-high-contrast="always"]) div:has(> div[data-flux-beat="3"][data-flux-surface]) > [data-flux-beat="0"] .flux-card {
+  border-radius: 8px 8px 0 0;
+  padding-top: 26px;
+  padding-bottom: 26px;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="playroom"]:not([data-high-contrast="always"]) div:has(> div[data-flux-beat="3"][data-flux-surface]) > [data-flux-beat="1"] {
+  padding: 0 18px;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="playroom"]:not([data-high-contrast="always"]) div:has(> div[data-flux-beat="3"][data-flux-surface]) .flux-tile {
+  height: 74px;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="playroom"]:not([data-high-contrast="always"]) div:has(> div[data-flux-beat="3"][data-flux-surface]) > [data-flux-beat="2"] {
+  padding: 0 6px;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="playroom"]:not([data-high-contrast="always"]) div[data-flux-beat="3"][data-flux-surface] {
+  padding: 14px 22px;
+  border-radius: 0 0 8px 8px;
+  background: #e0e0e0;
+  --text-tertiary: #555;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="playroom"]:not([data-high-contrast="always"]) [data-flux-dim] {
+  background-image: radial-gradient(90% 70% at 50% 0%, rgb(255 255 255 / 0.12), transparent 70%);
+}
+
 /* ═══ Backdrops: each theme's moving picture behind the panel ═══════════════
  * ThemeBackdrop.tsx draws three bare layers (a, b, c); each theme turns on the
  * ones it uses and gives them a shape here. Shapes are static paint; motion is
