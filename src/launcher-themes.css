@@ -1025,6 +1025,20 @@
     radial-gradient(60% 45% at 50% -5%, rgb(111 106 248 / 0.22), transparent 70%);
 }
 
+/* Character: the eyebrows carry the widgets' toy peg, and the device's three
+ * status lights breathe (in the motion block below). */
+:root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) :is(.flux-eyebrow, .flux-eyebrow-quiet)::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 7px;
+  vertical-align: 1px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #b9b6ff, #6f6af8 55%, #3f3ab5);
+  box-shadow: 0 1px 1.5px rgb(0 0 0 / 0.35);
+}
+
 /* ── Playroom: the same studio, printed flat ─────────────────────────────── */
 /* Flat white panels at an 8px corner with no edge and no shadow of their own;
  * the search panel is the yellow band with an underlined field, the chosen
@@ -1201,6 +1215,25 @@
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="playroom"]:not([data-high-contrast="always"]) [data-flux-dim] {
   background-image: radial-gradient(90% 70% at 50% 0%, rgb(255 255 255 / 0.12), transparent 70%);
+}
+
+/* Character: print. The chosen row's black block sits on a yellow plate that
+ * missed its register, the field's rule is a thick printer's line, and the
+ * sheet's pins are hatched where they meet the page. */
+:root[data-launcher-theme="widgets"][data-widget-theme="playroom"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] > button:first-child {
+  box-shadow: 4px 4px 0 #ffb200;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="playroom"]:not([data-high-contrast="always"]) [role="combobox"] {
+  border-bottom-width: 3px;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="playroom"]:not([data-high-contrast="always"]) .flux-display {
+  text-shadow: 3px 3px 0 #ffb200;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="playroom"]:not([data-high-contrast="always"]) [data-flux-pin-digit] {
+  padding: 1px 4px;
+  border-radius: 2px;
+  background: #000;
+  color: #fff;
 }
 
 /* ── Prism: a catalogue of hexagonal keys with a holographic sheen ───────── */
@@ -1425,6 +1458,19 @@
     radial-gradient(60% 40% at 85% 0%, rgb(58 43 255 / 0.14), transparent 70%);
 }
 
+/* Character: foil. The field's rule is the holographic run, and the chosen
+ * row's foil drifts slowly (in the motion block below). */
+:root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) [role="combobox"] {
+  border-bottom: 2px solid transparent;
+  border-image: linear-gradient(90deg, #e8202a, #ff3fb4 40%, #3a2bff 75%, #00b7ff) 1;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] > button:first-child {
+  background-size: 220% 100%;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) .flux-display {
+  background-size: 220% 100%;
+}
+
 /* ═══ Backdrops: each theme's moving picture behind the panel ═══════════════
  * ThemeBackdrop.tsx draws three bare layers (a, b, c); each theme turns on the
  * ones it uses and gives them a shape here. Shapes are static paint; motion is
@@ -1614,6 +1660,10 @@
 @keyframes flux-bg-tile-12 {
   to { transform: translate(12px, 12px); }
 }
+@keyframes flux-tb-leds {
+  from { opacity: 0.45; }
+  to { opacity: 1; }
+}
 @keyframes flux-bg-flow-42 {
   to { transform: translateX(-42px); }
 }
@@ -1662,5 +1712,11 @@
   }
   :root[data-launcher-theme="widgets"][data-widget-theme="halftone"]:not([data-motion="instant"]) [data-flux-themebg] > [data-layer="a"] {
     animation: flux-bg-tile-12 6s linear infinite;
+  }
+  :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]):not([data-motion="instant"]) div:has(> div[data-flux-beat="3"][data-flux-surface])::before {
+    animation: flux-tb-leds 2.6s ease-in-out infinite alternate;
+  }
+  :root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]):not([data-motion="instant"]) :is([role="option"][aria-selected="true"] > button:first-child, .flux-display) {
+    animation: flux-pz-sheen 9s ease-in-out infinite alternate;
   }
 }

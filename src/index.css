@@ -1460,6 +1460,39 @@ body {
   }
 }
 
+/* Character, Toybox: the plastic itself. A faint grain moulded into every
+ * card, a toy peg at the head of each title (periwinkle, or black on the
+ * yellow bands), and a finished task pressed into a raised black key. */
+[data-widget-theme="toybox"] [data-part="surface"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  opacity: 0.22;
+  mix-blend-mode: multiply;
+}
+[data-widget-theme="toybox"] [data-part="heading"]::before {
+  content: "";
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 7px;
+  vertical-align: 1px;
+  border-radius: 50%;
+  background: var(--tb-peg, radial-gradient(circle at 35% 30%, #b9b6ff, #6f6af8 55%, #3f3ab5));
+  box-shadow: 0 1px 1.5px rgb(0 0 0 / 0.35);
+}
+[data-widget-theme="toybox"] :is([data-card="tasks"], [data-card="workspace"]) {
+  --tb-peg: radial-gradient(circle at 35% 30%, #6a6a6a, #111 60%, #000);
+}
+[data-widget-theme="toybox"] [data-part="check"][aria-checked="true"] {
+  color: #ffb200;
+  background: linear-gradient(180deg, #2c2c2c, #050505) !important;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.22), 0 1.5px 0 #000, 0 3px 4px -1px rgb(0 0 0 / 0.35);
+}
+
 /* Playroom — the same studio, printed flat.
  *
  * Toybox's sibling, built from a measured extraction rather than an
@@ -1555,6 +1588,7 @@ body {
   font-family: var(--w-font-label);
   font-weight: 700;
   color: #000;
+  text-shadow: none;
 }
 [data-widget-theme="playroom"] [data-part="meter-value"] {
   font-weight: 600 !important;
@@ -1618,6 +1652,38 @@ body {
   [data-widget-theme="playroom"] [data-part="tile"] {
     transition: background-color 0.3s ease, translate 120ms ease-out, box-shadow 120ms ease-out;
   }
+}
+
+/* Character, Playroom: print. The clock and temperature are pulled twice, the
+ * periwinkle over a yellow plate that missed its register; the empty part of
+ * every meter is hatched like a printer's tint; and the cards carry a faint
+ * paper tooth. */
+[data-widget-theme="playroom"] :is([data-part="time"], [data-part="temp"]) {
+  text-shadow: 3px 3px 0 #ffb200;
+}
+[data-widget-theme="playroom"] :is([data-card="tasks"], [data-card="workspace"]) :is([data-part="time"], [data-part="temp"]) {
+  text-shadow: 3px 3px 0 #ffffff;
+}
+[data-widget-theme="playroom"] [data-part="meter-track"] {
+  background: repeating-linear-gradient(-45deg, #e4e4e4 0 1.5px, transparent 1.5px 4px) !important;
+}
+[data-widget-theme="playroom"] [data-card="system"] [data-part="meter-track"] {
+  background: repeating-linear-gradient(-45deg, #ffffff 0 1.5px, transparent 1.5px 4px) !important;
+}
+[data-widget-theme="playroom"] [data-part="surface"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  opacity: 0.12;
+  mix-blend-mode: multiply;
+}
+[data-widget-theme="playroom"] [data-part="check"][aria-checked="true"] {
+  background: #000 !important;
+  color: #ffb200;
+  border-radius: 3px;
 }
 
 /* Prism — a catalogue of hexagonal keys with a holographic sheen.
@@ -1771,6 +1837,60 @@ body {
   }
   [data-widget-theme="prism"] [data-part="tile"]:hover {
     scale: 1.06;
+  }
+}
+
+/* Character, Prism: the foil. The holographic run drifts slowly across the
+ * numerals as a hologram does when you tilt it; white cards carry a ghost of
+ * the hexagon lattice in one corner; the catalogue serial is a small inked
+ * chip; and the black skin wears a foil strip along its top edge. */
+[data-widget-theme="prism"] :is([data-part="time"], [data-part="temp"]) {
+  background-size: 220% 100%;
+}
+[data-widget-theme="prism"] [data-part="surface"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='48.5' viewBox='0 0 28 48.5'%3E%3Cpath d='M14 0 28 8.08v16.17L14 32.33 0 24.25V8.08zM14 32.33V48.5' fill='none' stroke='%23000' stroke-width='1'/%3E%3C/svg%3E");
+  background-size: 22px 38px;
+  opacity: 0.05;
+  -webkit-mask-image: radial-gradient(120% 120% at 100% 0%, #000 0, transparent 55%);
+  mask-image: radial-gradient(120% 120% at 100% 0%, #000 0, transparent 55%);
+}
+[data-widget-theme="prism"] [data-card="system"] [data-part="surface"]::after {
+  filter: invert(1);
+  opacity: 0.09;
+}
+[data-widget-theme="prism"] [data-card="system"] [data-part="surface"]::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 14px;
+  right: 14px;
+  height: 2px;
+  border-radius: 0 0 2px 2px;
+  background: var(--pz-holo-bar);
+}
+[data-widget-theme="prism"] [data-part="heading"]::after {
+  padding: 1.5px 5px 1px;
+  border-radius: 3px;
+  color: var(--w-bg);
+  background: var(--w-text);
+  vertical-align: 2.5px;
+}
+[data-widget-theme="prism"] [data-part="check"][aria-checked="true"] {
+  background: var(--pz-holo-bar) !important;
+  border-radius: 4px;
+}
+@keyframes flux-pz-sheen {
+  from { background-position: 0% 50%; }
+  to { background-position: 100% 50%; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-widget-theme="prism"] :is([data-part="time"], [data-part="temp"]) {
+    animation: flux-pz-sheen 9s ease-in-out infinite alternate;
   }
 }
 
