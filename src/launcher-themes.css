@@ -809,7 +809,7 @@
  * with an underlined field; headings are bold sentences and captions mono caps.
  * The chosen row is the black pill the page uses for its one action, tags and
  * keys are outlined in ink at a 4px corner, tiles are grey squircles that light
- * yellow. Behind it all, studio light from above and toys on the floor. */
+ * yellow. Behind it all, nothing but studio light from above. */
 :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) {
   --font-data: var(--w-font-label);
   --tb-yellow: #ffb200;
@@ -940,13 +940,74 @@
   border-bottom-width: 3px;
   border-radius: 4px;
 }
-/* The sheet layout's key-and-rings strip has no panel of its own, so its ink
- * would sit straight on the desktop: give it the studio-grey band. */
+/* Icons, as on the widgets: drawn glyphs are thick black ink extruded a step in
+ * periwinkle, app icons are die-cut decals stuck on the key, and a letter
+ * avatar is a round periwinkle sticker. */
+:root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) svg[class*="bg-white/5"] {
+  border: 0;
+  border-radius: 7px;
+  color: #000;
+  stroke-width: 2.2px;
+  background: linear-gradient(180deg, #fff, #ececec);
+  box-shadow: inset 0 0 0 1px #dcdcdc, 0 1.5px 0 #c4c4c4;
+  filter: drop-shadow(0.7px 0.7px 0 #6f6af8);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) :is(.flux-tile, [role="option"]) img {
+  filter:
+    drop-shadow(1px 0 0 #fff) drop-shadow(-1px 0 0 #fff) drop-shadow(0 1px 0 #fff) drop-shadow(0 -1px 0 #fff)
+    drop-shadow(0 2px 2px rgb(0 0 0 / 0.3));
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) :is(.flux-tile, [role="option"]) [class*="bg-[var(--hull)]"][class*="font-mono"] {
+  border-radius: 50%;
+  font-family: var(--w-font);
+  font-weight: 900;
+  color: #fff;
+  background: radial-gradient(circle at 35% 30%, #9d99ff, #6f6af8 55%, #4b46c9) !important;
+  box-shadow: 0 0 0 1.5px #fff, 0 2px 3px rgb(0 0 0 / 0.3);
+}
+/* The command sheet is one moulded handheld rather than four pieces floating
+ * on the desktop: a white shell with three amber status lights, the yellow
+ * search band as its screen, the pins as big numbered keys, recent sunk into
+ * the shell, and the key-and-rings strip as the grey bezel along the bottom. */
+:root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) div:has(> div[data-flux-beat="3"][data-flux-surface]) {
+  position: relative;
+  gap: 14px;
+  padding: 18px 16px 0;
+  border-radius: 28px;
+  background: linear-gradient(180deg, #ffffff, #f2f2f2);
+  box-shadow:
+    inset 0 2px 0 #fff, inset 0 0 0 1px #d6d6d6,
+    0 50px 90px -30px rgb(0 0 0 / 0.75), 0 16px 30px -10px rgb(0 0 0 / 0.45);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) div:has(> div[data-flux-beat="3"][data-flux-surface])::before {
+  content: "";
+  position: absolute;
+  top: 7px;
+  right: 24px;
+  width: 30px;
+  height: 6px;
+  background: radial-gradient(circle, #ffb200 2.2px, transparent 2.8px) 0 0 / 10px 6px;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) div:has(> div[data-flux-beat="3"][data-flux-surface]) > [data-flux-beat="2"] .flux-card {
+  background: #f7f7f7 !important;
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.08), inset 0 0 0 1px #e2e2e2;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) div:has(> div[data-flux-beat="3"][data-flux-surface]) .flux-tile {
+  height: 76px;
+  border-radius: 13px;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) [data-flux-pin-digit] {
+  top: 7px;
+  left: 8px;
+  font: 800 11px var(--w-font-label);
+  color: #000;
+}
 :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) div[data-flux-beat="3"][data-flux-surface] {
-  padding: 7px 12px;
-  border-radius: 10px;
-  background: #e0e0e0;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.7), inset 0 -3px 0 rgb(0 0 0 / 0.08);
+  margin: 0 -16px;
+  padding: 13px 22px 18px;
+  border-radius: 0 0 28px 28px;
+  background: linear-gradient(180deg, #e8e8e8, #dcdcdc);
+  box-shadow: inset 0 1px 0 #cfcfcf, inset 0 2px 0 #fff, inset 0 -8px 0 #cbcbcb;
   --text-tertiary: #555;
 }
 /* The screen behind: studio light falling from above. */
@@ -1115,42 +1176,6 @@
   mask-image: radial-gradient(circle, #000 0, transparent 62%);
 }
 
-/* Toybox: toys on the studio floor — a cluster of matte black spheres low on
- * the left, a periwinkle ring lying tilted on the right, and a yellow capsule
- * leaning between them, all under studio light. The toys bob gently; nothing
- * crosses the panel. */
-:root[data-launcher-theme="widgets"][data-widget-theme="toybox"] [data-flux-themebg] > [data-layer="a"] {
-  display: block;
-  width: 34vmax; height: 20vmax; left: 3vw; bottom: -4vmax;
-  background:
-    radial-gradient(circle at 36% 32%, rgb(255 255 255 / 0.28) 0, rgb(255 255 255 / 0.06) 18%, transparent 32%) 11vmax 2vmax / 15vmax 15vmax no-repeat,
-    radial-gradient(circle closest-side at 50% 50%, #262626 0, #141414 70%, #070707 97%, transparent 100%) 11vmax 2vmax / 15vmax 15vmax no-repeat,
-    radial-gradient(circle at 36% 32%, rgb(255 255 255 / 0.28) 0, rgb(255 255 255 / 0.06) 18%, transparent 32%) 2vmax 5vmax / 12vmax 12vmax no-repeat,
-    radial-gradient(circle closest-side at 50% 50%, #262626 0, #141414 70%, #070707 97%, transparent 100%) 2vmax 5vmax / 12vmax 12vmax no-repeat,
-    radial-gradient(circle at 36% 32%, rgb(255 255 255 / 0.28) 0, rgb(255 255 255 / 0.06) 18%, transparent 32%) 22vmax 7vmax / 9vmax 9vmax no-repeat,
-    radial-gradient(circle closest-side at 50% 50%, #262626 0, #141414 70%, #070707 97%, transparent 100%) 22vmax 7vmax / 9vmax 9vmax no-repeat,
-    radial-gradient(ellipse at 50% 100%, rgb(0 0 0 / 0.35), transparent 65%) 0 100% / 100% 30% no-repeat;
-}
-/* The ring: a torus seen at an angle — an ellipse of periwinkle with its lit
- * outer rim, its shaded inner wall and the hole showing through. */
-:root[data-launcher-theme="widgets"][data-widget-theme="toybox"] [data-flux-themebg] > [data-layer="b"] {
-  display: block;
-  width: 22vmax; height: 11vmax; right: 5vw; bottom: 4vh; border-radius: 50%;
-  background:
-    radial-gradient(ellipse 60% 40% at 38% 22%, rgb(255 255 255 / 0.55), transparent 70%),
-    radial-gradient(ellipse closest-side, transparent 0 42%, #2f2a9a 45%, #5b56e6 54%, #8f8bff 70%, #6f6af8 84%, #3f3ab5 97%, transparent 100%);
-  filter: drop-shadow(0 2.5vmax 1.6vmax rgb(0 0 0 / 0.35));
-}
-/* The capsule: a yellow pill, shaded as a cylinder and capped with a gloss. */
-:root[data-launcher-theme="widgets"][data-widget-theme="toybox"] [data-flux-themebg] > [data-layer="c"] {
-  display: block;
-  width: 13vmax; height: 4.4vmax; left: 52vw; bottom: 9vh; border-radius: 999px;
-  background:
-    radial-gradient(ellipse 30% 22% at 30% 26%, rgb(255 255 255 / 0.85), transparent 75%),
-    linear-gradient(180deg, #ffe08a 0, #ffc21f 32%, #ffb200 55%, #c98400 88%, #8f5d00 100%);
-  box-shadow: 0 2.2vmax 1.8vmax -0.6vmax rgb(0 0 0 / 0.4);
-  transform: rotate(-16deg);
-}
 
 @keyframes flux-bg-drift-a {
   from { transform: translate(0, 0); }
@@ -1180,14 +1205,6 @@
 }
 @keyframes flux-bg-tile-12 {
   to { transform: translate(12px, 12px); }
-}
-@keyframes flux-bg-bob {
-  from { transform: translateY(0); }
-  to { transform: translateY(-1.6vh); }
-}
-@keyframes flux-bg-bob-tilt {
-  from { transform: rotate(-16deg) translateY(0); }
-  to { transform: rotate(-13deg) translateY(-2vh); }
 }
 @keyframes flux-bg-flow-42 {
   to { transform: translateX(-42px); }
@@ -1237,14 +1254,5 @@
   }
   :root[data-launcher-theme="widgets"][data-widget-theme="halftone"]:not([data-motion="instant"]) [data-flux-themebg] > [data-layer="a"] {
     animation: flux-bg-tile-12 6s linear infinite;
-  }
-  :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-motion="instant"]) [data-flux-themebg] > [data-layer="a"] {
-    animation: flux-bg-bob 7s ease-in-out infinite alternate;
-  }
-  :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-motion="instant"]) [data-flux-themebg] > [data-layer="b"] {
-    animation: flux-bg-bob 5.5s ease-in-out infinite alternate;
-  }
-  :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-motion="instant"]) [data-flux-themebg] > [data-layer="c"] {
-    animation: flux-bg-bob-tilt 4.5s ease-in-out infinite alternate;
   }
 }
