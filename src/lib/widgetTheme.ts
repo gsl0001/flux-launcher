@@ -18,9 +18,10 @@
  * warm paper, a pair of dot-matrix displays — one lit, one printed — and a
  * frosted lozenge with a glow of colour trapped inside it, two heads-up
  * displays, a fight poster, a labelled control panel, a quiet shell and a
- * studio full of toys under the lights, and the same studio printed flat. Each sets its own face, its own numerals, its
- * own edge and its own corner, because a theme that changes only colour is a
- * theme nobody but the person who picked it can see.
+ * studio full of toys under the lights, the same studio printed flat, and a
+ * catalogue of hexagonal keys with a holographic sheen. Each sets its own face,
+ * its own numerals, its own edge and its own corner, because a theme that
+ * changes only colour is a theme nobody but the person who picked it can see.
  */
 export const WIDGET_THEMES = [
   "noir",
@@ -41,6 +42,7 @@ export const WIDGET_THEMES = [
   "caelestia",
   "toybox",
   "playroom",
+  "prism",
 ] as const;
 
 export type WidgetTheme = (typeof WIDGET_THEMES)[number];
@@ -80,6 +82,7 @@ export const WIDGET_THEME_LABELS: Record<WidgetTheme, string> = {
   caelestia: "Caelestia",
   toybox: "Toybox",
   playroom: "Playroom",
+  prism: "Prism",
 };
 
 /** What each one is, in the words you would use to point at it — the face and
@@ -103,4 +106,5 @@ export const WIDGET_THEME_HINTS: Record<WidgetTheme, string> = {
   caelestia: "Soft charcoal, mono readouts, pastels",
   toybox: "White studio, moulded numerals, yellow bands",
   playroom: "Flat white, periwinkle numerals, cream keys",
+  prism: "White hex keys, holographic numerals",
 };

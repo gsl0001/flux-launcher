@@ -1203,6 +1203,228 @@
   background-image: radial-gradient(90% 70% at 50% 0%, rgb(255 255 255 / 0.12), transparent 70%);
 }
 
+/* ── Prism: a catalogue of hexagonal keys with a holographic sheen ───────── */
+/* White panels at an 8px corner on a hairline. The search panel is the black
+ * block the reference spends on its one action, its field a white rule; the
+ * chosen row is the holographic run. Tiles are white embossed hexagons that
+ * turn holographic under the pointer. The sheet is one white catalogue page:
+ * the black band at its head, the hexagon keys, recent, and a grey foot. */
+:root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) {
+  --font-data: var(--w-font-label);
+  --pz-holo: linear-gradient(125deg, #111 0%, #111 22%, #e8202a 44%, #ff3fb4 60%, #3a2bff 78%, #00b7ff 100%);
+  --pz-hex: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpolygon points='50,9 87,30 87,70 50,91 13,70 13,30' stroke='%23000' stroke-width='16' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) .flux-sheet {
+  border-color: transparent;
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 1px #e6e6e6;
+  background: #ffffff !important;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) :is(.flux-card, [role="listbox"]) {
+  border-color: transparent;
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 1px #e6e6e6;
+  background: #ffffff !important;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) [role="listbox"] {
+  /* The results hang from the black search card: give them back dark ink. */
+  --text-primary: #232323;
+  --text-secondary: #3c3c3c;
+  --text-tertiary: #8a8a8a;
+  padding: 6px;
+  box-shadow: inset 0 0 0 1px #e6e6e6, 0 18px 40px rgb(0 0 0 / 0.22);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) .flux-card:has([role="combobox"]) {
+  box-shadow: none;
+  background: #111111 !important;
+  --text-primary: #fff;
+  --text-secondary: rgb(255 255 255 / 0.78);
+  --text-tertiary: rgb(255 255 255 / 0.55);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) [role="combobox"] {
+  border: 0;
+  border-bottom: 1.5px solid #fff;
+  border-radius: 0;
+  box-shadow: none;
+  background-color: transparent;
+  font-weight: 600;
+  color: #fff;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) [role="combobox"]::placeholder {
+  color: rgb(255 255 255 / 0.45);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) .flux-card:has([role="combobox"]) :is(.flux-tag, kbd):not([role="listbox"] *) {
+  color: #fff !important;
+  box-shadow: inset 0 0 0 1.5px #fff;
+  border-color: #fff;
+  background: transparent !important;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) :is(.flux-eyebrow, .flux-eyebrow-quiet) {
+  font-family: var(--w-font);
+  font-size: 15px;
+  font-weight: 700;
+  text-transform: none;
+  letter-spacing: -0.025em;
+  color: #232323;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) .flux-card-head {
+  border-bottom-color: transparent;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) .flux-display {
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  color: transparent;
+  background: var(--pz-holo);
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) [role="option"] > button:first-child {
+  border-radius: 6px;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] {
+  --text-primary: #fff;
+  --text-secondary: rgb(255 255 255 / 0.82);
+  --text-tertiary: rgb(255 255 255 / 0.66);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] > button:first-child {
+  background: var(--pz-holo);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"]::before {
+  display: none;
+}
+/* Tiles: white embossed hexagons; holographic under the pointer. */
+:root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) :is(.flux-tile, .flux-tile-frame) {
+  border-color: transparent;
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px #e6e6e6;
+  background: #fafafa;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) .flux-tile:hover:not(:disabled) {
+  --text-secondary: #fff;
+  --text-tertiary: rgb(255 255 255 / 0.7);
+  color: #fff;
+  background: var(--pz-holo);
+  box-shadow: none;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) .flux-tile:hover:not(:disabled) svg[class*="h-[18px]"] {
+  color: #fff;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) svg[class*="h-[18px]"] {
+  stroke-width: 2px;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) button[class*="text-[var(--text-secondary)]"] > svg[class*="h-[18px]"] {
+  color: #232323;
+}
+/* Pins are the catalogue itself: hexagon keys, numbered, given room to be
+ * hexagons on the sheet. */
+:root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) div:has(> div[data-flux-beat="3"][data-flux-surface]) > [data-flux-beat="1"] ul {
+  grid-template-columns: none !important;
+  grid-auto-flow: column;
+  grid-auto-columns: 82px;
+  gap: 4px;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) div:has(> div[data-flux-beat="3"][data-flux-surface]) li > .flux-tile:has([data-flux-pin-digit]) {
+  height: 88px;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) li > .flux-tile:has([data-flux-pin-digit]) {
+  height: 76px;
+  border-radius: 0;
+  box-shadow: none;
+  background: radial-gradient(circle at 34% 24%, #ffffff 0, #f6f6f6 38%, #e2e2e2 74%, #cfcfcf 100%);
+  -webkit-mask: var(--pz-hex) center / contain no-repeat;
+  mask: var(--pz-hex) center / contain no-repeat;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) li > .flux-tile:has([data-flux-pin-digit]):hover:not(:disabled) {
+  background: radial-gradient(circle at 30% 20%, rgb(255 255 255 / 0.35), transparent 45%), var(--pz-holo);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) [data-flux-pin-digit] {
+  top: 50%;
+  left: 50%;
+  translate: -50% -32px;
+  font: 700 9px var(--w-font-label);
+  color: #a6a6a6;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) svg[class*="bg-white/5"] {
+  border: 0;
+  border-radius: 6px;
+  color: #232323;
+  stroke-width: 2px;
+  background: #f1f1f1;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) :is(.flux-tile, [role="option"]) [class*="bg-[var(--hull)]"][class*="font-mono"] {
+  border-radius: 0;
+  font-family: var(--w-font);
+  font-weight: 800;
+  color: #fff;
+  background: var(--pz-holo) !important;
+  -webkit-mask: var(--pz-hex) center / contain no-repeat;
+  mask: var(--pz-hex) center / contain no-repeat;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) .flux-tag {
+  background: transparent !important;
+  color: #232323 !important;
+  border-color: transparent !important;
+  box-shadow: inset 0 0 0 1.5px #232323;
+  border-radius: 4px;
+  font-family: var(--w-font-label);
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  clip-path: none;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) .flux-tag[data-tone="hot"] {
+  background: #111 !important;
+  color: #fff !important;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] .flux-tag {
+  color: #fff !important;
+  box-shadow: inset 0 0 0 1.5px #fff;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] .flux-tag[data-tone="hot"] {
+  background: #fff !important;
+  color: #111 !important;
+  box-shadow: none;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) kbd {
+  font-family: var(--w-font-label);
+  font-weight: 700;
+  background: #fff;
+  color: #232323;
+  border: 1.5px solid #232323;
+  border-radius: 4px;
+}
+/* The sheet: one white catalogue page, black band at the head, grey foot. */
+:root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) div:has(> div[data-flux-beat="3"][data-flux-surface]) {
+  gap: 16px;
+  border-radius: 10px;
+  background: #ffffff;
+  box-shadow: 0 30px 70px -20px rgb(0 0 0 / 0.6);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) div:has(> div[data-flux-beat="3"][data-flux-surface]) > [data-flux-beat="0"] .flux-card {
+  border-radius: 10px 10px 0 0;
+  padding-top: 24px;
+  padding-bottom: 24px;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) div:has(> div[data-flux-beat="3"][data-flux-surface]) > [data-flux-beat="1"] {
+  padding: 4px 18px 0;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) div:has(> div[data-flux-beat="3"][data-flux-surface]) > [data-flux-beat="2"] {
+  padding: 0 8px;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) div:has(> div[data-flux-beat="3"][data-flux-surface]) > [data-flux-beat="2"] .flux-card {
+  box-shadow: none;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) div[data-flux-beat="3"][data-flux-surface] {
+  padding: 13px 22px;
+  border-radius: 0 0 10px 10px;
+  background: #ececec;
+  --text-tertiary: #6e6e6e;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) [data-flux-dim] {
+  background-image:
+    radial-gradient(60% 40% at 15% 0%, rgb(232 32 42 / 0.1), transparent 70%),
+    radial-gradient(60% 40% at 85% 0%, rgb(58 43 255 / 0.14), transparent 70%);
+}
+
 /* ═══ Backdrops: each theme's moving picture behind the panel ═══════════════
  * ThemeBackdrop.tsx draws three bare layers (a, b, c); each theme turns on the
  * ones it uses and gives them a shape here. Shapes are static paint; motion is
