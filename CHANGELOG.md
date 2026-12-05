@@ -20,6 +20,11 @@ the helper and `uiAccess` — that is what "production" means here.
 
 ## [Unreleased]
 
+### Fixed
+
+- Flux waits for a launcher or widget window to finish closing before it tries
+  to recover it. The tray stays available if the last window is lost.
+
 ## [0.2.2] - 2026-12-03
 
 ### Added

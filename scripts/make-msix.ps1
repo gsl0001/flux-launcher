@@ -10,7 +10,8 @@ param(
   [string]$IdentityName = "Gsl0001.Flux-Launcher",
   [string]$Publisher = "CN=7712DD07-531D-44A2-829D-9364A7627410",
   [string]$PublisherDisplayName = "Gsl0001",
-  [switch]$SkipBuild
+  [switch]$SkipBuild,
+  [switch]$StoreUpload
 )
 $ErrorActionPreference = "Stop"
 $root = Resolve-Path (Join-Path $PSScriptRoot "..")
@@ -57,3 +58,20 @@ $msix = Join-Path $out "Flux_${version}_x64.msix"
 & $makeappx.FullName pack /d $layout /p $msix /o
 if ($LASTEXITCODE) { throw "makeappx failed" }
 "Packed $msix"
+
+if ($StoreUpload) {
+  $pdb = Join-Path $tauri "target\release\flux.pdb"
+  if (-not (Test-Path -LiteralPath $pdb -PathType Leaf)) {
+    throw "The Store upload requires flux.pdb from the same build as flux.exe."
+  }
+
+  # The Store reads public symbols from the .appxsym beside the MSIX in the upload.
+  $symbols = Join-Path $out "Flux_${version}_x64.appxsym"
+  Compress-Archive -LiteralPath $pdb -DestinationPath "$symbols.zip" -Force
+  Move-Item -LiteralPath "$symbols.zip" -Destination $symbols -Force
+
+  $upload = Join-Path $out "Flux_${version}_x64.msixupload"
+  Compress-Archive -LiteralPath @($msix, $symbols) -DestinationPath "$upload.zip" -Force
+  Move-Item -LiteralPath "$upload.zip" -Destination $upload -Force
+  "Packed $upload"
+}

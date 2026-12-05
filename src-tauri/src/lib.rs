@@ -1503,12 +1503,14 @@ pub fn run() {
         // shutdown flag that keeps it from firing during a quit, and the
         // clipboard's shutdown flush.
         .run(|app, event| match event {
-            // Quitting destroys every window, and a destroyed window is how
-            // PA-49 recognises a crash — so without this the tray's Quit item
-            // would race the recovery, rebuilding the overlay Flux is in the
-            // middle of closing. `ExitRequested` fires before any window goes.
+            // Tauri asks to exit when the last window is destroyed. Keep the
+            // tray alive so queued recovery can run even with no windows.
+            tauri::RunEvent::ExitRequested { code: None, api, .. } => {
+                api.prevent_exit();
+            }
+            // Explicit quit must suppress any recovery already on the queue.
             tauri::RunEvent::ExitRequested { .. } => {
-                SHUTTING_DOWN.store(true, std::sync::atomic::Ordering::SeqCst);
+                SHUTTING_DOWN.store(true, Ordering::SeqCst);
             }
 
             // PA-49. WebView2's render process can die independently of the
@@ -1527,7 +1529,7 @@ pub fn run() {
                 ref label,
                 event: tauri::WindowEvent::Destroyed,
                 ..
-            } => recreate_window(app, label),
+            } => queue_window_recovery(app, label),
 
             // The clipboard index is written on a debounce (PA-43), so quitting
             // inside that window used to lose it — including a delete or a pin
@@ -1792,17 +1794,11 @@ fn sleep_unless_stopped(total: std::time::Duration) -> bool {
     !hotkeys::retry_stopped()
 }
 
-/// True from `ExitRequested` onwards, so PA-49's recovery does not fight a quit.
-static SHUTTING_DOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// True after an explicit exit request, including while recovery is queued.
+static SHUTTING_DOWN: AtomicBool = AtomicBool::new(false);
 
-/// Rebuilds a window after a webview crash, or gives up (PA-49).
-///
-/// Giving up on the overlay keeps the hotkey registered on purpose: the next
-/// attempt is one keypress away, and a tray-only Flux that still answers
-/// Ctrl+Space is a far better failure than one that has quietly stopped
-/// existing.
-fn recreate_window(app: &AppHandle, label: &str) {
-    if SHUTTING_DOWN.load(std::sync::atomic::Ordering::SeqCst) {
+fn queue_window_recovery(app: &AppHandle, label: &str) {
+    if SHUTTING_DOWN.load(Ordering::SeqCst) {
         return;
     }
     // Widget labels are `widget-<card>` (see `widgets::LABEL_PREFIX`). Anything
@@ -1814,6 +1810,26 @@ fn recreate_window(app: &AppHandle, label: &str) {
     // A card the layer closed on purpose is not a crash: rebuilding it undid
     // the switch, and spent that card's crash budget on every toggle.
     if is_widget && widgets::closed_on_purpose(label) {
+        return;
+    }
+
+    // Windows delivers Destroyed while the old WebView2 is still being torn
+    // down. The runtime executes run_on_main_thread inline on this thread, so
+    // post it from a worker to let the destruction callback unwind first.
+    let app = app.clone();
+    let label = label.to_owned();
+    tauri::async_runtime::spawn(async move {
+        let handle = app.clone();
+        if let Err(e) = app.run_on_main_thread(move || recreate_window(&handle, &label, is_widget))
+        {
+            tracing::warn!("flux: could not queue window recovery: {e}");
+        }
+    });
+}
+
+/// Rebuilds a window after a webview crash, or gives up (PA-49).
+fn recreate_window(app: &AppHandle, label: &str, is_widget: bool) {
+    if SHUTTING_DOWN.load(Ordering::SeqCst) || app.get_webview_window(label).is_some() {
         return;
     }
 

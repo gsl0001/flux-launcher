@@ -1,10 +1,8 @@
 name: Store package
 
-# Builds the Microsoft Store package (.msix) with scripts/make-msix.ps1 on a
-# GitHub-hosted Windows runner and keeps it as a downloadable artifact. The
-# Store signs what it publishes, so the package is uploaded to Partner Center
-# unsigned. Runs on release pull requests (a version change), on a `v*` tag,
-# and by hand from the Actions tab.
+# Builds a Microsoft Store upload with public symbols on a GitHub-hosted
+# Windows runner. The Store signs the package it publishes. Runs on release
+# pull requests (a version change), on a `v*` tag, and from the Actions tab.
 on:
   workflow_dispatch:
   push:
@@ -45,10 +43,18 @@ jobs:
 
       - name: Build the Store package
         shell: pwsh
-        run: ./scripts/make-msix.ps1
+        run: ./scripts/make-msix.ps1 -StoreUpload
 
       - uses: actions/upload-artifact@v4
         with:
-          name: flux-store-msix
-          path: src-tauri/target/msix/*.msix
+          name: flux-store-upload
+          path: src-tauri/target/msix/*.msixupload
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flux-store-diagnostics
+          path: |
+            src-tauri/target/release/flux.exe
+            src-tauri/target/release/flux.pdb
           if-no-files-found: error
