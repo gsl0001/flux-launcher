@@ -10,7 +10,7 @@ entry or a snippet, without touching the mouse.
 - **Switches to what's already open** instead of starting a second copy.
 - **Lives in the system tray** and appears instantly as a full-screen overlay.
 
-> **Status:** 0.2.1, early release. Windows 11 only (x64). There is no
+> **Status:** 0.2.2, early release. Windows 11 only (x64). There is no
 > prebuilt installer download yet; see [Build it yourself](#build-it-yourself).
 
 ---

@@ -20,6 +20,32 @@ the helper and `uiAccess` — that is what "production" means here.
 
 ## [Unreleased]
 
+### Fixed
+
+- Flux waits for a launcher or widget window to finish closing before it tries
+  to recover it. The tray stays available if the last window is lost.
+
+## [0.2.2] - 2026-12-03
+
+### Added
+
+- **Six new themes** for the widgets and the launcher: Aura, Holo, Gunmetal,
+  Poster, Tokyo and Caelestia, sixteen in all.
+
+### Security
+
+- **Dependency advisories fixed.** `zip` 9.9 (nine advisories, including
+  writing files outside the destination when extracting), `cookie` 0.18.3,
+  `url` 2.5.9, `vite` 7.3.8 and `markdown-it` 14.3.3; the yanked
+  `pin-project-lite` 0.2.17 is replaced by 0.2.19.
+
+### Changed
+
+- **CI runs on GitHub-hosted Windows runners** instead of a self-hosted one,
+  with a read-only workflow token by default.
+- **The README is a user guide.** The detailed reference moved to
+  `docs/TECHNICAL-OVERVIEW.md`.
+
 ## [0.2.1] - 2026-10-08
 
 The first working Microsoft Store release.
