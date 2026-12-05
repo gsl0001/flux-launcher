@@ -952,6 +952,14 @@
   box-shadow: inset 0 0 0 1px #dcdcdc, 0 1.5px 0 #c4c4c4;
   filter: drop-shadow(0.7px 0.7px 0 #6f6af8);
 }
+:root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) svg[class*="h-[18px]"] {
+  stroke-width: 2.1px;
+  filter: drop-shadow(0.8px 0.8px 0 #000);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) button[class*="text-[var(--text-secondary)]"] > svg[class*="h-[18px]"] {
+  color: #000;
+  filter: drop-shadow(0.8px 0.8px 0 #6f6af8) drop-shadow(0.8px 0.8px 0 #4b46c9);
+}
 :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) :is(.flux-tile, [role="option"]) img {
   filter:
     drop-shadow(1px 0 0 #fff) drop-shadow(-1px 0 0 #fff) drop-shadow(0 1px 0 #fff) drop-shadow(0 -1px 0 #fff)
