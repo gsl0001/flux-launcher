@@ -18,7 +18,7 @@
  * warm paper, a pair of dot-matrix displays — one lit, one printed — and a
  * frosted lozenge with a glow of colour trapped inside it, two heads-up
  * displays, a fight poster, a labelled control panel, a quiet shell and a
- * catalogue page of clay toys. Each sets its own face, its own numerals, its
+ * studio full of toys under the lights. Each sets its own face, its own numerals, its
  * own edge and its own corner, because a theme that changes only colour is a
  * theme nobody but the person who picked it can see.
  */
@@ -99,5 +99,5 @@ export const WIDGET_THEME_HINTS: Record<WidgetTheme, string> = {
   poster: "Condensed capitals, black, bone and red",
   tokyo: "Industrial panels, orange tags, kana",
   caelestia: "Soft charcoal, mono readouts, pastels",
-  toybox: "Clay tiles, heavy grotesk, mono labels",
+  toybox: "White studio, moulded numerals, yellow bands",
 };

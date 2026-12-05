@@ -804,36 +804,59 @@
     radial-gradient(50% 45% at 75% 75%, rgb(243 139 168 / 0.07), transparent 70%);
 }
 
-/* ── Toybox: a catalogue page with clay toys on it ───────────────────────── */
-/* The sheet is the white page; panels and the results are cream clay tiles
- * with a solid lip along the bottom; tiles are white squircles pressed the same
- * way. The field and the keys are outlined in black ink at a small corner, the
- * chosen row is filled signal yellow, and every label and path is in tracked
- * mono capitals. */
+/* ── Toybox: a white studio, toys under the lights ───────────────────────── */
+/* White panels on a grey hairline; the search panel is the signal-yellow band
+ * with an underlined field; headings are bold sentences and captions mono caps.
+ * The chosen row is the black pill the page uses for its one action, tags and
+ * keys are outlined in ink at a 4px corner, tiles are grey squircles that light
+ * yellow. Behind it all, studio light from above and toys on the floor. */
 :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) {
   --font-data: var(--w-font-label);
-  --tb-lip: inset 0 -5px 0 rgb(120 100 70 / 0.2), inset 0 0 0 1px rgb(60 50 35 / 0.1);
-  --tb-lip-sm: inset 0 -3px 0 rgb(120 100 70 / 0.18), inset 0 0 0 1px rgb(60 50 35 / 0.08);
+  --tb-yellow: #ffb200;
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) .flux-sheet {
   border-color: transparent;
-  border-radius: 28px;
-  box-shadow: inset 0 -6px 0 rgb(17 17 17 / 0.08), inset 0 0 0 1px rgb(17 17 17 / 0.1);
-  background: rgb(255 255 255 / 0.97) !important;
+  border-radius: 14px;
+  box-shadow: inset 0 0 0 1px #e0e0e0, 0 30px 60px rgb(0 0 0 / 0.18);
+  background: rgb(255 255 255 / 0.98) !important;
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) :is(.flux-card, [role="listbox"]) {
   border-color: transparent;
-  border-radius: 24px;
-  box-shadow: var(--tb-lip);
-  background: rgb(238 233 224 / 0.98) !important;
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px #e0e0e0;
+  background: rgb(255 255 255 / 0.98) !important;
+}
+/* The search panel is the yellow band; its field is a line you write on. */
+:root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) .flux-card:has([role="combobox"]) {
+  box-shadow: none;
+  background: var(--tb-yellow) !important;
+  --text-tertiary: rgb(0 0 0 / 0.62);
+  --text-secondary: rgb(0 0 0 / 0.75);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) [role="combobox"] {
+  border: 0;
+  border-bottom: 2px solid #000;
+  border-radius: 0;
+  box-shadow: none;
+  background-color: transparent;
+  font-weight: 600;
+  color: #000;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) [role="combobox"]::placeholder {
+  color: rgb(0 0 0 / 0.5);
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) [role="listbox"] {
-  padding: 6px 6px 10px;
+  padding: 6px;
+  box-shadow: inset 0 0 0 1px #e0e0e0, 0 20px 44px rgb(0 0 0 / 0.2);
 }
+/* Headings: the page's headline voice, a short bold sentence. */
 :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) :is(.flux-eyebrow, .flux-eyebrow-quiet) {
-  font-family: var(--w-font-label);
+  font-family: var(--w-font);
+  font-size: 14px;
   font-weight: 700;
-  color: var(--w-text);
+  text-transform: none;
+  letter-spacing: -0.015em;
+  color: #000;
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) .flux-card-head {
   border-bottom-color: transparent;
@@ -842,49 +865,39 @@
   font-weight: 800;
   letter-spacing: -0.04em;
 }
-/* The field: white, outlined in ink at the catalogue's small corner. */
-:root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) [role="combobox"] {
-  border: 1.5px solid #111;
-  border-radius: 6px;
-  box-shadow: none;
-  background-color: #fff;
-  font-weight: 600;
-}
-:root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) [role="combobox"]::placeholder {
-  color: rgb(17 17 17 / 0.45);
-}
 :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) [role="option"] > button:first-child {
-  border-radius: 10px;
+  border-radius: 6px;
+}
+/* The chosen row is the black action pill, its text cut out in white. */
+:root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] {
+  --text-primary: #fff;
+  --text-secondary: rgb(255 255 255 / 0.78);
+  --text-tertiary: rgb(255 255 255 / 0.64);
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] > button:first-child {
-  background: #ffb200;
-  box-shadow: inset 0 -3px 0 rgb(120 70 0 / 0.25);
-}
-:root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] {
-  --text-secondary: rgb(17 17 17 / 0.78);
-  --text-tertiary: rgb(17 17 17 / 0.66);
+  background: #000;
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] [class*="bg-[var(--hull)]"] {
-  background: #fff !important;
+  background: rgb(255 255 255 / 0.16) !important;
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"]::before {
   display: none;
 }
-/* Tiles are toys: white squircles with a pressed lip, yellow under the pointer. */
 :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) :is(.flux-tile, .flux-tile-frame) {
   border-color: transparent;
-  border-radius: 18px;
-  background: #fff;
-  box-shadow: var(--tb-lip-sm);
+  border-radius: 14px;
+  background: #ececec;
+  box-shadow: none;
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) .flux-tile:hover:not(:disabled) {
-  background: #ffb200;
+  background: var(--tb-yellow);
 }
-/* Tags: black chips in mono capitals at a 4px corner; the hot one yellow. */
+/* Tags and keys: outlined in ink at the page's 4px button corner. */
 :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) .flux-tag {
-  background: #111 !important;
-  color: #fff !important;
+  background: transparent !important;
+  color: #000 !important;
   border-color: transparent !important;
+  box-shadow: inset 0 0 0 1.5px #000;
   border-radius: 4px;
   font-family: var(--w-font-label);
   font-weight: 700;
@@ -892,34 +905,37 @@
   clip-path: none;
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) .flux-tag[data-tone="hot"] {
-  background: #ffb200 !important;
-  color: #111 !important;
+  background: #000 !important;
+  color: #fff !important;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] .flux-tag {
+  color: #fff !important;
+  box-shadow: inset 0 0 0 1.5px #fff;
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] .flux-tag[data-tone="hot"] {
-  background: #111 !important;
-  color: #ffb200 !important;
+  background: var(--tb-yellow) !important;
+  color: #000 !important;
+  box-shadow: none;
 }
-/* Keys: little white caps with an ink outline and a thicker bottom edge. */
 :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) kbd {
   font-family: var(--w-font-label);
   font-weight: 700;
   background: #fff;
-  color: #111;
-  border: 1.5px solid #111;
-  border-bottom-width: 3px;
+  color: #000;
+  border: 1.5px solid #000;
   border-radius: 4px;
 }
 /* The sheet layout's key-and-rings strip has no panel of its own, so its ink
- * would sit straight on the desktop: give it a white label strip. */
+ * would sit straight on the desktop: give it the studio-grey band. */
 :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) div[data-flux-beat="3"][data-flux-surface] {
-  padding: 6px 12px 8px;
+  padding: 7px 12px;
   border-radius: 10px;
-  background: #fff;
-  box-shadow: inset 0 -3px 0 rgb(17 17 17 / 0.08), inset 0 0 0 1px rgb(17 17 17 / 0.08);
+  background: #e0e0e0;
+  --text-tertiary: #555;
 }
-/* The screen behind: a faint warm wash; the dots are the backdrop's. */
+/* The screen behind: studio light falling from above. */
 :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) [data-flux-dim] {
-  background-image: radial-gradient(90% 70% at 50% 0%, rgb(255 244 220 / 0.12), transparent 65%);
+  background-image: radial-gradient(80% 60% at 50% -10%, rgb(255 255 255 / 0.16), transparent 70%);
 }
 
 /* ═══ Backdrops: each theme's moving picture behind the panel ═══════════════
@@ -1081,22 +1097,33 @@
   mask-image: radial-gradient(circle, #000 0, transparent 62%);
 }
 
-/* Toybox: toy-coloured dots scattered on a tile that drifts by one tile, and a
- * warm cream glow breathing low on the screen. */
+/* Toybox: toys on the studio floor — a cluster of matte black spheres low on
+ * the left, a gloss red ball low on the right, and a periwinkle glow overhead.
+ * The toys bob gently; nothing crosses the panel. */
 :root[data-launcher-theme="widgets"][data-widget-theme="toybox"] [data-flux-themebg] > [data-layer="a"] {
   display: block;
-  inset: -240px;
+  width: 34vmax; height: 20vmax; left: 3vw; bottom: -4vmax;
   background:
-    radial-gradient(circle at 34px 46px, rgb(255 178 0 / 0.5) 0 5px, transparent 5.6px),
-    radial-gradient(circle at 168px 92px, rgb(255 122 168 / 0.45) 0 3.5px, transparent 4.1px),
-    radial-gradient(circle at 96px 190px, rgb(79 208 232 / 0.5) 0 4.5px, transparent 5.1px),
-    radial-gradient(circle at 206px 214px, rgb(255 255 255 / 0.35) 0 2.5px, transparent 3.1px);
-  background-size: 240px 240px;
+    radial-gradient(circle at 36% 32%, rgb(255 255 255 / 0.28) 0, rgb(255 255 255 / 0.06) 18%, transparent 32%) 11vmax 2vmax / 15vmax 15vmax no-repeat,
+    radial-gradient(circle closest-side at 50% 50%, #262626 0, #141414 70%, #070707 97%, transparent 100%) 11vmax 2vmax / 15vmax 15vmax no-repeat,
+    radial-gradient(circle at 36% 32%, rgb(255 255 255 / 0.28) 0, rgb(255 255 255 / 0.06) 18%, transparent 32%) 2vmax 5vmax / 12vmax 12vmax no-repeat,
+    radial-gradient(circle closest-side at 50% 50%, #262626 0, #141414 70%, #070707 97%, transparent 100%) 2vmax 5vmax / 12vmax 12vmax no-repeat,
+    radial-gradient(circle at 36% 32%, rgb(255 255 255 / 0.28) 0, rgb(255 255 255 / 0.06) 18%, transparent 32%) 22vmax 7vmax / 9vmax 9vmax no-repeat,
+    radial-gradient(circle closest-side at 50% 50%, #262626 0, #141414 70%, #070707 97%, transparent 100%) 22vmax 7vmax / 9vmax 9vmax no-repeat,
+    radial-gradient(ellipse at 50% 100%, rgb(0 0 0 / 0.35), transparent 65%) 0 100% / 100% 30% no-repeat;
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="toybox"] [data-flux-themebg] > [data-layer="b"] {
   display: block;
-  width: 90vmax; height: 60vmax; left: calc(50% - 45vmax); bottom: -34vmax; border-radius: 50%;
-  background: radial-gradient(ellipse, rgb(238 233 224 / 0.2), transparent 65%);
+  width: 13vmax; height: 13vmax; right: 7vw; bottom: 5vh; border-radius: 50%;
+  background:
+    radial-gradient(circle at 32% 26%, rgb(255 255 255 / 0.95) 0 3%, rgb(255 255 255 / 0) 14%),
+    radial-gradient(circle at 40% 36%, #ff5a4a 0, #e3241b 42%, #8e0b05 72%, #5a0603 100%);
+  box-shadow: 0 3vmax 3vmax -1.5vmax rgb(0 0 0 / 0.35);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="toybox"] [data-flux-themebg] > [data-layer="c"] {
+  display: block;
+  width: 90vmax; height: 50vmax; left: calc(50% - 45vmax); top: -30vmax; border-radius: 50%;
+  background: radial-gradient(ellipse, rgb(111 106 248 / 0.26), transparent 65%);
 }
 
 @keyframes flux-bg-drift-a {
@@ -1128,8 +1155,9 @@
 @keyframes flux-bg-tile-12 {
   to { transform: translate(12px, 12px); }
 }
-@keyframes flux-bg-tile-240 {
-  to { transform: translate(240px, -240px); }
+@keyframes flux-bg-bob {
+  from { transform: translateY(0); }
+  to { transform: translateY(-1.6vh); }
 }
 @keyframes flux-bg-flow-42 {
   to { transform: translateX(-42px); }
@@ -1181,9 +1209,12 @@
     animation: flux-bg-tile-12 6s linear infinite;
   }
   :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-motion="instant"]) [data-flux-themebg] > [data-layer="a"] {
-    animation: flux-bg-tile-240 60s linear infinite;
+    animation: flux-bg-bob 7s ease-in-out infinite alternate;
   }
   :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-motion="instant"]) [data-flux-themebg] > [data-layer="b"] {
-    animation: flux-bg-breathe 8s ease-in-out infinite alternate;
+    animation: flux-bg-bob 4.5s ease-in-out infinite alternate;
+  }
+  :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-motion="instant"]) [data-flux-themebg] > [data-layer="c"] {
+    animation: flux-bg-breathe 9s ease-in-out infinite alternate;
   }
 }
