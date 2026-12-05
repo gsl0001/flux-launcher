@@ -100,5 +100,5 @@ export const WIDGET_THEME_HINTS: Record<WidgetTheme, string> = {
   poster: "Condensed capitals, black, bone and red",
   tokyo: "Industrial panels, orange tags, kana",
   caelestia: "Soft charcoal, mono readouts, pastels",
-  liquid: "Apple's Liquid Glass: the wallpaper, bent at the rim",
+  liquid: "Translucent glass with a softly lit rim",
 };

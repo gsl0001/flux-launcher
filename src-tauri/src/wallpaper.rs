@@ -1,17 +1,5 @@
-//! The desktop wallpaper, as pixels a widget can bend.
-//!
-//! The Liquid theme draws each card as a lens over what is behind it, and what
-//! is behind a desktop widget is the wallpaper. A webview cannot read that: a
-//! `backdrop-filter` can, but it re-samples the desktop on every repaint, and
-//! with five widget windows doing it the process stopped answering inside a
-//! minute (see `--w-blur` in `index.css`). So Rust rebuilds the wallpaper the
-//! way Windows lays it out — each monitor's picture, fitted the way Settings
-//! says — and a card asks for the rectangle under its own window, once when it
-//! appears and again only when it moves or the wallpaper changes.
-//!
-//! The composite is cached against everything that decides what it looks like:
-//! the monitors, their pictures, the files' modification times, the fit and the
-//! background colour. Asking again is a handful of COM calls and a crop.
+//! A small, soft desktop wallpaper crop for the Liquid launcher.
+//! The composite is cached by monitor geometry, wallpaper files, fit, and colour.
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -27,9 +15,7 @@ use windows::Win32::UI::Shell::{
 
 use crate::actions::ComGuard;
 
-/// The largest rectangle one call hands back, per side. A widget is a few
-/// hundred pixels; this only stops a bad argument from asking for gigabytes.
-const MAX_REGION: u32 = 4096;
+const BACKDROP_MAX_SIDE: u32 = 480;
 
 #[derive(Clone, PartialEq, Debug)]
 struct Monitor {
@@ -53,7 +39,15 @@ struct Composite {
     image: RgbImage,
 }
 
-static CACHE: Mutex<Option<Composite>> = Mutex::new(None);
+struct WallpaperCache {
+    composite: Option<Composite>,
+    revision: u32,
+}
+
+static CACHE: Mutex<WallpaperCache> = Mutex::new(WallpaperCache {
+    composite: None,
+    revision: 0,
+});
 
 fn take_string(p: PWSTR) -> Option<String> {
     if p.is_null() {
@@ -230,44 +224,55 @@ fn compose(layout: &Layout) -> Composite {
     Composite { layout: layout.clone(), origin: (left, top), image }
 }
 
-/// The rectangle at (`x`, `y`) on the desktop, `width` by `height` physical
-/// pixels, as `[width u32 LE][height u32 LE][RGBA…]`. Pixels beyond the edge
-/// of the desktop repeat the nearest edge, so a lens near the screen's border
-/// bends the picture rather than a black band.
-fn region(x: i32, y: i32, width: u32, height: u32) -> Result<Vec<u8>, String> {
-    let (width, height) = (width.clamp(1, MAX_REGION), height.clamp(1, MAX_REGION));
-    let layout = read_layout()?;
-
-    let mut cache = CACHE.lock().map_err(|_| "wallpaper cache poisoned".to_string())?;
-    if cache.as_ref().map(|c| c.layout != layout).unwrap_or(true) {
-        *cache = Some(compose(&layout));
-    }
-    let c = cache.as_ref().ok_or("no wallpaper")?;
-
+fn backdrop(c: &Composite, x: i32, y: i32, width: u32, height: u32, revision: u32) -> Vec<u8> {
+    let step = width.max(height).div_ceil(BACKDROP_MAX_SIDE).max(1);
+    let (out_w, out_h) = (width.max(1).div_ceil(step), height.max(1).div_ceil(step));
     let (iw, ih) = (c.image.width() as i64, c.image.height() as i64);
-    let mut out = Vec::with_capacity(8 + (width * height * 4) as usize);
-    out.extend_from_slice(&width.to_le_bytes());
-    out.extend_from_slice(&height.to_le_bytes());
-    for row in 0..height as i64 {
-        let sy = (y as i64 - c.origin.1 as i64 + row).clamp(0, ih - 1) as u32;
-        for col in 0..width as i64 {
-            let sx = (x as i64 - c.origin.0 as i64 + col).clamp(0, iw - 1) as u32;
-            let p = c.image.get_pixel(sx, sy);
-            out.extend_from_slice(&[p[0], p[1], p[2], 255]);
-        }
+    let sample = RgbImage::from_fn(out_w, out_h, |col, row| {
+        let px = (2 * i64::from(col) + 1) * i64::from(width) / (2 * i64::from(out_w));
+        let py = (2 * i64::from(row) + 1) * i64::from(height) / (2 * i64::from(out_h));
+        let sx = (i64::from(x) - i64::from(c.origin.0) + px).clamp(0, iw - 1) as u32;
+        let sy = (i64::from(y) - i64::from(c.origin.1) + py).clamp(0, ih - 1) as u32;
+        *c.image.get_pixel(sx, sy)
+    });
+    let soft = imageops::blur(&sample, 3.0);
+    let mut out = Vec::with_capacity(12 + (out_w * out_h * 4) as usize);
+    out.extend_from_slice(&revision.to_le_bytes());
+    out.extend_from_slice(&out_w.to_le_bytes());
+    out.extend_from_slice(&out_h.to_le_bytes());
+    for p in soft.pixels() {
+        out.extend_from_slice(&[p[0], p[1], p[2], 255]);
     }
-    Ok(out)
+    out
 }
 
-/// Async and on a blocking thread: the first call decodes and scales full-size
-/// photographs, which is far too long to hold a command thread — and a
-/// synchronous command would hold the main one.
+/// Returns no pixels when the caller already has this wallpaper at this geometry.
+/// A fresh result is [revision, width, height] as LE u32s, followed by RGBA.
 #[tauri::command]
-pub async fn wallpaper_region(x: i32, y: i32, width: u32, height: u32) -> Result<tauri::ipc::Response, String> {
-    tauri::async_runtime::spawn_blocking(move || region(x, y, width, height))
-        .await
-        .map_err(|e| e.to_string())?
-        .map(tauri::ipc::Response::new)
+pub async fn wallpaper_backdrop(
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+    known_revision: Option<u32>,
+) -> Result<tauri::ipc::Response, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let layout = read_layout()?;
+        let mut cache = CACHE.lock().map_err(|_| "wallpaper cache poisoned".to_string())?;
+        if cache.composite.as_ref().map(|c| &c.layout) != Some(&layout) {
+            cache.composite = Some(compose(&layout));
+            cache.revision = cache.revision.wrapping_add(1);
+        }
+        let c = cache.composite.as_ref().ok_or("no wallpaper")?;
+        let pixels = if known_revision == Some(cache.revision) {
+            Vec::new()
+        } else {
+            backdrop(c, x, y, width, height, cache.revision)
+        };
+        Ok(tauri::ipc::Response::new(pixels))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]
@@ -295,6 +300,20 @@ mod tests {
         assert_eq!(dst.get_pixel(50, 25)[0], 200);
     }
 
+    #[test]
+    fn backdrop_caps_four_k_output_and_clamps_to_the_desktop_edges() {
+        let c = Composite {
+            layout: Layout { monitors: vec![], position: 0, background: [0; 3] },
+            origin: (-2, -2),
+            image: solid(2, 2, 128),
+        };
+        let buf = backdrop(&c, -3840, -2160, 3840, 2160, 7);
+        let header = |offset| u32::from_le_bytes(buf[offset..offset + 4].try_into().unwrap());
+        assert_eq!((header(0), header(4), header(8)), (7, 480, 270));
+        assert_eq!(buf.len(), 12 + 480 * 270 * 4);
+        assert!(buf[12..].chunks_exact(4).all(|p| p == [128, 128, 128, 255]));
+    }
+
     /// Reads this machine's real desktop, so it is not part of the suite:
     /// `cargo test --lib wallpaper -- --ignored`, with `FLUX_WALLPAPER_OUT`
     /// naming a PNG to write the crop to.
@@ -306,12 +325,13 @@ mod tests {
             .split(',')
             .filter_map(|n| n.trim().parse().ok())
             .collect();
-        let buf = region(at[0], at[1], at[2] as u32, at[3] as u32).expect("the desktop's wallpaper");
-        let w = u32::from_le_bytes(buf[0..4].try_into().unwrap());
-        let h = u32::from_le_bytes(buf[4..8].try_into().unwrap());
-        assert_eq!((w, h), (at[2] as u32, at[3] as u32));
+        let c = compose(&read_layout().expect("the desktop's wallpaper"));
+        let buf = backdrop(&c, at[0], at[1], at[2] as u32, at[3] as u32, 1);
+        let w = u32::from_le_bytes(buf[4..8].try_into().unwrap());
+        let h = u32::from_le_bytes(buf[8..12].try_into().unwrap());
+        assert!(w.max(h) <= BACKDROP_MAX_SIDE);
         if let Ok(out) = std::env::var("FLUX_WALLPAPER_OUT") {
-            image::RgbaImage::from_raw(w, h, buf[8..].to_vec()).unwrap().save(out).unwrap();
+            image::RgbaImage::from_raw(w, h, buf[12..].to_vec()).unwrap().save(out).unwrap();
         }
     }
 

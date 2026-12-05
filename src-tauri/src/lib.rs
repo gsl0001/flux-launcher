@@ -1246,7 +1246,7 @@ pub fn run() {
             themes::open_themes_folder,
             widgets::sync_widgets,
             widgets::open_widget_settings,
-            wallpaper::wallpaper_region,
+            wallpaper::wallpaper_backdrop,
             clipboard::clipboard_list,
             clipboard::clipboard_get,
             clipboard::clipboard_preview,

@@ -14,7 +14,6 @@ import {
   WeatherCard,
   WorkspaceCard,
 } from "../components/WidgetCards";
-import { LiquidGlass } from "../components/LiquidGlass";
 import { startsADrag } from "../lib/dragRegion";
 import { USER_THEME_PREFIX, resolveWidgetTheme } from "../lib/widgetTheme";
 import { useUserTheme } from "../lib/useUserTheme";
@@ -155,9 +154,6 @@ export function WidgetWindow() {
   // wear the same theme).
   const userTheme = useUserTheme(config?.widget_theme);
   const theme = resolveWidgetTheme(userTheme?.base ?? config?.widget_theme);
-  // Once: the lens below keys its listeners on this, and `getCurrentWindow`
-  // hands back a new object every call.
-  const [host] = useState(hostWindow);
 
   // The window is sized to the card rather than to a guess in Rust: how tall a
   // card is depends on what it has to show, and Rust would have to duplicate
@@ -488,21 +484,9 @@ export function WidgetWindow() {
     void drainNudges(host);
   };
 
+  // The corner grip owns native dragging because Windows swallows mouseup
+  // during a move. The rest of the card can then still open on click.
   return (
-    <>
-    {/* The Liquid theme's glass is a canvas under the card rather than a fill
-        on it: it bends the wallpaper, which only Rust can see. Outside the
-        scaled root, so it covers the window, not the card's layout box. */}
-    {theme === "liquid" && <LiquidGlass host={host} cardRef={card} scale={scale} />}
-    {/* The body is a button in all but name: a click opens the card. That is why
-        the drag region is the grip in the corner rather than the whole card —
-        Tauri starts a native window drag on mousedown, and the OS move loop
-        swallows the mouseup, so a card that is its own drag handle can never
-        register a click at all.
-
-        Right-click opens Settings, as it does on the desktop behind it. The
-        expanded card carries a Settings button too, because a gesture nothing
-        on screen mentions is one only the person who wrote it knows about. */}
     <div
       onClick={(e) => {
         // The launch tiles, its search field, the recent rows and the
@@ -622,7 +606,6 @@ export function WidgetWindow() {
         </svg>
       </div>
     </div>
-    </>
   );
 }
 

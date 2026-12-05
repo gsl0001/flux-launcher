@@ -805,14 +805,8 @@
 }
 
 /* ── Liquid: Apple's Liquid Glass ────────────────────────────────────────── */
-/* A surface of its own (`data-surface="liquid"`), picked in Settings or carried
- * over from the Liquid widget theme. The overlay paints the wallpaper under the
- * dim (LiquidBackdrop), and every pane bends it through an SVG filter of its
- * own, handed over in `--liquid-lens` (liquidPanels.ts): blurred across the
- * middle, sharp and refracted at the rim, a colour fringe where it bends most.
- * Here: the lit lip, the thin tint, and the capsules and pills of clear glass
- * that the controls are made of. The launcher is open for seconds, not days, so
- * unlike the widgets it may run a live backdrop filter. */
+/* The workbench shares one prepared wallpaper. Highlights and tint give each
+ * surface its depth, and only the search field has a live backdrop. */
 :root[data-surface="liquid"]:not([data-high-contrast="always"]) {
   --liquid-rim:
     inset 0 0 0 1px rgb(255 255 255 / 0.1),
@@ -828,24 +822,25 @@
     transparent 55%,
     rgb(255 255 255 / 0.05)
   );
+  --liquid-fill: var(--panel-bg);
+  --liquid-popup: rgb(26 28 36 / 0.96);
+  --liquid-search-blur: blur(8px);
 }
 
-/* The panes: the workbench's island and every card standing on its own.
- * `!important` because Card carries fill and blur inline. The lens lifts what
- * it bends a little, so the glass reads brighter than the dimmed desktop. */
-:root[data-surface="liquid"]:not([data-high-contrast="always"]) :is(.flux-sheet, .flux-card:not(.flux-sheet *)) {
+/* Card sets material properties inline. */
+:root[data-surface="liquid"]:not([data-high-contrast="always"]) :is(.flux-sheet, .flux-card:not(.flux-sheet *), .flux-liquid-panel) {
   corner-shape: superellipse(2);
   border-color: transparent !important;
-  background: var(--liquid-sheen), var(--panel-bg) !important;
-  box-shadow: var(--liquid-rim), 0 24px 60px -12px rgb(0 0 0 / 0.38);
-  backdrop-filter: var(--liquid-lens, blur(24px)) saturate(1.8) brightness(1.12) !important;
+  background: var(--liquid-sheen), var(--liquid-fill) !important;
+  box-shadow: var(--liquid-rim), 0 16px 36px -12px rgb(0 0 0 / 0.38);
+  backdrop-filter: none !important;
   text-shadow: 0 0.5px 1.5px rgb(0 0 0 / 0.28);
 }
 :root[data-surface="liquid"]:not([data-high-contrast="always"]) .flux-sheet {
   border-radius: 34px;
   padding: 10px;
 }
-:root[data-surface="liquid"]:not([data-high-contrast="always"]) .flux-card:not(.flux-sheet *) {
+:root[data-surface="liquid"]:not([data-high-contrast="always"]) :is(.flux-card:not(.flux-sheet *), .flux-liquid-panel) {
   border-radius: 28px;
 }
 /* Everything flattened inside the island keeps its own rounding. */
@@ -864,20 +859,25 @@
   background-color: rgb(255 255 255 / 0.14);
   box-shadow: var(--liquid-chip), 0 0 0 3px rgb(255 255 255 / 0.12);
 }
+:root[data-surface="liquid"]:not([data-high-contrast="always"]) .flux-field > input[role="combobox"] {
+  backdrop-filter: var(--liquid-search-blur);
+}
+:root[data-surface="liquid"]:not([data-high-contrast="always"]) .flux-field > svg {
+  z-index: 1;
+}
 
-/* The results float as their own pane, rows as pills. Nearly opaque: the
- * search card's filter is its backdrop root, so a filter here could not reach
- * the panes underneath, and through a clear pane they would read through the
- * result names. */
-:root[data-surface="liquid"]:not([data-high-contrast="always"]) [role="listbox"] {
-  border-radius: 26px;
-  padding: 6px;
-  margin-top: 8px;
+/* Popups have a stronger tint so page content underneath can't obscure text. */
+:root[data-surface="liquid"]:not([data-high-contrast="always"]) :is([role="listbox"], [role="dialog"], [role="alertdialog"]) {
+  border-radius: 26px !important;
   corner-shape: superellipse(2);
   border-color: transparent !important;
-  background: var(--liquid-sheen), rgb(26 28 36 / 0.94) !important;
-  box-shadow: var(--liquid-rim), 0 24px 60px -12px rgb(0 0 0 / 0.45);
+  background: var(--liquid-sheen), var(--liquid-popup) !important;
+  box-shadow: var(--liquid-rim), 0 16px 36px -12px rgb(0 0 0 / 0.45);
   backdrop-filter: none !important;
+}
+:root[data-surface="liquid"]:not([data-high-contrast="always"]) [role="listbox"] {
+  padding: 6px;
+  margin-top: 8px;
 }
 :root[data-surface="liquid"]:not([data-high-contrast="always"]) [role="option"] > button:first-child {
   border-radius: 999px;
@@ -947,6 +947,16 @@
 }
 :root[data-surface="liquid"] [data-flux-themebg] {
   display: none;
+}
+@media (forced-colors: active), (prefers-reduced-transparency: reduce) {
+  :root[data-surface="liquid"]:not([data-high-contrast="always"]) {
+    --liquid-fill: #20222b;
+    --liquid-popup: #1a1c24;
+    --liquid-search-blur: none;
+  }
+  [data-flux-liquid-ground] {
+    display: none;
+  }
 }
 
 /* ═══ Backdrops: each theme's moving picture behind the panel ═══════════════

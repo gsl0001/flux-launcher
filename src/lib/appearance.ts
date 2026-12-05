@@ -218,7 +218,7 @@ export const SURFACE_HINTS: Record<Surface, string> = {
   glass: "Blurred and translucent",
   solid: "Opaque, no blur",
   minimal: "Outline only, no fill",
-  liquid: "Glass that bends the wallpaper at its rim",
+  liquid: "Soft wallpaper, translucent panels, and lit edges",
 };
 
 /** Motion labels live here beside the other two axes so the pickers — Settings'

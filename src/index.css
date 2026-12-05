@@ -1246,23 +1246,7 @@ body {
   box-shadow: inset 0 0 0 1px var(--w-edge);
 }
 
-/* Liquid — Apple's Liquid Glass, on the desktop.
- *
- * The card is a slab of clear glass whose edge rounds over. The slab itself is
- * drawn by `LiquidGlass.tsx`: a canvas under the card that bends the wallpaper
- * the way that rim would, with the colour fringe, the lit edge and the soft
- * middle — see `liquidGlass.ts` for the optics. While it has drawn, the root
- * carries `data-liquid="live"` and the surface below steps aside.
- *
- * What is left to CSS is what sits *on* the glass, set the way iOS sets a
- * widget: white type in a neutral grotesk (Inter, the nearest bundled face to
- * SF Pro), headings a small semibold, the big readouts heavy and tight, and
- * every glyph lifted off the picture by a soft shadow, since glass carries no
- * fill of its own to read against. Corners are the continuous squircle.
- *
- * Without the canvas — outside Tauri, without WebGL2, or before the first
- * draw — the surface paints a still approximation: dark glass, a lit top-left
- * lip, a fainter echo opposite. */
+/* Liquid widgets use a tinted surface with a lit rim during both idle and drag. */
 [data-widget-theme="liquid"] {
   --w-font: "Inter Variable", Inter, system-ui, sans-serif;
   --w-font-num: "Inter Variable", Inter, system-ui, sans-serif;
@@ -1277,7 +1261,7 @@ body {
     inset 1.25px 1.25px 0 -0.25px rgb(255 255 255 / 0.55),
     inset -1px -1px 0 -0.25px rgb(255 255 255 / 0.22);
 
-  --w-bg: rgb(30 32 40 / 0.55);
+  --w-bg: rgb(30 32 40 / 0.91);
   --w-text: #ffffff;
   --w-text-2: rgb(255 255 255 / 0.72);
   --w-text-3: rgb(255 255 255 / 0.5);
@@ -1302,10 +1286,10 @@ body {
     linear-gradient(160deg, rgb(255 255 255 / 0.1), transparent 40%),
     var(--w-bg) !important;
 }
-/* The canvas is the glass; the card paints nothing over it. */
-[data-widget-theme="liquid"][data-liquid="live"] [data-part="surface"] {
-  background: transparent !important;
-  box-shadow: none !important;
+@media (prefers-reduced-transparency: reduce) {
+  [data-widget-theme="liquid"] [data-part="surface"] {
+    --w-bg: #1e2028;
+  }
 }
 [data-widget-theme="liquid"] [data-part="heading"] {
   font-size: 13px !important;

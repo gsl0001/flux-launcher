@@ -1,67 +1,81 @@
 import { useEffect, useRef } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
-import { parseRegion } from "../lib/liquidGlass";
-import { attachLiquidPanels } from "../lib/liquidPanels";
-
-/**
- * The Liquid launcher's ground: the wallpaper under the overlay, and the
- * lenses on its panes.
- *
- * The overlay is a transparent window, and a page's `backdrop-filter` only
- * ever sees the page: through it, the desktop is not there to bend. So the
- * overlay paints the wallpaper itself — the same composite of every monitor
- * the widgets read (`wallpaper_region`), cropped to this window — under the
- * dim, and each pane's filter (`liquidPanels.ts`) refracts that. Windows open
- * on the desktop are behind the wallpaper while the launcher is up, as apps are
- * behind the home screen.
- *
- * It looks again each time the overlay is shown; Rust caches the composite, so
- * an unchanged wallpaper costs one crop. If it cannot be read the canvas stays
- * empty and the panes still blur what the page has.
- */
-export function LiquidBackdrop({ shown }: { shown: boolean }) {
+export default function LiquidBackdrop({ shown }: { shown: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  // The first picture is taken at once, hidden or not, so the first showing
-  // already has it; after that, on each showing.
-  const painted = useRef(false);
-
-  useEffect(() => attachLiquidPanels(), []);
+  const refresh = useRef<(() => void) | null>(null);
 
   useEffect(() => {
-    if (!shown && painted.current) return;
-    painted.current = true;
     const canvas = canvasRef.current;
-    if (!canvas) return;
-    let live = true;
-    void (async () => {
+    if (!canvas || !isTauri()) return;
+    const host = getCurrentWindow();
+    const solid = window.matchMedia("(forced-colors: active), (prefers-reduced-transparency: reduce)");
+    let active = true;
+    let running = false;
+    let pending = false;
+    let frame = 0;
+    let painted: { geometry: string; revision: number } | undefined;
+
+    const draw = async () => {
+      if (running || solid.matches) return;
+      running = true;
       try {
-        const host = getCurrentWindow();
-        const [at, size] = await Promise.all([host.innerPosition(), host.innerSize()]);
-        if (!live || size.width < 2 || size.height < 2) return;
-        const buf = await invoke<ArrayBuffer>("wallpaper_region", {
-          x: at.x,
-          y: at.y,
-          width: size.width,
-          height: size.height,
-        });
-        if (!live) return;
-        const picture = parseRegion(buf);
-        const ctx = canvas.getContext("2d");
-        if (!ctx) return;
-        canvas.width = picture.width;
-        canvas.height = picture.height;
-        const px = new Uint8ClampedArray(picture.pixels.buffer, picture.pixels.byteOffset, picture.pixels.length);
-        ctx.putImageData(new ImageData(px, picture.width, picture.height), 0, 0);
-        canvas.dataset.ready = "";
-      } catch (e) {
-        console.error("flux: liquid wallpaper unavailable", e);
+        while (pending && active && !solid.matches) {
+          pending = false;
+          const [at, size] = await Promise.all([host.innerPosition(), host.innerSize()]);
+          if (!active || solid.matches || size.width < 2 || size.height < 2) break;
+          const geometry = `${at.x},${at.y},${size.width},${size.height}`;
+          const buf = await invoke<ArrayBuffer>("wallpaper_backdrop", {
+            x: at.x, y: at.y, width: size.width, height: size.height,
+            knownRevision: painted?.geometry === geometry ? painted.revision : null,
+          });
+          if (!active || solid.matches || buf.byteLength === 0) continue;
+          const header = new DataView(buf);
+          const revision = header.getUint32(0, true);
+          const width = header.getUint32(4, true);
+          const height = header.getUint32(8, true);
+          const pixels = new ImageData(new Uint8ClampedArray(buf, 12), width, height);
+          const ctx = canvas.getContext("2d");
+          if (!ctx) break;
+          canvas.width = width;
+          canvas.height = height;
+          ctx.putImageData(pixels, 0, 0);
+          painted = { geometry, revision };
+        }
+      } catch (error) {
+        if (active) console.error("flux: liquid wallpaper unavailable", error);
+      } finally {
+        running = false;
       }
-    })();
-    return () => {
-      live = false;
     };
+
+    const schedule = () => {
+      pending = true;
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        void draw();
+      });
+    };
+    refresh.current = schedule;
+    const listeners = [host.onMoved(schedule), host.onResized(schedule)];
+    solid.addEventListener("change", schedule);
+    // Prepare the first backdrop while the launcher is hidden.
+    pending = true;
+    void draw();
+
+    return () => {
+      active = false;
+      refresh.current = null;
+      cancelAnimationFrame(frame);
+      solid.removeEventListener("change", schedule);
+      for (const listener of listeners) void listener.then((unlisten) => unlisten());
+    };
+  }, []);
+
+  useEffect(() => {
+    if (shown) refresh.current?.();
   }, [shown]);
 
   return (
@@ -73,5 +87,3 @@ export function LiquidBackdrop({ shown }: { shown: boolean }) {
     />
   );
 }
-
-export default LiquidBackdrop;

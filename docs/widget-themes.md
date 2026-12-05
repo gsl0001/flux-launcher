@@ -28,9 +28,7 @@ underneath, and defaults to `slate`: `slate`, `glass`, `carbon`, `paper`,
 `gunmetal`, `poster`, `tokyo`, `caelestia`, `liquid`. The header must be the
 first thing in the file.
 
-A theme on `base: liquid` keeps Liquid's glass: a canvas under the card that
-bends the wallpaper at the rim. While it has drawn, the card root carries
-`data-liquid="live"`, and a theme file can key on that.
+A theme on `base: liquid` keeps Liquid's tinted glass card and lit rim.
 
 ## What a theme can reach
 

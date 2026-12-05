@@ -822,15 +822,12 @@
   --panel-blur: 8px;
 }
 
-/* Apple's Liquid Glass. The overlay paints the wallpaper under the dim
- * (LiquidBackdrop) and every pane refracts it through a filter of its own
- * (liquidPanels.ts); `launcher-themes.css` draws the rest of the look. The
- * fill is a thin tint, so the dim floor carries legibility (SURFACE_DIM_FLOOR). */
+/* Liquid's translucent fill relies on the panel and wallpaper dim together. */
 :root[data-surface="liquid"] {
   --panel-bg: rgb(8 9 12 / 0.5);
   --panel-border: transparent;
-  --panel-blur: 24px;
-  --popover: rgb(36 38 48 / 0.42);
+  --panel-filter: none;
+  --popover: rgb(26 28 36 / 0.96);
   --font-ui: "Inter Variable", Inter, "Segoe UI Variable Text", system-ui, sans-serif;
   --font-title: "Inter Variable", Inter, "Segoe UI Variable Display", system-ui, sans-serif;
   --font-data: "Inter Variable", Inter, system-ui, sans-serif;
@@ -856,7 +853,7 @@
   background: var(--panel-bg);
   border: 1px solid var(--panel-border);
   border-radius: 20px;
-  backdrop-filter: blur(var(--panel-blur));
+  backdrop-filter: var(--panel-filter, blur(var(--panel-blur)));
 }
 
 /* `!important` because `Card` carries these three as inline styles — the

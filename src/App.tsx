@@ -508,9 +508,7 @@ function App() {
   const followsWidgets = !!config?.launcher_follows_widgets;
   const userTheme = useUserTheme(config?.widget_theme, followsWidgets);
   const widgetBase = resolveWidgetTheme(userTheme?.base ?? config?.widget_theme);
-  // Liquid is a surface of its own (its panes refract the wallpaper the
-  // overlay paints), so the widget theme carries it over whole rather than
-  // onto the neutral `solid`.
+  // Noir and Liquid have their own launcher materials.
   const launcherSurface = followsWidgets
     ? widgetBase === "noir" || widgetBase === "liquid"
       ? widgetBase
@@ -544,9 +542,9 @@ function App() {
   // what gets painted is the one that clears AA on that treatment.
   useEffect(() => {
     if (config?.opacity === undefined) return;
-    const dim = resolveOpacity(config.opacity, config.surface);
+    const dim = resolveOpacity(config.opacity, launcherSurface === "liquid" ? launcherSurface : config.surface);
     document.documentElement.style.setProperty("--dim", String(dim));
-  }, [config?.opacity, config?.surface]);
+  }, [config?.opacity, config?.surface, launcherSurface]);
 
   // The motion preset, for the CSS-only ambient animations: `instant` stills them.
   useEffect(() => {
@@ -567,7 +565,7 @@ function App() {
           MotionProvider so the strip animates on the user's preset. */}
       <NotifyProvider>
         <div className="relative h-full" onMouseDown={onBackgroundMouseDown}>
-          {launcherSurface === "liquid" && <LiquidBackdrop shown={visible} />}
+          {launcherSurface === "liquid" && config?.high_contrast !== "always" && <LiquidBackdrop shown={visible} />}
           <div
             data-flux-dim=""
             className="pointer-events-none absolute inset-0"
