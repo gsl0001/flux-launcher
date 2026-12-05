@@ -26,6 +26,7 @@ mod widgets;
 mod window_focus;
 mod window_store;
 mod windows_list;
+mod wallpaper;
 // Section 01's platform work, appended rather than filed alphabetically: the
 // list above is being edited by several people at once, and a line added at the
 // end is a line nobody has to merge.
@@ -1245,6 +1246,7 @@ pub fn run() {
             themes::open_themes_folder,
             widgets::sync_widgets,
             widgets::open_widget_settings,
+            wallpaper::wallpaper_region,
             clipboard::clipboard_list,
             clipboard::clipboard_get,
             clipboard::clipboard_preview,
@@ -1331,6 +1333,15 @@ pub fn run() {
                     );
                     config::FluxConfig::default()
                 });
+
+            // A first launch has no way in yet: the user has not learned the
+            // hotkey, and the Store's Open button starts Flux hidden. Showing the
+            // window is what puts onboarding in front of them.
+            if !cfg.onboarded {
+                if let Some(window) = app.get_webview_window("main") {
+                    show_overlay(&window);
+                }
+            }
 
             // Managed empty before anything is registered, so a keypress landing
             // in the gap finds the state rather than nothing: the plugin handler

@@ -20,6 +20,15 @@ the helper and `uiAccess` — that is what "production" means here.
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-10-09
+
+### Fixed
+
+- **A first launch showed nothing.** Flux starts hidden, so someone who had
+  just installed it (the Store's Open button included) saw only the tray icon
+  and had no way to learn the hotkey. It now opens straight to onboarding when
+  onboarding has not been done.
+
 ## [0.2.1] - 2026-10-08
 
 The first working Microsoft Store release.

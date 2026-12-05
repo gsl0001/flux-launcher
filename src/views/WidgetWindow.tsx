@@ -14,6 +14,7 @@ import {
   WeatherCard,
   WorkspaceCard,
 } from "../components/WidgetCards";
+import { LiquidGlass } from "../components/LiquidGlass";
 import { startsADrag } from "../lib/dragRegion";
 import { USER_THEME_PREFIX, resolveWidgetTheme } from "../lib/widgetTheme";
 import { useUserTheme } from "../lib/useUserTheme";
@@ -153,6 +154,10 @@ export function WidgetWindow() {
   // A theme file, when one is picked (shared with the launcher, which can
   // wear the same theme).
   const userTheme = useUserTheme(config?.widget_theme);
+  const theme = resolveWidgetTheme(userTheme?.base ?? config?.widget_theme);
+  // Once: the lens below keys its listeners on this, and `getCurrentWindow`
+  // hands back a new object every call.
+  const [host] = useState(hostWindow);
 
   // The window is sized to the card rather than to a guess in Rust: how tall a
   // card is depends on what it has to show, and Rust would have to duplicate
@@ -484,15 +489,20 @@ export function WidgetWindow() {
   };
 
   return (
-    // The body is a button in all but name: a click opens the card. That is why
-    // the drag region is the grip in the corner rather than the whole card —
-    // Tauri starts a native window drag on mousedown, and the OS move loop
-    // swallows the mouseup, so a card that is its own drag handle can never
-    // register a click at all.
-    //
-    // Right-click opens Settings, as it does on the desktop behind it. The
-    // expanded card carries a Settings button too, because a gesture nothing on
-    // screen mentions is one only the person who wrote it knows about.
+    <>
+    {/* The Liquid theme's glass is a canvas under the card rather than a fill
+        on it: it bends the wallpaper, which only Rust can see. Outside the
+        scaled root, so it covers the window, not the card's layout box. */}
+    {theme === "liquid" && <LiquidGlass host={host} cardRef={card} scale={scale} />}
+    {/* The body is a button in all but name: a click opens the card. That is why
+        the drag region is the grip in the corner rather than the whole card —
+        Tauri starts a native window drag on mousedown, and the OS move loop
+        swallows the mouseup, so a card that is its own drag handle can never
+        register a click at all.
+
+        Right-click opens Settings, as it does on the desktop behind it. The
+        expanded card carries a Settings button too, because a gesture nothing
+        on screen mentions is one only the person who wrote it knows about. */}
     <div
       onClick={(e) => {
         // The launch tiles, its search field, the recent rows and the
@@ -514,7 +524,7 @@ export function WidgetWindow() {
       // set they resolve to. One attribute, and the whole layer is redressed.
       // A theme file sits on top of its `base`, so it only has to say what it
       // changes; its own stylesheet is the `<style>` below.
-      data-widget-theme={resolveWidgetTheme(userTheme?.base ?? config?.widget_theme)}
+      data-widget-theme={theme}
       data-user-theme={userTheme?.id.slice(USER_THEME_PREFIX.length)}
       className="group relative flex cursor-pointer flex-col"
       // A transform rather than a width: one number carries the whole card,
@@ -612,6 +622,7 @@ export function WidgetWindow() {
         </svg>
       </div>
     </div>
+    </>
   );
 }
 

@@ -7,7 +7,7 @@ Every figure is the *worst* cell of its surface, wallpaper and role — the
 lowest dim that surface allows (ST-13's floor) and the darkest of the six
 accents. Bars: 4.5:1 for text, 3:1 for a non-text indicator.
 
-Surfaces sampled at dim noir ≥ 0.5, glass ≥ 0.6, solid ≥ 0.5, minimal ≥ 0.8.
+Surfaces sampled at dim noir ≥ 0.5, glass ≥ 0.6, solid ≥ 0.5, minimal ≥ 0.8, liquid ≥ 0.8.
 
 | Surface | Wallpaper | Role | Bar | Worst ratio | Dim | Accent | |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -171,6 +171,46 @@ Surfaces sampled at dim noir ≥ 0.5, glass ≥ 0.6, solid ≥ 0.5, minimal ≥ 
 | minimal | saturated | `--nominal` | 3:1 | 11.73:1 | 0.8 | flux | pass |
 | minimal | saturated | `--caution` | 3:1 | 12.40:1 | 0.8 | flux | pass |
 | minimal | saturated | `--warning` | 3:1 | 5.64:1 | 0.8 | flux | pass |
+| liquid | black | `--text-primary` | 4.5:1 | 16.88:1 | 1 | flux | pass |
+| liquid | black | `--text-secondary` | 4.5:1 | 8.30:1 | 1 | flux | pass |
+| liquid | black | `--text-tertiary` | 4.5:1 | 5.88:1 | 0.95 | flux | pass |
+| liquid | black | `--danger-text` | 4.5:1 | 10.51:1 | 1 | flux | pass |
+| liquid | black | `--accent-text` | 4.5:1 | 5.70:1 | 0.95 | flux | pass |
+| liquid | black | `--accent` | 3:1 | 4.71:1 | 1 | violet | pass |
+| liquid | black | `--focus` | 3:1 | 10.80:1 | 1 | violet | pass |
+| liquid | black | `--nominal` | 3:1 | 13.37:1 | 1 | flux | pass |
+| liquid | black | `--caution` | 3:1 | 14.13:1 | 1 | flux | pass |
+| liquid | black | `--warning` | 3:1 | 6.43:1 | 1 | flux | pass |
+| liquid | white | `--text-primary` | 4.5:1 | 13.57:1 | 0.8 | flux | pass |
+| liquid | white | `--text-secondary` | 4.5:1 | 6.67:1 | 0.8 | flux | pass |
+| liquid | white | `--text-tertiary` | 4.5:1 | 4.72:1 | 0.8 | flux | pass |
+| liquid | white | `--danger-text` | 4.5:1 | 8.45:1 | 0.8 | flux | pass |
+| liquid | white | `--accent-text` | 4.5:1 | 4.58:1 | 0.8 | flux | pass |
+| liquid | white | `--accent` | 3:1 | 3.79:1 | 0.8 | violet | pass |
+| liquid | white | `--focus` | 3:1 | 8.68:1 | 0.8 | violet | pass |
+| liquid | white | `--nominal` | 3:1 | 10.74:1 | 0.8 | flux | pass |
+| liquid | white | `--caution` | 3:1 | 11.36:1 | 0.8 | flux | pass |
+| liquid | white | `--warning` | 3:1 | 5.17:1 | 0.8 | flux | pass |
+| liquid | mid-grey | `--text-primary` | 4.5:1 | 15.50:1 | 0.8 | flux | pass |
+| liquid | mid-grey | `--text-secondary` | 4.5:1 | 7.62:1 | 0.8 | flux | pass |
+| liquid | mid-grey | `--text-tertiary` | 4.5:1 | 5.40:1 | 0.8 | flux | pass |
+| liquid | mid-grey | `--danger-text` | 4.5:1 | 9.65:1 | 0.8 | flux | pass |
+| liquid | mid-grey | `--accent-text` | 4.5:1 | 5.23:1 | 0.8 | flux | pass |
+| liquid | mid-grey | `--accent` | 3:1 | 4.33:1 | 0.8 | violet | pass |
+| liquid | mid-grey | `--focus` | 3:1 | 9.92:1 | 0.8 | violet | pass |
+| liquid | mid-grey | `--nominal` | 3:1 | 12.27:1 | 0.8 | flux | pass |
+| liquid | mid-grey | `--caution` | 3:1 | 12.97:1 | 0.8 | flux | pass |
+| liquid | mid-grey | `--warning` | 3:1 | 5.90:1 | 0.8 | flux | pass |
+| liquid | saturated | `--text-primary` | 4.5:1 | 14.92:1 | 0.8 | flux | pass |
+| liquid | saturated | `--text-secondary` | 4.5:1 | 7.34:1 | 0.8 | flux | pass |
+| liquid | saturated | `--text-tertiary` | 4.5:1 | 5.19:1 | 0.8 | flux | pass |
+| liquid | saturated | `--danger-text` | 4.5:1 | 9.29:1 | 0.8 | flux | pass |
+| liquid | saturated | `--accent-text` | 4.5:1 | 5.04:1 | 0.8 | flux | pass |
+| liquid | saturated | `--accent` | 3:1 | 4.16:1 | 0.8 | violet | pass |
+| liquid | saturated | `--focus` | 3:1 | 9.55:1 | 0.8 | violet | pass |
+| liquid | saturated | `--nominal` | 3:1 | 11.81:1 | 0.8 | flux | pass |
+| liquid | saturated | `--caution` | 3:1 | 12.49:1 | 0.8 | flux | pass |
+| liquid | saturated | `--warning` | 3:1 | 5.68:1 | 0.8 | flux | pass |
 | popover | n/a | `--text-primary` | 4.5:1 | 15.88:1 | 1 | flux | pass |
 | popover | n/a | `--text-secondary` | 4.5:1 | 7.81:1 | 1 | flux | pass |
 | popover | n/a | `--text-tertiary` | 4.5:1 | 5.53:1 | 1 | flux | pass |

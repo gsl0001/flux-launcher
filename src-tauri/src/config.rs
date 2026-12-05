@@ -66,7 +66,8 @@ pub struct FluxConfig {
     pub onboarded: bool,
     pub hotkey: String,
     pub accent: String,
-    /// How panels are drawn: "noir" | "glass" | "solid" | "minimal". Unknown
+    /// How panels are drawn: "noir" | "glass" | "solid" | "minimal" |
+    /// "liquid". Unknown
     /// values resolve to noir in the frontend rather than rendering untokenised.
     pub surface: String,
     /// How much the overlay shows: "workbench" | "sheet". Unknown values

@@ -25,8 +25,12 @@ Every line is optional. `name` defaults to the file name, and `hint` is the
 small line under the name in Settings. `base` is the built-in theme painted
 underneath, and defaults to `slate`: `slate`, `glass`, `carbon`, `paper`,
 `everforest`, `kanagawa`, `dawn`, `matrix`, `halftone`, `aura`, `holo`,
-`gunmetal`, `poster`, `tokyo`, `caelestia`. The header must be the
+`gunmetal`, `poster`, `tokyo`, `caelestia`, `liquid`. The header must be the
 first thing in the file.
+
+A theme on `base: liquid` keeps Liquid's glass: a canvas under the card that
+bends the wallpaper at the rim. While it has drawn, the card root carries
+`data-liquid="live"`, and a theme file can key on that.
 
 ## What a theme can reach
 

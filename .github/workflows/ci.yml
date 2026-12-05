@@ -48,6 +48,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+          # Its post step deletes what was in CARGO_HOME/bin when the job began;
+          # on the self-hosted runner that was the PC's own cargo and rustc.
+          cache-bin: "false"
 
       - name: Install dependencies
         run: npm ci
@@ -543,6 +546,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+          # Its post step deletes what was in CARGO_HOME/bin when the job began;
+          # on the self-hosted runner that was the PC's own cargo and rustc.
+          cache-bin: "false"
 
       - name: Install dependencies
         run: npm ci
@@ -782,6 +788,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+          # Its post step deletes what was in CARGO_HOME/bin when the job began;
+          # on the self-hosted runner that was the PC's own cargo and rustc.
+          cache-bin: "false"
 
       - name: Install dependencies
         run: npm ci
@@ -981,6 +990,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+          # Its post step deletes what was in CARGO_HOME/bin when the job began;
+          # on the self-hosted runner that was the PC's own cargo and rustc.
+          cache-bin: "false"
 
       # WS-57's harness. The integration rows find it beside their own test
       # binary, so it has to exist before they run.

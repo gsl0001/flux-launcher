@@ -13,6 +13,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import Card from "./components/Card";
 import NoirBackdrop from "./components/NoirBackdrop";
 import ThemeBackdrop from "./components/ThemeBackdrop";
+import LiquidBackdrop from "./components/LiquidBackdrop";
 import { useUserTheme } from "./lib/useUserTheme";
 import { resolveWidgetTheme } from "./lib/widgetTheme";
 import {
@@ -507,14 +508,18 @@ function App() {
   const followsWidgets = !!config?.launcher_follows_widgets;
   const userTheme = useUserTheme(config?.widget_theme, followsWidgets);
   const widgetBase = resolveWidgetTheme(userTheme?.base ?? config?.widget_theme);
+  // Liquid is a surface of its own (its panes refract the wallpaper the
+  // overlay paints), so the widget theme carries it over whole rather than
+  // onto the neutral `solid`.
+  const launcherSurface = followsWidgets
+    ? widgetBase === "noir" || widgetBase === "liquid"
+      ? widgetBase
+      : "solid"
+    : resolveSurface(config?.surface);
   useEffect(() => {
     const root = document.documentElement;
     root.dataset.accent = resolveAccent(config?.accent);
-    root.dataset.surface = followsWidgets
-      ? widgetBase === "noir"
-        ? "noir"
-        : "solid"
-      : resolveSurface(config?.surface);
+    root.dataset.surface = launcherSurface;
     // Under the built-in Noir the launcher already is the Noir surface, which
     // the Noir widget theme was drawn from; bridging it again would only swap
     // Geist Mono for the widgets' Tektur readouts in the paths and tags. A
@@ -531,7 +536,7 @@ function App() {
     // stylesheet's `@media (forced-colors: active)` doing the work, which needs
     // nothing from here and cannot lag a change by a frame.
     applyHighContrast(root, config?.high_contrast);
-  }, [config?.accent, config?.surface, config?.high_contrast, followsWidgets, widgetBase, userTheme]);
+  }, [config?.accent, launcherSurface, config?.high_contrast, followsWidgets, widgetBase, userTheme]);
 
   // Dim strength is the user's overlay opacity; until the config loads, the
   // stylesheet default holds. Resolved rather than read raw, because ST-13's
@@ -562,6 +567,7 @@ function App() {
           MotionProvider so the strip animates on the user's preset. */}
       <NotifyProvider>
         <div className="relative h-full" onMouseDown={onBackgroundMouseDown}>
+          {launcherSurface === "liquid" && <LiquidBackdrop shown={visible} />}
           <div
             data-flux-dim=""
             className="pointer-events-none absolute inset-0"
