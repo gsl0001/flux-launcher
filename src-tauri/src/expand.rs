@@ -457,18 +457,20 @@ pub fn snippets_copy(
 #[tauri::command(async)]
 pub fn snippets_terminal_preset(app: AppHandle) -> Result<Vec<String>, String> {
     let path = crate::config::config_path(&app)?;
-    let mut cfg = crate::config::load(&path)?;
-    for exe in inject::terminal_preset() {
-        if !cfg
-            .snippets_exclude
-            .iter()
-            .any(|e| e.eq_ignore_ascii_case(&exe))
-        {
-            cfg.snippets_exclude.push(exe);
+    let mut list = Vec::new();
+    crate::config::update(&path, |cfg| {
+        for exe in inject::terminal_preset() {
+            if !cfg
+                .snippets_exclude
+                .iter()
+                .any(|e| e.eq_ignore_ascii_case(&exe))
+            {
+                cfg.snippets_exclude.push(exe);
+            }
         }
-    }
-    let list = cfg.snippets_exclude.clone();
-    crate::config::save(&path, &cfg)?;
+        list = cfg.snippets_exclude.clone();
+        true
+    })?;
     Ok(list)
 }
 

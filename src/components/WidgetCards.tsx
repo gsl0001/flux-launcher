@@ -22,6 +22,7 @@ import {
   setLaunchVertical,
   setNotes,
   setPin,
+  setWeatherConnect,
   setWidgetTools,
   setVolume,
   toggleMicMute,
@@ -1777,7 +1778,11 @@ interface Weather {
  * collapsed one. A second request on open would put a spinner inside a gesture
  * that is meant to feel like turning something over in your hand.
  */
-export function WeatherCard({ place, expanded }: CardProps & { place: string }) {
+export function WeatherCard({
+  place,
+  connected,
+  expanded,
+}: CardProps & { place: string; connected: boolean }) {
   const [weather, setWeather] = useState<Weather | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Whether a reading is on screen, read from inside the catch below. `weather`
@@ -1804,7 +1809,9 @@ export function WeatherCard({ place, expanded }: CardProps & { place: string }) 
     setWeather(null);
     setError(null);
     showing.current = false;
-    if (!settled.trim()) return;
+    // Nothing leaves the machine until the user has pressed Connect: a place
+    // typed into Settings says where they are, not that they want it sent.
+    if (!connected || !settled.trim()) return;
     let live = true;
 
     const read = async () => {
@@ -1814,6 +1821,9 @@ export function WeatherCard({ place, expanded }: CardProps & { place: string }) 
         ).then((r) => r.json());
         const spot = found?.results?.[0];
         if (!spot) throw new Error(`no place called ${settled}`);
+        // A Disconnect or a cleared place that landed during the lookup stops
+        // here, before the coordinates are sent anywhere.
+        if (!live) return;
 
         const data = await fetch(
           `https://api.open-meteo.com/v1/forecast?latitude=${spot.latitude}&longitude=${spot.longitude}` +
@@ -1849,7 +1859,40 @@ export function WeatherCard({ place, expanded }: CardProps & { place: string }) 
       live = false;
       clearInterval(id);
     };
-  }, [settled]);
+  }, [settled, connected]);
+
+  const [connectError, setConnectError] = useState<string | null>(null);
+  const connect = () => {
+    setConnectError(null);
+    setWeatherConnect(true).catch((e) => {
+      console.error("flux: could not save the weather connection", e);
+      setConnectError("Could not save that. Try again.");
+    });
+  };
+
+  if (place.trim() && !connected) {
+    return (
+      <Widget card="weather" className="gap-2 px-6 py-5">
+        <Heading>Weather</Heading>
+        <Quiet>
+          {`To show the weather, Flux asks Open-Meteo where ${place.trim()} is and what the weather there is. Nothing else is sent, and you can disconnect in Settings.`}
+        </Quiet>
+        <button
+          type="button"
+          // The card's own click expands it; this one only connects.
+          onClick={(e) => {
+            e.stopPropagation();
+            connect();
+          }}
+          className="self-start rounded-[8px] px-3 py-1.5 text-[12px] font-medium transition-colors hover:bg-[var(--w-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--w-mark)]"
+          style={{ color: LABEL.primary, border: `1px solid ${LABEL.tertiary}` }}
+        >
+          Connect
+        </button>
+        {connectError && <Quiet>{connectError}</Quiet>}
+      </Widget>
+    );
+  }
 
   if (!place.trim()) {
     return (
@@ -1860,8 +1903,9 @@ export function WeatherCard({ place, expanded }: CardProps & { place: string }) 
             on rather than only on the Privacy page. Until a place is set this
             card makes no request at all, which is what the sentence says. */}
         <Quiet>
-          Flux then asks Open-Meteo where that place is and what the weather there is. It is the
-          only thing this card sends anywhere, and clearing the place stops it.
+          After you set one and press Connect, Flux asks Open-Meteo where that place is and what the
+          weather there is. It is the only thing this card sends anywhere, and clearing the place
+          stops it.
         </Quiet>
       </Widget>
     );

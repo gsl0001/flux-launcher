@@ -126,6 +126,9 @@ pub struct FluxConfig {
     /// rather than guessing from an IP address — a location lookup nobody asked
     /// for is a network call about the user, not for them.
     pub weather_place: String,
+    /// Whether the user has pressed Connect on the weather card. Off until
+    /// they do: naming a place is not the same as agreeing to send it.
+    pub weather_connect: bool,
     pub opacity: f32,
     pub pins: Vec<String>,
     pub workspaces: Vec<Workspace>,
@@ -347,6 +350,7 @@ impl Default for FluxConfig {
             launch_vertical: false,
             launch_columns: 5,
             weather_place: String::new(),
+            weather_connect: false,
             opacity: 0.85,
             pins: Vec::new(),
             commands: Vec::new(),
@@ -734,7 +738,62 @@ fn is_from_the_future(path: &Path) -> bool {
 /// Refuses outright when the file on disk claims a newer schema (PA-40): a user
 /// who ran a newer build and then downgraded keeps their settings, and Settings
 /// says so rather than the downgrade quietly eating them.
+#[cfg(test)]
 pub fn save(path: &Path, cfg: &FluxConfig) -> Result<(), String> {
+    let _held = WRITING.lock().unwrap_or_else(|e| e.into_inner());
+    save_unlocked(path, cfg)
+}
+
+/// Held across every write of the config, and across the read that precedes
+/// one in `update`.
+static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Changes the config on disk: read, `change`, write, as one step.
+///
+/// The commands that own a single field each used to load, set and save on
+/// their own, on different threads, so two landing together both read the same
+/// file and the second write undid the first. `change` answers whether it
+/// changed anything; a `false` writes nothing.
+pub fn update(
+    path: &Path,
+    change: impl FnOnce(&mut FluxConfig) -> bool,
+) -> Result<bool, String> {
+    let _held = WRITING.lock().unwrap_or_else(|e| e.into_inner());
+    let mut cfg = load(path)?;
+    if !change(&mut cfg) {
+        return Ok(false);
+    }
+    save_unlocked(path, &cfg)?;
+    Ok(true)
+}
+
+/// Every setting back to its default, under the same lock as the other
+/// writers so one that read just before cannot write the old settings back.
+///
+/// `onboarded` is not a setting, and ST-17 gives re-running setup its own row
+/// on the same page. A Reset that also dropped the user back into the wizard
+/// would make that row meaningless and would surprise anyone who pressed this
+/// one to fix their shortcuts.
+///
+/// Written directly rather than through `save`: Reset is the way out of a file
+/// this build cannot otherwise write, so it is not refused for a newer schema.
+pub fn reset(path: &Path) -> Result<FluxConfig, String> {
+    let _held = WRITING.lock().unwrap_or_else(|e| e.into_inner());
+    let mut fresh = FluxConfig::default();
+    if let Ok(existing) = load(path) {
+        fresh.onboarded = existing.onboarded;
+    }
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let json = serde_json::to_string_pretty(&fresh).map_err(|e| e.to_string())?;
+    // Atomic like every other config writer: a torn write here loses
+    // `onboarded` and sends the next start back through setup.
+    write_atomic(path, json.as_bytes())?;
+    Ok(fresh)
+}
+
+fn save_unlocked(path: &Path, cfg: &FluxConfig) -> Result<(), String> {
     if is_from_the_future(path) {
         return Err(NEWER_SCHEMA_MESSAGE.to_string());
     }
@@ -760,13 +819,91 @@ pub fn get_config(app: AppHandle) -> Result<FluxConfig, String> {
     load(&config_path(&app)?)
 }
 
+/// The Connect button's answer is about one place. A different place, or none,
+/// is a question that has not been asked yet, so it does not carry over.
+fn consent_follows_the_place(before: &FluxConfig, after: &mut FluxConfig) {
+    let same = before
+        .weather_place
+        .trim()
+        .eq_ignore_ascii_case(after.weather_place.trim());
+    if !same || after.weather_place.trim().is_empty() {
+        after.weather_connect = false;
+    }
+}
+
 #[tauri::command]
-pub fn set_config(app: AppHandle, cfg: FluxConfig) -> Result<(), String> {
-    save(&config_path(&app)?, &cfg)?;
+pub fn set_config(app: AppHandle, mut cfg: FluxConfig) -> Result<(), String> {
+    let path = config_path(&app)?;
+    {
+        let _held = WRITING.lock().unwrap_or_else(|e| e.into_inner());
+        if let Ok(before) = load(&path) {
+            consent_follows_the_place(&before, &mut cfg);
+        }
+        save_unlocked(&path, &cfg)?;
+    }
+    apply_saved(&app, &cfg);
+    Ok(())
+}
+
+/// Changes the named settings and nothing else, as one step.
+///
+/// Settings used to read the config, merge its change and post the whole thing
+/// back through `set_config`: two calls, with room between them for a widget's
+/// own write to land and then be overwritten by the copy read before it. Only
+/// the keys in `patch` are touched here, under the same lock as every other
+/// writer. Answers with the config as it now is on disk.
+#[tauri::command(async)]
+pub fn patch_config(
+    app: AppHandle,
+    patch: serde_json::Map<String, serde_json::Value>,
+) -> Result<FluxConfig, String> {
+    let path = config_path(&app)?;
+    let mut outcome: Result<FluxConfig, String> = Err("the settings were not changed".into());
+    update(&path, |cfg| match patched(cfg, patch) {
+        Ok(next) => {
+            *cfg = next.clone();
+            outcome = Ok(next);
+            true
+        }
+        Err(e) => {
+            outcome = Err(e);
+            false
+        }
+    })?;
+    let cfg = outcome?;
+    apply_saved(&app, &cfg);
+    Ok(cfg)
+}
+
+/// `cfg` with `patch`'s keys laid over it. A key this build does not know, or
+/// a value of the wrong type, refuses the whole patch.
+fn patched(
+    cfg: &FluxConfig,
+    patch: serde_json::Map<String, serde_json::Value>,
+) -> Result<FluxConfig, String> {
+    let serde_json::Value::Object(mut fields) =
+        serde_json::to_value(cfg).map_err(|e| e.to_string())?
+    else {
+        return Err("the config is not an object".into());
+    };
+    for (key, value) in patch {
+        if !fields.contains_key(&key) {
+            return Err(format!("there is no setting called {key}"));
+        }
+        fields.insert(key, value);
+    }
+    let mut next: FluxConfig =
+        serde_json::from_value(serde_json::Value::Object(fields)).map_err(|e| e.to_string())?;
+    consent_follows_the_place(cfg, &mut next);
+    Ok(next)
+}
+
+/// What a saved config has to be told to the rest of the app.
+fn apply_saved(app: &AppHandle, cfg: &FluxConfig) {
     // Settings is a different window from the widgets, and they read the config
     // once when they open. Without this, changing the theme there would restyle
     // nothing until the next restart.
-    crate::widgets::announce_change(&app);
+    crate::widgets::announce_change(app);
 
     // The backend's own copies of the audio and toggle settings (AU-3, AU-5,
     // QT-1, QT-2). They are read into process state at startup so that neither
@@ -788,8 +925,7 @@ pub fn set_config(app: AppHandle, cfg: FluxConfig) -> Result<(), String> {
     // precisely the state PA-19 says Flux may never be in. `refresh` re-reads
     // the snippet set and reconciles, so turning the flag off uninstalls now.
     crate::keyhook::set_expand_enabled(cfg.snippets_expand_enabled);
-    crate::keyhook::refresh(&app);
-    Ok(())
+    crate::keyhook::refresh(app);
 }
 
 #[cfg(test)]
@@ -805,6 +941,88 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    /// Eight single-field writers at once, the way a widget's pin and a
+    /// Settings toggle can land together. Unlocked, each read the same file
+    /// and the last write kept one pin.
+    #[test]
+    fn updates_that_land_together_all_survive() {
+        let path = temp_dir("update").join(CONFIG_FILE);
+        save(&path, &FluxConfig::default()).unwrap();
+        let before = load(&path).unwrap().pins.len();
+
+        let writers: Vec<_> = (0..8)
+            .map(|i| {
+                let path = path.clone();
+                std::thread::spawn(move || {
+                    update(&path, |cfg| {
+                        cfg.pins.push(format!("C:\\apps\\{i}.exe"));
+                        true
+                    })
+                    .unwrap();
+                })
+            })
+            .collect();
+        for writer in writers {
+            writer.join().unwrap();
+        }
+
+        assert_eq!(load(&path).unwrap().pins.len(), before + 8);
+    }
+
+    fn patch(json: &str) -> serde_json::Map<String, serde_json::Value> {
+        serde_json::from_str(json).unwrap()
+    }
+
+    /// A patch touches its own keys and leaves the rest as they are on disk,
+    /// which is what stops Settings writing back a stale copy of a field a
+    /// widget owns.
+    #[test]
+    fn a_patch_changes_only_the_settings_it_names() {
+        let mut before = FluxConfig::default();
+        before.pins = vec!["C:\\apps\\a.exe".into()];
+        let after = patched(&before, patch(r#"{"launch_columns": 6}"#)).unwrap();
+        assert_eq!(after.launch_columns, 6);
+        assert_eq!(after.pins, before.pins);
+
+        assert!(patched(&before, patch(r#"{"no_such_setting": 1}"#)).is_err());
+        assert!(patched(&before, patch(r#"{"launch_columns": "six"}"#)).is_err());
+    }
+
+    /// Connect was pressed for one place. Naming another, or none, asks again.
+    #[test]
+    fn the_weather_connection_does_not_outlive_its_place() {
+        let mut connected = FluxConfig::default();
+        assert!(!connected.weather_connect, "off until the user presses Connect");
+        connected.weather_place = "Vancouver".into();
+        connected.weather_connect = true;
+
+        let same = patched(&connected, patch(r#"{"weather_place": " vancouver "}"#)).unwrap();
+        assert!(same.weather_connect);
+        let other = patched(&connected, patch(r#"{"weather_place": "Leeds"}"#)).unwrap();
+        assert!(!other.weather_connect);
+        let cleared = patched(&connected, patch(r#"{"weather_place": ""}"#)).unwrap();
+        assert!(!cleared.weather_connect);
+        let unrelated = patched(&connected, patch(r#"{"launch_columns": 5}"#)).unwrap();
+        assert!(unrelated.weather_connect);
+    }
+
+    /// A config written before the field existed reads as not connected.
+    #[test]
+    fn an_older_config_is_not_connected() {
+        let path = temp_dir("old-weather").join(CONFIG_FILE);
+        std::fs::write(&path, r#"{"schema": 2, "weather_place": "Leeds"}"#).unwrap();
+        let cfg = load(&path).unwrap();
+        assert_eq!(cfg.weather_place, "Leeds");
+        assert!(!cfg.weather_connect);
+    }
+
+    #[test]
+    fn an_update_that_changes_nothing_writes_nothing() {
+        let path = temp_dir("update-noop").join(CONFIG_FILE);
+        assert_eq!(update(&path, |_| false), Ok(false));
+        assert!(!path.exists());
     }
 
     fn fixture() -> FluxConfig {

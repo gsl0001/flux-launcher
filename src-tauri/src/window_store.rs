@@ -461,8 +461,49 @@ fn spawn_pump_thread(app: AppHandle, rx: Receiver<EventPair>) {
         // SI-6 wants the pool warm before the first hotkey rather than
         // enumerated on the first keystroke.
         let mut last_sweep = 0u64;
-        sweep(&app);
+        // Contained like every tick below; a first sweep that fails is made up
+        // by the one `last_sweep = 0` makes due straight away.
+        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| sweep(&app))).is_err() {
+            tracing::error!("flux: the window store's first sweep panicked");
+        }
+        let mut failures = 0u32;
         loop {
+            // One tick, with a panic in it contained. This thread is the only
+            // thing that keeps the window list current and nothing restarts
+            // it, so a panic used to freeze the list for the rest of the
+            // session; the reads below call into the shell and into icon
+            // extraction, neither of which Flux controls. A tick that fails is
+            // dropped and the next sweep puts the store right.
+            let tick = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                pump_tick(&app, &rx, &mut coalescer, &mut locations, &mut last_sweep)
+            }));
+            match tick {
+                Ok(true) => failures = 0,
+                Ok(false) => return,
+                Err(_) => {
+                    failures += 1;
+                    tracing::error!("flux: the window store skipped a tick after a panic");
+                    // The panic hook writes a crash file each time, so one that
+                    // repeats is slowed right down rather than left to fill the
+                    // folder twenty times a second.
+                    let pause = if failures < 5 { 1 } else { 60 };
+                    std::thread::sleep(Duration::from_secs(pause));
+                }
+            }
+        }
+    });
+}
+
+/// One turn of the pump. `false` when the event channel has gone for good.
+fn pump_tick(
+    app: &AppHandle,
+    rx: &Receiver<EventPair>,
+    coalescer: &mut Coalescer,
+    locations: &mut LocationCoalescer,
+    last_sweep: &mut u64,
+) -> bool {
+    {
+        {
             // The tick is a *ceiling*, not a heartbeat: an event that arrives
             // 1 ms after the last drain wakes the pump at once rather than
             // waiting out the rest of a flat 50 ms sleep, and an idle desktop
@@ -473,7 +514,7 @@ fn spawn_pump_thread(app: AppHandle, rx: Receiver<EventPair>) {
                 // The sender is a `&'static` that outlives the process, so this
                 // is unreachable in practice; ending the thread is still the
                 // only sane answer to a channel that can never speak again.
-                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return false,
             };
             let now = now_ms();
             // Asked once per tick and used twice. The sweep cadence below needs
@@ -481,19 +522,19 @@ fn spawn_pump_thread(app: AppHandle, rx: Receiver<EventPair>) {
             // there is no version of this loop that asks less often than that —
             // and asking a second time for the emission gate would walk every
             // Flux window twice on the ticks that do emit.
-            let watching = anyone_watching(&app);
+            let watching = anyone_watching(app);
 
-            if drain_events(&app, &rx, first, &mut locations, now) {
+            if drain_events(app, rx, first, locations, now) {
                 coalescer.mark();
             }
 
-            if sweep_due(last_sweep, now, watching) {
-                last_sweep = now;
+            if sweep_due(*last_sweep, now, watching) {
+                *last_sweep = now;
                 // Hooks are lossy — a callback that is too slow is silently
                 // dropped, and a process started before Flux under another
                 // desktop is never seen at all — so the sweep is the
                 // correctness backstop rather than an optimisation (WS-23).
-                if sweep(&app) {
+                if sweep(app) {
                     coalescer.mark();
                 }
             }
@@ -504,10 +545,11 @@ fn spawn_pump_thread(app: AppHandle, rx: Receiver<EventPair>) {
             // the emission: `mark` outlives the tick that set it, so the next
             // one, at most `COALESCE_MS / 2` later, emits with the fresh answer.
             if watching && coalescer.take(now) {
-                emit(&app);
+                emit(app);
             }
         }
-    });
+    }
+    true
 }
 
 /// Applies every event waiting in the queue, one window each. Returns whether

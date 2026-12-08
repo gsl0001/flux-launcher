@@ -30,7 +30,8 @@ pub const ALLOWED_HOSTS: &[&str] = &[
     // Category 2: an action the user explicitly took in that moment.
     "www.google.com",
     "github.com",
-    // Category 3: the weather widget, only when `weather_place` is set.
+    // Category 3: the weather widget, only when `weather_place` is set and
+    // `weather_connect` is true.
     "api.open-meteo.com",
     "geocoding-api.open-meteo.com",
     // Neither a category nor a call: `example.com` is reserved by RFC 2606 and
@@ -86,7 +87,7 @@ pub const OUTBOUND: &[Outbound] = &[
     Outbound {
         id: "weather",
         what: "Asks Open-Meteo where your place is and what the weather there is",
-        when: "Only while the weather card is on and you have set a place",
+        when: "Only while the weather card is on, you have set a place and you have pressed Connect",
         hosts: &["geocoding-api.open-meteo.com", "api.open-meteo.com"],
         user_initiated: true,
     },
@@ -436,13 +437,24 @@ mod tests {
         );
 
         // PA-52 again, from the other side: the webview may talk to Tauri's own
-        // IPC origins and to nothing else. `devCsp` adds the Vite server and its
-        // HMR socket; this is the shipped policy, which must not.
-        assert_sources(
-            csp,
-            "connect-src",
-            &["'self'", "ipc:", "http://ipc.localhost"],
-        );
+        // IPC origins and to the weather row's two hosts, and to nothing else.
+        // `devCsp` adds the Vite server and its HMR socket; this is the shipped
+        // policy, which must not.
+        //
+        // The weather hosts were missing from here for as long as the card
+        // shipped, so the one outbound request the privacy page describes was
+        // refused by Flux's own policy and the card only ever said
+        // "Weather unavailable". They are taken from `OUTBOUND`, so a host
+        // added to the row without the policy, or the other way round, fails.
+        let weather = OUTBOUND
+            .iter()
+            .find(|kind| kind.id == "weather")
+            .expect("the weather row");
+        let weather_origins: Vec<String> =
+            weather.hosts.iter().map(|host| format!("https://{host}")).collect();
+        let mut connect = vec!["'self'", "ipc:", "http://ipc.localhost"];
+        connect.extend(weather_origins.iter().map(String::as_str));
+        assert_sources(csp, "connect-src", &connect);
 
         // The one concession is `'unsafe-inline'` for styles, which Tailwind's
         // runtime injection and framer-motion both need.

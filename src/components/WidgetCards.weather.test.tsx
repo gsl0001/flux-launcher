@@ -10,6 +10,12 @@
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+const setWeatherConnect = vi.fn((_on: boolean) => Promise.resolve());
+vi.mock("../lib/commands", async (original) => ({
+  ...(await original<typeof import("../lib/commands")>()),
+  setWeatherConnect: (on: boolean) => setWeatherConnect(on),
+}));
+
 import { WeatherCard } from "./WidgetCards";
 
 const GEOCODED = { results: [{ name: "Vancouver", latitude: 49.25, longitude: -123.1 }] };
@@ -49,7 +55,7 @@ afterEach(() => {
 
 describe("the weather card", () => {
   it("asks about the name once, after the typing stops", async () => {
-    const { rerender } = render(<WeatherCard place="" expanded={false} />);
+    const { rerender } = render(<WeatherCard place="" connected expanded={false} />);
     expect(fetched).toEqual([]);
 
     // Nine keystrokes, a tenth of a second apart: nobody types slower than the
@@ -65,7 +71,7 @@ describe("the weather card", () => {
       "Vancouve",
       "Vancouver",
     ]) {
-      rerender(<WeatherCard place={place} expanded={false} />);
+      rerender(<WeatherCard place={place} connected expanded={false} />);
       await act(async () => {
         await vi.advanceTimersByTimeAsync(100);
       });
@@ -84,8 +90,53 @@ describe("the weather card", () => {
 
   /** The card that opens with a place already set does not wait half a second
    *  to show a temperature. */
+  /** A place alone sends nothing: the card asks first, and the answer is the
+   *  user's to give. */
+  it("makes no request until the user has connected, and asks instead", async () => {
+    const { getByText, rerender } = render(
+      <WeatherCard place="Vancouver" connected={false} expanded={false} />,
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(fetched).toEqual([]);
+    expect(getByText(/asks Open-Meteo where Vancouver is/)).toBeTruthy();
+
+    await act(async () => {
+      getByText("Connect").click();
+    });
+    expect(setWeatherConnect).toHaveBeenCalledWith(true);
+    // Still nothing: the request waits for the saved answer to come back.
+    expect(fetched).toEqual([]);
+
+    rerender(<WeatherCard place="Vancouver" connected expanded={false} />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(fetched.filter((url) => url.includes("geocoding")).length).toBe(1);
+  });
+
+  it("stops asking once the user disconnects", async () => {
+    const { rerender, getByText } = render(
+      <WeatherCard place="Vancouver" connected expanded={false} />,
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    const before = fetched.length;
+    expect(before).toBeGreaterThan(0);
+
+    rerender(<WeatherCard place="Vancouver" connected={false} expanded={false} />);
+    await act(async () => {
+      // Well past the fifteen-minute refresh.
+      await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
+    });
+    expect(fetched.length).toBe(before);
+    expect(getByText("Connect")).toBeTruthy();
+  });
+
   it("asks straight away for a place it was mounted with", async () => {
-    render(<WeatherCard place="Vancouver" expanded={false} />);
+    render(<WeatherCard place="Vancouver" connected expanded={false} />);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
     });

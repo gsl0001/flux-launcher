@@ -9,6 +9,9 @@ import {
   type SettingGlyph,
 } from "../lib/kinds";
 
+/** A drive path, a UNC path, or a rooted one: the shapes a cached icon has. */
+export const isFilePath = (value: string) => /^(?:[a-zA-Z]:[\\/]|\\\\|\/)/.test(value);
+
 interface AppIconProps {
   /**
    * Drives the fallback letter. Deliberately not used as alt text: every caller
@@ -118,11 +121,16 @@ export function AppIcon({ name, icon, size = 32, glyph }: AppIconProps) {
   // attempt instead of inheriting the previous icon's failure.
   const [failed, setFailed] = useState<string | null>(null);
 
+  // Some rows carry a symbolic name here ("speaker", "toggle") rather than a
+  // file. Asking the asset protocol for one is refused and logged as an error
+  // on every render, for an image that was never going to load.
   const src =
     icon && icon !== failed
       ? icon.startsWith("data:")
         ? icon
-        : convertFileSrc(icon)
+        : isFilePath(icon)
+          ? convertFileSrc(icon)
+          : null
       : null;
 
   if (src) {

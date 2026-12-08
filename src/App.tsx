@@ -9,6 +9,7 @@ import {
 } from "react";
 import { animate, type Transition } from "framer-motion";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { listen } from "@tauri-apps/api/event";
 
 import Card from "./components/Card";
 import NoirBackdrop from "./components/NoirBackdrop";
@@ -69,6 +70,9 @@ import useShotSweep from "./lib/useShotSweep";
  * text field with something in it — takes it in the capture phase, so it never
  * reaches this bubble-phase listener at all.
  */
+/** Rust's request to hide the overlay; the name matches `DISMISS_EVENT` in `lib.rs`. */
+const DISMISS_EVENT = "flux:dismiss";
+
 function useDismiss(onEscape: () => void) {
   const escape = useRef(onEscape);
   escape.current = onEscape;
@@ -93,10 +97,21 @@ function useDismiss(onEscape: () => void) {
         .catch((e) => console.error("flux: blur listener failed", e));
     }
 
+    // Alt+F4 arrives as a close request, which Rust refuses and turns into
+    // this (see `lib.rs`): the window is hidden, never closed.
+    let undismiss: (() => void) | undefined;
+    listen(DISMISS_EVENT, () => hide())
+      .then((fn) => {
+        if (live) undismiss = fn;
+        else fn();
+      })
+      .catch((e) => console.error("flux: dismiss listener failed", e));
+
     return () => {
       window.removeEventListener("keydown", onKeyDown);
       live = false;
       unlisten?.();
+      undismiss?.();
     };
   }, []);
 }

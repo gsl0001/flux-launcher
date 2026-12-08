@@ -41,6 +41,7 @@ serde_json = "1"
 [dependencies]
 tauri = { version = "2", features = ["protocol-asset", "tray-icon"] }
 tauri-plugin-opener = "2"
+tauri-plugin-single-instance = "2"
 # The balloon four requirements asked for and four deviations recorded the lack
 # of: FR-4's paste failure, PA-38's held showing, PA-49's crash give-up and
 # AU-5's device switch (`notices::balloon` is the only caller). Each of those

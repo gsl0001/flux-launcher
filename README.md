@@ -62,7 +62,7 @@ Flux only goes online when you ask it to:
 | Request | When | How to stop it |
 | --- | --- | --- |
 | Web search | Only when you press `Enter` on a web search row | Don't press it |
-| Weather ([Open-Meteo](https://open-meteo.com)) | Only if the weather widget is on and you set a place | Turn off the widget or clear the place |
+| Weather ([Open-Meteo](https://open-meteo.com)) | Only if the weather widget is on, you set a place and you press Connect on the widget | Turn off the widget, clear the place, or press Disconnect in Settings |
 | Updates | This build does not check for updates. Watch the [GitHub page](https://github.com/gsl0001/flux-launcher) for new versions. | Nothing to turn off |
 
 - No analytics. The build fails if an HTTP library sneaks into the app.

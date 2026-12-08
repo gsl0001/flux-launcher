@@ -32,6 +32,21 @@ describe("AppIcon", () => {
     }
   });
 
+  it("requests a cached file and never a symbolic name", () => {
+    // Quick actions carry names like these in `icon`; each one used to become
+    // an asset-protocol request that was refused and logged.
+    for (const name of ["speaker", "microphone", "battery", "toggle"]) {
+      const { container, unmount } = render(<AppIcon name="Speakers" icon={name} />);
+      expect(container.querySelector("img"), name).toBeNull();
+      unmount();
+    }
+    for (const path of ["C:\\Users\\me\\AppData\\Local\\Flux\\icons\\a.png", "\\\\host\\share\\a.png"]) {
+      const { container, unmount } = render(<AppIcon name="App" icon={path} />);
+      expect(container.querySelector("img"), path).not.toBeNull();
+      unmount();
+    }
+  });
+
   it("still draws the folder and command glyphs it drew before", () => {
     for (const glyph of ["folder", "command"] as const) {
       const { container, unmount } = render(<AppIcon name="x" icon={null} glyph={glyph} />);

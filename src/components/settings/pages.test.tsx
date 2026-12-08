@@ -88,6 +88,7 @@ const config = (over: Partial<FluxConfig> = {}): FluxConfig =>
     launch_vertical: false,
     launch_columns: 5,
     weather_place: "",
+    weather_connect: false,
     opacity: 0.8,
     pins: [],
     workspaces: [],
@@ -708,6 +709,32 @@ describe("General", () => {
         /Flux asks Open-Meteo where that place is and what the weather there is; clearing this box stops both\./,
       ),
     ).toBeTruthy();
+  });
+
+  /** The card asks before it goes online; Settings is where that answer is
+   *  seen and taken back, and it never offers to give it. */
+  it("shows the weather connection and lets the user take it back", async () => {
+    const update = vi.fn(async () => true);
+    const { rerender } = render(
+      <General
+        config={config({ widget_cards: ["weather"], weather_place: "Leeds" })}
+        update={update}
+        apps={[]}
+      />,
+    );
+    expect(await screen.findByText(/Not connected\. The weather card asks/)).toBeTruthy();
+    expect(screen.queryByText("Disconnect")).toBeNull();
+
+    rerender(
+      <General
+        config={config({ widget_cards: ["weather"], weather_place: "Leeds", weather_connect: true })}
+        update={update}
+        apps={[]}
+      />,
+    );
+    expect(screen.getByText("Connected to Open-Meteo.")).toBeTruthy();
+    fireEvent.click(screen.getByText("Disconnect"));
+    expect(update).toHaveBeenCalledWith({ weather_connect: false });
   });
 
   /**

@@ -26,7 +26,7 @@ Summoned many times a day over whatever is on the desktop, at any wallpaper brig
 
 ## Capabilities and Constraints
 
-- Network: exactly three kinds of request — the update check (can be turned off), a web search the user pressed Enter on, and Open-Meteo only while the weather card is on and a place is set.
+- Network: exactly three kinds of request — the update check (can be turned off), a web search the user pressed Enter on, and Open-Meteo only while the weather card is on, a place is set and the user has pressed Connect.
 - Ships as a per-machine MSI (`Flux_<version>_x64_en-US.msi`). Current version 0.2.0.
 - Telemetry readings must mean the same thing in every theme; users can pick an accent and a surface style in Settings, and several widget themes exist.
 - Undecided: pricing/licensing, website, distribution beyond the MSI.

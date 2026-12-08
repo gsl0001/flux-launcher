@@ -59,6 +59,7 @@ const CONFIG = {
   widget_tools: [],
   workspaces: [],
   weather_place: "",
+  weather_connect: false,
   launch_columns: 5,
   launch_vertical: false,
 };

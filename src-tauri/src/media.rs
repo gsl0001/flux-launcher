@@ -47,18 +47,63 @@ impl Wake for ThreadWaker {
 /// `block_on`, because the point is *which* thread runs the rest of the work —
 /// see the note at the top of this file. Parking is the whole mechanism: the
 /// completion callback wakes this thread, and nothing else ever polls.
+#[cfg(test)]
 pub(crate) fn block_on<F: Future>(future: F) -> F::Output {
+    block_on_until(future, None).expect("no deadline, so it only returns when ready")
+}
+
+/// `block_on` with an optional deadline; `None` once it has passed.
+fn block_on_until<F: Future>(future: F, deadline: Option<std::time::Instant>) -> Option<F::Output> {
     let mut future = pin!(future);
     let waker = Waker::from(Arc::new(ThreadWaker(std::thread::current())));
     let mut context = Context::from_waker(&waker);
     loop {
         match future.as_mut().poll(&mut context) {
-            Poll::Ready(value) => return value,
+            Poll::Ready(value) => return Some(value),
             // A spurious unpark only costs one extra poll, which is why this is
             // a loop and not a single park.
-            Poll::Pending => std::thread::park(),
+            Poll::Pending => match deadline {
+                None => std::thread::park(),
+                Some(deadline) => {
+                    let left = deadline.saturating_duration_since(std::time::Instant::now());
+                    if left.is_zero() {
+                        return None;
+                    }
+                    std::thread::park_timeout(left);
+                }
+            },
         }
     }
+}
+
+/// How long one WinRT answer is waited for.
+///
+/// These operations are answered by a system service, and a service that has
+/// hung never answers. The cards that ask poll every few seconds, so an
+/// unbounded wait parked one pool thread per poll until the pool was gone and
+/// every other command queued behind it.
+const WINRT_DEADLINE: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Drives one WinRT operation to completion on the calling thread, or gives up
+/// at `WINRT_DEADLINE` with an error the caller already handles as "no answer".
+pub(crate) fn wait<T, F>(future: F) -> windows::core::Result<T>
+where
+    F: Future<Output = windows::core::Result<T>>,
+{
+    wait_until(future, std::time::Instant::now() + WINRT_DEADLINE)
+}
+
+fn wait_until<T, F>(future: F, deadline: std::time::Instant) -> windows::core::Result<T>
+where
+    F: Future<Output = windows::core::Result<T>>,
+{
+    block_on_until(future, Some(deadline)).unwrap_or_else(|| {
+        // ERROR_TIMEOUT as an HRESULT.
+        Err(windows::core::Error::new(
+            windows::core::HRESULT(0x8007_05B4_u32 as i32),
+            "the system did not answer in time",
+        ))
+    })
 }
 
 /// Runs `work` on a blocking thread that owns a COM apartment.
@@ -126,7 +171,7 @@ fn seconds(span: windows::Foundation::TimeSpan) -> f64 {
 /// a machine with the feature switched off. Both mean the card draws its quiet
 /// state rather than a complaint.
 fn current() -> Option<Session> {
-    let manager = block_on(Manager::RequestAsync().ok()?.into_future()).ok()?;
+    let manager = wait(Manager::RequestAsync().ok()?.into_future()).ok()?;
     manager.GetCurrentSession().ok()
 }
 
@@ -147,7 +192,7 @@ fn read() -> Result<Option<NowPlaying>, String> {
     let Ok(props) = session
         .TryGetMediaPropertiesAsync()
         .map(IntoFuture::into_future)
-        .map(block_on)
+        .map(wait)
         .and_then(|r| r)
     else {
         return Ok(None);
@@ -214,7 +259,7 @@ fn read_art() -> Result<Option<String>, String> {
     let Ok(props) = session
         .TryGetMediaPropertiesAsync()
         .map(IntoFuture::into_future)
-        .map(block_on)
+        .map(wait)
         .and_then(|r| r)
     else {
         return Ok(None);
@@ -228,7 +273,7 @@ fn read_art() -> Result<Option<String>, String> {
     let Ok(stream) = reference
         .OpenReadAsync()
         .map(IntoFuture::into_future)
-        .map(block_on)
+        .map(wait)
         .and_then(|r| r)
     else {
         return Ok(None);
@@ -254,7 +299,7 @@ fn read_art() -> Result<Option<String>, String> {
     let Ok(loaded) = reader
         .LoadAsync(size as u32)
         .map(IntoFuture::into_future)
-        .map(block_on)
+        .map(wait)
         .and_then(|r| r)
     else {
         return Ok(None);
@@ -323,7 +368,7 @@ fn send(transport: Transport) -> Result<(), String> {
     };
     let took = asked
         .map(IntoFuture::into_future)
-        .map(block_on)
+        .map(wait)
         .and_then(|r| r)
         .map_err(|e| format!("{transport:?} failed: {e}"))?;
 
@@ -363,6 +408,20 @@ mod tests {
                 "{bad:?} should not resolve to a transport"
             );
         }
+    }
+
+    /// A service that never answers costs one deadline, not a thread for the
+    /// rest of the session.
+    #[test]
+    fn a_wait_that_is_never_answered_gives_up_at_its_deadline() {
+        let started = std::time::Instant::now();
+        let answer = wait_until(
+            std::future::pending::<windows::core::Result<()>>(),
+            started + std::time::Duration::from_millis(60),
+        );
+        assert!(answer.is_err());
+        assert!(started.elapsed() >= std::time::Duration::from_millis(60));
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
     }
 
     /// The parking executor, on the only case it exists for: a future that is

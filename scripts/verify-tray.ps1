@@ -118,7 +118,10 @@ if ($HoldHotkey) {
         '-Seconds', '120')
     Start-Sleep -Seconds 2
 
-    $flux = Start-Process $Exe -PassThru
+    # Without this a Flux already running elsewhere takes the launch and this copy exits.
+    $env:FLUX_ALLOW_MULTIPLE = '1'
+    try { $flux = Start-Process $Exe -PassThru }
+    finally { Remove-Item Env:FLUX_ALLOW_MULTIPLE -ErrorAction SilentlyContinue }
     # PA-32 holds the registration back for the app index, so the refusal is not
     # in the log the instant the process exists.
     if (-not (Wait-ForLogLine 'failed to register the shortcut' 30 $started)) {

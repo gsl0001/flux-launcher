@@ -142,7 +142,10 @@ $pinned = [ordered]@{
 ($pinned | ConvertTo-Json -Depth 5) | Out-File $fluxConfig -Encoding utf8
 "PA-29 profile pinned: widget layer on, cards clock + system"
 
-$proc = Start-Process $exe -PassThru
+# Without this a Flux already running elsewhere takes the launch and this copy exits.
+$env:FLUX_ALLOW_MULTIPLE = '1'
+try { $proc = Start-Process $exe -PassThru }
+finally { Remove-Item Env:FLUX_ALLOW_MULTIPLE -ErrorAction SilentlyContinue }
 Start-Sleep -Seconds 6
 "started pid=$($proc.Id) alive=$(-not $proc.HasExited)"
 
