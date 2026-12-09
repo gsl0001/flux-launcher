@@ -43,7 +43,7 @@ import type { UseConfig } from "../../lib/useConfig";
 export const PRIVACY_STATEMENT = [
   "Flux runs entirely on your computer.",
   "There is no account, no sign-in, and no server. Flux does not send your searches, your files, your clipboard, your window titles, or anything about how you use it to anyone — including us. There is no telemetry, and there is no setting to turn telemetry on, because none was built.",
-  "Flux makes three kinds of network request, and you ask for two of them yourself. It checks for updates, and only if you leave update checks on. When you press Enter on a “search the web” result, it opens that search in your browser — because you asked it to. And while the weather card is on and you have set a place, Flux asks Open-Meteo where that place is and what the weather there is; turn the card off or clear the place and it stops.",
+  "Flux makes three kinds of network request, and you ask for two of them yourself. It checks for updates, and only if you leave update checks on. When you press Enter on a “search the web” result, it opens that search in your browser — because you asked it to. And once you have turned the weather card on, set a place and pressed Connect, Flux asks Open-Meteo where that place is and what the weather there is; turn the card off, clear the place or disconnect and it stops.",
   "What Flux keeps, it keeps in one folder on this machine, and you can look inside it, export it, or delete all of it from this page.",
   "Flux honours the markers apps use to say “don’t record this”. Password managers set them on copied passwords, and Flux never stores that content.",
 ] as const;

@@ -162,7 +162,10 @@ foreach ($delay in $Delays) {
     Get-Process -Name "Flux" -ErrorAction SilentlyContinue | Stop-Process -Force
     Start-Sleep -Milliseconds 500
 
-    $proc = Start-Process -FilePath $exePath -PassThru
+    # Without this a Flux already running elsewhere takes the launch and this copy exits.
+    $env:FLUX_ALLOW_MULTIPLE = '1'
+    try { $proc = Start-Process -FilePath $exePath -PassThru }
+    finally { Remove-Item Env:FLUX_ALLOW_MULTIPLE -ErrorAction SilentlyContinue }
     Start-Sleep -Milliseconds $StartupMs
 
     # The hotkey, then the characters after exactly `delay` ms. A stopwatch

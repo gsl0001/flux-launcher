@@ -191,17 +191,46 @@ fn wifi_ssid() -> Option<String> {
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     use std::os::windows::process::CommandExt;
 
-    let out = std::process::Command::new("netsh")
+    let mut child = std::process::Command::new("netsh")
         .args(["wlan", "show", "interfaces"])
         .creation_flags(CREATE_NO_WINDOW)
-        .output()
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
         .ok()?;
+
+    // Read on a thread of its own so the wait below can give up. `netsh` asks
+    // the WLAN service, and one that has hung would otherwise hold the runtime
+    // worker this poll runs on, and the next poll's, until none were left.
+    let mut stdout = child.stdout.take()?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        use std::io::Read;
+        let mut bytes = Vec::new();
+        let _ = stdout.read_to_end(&mut bytes);
+        let _ = tx.send(bytes);
+    });
+    let bytes = match rx.recv_timeout(SSID_DEADLINE) {
+        Ok(bytes) => bytes,
+        Err(_) => {
+            tracing::warn!("flux: netsh did not answer in time; leaving the network name blank");
+            // Ends the reader too: killing the child closes its end of the pipe.
+            let _ = child.kill();
+            let _ = child.wait();
+            return None;
+        }
+    };
+    let _ = child.wait();
 
     // netsh writes in the console code page, not UTF-8. Lossy is the right call: a
     // mangled byte in an exotic SSID beats dropping the row, and the labels the
     // parser keys on are ASCII either way.
-    parse_ssid(&String::from_utf8_lossy(&out.stdout))
+    parse_ssid(&String::from_utf8_lossy(&bytes))
 }
+
+/// How long `netsh` gets. It normally answers in tens of milliseconds.
+const SSID_DEADLINE: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// One poll. Refreshes only CPU usage, RAM and disk storage — never `refresh_all`,
 /// which would walk every process on the machine twice a second.

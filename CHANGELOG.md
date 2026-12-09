@@ -20,6 +20,39 @@ the helper and `uiAccess` — that is what "production" means here.
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-08
+
+### Fixed
+
+- Flux exits when Windows ends the session or services the app, instead of
+  staying up until it is ended. Its shutdown work has a three-second limit.
+- A close request no longer destroys a window for Flux to rebuild: on the open
+  launcher it hides it, on a widget it is ignored, and on the hidden launcher
+  from outside it exits the app.
+- Starting Flux while it is already running shows the running copy instead of
+  starting a second one that could not open its windows.
+- A display error in the launcher or a widget reloads it, rather than leaving
+  the launcher stuck over the screen or the widget blank.
+- The weather widget can reach Open-Meteo. Its two addresses were missing from
+  the app's content security policy, so it only ever said "Weather unavailable".
+- The media, Bluetooth, startup and Wi-Fi name checks give up after a few
+  seconds instead of waiting on a system service that has stopped answering.
+- The window list and text expansion recover if their background worker fails.
+- Settings changes and widget changes made at the same moment no longer undo
+  each other.
+- Quick actions no longer log an error for an icon that is a name, not a file.
+- The launcher no longer opens and hides itself again. Opening it could report
+  a momentary focus loss, most often on the first press after startup, and Flux
+  hid on it. It now hides only when another window is actually in front.
+
+### Changed
+
+- The weather widget asks before it goes online. After you set a place it shows
+  a Connect button and sends nothing until you press it; changing or clearing
+  the place asks again, and Settings has a Disconnect button.
+
+## [0.2.3] - 2026-12-05
+
 ### Fixed
 
 - Flux waits for a launcher or widget window to finish closing before it tries

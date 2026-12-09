@@ -54,9 +54,10 @@ pub fn announce_change(app: &AppHandle) {
 #[tauri::command]
 pub fn set_widget_theme(app: AppHandle, theme: String) -> Result<(), String> {
     let path = config::config_path(&app)?;
-    let mut cfg = config::load(&path)?;
-    cfg.widget_theme = theme;
-    config::save(&path, &cfg)?;
+    config::update(&path, |cfg| {
+        cfg.widget_theme = theme;
+        true
+    })?;
     announce_change(&app);
     Ok(())
 }
@@ -72,6 +73,15 @@ pub fn closed_on_purpose(label: &str) -> bool {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .remove(label)
+}
+
+/// Whether the layer is closing `label`, without consuming the mark: the
+/// close request reads it and the `Destroyed` that follows consumes it.
+pub fn closing_on_purpose(label: &str) -> bool {
+    CLOSING
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .contains(label)
 }
 
 /// The label a card's window carries.
@@ -364,9 +374,10 @@ fn reflow(app: &AppHandle) {
 #[tauri::command]
 pub fn set_widget_position(app: AppHandle, card: String, x: f64, y: f64) -> Result<(), String> {
     let path = config::config_path(&app)?;
-    let mut cfg = config::load(&path)?;
-    cfg.widget_pos.insert(card, [x, y]);
-    config::save(&path, &cfg)?;
+    config::update(&path, |cfg| {
+        cfg.widget_pos.insert(card, [x, y]);
+        true
+    })?;
     announce_change(&app);
     Ok(())
 }
@@ -379,9 +390,10 @@ pub fn set_widget_position(app: AppHandle, card: String, x: f64, y: f64) -> Resu
 #[tauri::command]
 pub fn set_widget_scale(app: AppHandle, card: String, scale: f64) -> Result<(), String> {
     let path = config::config_path(&app)?;
-    let mut cfg = config::load(&path)?;
-    cfg.widget_scale.insert(card, scale);
-    config::save(&path, &cfg)?;
+    config::update(&path, |cfg| {
+        cfg.widget_scale.insert(card, scale);
+        true
+    })?;
     announce_change(&app);
     Ok(())
 }
@@ -399,15 +411,32 @@ pub fn set_widget_scale(app: AppHandle, card: String, scale: f64) -> Result<(), 
 #[tauri::command]
 pub fn set_pin(app: AppHandle, path: String, pinned: bool) -> Result<(), String> {
     let cfg_path = config::config_path(&app)?;
-    let mut cfg = config::load(&cfg_path)?;
-
-    match (pinned, cfg.pins.contains(&path)) {
-        (true, false) => cfg.pins.push(path),
-        (false, true) => cfg.pins.retain(|p| *p != path),
-        _ => return Ok(()),
+    let changed = config::update(&cfg_path, |cfg| {
+        match (pinned, cfg.pins.contains(&path)) {
+            (true, false) => cfg.pins.push(path),
+            (false, true) => cfg.pins.retain(|p| *p != path),
+            _ => return false,
+        }
+        true
+    })?;
+    if changed {
+        announce_change(&app);
     }
+    Ok(())
+}
 
-    config::save(&cfg_path, &cfg)?;
+/// The weather card's Connect button, and Settings' Disconnect.
+///
+/// A field of its own rather than part of setting a place: where the user is
+/// and whether Flux may send that somewhere are two answers, and the card asks
+/// for the second in so many words.
+#[tauri::command(async)]
+pub fn set_weather_connect(app: AppHandle, on: bool) -> Result<(), String> {
+    let path = config::config_path(&app)?;
+    config::update(&path, |cfg| {
+        cfg.weather_connect = on;
+        true
+    })?;
     announce_change(&app);
     Ok(())
 }
@@ -423,9 +452,10 @@ pub fn set_pin(app: AppHandle, path: String, pinned: bool) -> Result<(), String>
 #[tauri::command]
 pub fn set_launch_columns(app: AppHandle, columns: usize) -> Result<(), String> {
     let path = config::config_path(&app)?;
-    let mut cfg = config::load(&path)?;
-    cfg.launch_columns = columns;
-    config::save(&path, &cfg)?;
+    config::update(&path, |cfg| {
+        cfg.launch_columns = columns;
+        true
+    })?;
     announce_change(&app);
     Ok(())
 }
@@ -439,9 +469,10 @@ pub fn set_launch_columns(app: AppHandle, columns: usize) -> Result<(), String> 
 #[tauri::command(async)]
 pub fn set_widget_tools(app: AppHandle, tools: Vec<String>) -> Result<(), String> {
     let path = config::config_path(&app)?;
-    let mut cfg = config::load(&path)?;
-    cfg.widget_tools = tools;
-    config::save(&path, &cfg)?;
+    config::update(&path, |cfg| {
+        cfg.widget_tools = tools;
+        true
+    })?;
     announce_change(&app);
     Ok(())
 }
@@ -450,9 +481,10 @@ pub fn set_widget_tools(app: AppHandle, tools: Vec<String>) -> Result<(), String
 #[tauri::command]
 pub fn set_launch_vertical(app: AppHandle, vertical: bool) -> Result<(), String> {
     let path = config::config_path(&app)?;
-    let mut cfg = config::load(&path)?;
-    cfg.launch_vertical = vertical;
-    config::save(&path, &cfg)?;
+    config::update(&path, |cfg| {
+        cfg.launch_vertical = vertical;
+        true
+    })?;
     announce_change(&app);
     Ok(())
 }

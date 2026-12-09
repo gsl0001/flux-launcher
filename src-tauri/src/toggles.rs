@@ -770,10 +770,7 @@ pub fn parse_target(id: &str) -> Option<Target> {
 #[cfg(windows)]
 mod live {
     use super::*;
-    use std::future::{Future, IntoFuture};
-    use std::pin::pin;
-    use std::sync::Arc;
-    use std::task::{Context, Poll, Wake, Waker};
+    use std::future::IntoFuture;
 
     use windows::core::HSTRING;
     use windows::Devices::Radios::{Radio, RadioKind, RadioState};
@@ -795,34 +792,6 @@ mod live {
     };
 
     use crate::actions::ComGuard;
-
-    /// A copy of `media::block_on`, for the same reason it exists there: these
-    /// are WinRT operations and the thread that starts them has to be the
-    /// thread that finishes them. Copied rather than shared because the two
-    /// files are owned by different pieces of work; if a third appears, it
-    /// should move somewhere common.
-    struct ThreadWaker(std::thread::Thread);
-
-    impl Wake for ThreadWaker {
-        fn wake(self: Arc<Self>) {
-            self.0.unpark();
-        }
-        fn wake_by_ref(self: &Arc<Self>) {
-            self.0.unpark();
-        }
-    }
-
-    fn block_on<F: Future>(future: F) -> F::Output {
-        let mut future = pin!(future);
-        let waker = Waker::from(Arc::new(ThreadWaker(std::thread::current())));
-        let mut context = Context::from_waker(&waker);
-        loop {
-            match future.as_mut().poll(&mut context) {
-                Poll::Ready(value) => return value,
-                Poll::Pending => std::thread::park(),
-            }
-        }
-    }
 
     /// Runs `work` on a blocking thread that owns a multithreaded apartment.
     /// The single-threaded case is refused rather than attempted — see the note
@@ -847,7 +816,7 @@ mod live {
 
     fn radios() -> Result<Vec<Radio>, String> {
         let op = Radio::GetRadiosAsync().map_err(|e| e.message())?;
-        let view = block_on(op.into_future()).map_err(|e| e.message())?;
+        let view = crate::media::wait(op.into_future()).map_err(|e| e.message())?;
         Ok(view.into_iter().collect())
     }
 
@@ -866,7 +835,7 @@ mod live {
     impl RadioControl for WinRadio {
         fn request_access(&self) -> i32 {
             Radio::RequestAccessAsync()
-                .and_then(|op| block_on(op.into_future()))
+                .and_then(|op| crate::media::wait(op.into_future()))
                 .map(|status| status.0)
                 .unwrap_or(ACCESS_UNSPECIFIED)
         }
@@ -880,7 +849,7 @@ mod live {
             let want = if on { RadioState::On } else { RadioState::Off };
             radio
                 .SetStateAsync(want)
-                .and_then(|op| block_on(op.into_future()))
+                .and_then(|op| crate::media::wait(op.into_future()))
                 .map(|status| status.0)
                 .map_err(|e| e.message())
         }

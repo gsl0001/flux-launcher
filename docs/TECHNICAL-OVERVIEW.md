@@ -11,7 +11,7 @@ closed, and it can put a layer of widgets on the desktop underneath everything
 else. There is no account, no subscription and no telemetry. The build makes
 three kinds of network request and you ask for two of them yourself: the
 update check, which you can turn off; the browser opening a web search you
-pressed Enter on; and, only while the weather card is on and a place is set,
+pressed Enter on; and, only while the weather card is on, a place is set and Connect has been pressed,
 Open-Meteo for that place and its forecast. `docs/PRIVACY-CLAUSES.md` maps
 every sentence of the shipped privacy statement to the requirement behind it.
 This is 0.2.0,

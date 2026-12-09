@@ -1466,7 +1466,40 @@ mod win {
             let app = app.clone();
             std::thread::Builder::new()
                 .name("flux-snippet-worker".into())
-                .spawn(move || worker_thread(app))
+                .spawn(move || {
+                    let worker = app.clone();
+                    let started = Instant::now();
+                    let ended = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        worker_thread(worker)
+                    }));
+                    // A worker that panicked left `RUNNING` set, so nothing
+                    // could start another, and left the keyboard hook installed
+                    // with nobody reading it, which PA-19 forbids. Take both
+                    // down, then start again a bounded number of times: a
+                    // panic that repeats is a bug to leave stopped, not to spin
+                    // on.
+                    if ended.is_err() && RUNNING.swap(false, Ordering::SeqCst) {
+                        stop_hook_thread();
+                        // Three in a row, like `REINSTALLS`: a worker that ran
+                        // for a while before failing starts the count again.
+                        static RESTARTS: AtomicU32 = AtomicU32::new(0);
+                        if started.elapsed() > std::time::Duration::from_secs(60) {
+                            RESTARTS.store(0, Ordering::SeqCst);
+                        }
+                        if RESTARTS.fetch_add(1, Ordering::SeqCst) < 3 {
+                            tracing::error!("flux: the snippet worker stopped; starting it again");
+                            // Through `refresh` rather than `set_running(true)`:
+                            // it starts the hook only if expansion is still on
+                            // and there is a trigger, so a user who switched it
+                            // off while this was unwinding stays switched off.
+                            crate::keyhook::refresh(&app);
+                        } else {
+                            tracing::error!(
+                                "flux: the snippet worker keeps stopping; text expansion is off until Flux restarts"
+                            );
+                        }
+                    }
+                })
                 .map(|_| ())
                 .unwrap_or_else(|e| {
                     tracing::warn!("flux: could not start the snippet worker: {e}")

@@ -197,7 +197,12 @@ fn disable_dwm_transitions<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) 
     }
 }
 
+/// Counts showings, so a timer armed during one can tell it is looking at
+/// another (`hide_if_unanswered`).
+static SHOWINGS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 fn show_overlay<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
+    SHOWINGS.fetch_add(1, Ordering::SeqCst);
     move_to_cursor_monitor(window);
     // Every showing rather than once at setup: cheap, and it survives the
     // window being recreated after a webview crash.
@@ -1110,7 +1115,33 @@ pub fn run() {
         std::process::exit(1);
     }
 
-    tauri::Builder::default()
+    let mut builder = tauri::Builder::default();
+    // First, as the plugin requires. A second copy shares the first one's
+    // WebView2 profile and fails to build its windows ("the requested resource
+    // is in use"), so it hands over to the running copy instead and leaves.
+    // Debug builds and `FLUX_ALLOW_MULTIPLE` are left out so a development
+    // build can run beside an installed one.
+    if !cfg!(debug_assertions) && std::env::var_os("FLUX_ALLOW_MULTIPLE").is_none() {
+        if !first_instance_can_answer() {
+            tracing::error!(
+                "flux: another copy is running but not responding; end it in Task Manager and start Flux again"
+            );
+            diag::flush();
+            std::process::exit(1);
+        }
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            tracing::info!("flux: a second copy was started; showing this one");
+            // `request_view` is the hotkey's toggle, which would put an open
+            // launcher away.
+            let open = app
+                .get_webview_window("main")
+                .is_some_and(|w| w.is_visible().unwrap_or(false));
+            if !open {
+                request_view(app, VIEW_OVERLAY);
+            }
+        }));
+    }
+    builder
         .plugin(navigation_guard())
         .plugin(tauri_plugin_opener::init())
         // FR-4, PA-38, PA-49 and AU-5's balloon, fired from `notices::balloon`
@@ -1193,6 +1224,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             config::get_config,
             config::set_config,
+            config::patch_config,
+            overlay_in_front,
             startup::autostart_is_enabled,
             startup::autostart_enable,
             startup::autostart_disable,
@@ -1239,6 +1272,7 @@ pub fn run() {
             widgets::set_launch_columns,
             widgets::set_launch_vertical,
             widgets::set_widget_tools,
+            widgets::set_weather_connect,
             packaged::get_app_logo,
             widgets::set_widget_theme,
             themes::list_widget_themes,
@@ -1506,11 +1540,55 @@ pub fn run() {
             // Tauri asks to exit when the last window is destroyed. Keep the
             // tray alive so queued recovery can run even with no windows.
             tauri::RunEvent::ExitRequested { code: None, api, .. } => {
-                api.prevent_exit();
+                if !SHUTTING_DOWN.load(Ordering::SeqCst) {
+                    api.prevent_exit();
+                }
+            }
+
+            // A close request is the user's (Alt+F4, a window manager's close
+            // key) or something outside asking Flux to leave. Flux never
+            // closes its own windows this way except the widget layer, which
+            // marks the label first. Letting a close through used to destroy
+            // the window, which recovery then rebuilt.
+            tauri::RunEvent::WindowEvent {
+                ref label,
+                event: tauri::WindowEvent::CloseRequested { ref api, .. },
+                ..
+            } => {
+                let window = app.get_webview_window(label);
+                let verdict = close_verdict(CloseAsk {
+                    shutting_down: SHUTTING_DOWN.load(Ordering::SeqCst),
+                    is_main: label == "main",
+                    on_purpose: widgets::closing_on_purpose(label),
+                    visible: window
+                        .as_ref()
+                        .is_some_and(|w| w.is_visible().unwrap_or(false)),
+                    in_front: window.as_ref().is_some_and(is_foreground),
+                });
+                match verdict {
+                    CloseVerdict::Allow => {}
+                    CloseVerdict::Ignore => api.prevent_close(),
+                    CloseVerdict::Dismiss => {
+                        api.prevent_close();
+                        if let Err(e) = app.emit_to("main", DISMISS_EVENT, ()) {
+                            tracing::warn!("flux: could not ask the overlay to hide: {e}");
+                        }
+                        hide_if_unanswered(app);
+                    }
+                    CloseVerdict::Quit => {
+                        tracing::info!("flux: asked to close from outside ({label}); exiting");
+                        // Directly, not through `app.exit`: whatever sent this
+                        // close usually sent one to every window of the
+                        // process, tao's hidden event window among them, and
+                        // an exit request is a message posted to that window.
+                        shut_down_and_exit(app);
+                    }
+                }
             }
             // Explicit quit must suppress any recovery already on the queue.
-            tauri::RunEvent::ExitRequested { .. } => {
+            tauri::RunEvent::ExitRequested { code, .. } => {
                 SHUTTING_DOWN.store(true, Ordering::SeqCst);
+                EXIT_CODE.store(code.unwrap_or(0), Ordering::SeqCst);
             }
 
             // PA-49. WebView2's render process can die independently of the
@@ -1548,15 +1626,15 @@ pub fn run() {
             // The window store's `SetWinEventHook` set lives in a system-wide
             // table that outlives the thread that installed it, so it is
             // removed here too rather than left to process teardown (WS-21).
-            tauri::RunEvent::Exit => {
-                // PA-36's worker sleeps in slices between attempts; without
-                // this it would hold the process open for up to one of them.
-                hotkeys::stop_retry();
-                keyhook::set_running(app, false);
-                clipboard::shutdown();
-                window_store::shutdown();
-                diag::flush();
-            }
+            //
+            // This arm also runs inside `WM_ENDSESSION`: tao turns a session
+            // end into the loop's destruction without ending the process, and
+            // the next event to reach the destroyed loop panics. So the flag
+            // goes up first (a session end sends no `ExitRequested`), the
+            // cleanup is given a deadline because two of its steps join
+            // threads that can be waiting on another process, and the process
+            // then ends here rather than waiting for the OS to end it.
+            tauri::RunEvent::Exit => shut_down_and_exit(app),
 
             _ => {}
         });
@@ -1797,6 +1875,230 @@ fn sleep_unless_stopped(total: std::time::Duration) -> bool {
 /// True after an explicit exit request, including while recovery is queued.
 static SHUTTING_DOWN: AtomicBool = AtomicBool::new(false);
 
+/// How long `RunEvent::Exit` lets its cleanup run before the process ends
+/// regardless. Windows reports an app that sits in a session end for about
+/// five seconds as hung.
+const EXIT_DEADLINE: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// The code `app.exit` was given, for `shut_down_and_exit` to end with.
+static EXIT_CODE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+
+/// Whether the single-instance handover can go ahead: there is no other copy,
+/// or the one there is answers.
+///
+/// The plugin hands over with a `SendMessage` that has no timeout. A first
+/// copy that is on its way out does not answer until it is gone, and the
+/// second then exits too, so quitting and starting again straight away left
+/// no Flux at all; one that is hung would hold every later launch forever. So
+/// a copy that does not answer is waited for, which lets a dying one finish
+/// and this one start in its place, and a hung one is reported.
+///
+/// The class name is the plugin's own (`<identifier>-sic`, v2.4.5), with the
+/// identifier from `tauri.conf.json`.
+#[cfg(windows)]
+fn first_instance_can_answer() -> bool {
+    use windows::core::w;
+    use windows::Win32::Foundation::{LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        FindWindowW, SendMessageTimeoutW, SMTO_ABORTIFHUNG, WM_NULL,
+    };
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(6);
+    loop {
+        // SAFETY: both strings are static and null-terminated.
+        let Ok(hwnd) = (unsafe { FindWindowW(w!("com.flux.launcher-sic"), None) }) else {
+            return true;
+        };
+        if hwnd.is_invalid() {
+            return true;
+        }
+        // SAFETY: a handle that has died since the lookup fails the call,
+        // which is read as "did not answer" and looked up again.
+        let answered = unsafe {
+            SendMessageTimeoutW(
+                hwnd,
+                WM_NULL,
+                WPARAM(0),
+                LPARAM(0),
+                SMTO_ABORTIFHUNG,
+                1000,
+                None,
+            )
+        };
+        if answered.0 != 0 {
+            return true;
+        }
+        if std::time::Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+}
+
+#[cfg(not(windows))]
+fn first_instance_can_answer() -> bool {
+    true
+}
+
+/// How long the frontend has to answer `DISMISS_EVENT` before Rust hides the
+/// overlay itself.
+const DISMISS_GRACE: std::time::Duration = std::time::Duration::from_millis(400);
+
+/// Hides the overlay if the frontend did not.
+///
+/// The frontend's own hide is preferred because it keeps its bookkeeping in
+/// step, but a page that is blank or hung never answers, and a full-screen
+/// window nothing can dismiss is the worse outcome.
+fn hide_if_unanswered(app: &AppHandle) {
+    let app = app.clone();
+    let asked_during = SHOWINGS.load(Ordering::SeqCst);
+    std::thread::spawn(move || {
+        std::thread::sleep(DISMISS_GRACE);
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            // A launcher that was dismissed and opened again inside the grace
+            // is a new showing, and not this timer's to hide.
+            if SHOWINGS.load(Ordering::SeqCst) != asked_during {
+                return;
+            }
+            let Some(window) = handle.get_webview_window("main") else {
+                return;
+            };
+            if window.is_visible().unwrap_or(false) {
+                tracing::warn!("flux: the overlay did not answer a dismiss; hiding it");
+                inject::clear_prior();
+                let _ = window.hide();
+            }
+        });
+    });
+}
+
+/// Ends the process without `ExitProcess`'s DLL teardown, which runs under the
+/// loader lock after every other thread has been killed and is a known place
+/// to hang with WebView2 loaded. Everything persistent is written by the time
+/// this is called.
+fn end_process(code: i32) -> ! {
+    #[cfg(windows)]
+    {
+        use windows::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
+        // SAFETY: the pseudo-handle for this process is always valid.
+        let _ = unsafe { TerminateProcess(GetCurrentProcess(), code as u32) };
+    }
+    std::process::exit(code)
+}
+
+/// The shutdown work, then the end of the process. Main thread only.
+///
+/// `RunEvent::Exit` never returns from this, so Tauri's own restart-on-exit is
+/// not reachable; nothing in Flux asks for one.
+fn shut_down_and_exit(app: &AppHandle) -> ! {
+    SHUTTING_DOWN.store(true, Ordering::SeqCst);
+    let code = EXIT_CODE.load(Ordering::SeqCst);
+    std::thread::spawn(move || {
+        std::thread::sleep(EXIT_DEADLINE);
+        tracing::warn!("flux: shutdown cleanup overran; exiting anyway");
+        diag::flush();
+        end_process(code);
+    });
+    // The line above logs, and logging takes a lock the stuck main thread may
+    // be holding; this one does nothing that can wait.
+    std::thread::spawn(move || {
+        std::thread::sleep(EXIT_DEADLINE + std::time::Duration::from_secs(1));
+        end_process(code);
+    });
+    // PA-36's worker sleeps in slices between attempts; without this it would
+    // hold the process open for up to one of them.
+    hotkeys::stop_retry();
+    keyhook::set_running(app, false);
+    clipboard::shutdown();
+    window_store::shutdown();
+    // Tauri's own teardown (the tray icon among it); harmless to repeat on the
+    // paths where Tauri has already run it.
+    app.cleanup_before_exit();
+    diag::flush();
+    end_process(code)
+}
+
+/// Asks the overlay's frontend to hide itself, the way Esc does.
+pub const DISMISS_EVENT: &str = "flux:dismiss";
+
+/// What a window's close request is answered with.
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub(crate) enum CloseVerdict {
+    /// Flux is closing it: let it go.
+    Allow,
+    /// A close on the open launcher: hide, as Esc would.
+    Dismiss,
+    /// A close on a widget: a card is switched off in Settings.
+    Ignore,
+    /// A close on the launcher while it is hidden and not the foreground
+    /// window, which no user gesture can reach: something outside Flux wants
+    /// it gone, so exit the app.
+    Quit,
+}
+
+pub(crate) struct CloseAsk {
+    pub shutting_down: bool,
+    pub is_main: bool,
+    /// The widget layer marked this label before closing it.
+    pub on_purpose: bool,
+    pub visible: bool,
+    /// The window is the foreground one. A launcher that has just been hidden
+    /// can stay there when nothing else takes its place, and Alt+F4 then
+    /// reaches it.
+    pub in_front: bool,
+}
+
+/// Whether the overlay is the foreground window: the frontend's check before
+/// it hides on a focus loss.
+///
+/// Showing the overlay can report a blur and a focus a few milliseconds apart
+/// while the WebView2 child takes the keyboard. Hiding on that blur made the
+/// launcher open and put itself away again. A blur that matters is one after
+/// which something else is in front, and that is what this answers.
+#[tauri::command]
+fn overlay_in_front(app: AppHandle) -> bool {
+    app.get_webview_window("main")
+        .is_some_and(|window| is_foreground(&window))
+}
+
+/// Whether `window` is the foreground window. Not `is_focused`, which reads
+/// false while the WebView2 child holds the keyboard.
+#[cfg(windows)]
+fn is_foreground(window: &tauri::WebviewWindow) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+    let Ok(hwnd) = window.hwnd() else {
+        return false;
+    };
+    // SAFETY: no arguments. Compared as addresses because Tauri's `HWND` is
+    // another `windows` version's type.
+    unsafe { GetForegroundWindow() }.0 as isize == hwnd.0 as isize
+}
+
+#[cfg(not(windows))]
+fn is_foreground(_window: &tauri::WebviewWindow) -> bool {
+    false
+}
+
+/// Who sent a close cannot be told from the request, and guessing from the
+/// keyboard gets injected chords and window managers wrong. So only the one
+/// case with a single reading ends the app, and every close a user could have
+/// made is answered without losing anything. Servicing and logoff do not come
+/// through here: they arrive as a session end.
+pub(crate) fn close_verdict(ask: CloseAsk) -> CloseVerdict {
+    if ask.shutting_down || ask.on_purpose {
+        CloseVerdict::Allow
+    } else if !ask.is_main {
+        CloseVerdict::Ignore
+    } else if ask.visible {
+        CloseVerdict::Dismiss
+    } else if ask.in_front {
+        CloseVerdict::Ignore
+    } else {
+        CloseVerdict::Quit
+    }
+}
+
 fn queue_window_recovery(app: &AppHandle, label: &str) {
     if SHUTTING_DOWN.load(Ordering::SeqCst) {
         return;
@@ -1978,6 +2280,53 @@ mod tests {
     }
 
     use super::*;
+
+    fn ask(is_main: bool, visible: bool) -> CloseAsk {
+        CloseAsk {
+            shutting_down: false,
+            is_main,
+            on_purpose: false,
+            visible,
+            in_front: false,
+        }
+    }
+
+    /// Alt+F4 pressed just after Esc, with nothing else to take the
+    /// foreground, lands on the hidden launcher. That is the user, not a
+    /// request to leave.
+    #[test]
+    fn a_close_on_the_hidden_launcher_still_in_front_is_ignored() {
+        let lingering = CloseAsk {
+            in_front: true,
+            ..ask(true, false)
+        };
+        assert_eq!(close_verdict(lingering), CloseVerdict::Ignore);
+    }
+
+    /// Only a close no user could have made ends the app; the rest are
+    /// answered in place rather than destroying a window for recovery to
+    /// rebuild.
+    #[test]
+    fn only_a_close_on_the_hidden_launcher_quits() {
+        assert_eq!(close_verdict(ask(true, true)), CloseVerdict::Dismiss);
+        assert_eq!(close_verdict(ask(true, false)), CloseVerdict::Quit);
+        assert_eq!(close_verdict(ask(false, true)), CloseVerdict::Ignore);
+        assert_eq!(close_verdict(ask(false, false)), CloseVerdict::Ignore);
+    }
+
+    #[test]
+    fn flux_closing_its_own_window_is_let_through() {
+        let on_purpose = CloseAsk {
+            on_purpose: true,
+            ..ask(false, false)
+        };
+        assert_eq!(close_verdict(on_purpose), CloseVerdict::Allow);
+        let quitting = CloseAsk {
+            shutting_down: true,
+            ..ask(true, false)
+        };
+        assert_eq!(close_verdict(quitting), CloseVerdict::Allow);
+    }
     use crate::hotkeys::KB1_ROWS;
 
     fn chord(s: &str) -> Shortcut {

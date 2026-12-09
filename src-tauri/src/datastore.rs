@@ -563,21 +563,7 @@ fn wipe_dir(dir: &Path) -> Result<(), String> {
 #[tauri::command(async)]
 pub fn reset_config(app: AppHandle) -> Result<crate::config::FluxConfig, String> {
     let path = crate::config::config_path(&app)?;
-    let mut fresh = crate::config::FluxConfig::default();
-    // `onboarded` is not a setting, and ST-17 gives re-running setup its own
-    // row on the same page. A Reset that also dropped the user back into the
-    // wizard would make that row meaningless and would surprise anyone who
-    // pressed this one to fix their shortcuts.
-    if let Ok(existing) = crate::config::load(&path) {
-        fresh.onboarded = existing.onboarded;
-    }
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    let json = serde_json::to_string_pretty(&fresh).map_err(|e| e.to_string())?;
-    // Atomic like every other config writer: a torn write here loses
-    // `onboarded` and sends the next start back through setup.
-    crate::config::write_atomic(&path, json.as_bytes())?;
+    let fresh = crate::config::reset(&path)?;
 
     // The file is only the record. Two things hold their own copy of it and
     // would otherwise keep answering with the settings that were just thrown

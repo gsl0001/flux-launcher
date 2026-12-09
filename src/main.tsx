@@ -2,6 +2,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import { MotionConfig } from "framer-motion";
 import App from "./App";
+import ErrorBoundary from "./components/ErrorBoundary";
 import WidgetWindow from "./views/WidgetWindow";
 import { RefreshProvider } from "./lib/RefreshProvider";
 import "./index.css";
@@ -29,16 +30,24 @@ const isWidget = windowView === "widget";
 // would read as a rendering glitch. The two animations framer cannot reach —
 // the SVG stroke on the system rings and the onboarding slide distance —
 // already read `useReducedMotion()` themselves.
+// Failures outside a render (an event handler, a rejected command) do not reach
+// the boundary; they are logged so they at least leave a trace in the console.
+window.addEventListener("unhandledrejection", (e) =>
+  console.error("flux: unhandled rejection", e.reason),
+);
+
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
     <MotionConfig reducedMotion="user">
-      {isWidget ? (
-        <WidgetWindow />
-      ) : (
-        <RefreshProvider>
-          <App />
-        </RefreshProvider>
-      )}
+      <ErrorBoundary kind={isWidget ? "widget" : "launcher"}>
+        {isWidget ? (
+          <WidgetWindow />
+        ) : (
+          <RefreshProvider>
+            <App />
+          </RefreshProvider>
+        )}
+      </ErrorBoundary>
     </MotionConfig>
   </React.StrictMode>,
 );

@@ -529,7 +529,11 @@ export function WidgetWindow() {
       {userTheme && <style>{userTheme.css}</style>}
       {CARD === "clock" && <ClockCard expanded={expanded} />}
       {CARD === "weather" && (
-        <WeatherCard place={config?.weather_place ?? ""} expanded={expanded} />
+        <WeatherCard
+          place={config?.weather_place ?? ""}
+          connected={config?.weather_connect ?? false}
+          expanded={expanded}
+        />
       )}
       {CARD === "system" && <SystemCard expanded={expanded} />}
       {CARD === "launch" && (

@@ -1611,9 +1611,11 @@ fn update_config(
     edit: impl FnOnce(&mut crate::config::FluxConfig),
 ) -> Result<(), String> {
     let path = crate::config::config_path(app)?;
-    let mut cfg = crate::config::load(&path)?;
-    edit(&mut cfg);
-    crate::config::save(&path, &cfg)
+    crate::config::update(&path, |cfg| {
+        edit(cfg);
+        true
+    })
+    .map(|_| ())
 }
 
 fn notify(app: &AppHandle, message: &str) {

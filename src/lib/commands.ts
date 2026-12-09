@@ -73,6 +73,8 @@ export interface FluxConfig {
   launch_columns: number;
   /** Where the weather card looks. Empty means unset. */
   weather_place: string;
+  /** Whether the user has told the weather card it may go online. */
+  weather_connect: boolean;
   opacity: number;
   pins: string[];
   workspaces: Workspace[];
@@ -705,6 +707,21 @@ export const setLaunchVertical = (vertical: boolean) =>
  *  a card holding a stale config cannot revert anything else. */
 export const setWidgetTools = (tools: string[]) =>
   invoke<void>("set_widget_tools", { tools });
+
+/** Whether the overlay is the foreground window; see `lib/hideOnBlur`. */
+export const overlayInFront = () => invoke<boolean>("overlay_in_front");
+
+/**
+ * Changes the named settings and nothing else, in one step on the Rust side,
+ * and answers with the config as it now is on disk. Unlike a read followed by
+ * `setConfig`, a widget's own write cannot land in between and be undone.
+ */
+export const patchConfig = (patch: Partial<FluxConfig>) =>
+  invoke<FluxConfig>("patch_config", { patch });
+
+/** The weather card's Connect button, and Settings' way to take it back. */
+export const setWeatherConnect = (on: boolean) =>
+  invoke<void>("set_weather_connect", { on });
 
 /** Reconciles the desktop windows with the config — a window per card that is
  *  switched on, and none for the rest. */

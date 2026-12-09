@@ -29,7 +29,7 @@ fn is_packaged() -> bool {
 
 fn task() -> Result<StartupTask, String> {
     let op = StartupTask::GetAsync(&HSTRING::from(TASK_ID)).map_err(|e| e.message())?;
-    crate::media::block_on(op.into_future()).map_err(|e| e.message())
+    crate::media::wait(op.into_future()).map_err(|e| e.message())
 }
 
 fn is_on(state: StartupTaskState) -> bool {
@@ -52,7 +52,7 @@ pub fn autostart_enable(app: AppHandle) -> Result<(), String> {
     }
     let _com = crate::packaged::ComGuard::new();
     let op = task()?.RequestEnableAsync().map_err(|e| e.message())?;
-    let state = crate::media::block_on(op.into_future()).map_err(|e| e.message())?;
+    let state = crate::media::wait(op.into_future()).map_err(|e| e.message())?;
     // A user who turned Flux off in Task Manager's Startup apps has to turn it
     // back on there; Windows does not let the app override that choice.
     if is_on(state) {

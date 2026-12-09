@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { listen } from "@tauri-apps/api/event";
 
-import { WIDGETS_CHANGED_EVENT, getConfig, setConfig, type FluxConfig } from "./commands";
+import { WIDGETS_CHANGED_EVENT, getConfig, patchConfig, type FluxConfig } from "./commands";
 
 export interface UseConfig {
   /** `null` until the first load resolves, and after a load failure. */
@@ -104,18 +104,20 @@ export function useConfig(): UseConfig {
         setError("config is not loaded yet, refusing to overwrite it");
         return false;
       }
-      // Merged onto the file as it is now, not the copy this window loaded:
-      // the widgets write their own fields (positions, pins, columns, tools)
-      // straight to disk, and a whole-config save from a stale copy reverted
-      // them. A read that fails falls back to what this window has.
-      const previous = await getConfig().catch(() => latest.current!);
-
-      const next = { ...previous, ...patch };
-      latest.current = next;
-      setConfigState(next);
+      // Shown at once, then replaced by what Rust says is on disk. Only the
+      // patch is sent: the widgets write their own fields (positions, pins,
+      // columns, tools) straight to disk, and a whole-config save from this
+      // window's copy reverted them, even when the copy was re-read first,
+      // because the write could land between the read and the save.
+      const previous = latest.current;
+      const optimistic = { ...previous, ...patch };
+      latest.current = optimistic;
+      setConfigState(optimistic);
 
       try {
-        await setConfig(next);
+        const saved = await patchConfig(patch);
+        latest.current = saved;
+        setConfigState(saved);
         setError(null);
         return true;
       } catch (e) {

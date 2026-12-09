@@ -890,6 +890,25 @@ function WeatherPlace({ config, update }: SectionProps) {
         A town or city. Flux asks Open-Meteo where that place is and what the weather there is;
         clearing this box stops both.
       </span>
+      {/* The card asks before its first request; this is where that answer is
+          seen and taken back. A button rather than a switch to turn it on: the
+          question belongs on the card, next to what it is about. */}
+      <span className="flex items-center gap-3 text-xs text-[var(--text-secondary)]">
+        {config.weather_connect ? (
+          <>
+            <span>Connected to Open-Meteo.</span>
+            <button
+              type="button"
+              onClick={() => void update({ weather_connect: false })}
+              className="rounded-md border border-white/10 px-2 py-1 text-[var(--text-primary)] hover:bg-white/5 focus-visible:border-white/25 focus-visible:outline-none"
+            >
+              Disconnect
+            </button>
+          </>
+        ) : (
+          <span>Not connected. The weather card asks before it goes online.</span>
+        )}
+      </span>
     </label>
   );
 }
