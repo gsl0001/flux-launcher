@@ -1225,6 +1225,7 @@ pub fn run() {
             config::get_config,
             config::set_config,
             config::patch_config,
+            overlay_in_front,
             startup::autostart_is_enabled,
             startup::autostart_enable,
             startup::autostart_disable,
@@ -2046,6 +2047,19 @@ pub(crate) struct CloseAsk {
     /// can stay there when nothing else takes its place, and Alt+F4 then
     /// reaches it.
     pub in_front: bool,
+}
+
+/// Whether the overlay is the foreground window: the frontend's check before
+/// it hides on a focus loss.
+///
+/// Showing the overlay can report a blur and a focus a few milliseconds apart
+/// while the WebView2 child takes the keyboard. Hiding on that blur made the
+/// launcher open and put itself away again. A blur that matters is one after
+/// which something else is in front, and that is what this answers.
+#[tauri::command]
+fn overlay_in_front(app: AppHandle) -> bool {
+    app.get_webview_window("main")
+        .is_some_and(|window| is_foreground(&window))
 }
 
 /// Whether `window` is the foreground window. Not `is_focused`, which reads

@@ -31,6 +31,8 @@ import WhatsNew, {
 import Overlay from "./views/Overlay";
 import Settings from "./views/Settings";
 import hide from "./lib/hide";
+import { hideIfLeft } from "./lib/hideOnBlur";
+import { overlayInFront } from "./lib/commands";
 import {
   rememberView,
   resolveViewRequest,
@@ -88,7 +90,7 @@ function useDismiss(onEscape: () => void) {
     if (!import.meta.env.DEV) {
       getCurrentWindow()
         .onFocusChanged(({ payload: focused }) => {
-          if (!focused) hide();
+          if (!focused) void hideIfLeft(overlayInFront, hide);
         })
         .then((fn) => {
           if (live) unlisten = fn;

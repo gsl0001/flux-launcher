@@ -708,6 +708,9 @@ export const setLaunchVertical = (vertical: boolean) =>
 export const setWidgetTools = (tools: string[]) =>
   invoke<void>("set_widget_tools", { tools });
 
+/** Whether the overlay is the foreground window; see `lib/hideOnBlur`. */
+export const overlayInFront = () => invoke<boolean>("overlay_in_front");
+
 /**
  * Changes the named settings and nothing else, in one step on the Rust side,
  * and answers with the config as it now is on disk. Unlike a read followed by

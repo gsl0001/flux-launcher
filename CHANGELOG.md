@@ -39,6 +39,9 @@ the helper and `uiAccess` — that is what "production" means here.
 - Settings changes and widget changes made at the same moment no longer undo
   each other.
 - Quick actions no longer log an error for an icon that is a name, not a file.
+- The launcher no longer opens and hides itself again. Opening it could report
+  a momentary focus loss, most often on the first press after startup, and Flux
+  hid on it. It now hides only when another window is actually in front.
 - Flux waits for a launcher or widget window to finish closing before it tries
   to recover it. The tray stays available if the last window is lost.
 
@@ -47,6 +50,7 @@ the helper and `uiAccess` — that is what "production" means here.
 - The weather widget asks before it goes online. After you set a place it shows
   a Connect button and sends nothing until you press it; changing or clearing
   the place asks again, and Settings has a Disconnect button.
+
 ## [0.2.2] - 2026-12-03
 
 ### Added
