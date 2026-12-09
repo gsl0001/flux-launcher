@@ -100,7 +100,11 @@ describe("the weather card", () => {
       await vi.advanceTimersByTimeAsync(60_000);
     });
     expect(fetched).toEqual([]);
-    expect(getByText(/asks Open-Meteo where Vancouver is/)).toBeTruthy();
+    // The prompt is the consent, so it names what the request reveals: the
+    // place, and the IP address every web request carries.
+    expect(
+      getByText(/asks Open-Meteo where Vancouver is.*shows Open-Meteo your IP address/),
+    ).toBeTruthy();
 
     await act(async () => {
       getByText("Connect").click();

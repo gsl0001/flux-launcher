@@ -1875,7 +1875,7 @@ export function WeatherCard({
       <Widget card="weather" className="gap-2 px-6 py-5">
         <Heading>Weather</Heading>
         <Quiet>
-          {`To show the weather, Flux asks Open-Meteo where ${place.trim()} is and what the weather there is. Nothing else is sent, and you can disconnect in Settings.`}
+          {`To show the weather, Flux asks Open-Meteo where ${place.trim()} is and what the weather there is. Like any web request, that also shows Open-Meteo your IP address. Flux sends nothing else, and you can disconnect in Settings.`}
         </Quiet>
         <button
           type="button"

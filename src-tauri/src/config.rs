@@ -980,8 +980,10 @@ mod tests {
     /// widget owns.
     #[test]
     fn a_patch_changes_only_the_settings_it_names() {
-        let mut before = FluxConfig::default();
-        before.pins = vec!["C:\\apps\\a.exe".into()];
+        let before = FluxConfig {
+            pins: vec!["C:\\apps\\a.exe".into()],
+            ..FluxConfig::default()
+        };
         let after = patched(&before, patch(r#"{"launch_columns": 6}"#)).unwrap();
         assert_eq!(after.launch_columns, 6);
         assert_eq!(after.pins, before.pins);
@@ -993,10 +995,15 @@ mod tests {
     /// Connect was pressed for one place. Naming another, or none, asks again.
     #[test]
     fn the_weather_connection_does_not_outlive_its_place() {
-        let mut connected = FluxConfig::default();
-        assert!(!connected.weather_connect, "off until the user presses Connect");
-        connected.weather_place = "Vancouver".into();
-        connected.weather_connect = true;
+        assert!(
+            !FluxConfig::default().weather_connect,
+            "off until the user presses Connect"
+        );
+        let connected = FluxConfig {
+            weather_place: "Vancouver".into(),
+            weather_connect: true,
+            ..FluxConfig::default()
+        };
 
         let same = patched(&connected, patch(r#"{"weather_place": " vancouver "}"#)).unwrap();
         assert!(same.weather_connect);
