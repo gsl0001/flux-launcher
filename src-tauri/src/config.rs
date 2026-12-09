@@ -754,10 +754,7 @@ static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 /// their own, on different threads, so two landing together both read the same
 /// file and the second write undid the first. `change` answers whether it
 /// changed anything; a `false` writes nothing.
-pub fn update(
-    path: &Path,
-    change: impl FnOnce(&mut FluxConfig) -> bool,
-) -> Result<bool, String> {
+pub fn update(path: &Path, change: impl FnOnce(&mut FluxConfig) -> bool) -> Result<bool, String> {
     let _held = WRITING.lock().unwrap_or_else(|e| e.into_inner());
     let mut cfg = load(path)?;
     if !change(&mut cfg) {

@@ -1914,7 +1914,15 @@ fn first_instance_can_answer() -> bool {
         // SAFETY: a handle that has died since the lookup fails the call,
         // which is read as "did not answer" and looked up again.
         let answered = unsafe {
-            SendMessageTimeoutW(hwnd, WM_NULL, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, 1000, None)
+            SendMessageTimeoutW(
+                hwnd,
+                WM_NULL,
+                WPARAM(0),
+                LPARAM(0),
+                SMTO_ABORTIFHUNG,
+                1000,
+                None,
+            )
         };
         if answered.0 != 0 {
             return true;

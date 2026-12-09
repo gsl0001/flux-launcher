@@ -87,7 +87,8 @@ pub const OUTBOUND: &[Outbound] = &[
     Outbound {
         id: "weather",
         what: "Asks Open-Meteo where your place is and what the weather there is",
-        when: "Only while the weather card is on, you have set a place and you have pressed Connect",
+        when:
+            "Only while the weather card is on, you have set a place and you have pressed Connect",
         hosts: &["geocoding-api.open-meteo.com", "api.open-meteo.com"],
         user_initiated: true,
     },
@@ -450,8 +451,11 @@ mod tests {
             .iter()
             .find(|kind| kind.id == "weather")
             .expect("the weather row");
-        let weather_origins: Vec<String> =
-            weather.hosts.iter().map(|host| format!("https://{host}")).collect();
+        let weather_origins: Vec<String> = weather
+            .hosts
+            .iter()
+            .map(|host| format!("https://{host}"))
+            .collect();
         let mut connect = vec!["'self'", "ipc:", "http://ipc.localhost"];
         connect.extend(weather_origins.iter().map(String::as_str));
         assert_sources(csp, "connect-src", &connect);
