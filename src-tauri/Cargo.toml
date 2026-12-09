@@ -1,6 +1,6 @@
 [package]
 name = "flux"
-version = "0.2.3"
+version = "0.2.4"
 description = "Flux — full-screen overlay launcher for Windows"
 authors = ["Flux"]
 edition = "2021"

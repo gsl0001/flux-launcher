@@ -20,6 +20,8 @@ the helper and `uiAccess` — that is what "production" means here.
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-08
+
 ### Fixed
 
 - Flux exits when Windows ends the session or services the app, instead of
@@ -42,14 +44,19 @@ the helper and `uiAccess` — that is what "production" means here.
 - The launcher no longer opens and hides itself again. Opening it could report
   a momentary focus loss, most often on the first press after startup, and Flux
   hid on it. It now hides only when another window is actually in front.
-- Flux waits for a launcher or widget window to finish closing before it tries
-  to recover it. The tray stays available if the last window is lost.
 
 ### Changed
 
 - The weather widget asks before it goes online. After you set a place it shows
   a Connect button and sends nothing until you press it; changing or clearing
   the place asks again, and Settings has a Disconnect button.
+
+## [0.2.3] - 2026-12-05
+
+### Fixed
+
+- Flux waits for a launcher or widget window to finish closing before it tries
+  to recover it. The tray stays available if the last window is lost.
 
 ## [0.2.2] - 2026-12-03
 
