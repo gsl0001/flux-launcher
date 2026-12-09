@@ -364,6 +364,9 @@
   --aura-rim:
     inset 0 0 0 1.5px rgb(255 255 255 / 0.75),
     inset 0 0 14px 6px rgb(255 255 255 / 0.4);
+  /* What each pane colour is mixed toward: a slate at the panes' own alpha,
+     so the glass is a little less saturated without changing how clear it is. */
+  --aura-mute: rgb(112 118 140 / 0.58);
   --aura-chip-rim:
     inset 0 0 0 1px rgb(255 255 255 / 0.45),
     inset 0 0 8px 1px rgb(255 255 255 / 0.22);
@@ -372,19 +375,23 @@
   border-color: transparent;
   border-radius: 30px;
   box-shadow: var(--aura-rim);
-  /* `!important` because the panels paint `--panel-bg` inline. */
+  /* `!important` because the panels paint `--panel-bg` inline. Every colour
+     carries a little alpha, as the widget panes do, so the screen behind
+     shows through the glass. */
   background:
-    radial-gradient(70% 80% at 20% 15%, #6f8aa8, transparent 80%),
-    radial-gradient(70% 90% at 90% 100%, #3fc0cc, transparent 78%),
-    radial-gradient(60% 90% at 5% 100%, #9a72b0, transparent 78%),
-    #3d5470 !important;
+    linear-gradient(175deg, rgb(255 255 255 / 0.22), rgb(255 255 255 / 0.09) 60%, rgb(255 255 255 / 0.13)),
+    radial-gradient(70% 80% at 20% 15%, color-mix(in srgb, rgb(111 138 168 / 0.58) 78%, var(--aura-mute)), transparent 80%),
+    radial-gradient(70% 90% at 90% 100%, color-mix(in srgb, rgb(63 192 204 / 0.58) 78%, var(--aura-mute)), transparent 78%),
+    radial-gradient(60% 90% at 5% 100%, color-mix(in srgb, rgb(154 114 176 / 0.58) 78%, var(--aura-mute)), transparent 78%),
+    color-mix(in srgb, rgb(61 84 112 / 0.56) 78%, var(--aura-mute)) !important;
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="aura"]:not([data-high-contrast="always"]) .flux-card:has([role="combobox"]) {
   background:
-    radial-gradient(70% 120% at 15% 0%, #ff6fd8, transparent 78%),
-    radial-gradient(70% 140% at 95% 100%, #ff9a4a, transparent 76%),
-    radial-gradient(60% 120% at 50% 110%, #5a2a6a, transparent 80%),
-    #7a3d8a !important;
+    linear-gradient(175deg, rgb(255 255 255 / 0.22), rgb(255 255 255 / 0.09) 60%, rgb(255 255 255 / 0.13)),
+    radial-gradient(70% 120% at 15% 0%, color-mix(in srgb, rgb(255 111 216 / 0.58) 78%, var(--aura-mute)), transparent 78%),
+    radial-gradient(70% 140% at 95% 100%, color-mix(in srgb, rgb(255 154 74 / 0.58) 78%, var(--aura-mute)), transparent 76%),
+    radial-gradient(60% 120% at 50% 110%, color-mix(in srgb, rgb(90 42 106 / 0.58) 78%, var(--aura-mute)), transparent 80%),
+    color-mix(in srgb, rgb(122 61 138 / 0.56) 78%, var(--aura-mute)) !important;
 }
 /* The workbench sheet holds the panes, so it steps back: dark frosted glass
  * with a quiet rim, or the coloured panes on it would merge into one slab. */
@@ -421,9 +428,10 @@
   padding: 6px;
   box-shadow: var(--aura-rim), 0 18px 40px rgb(10 8 40 / 0.45);
   background:
-    radial-gradient(80% 90% at 15% 0%, #8f8cff, transparent 80%),
-    radial-gradient(70% 90% at 100% 100%, #3fb8c8, transparent 78%),
-    #34368a;
+    linear-gradient(175deg, rgb(255 255 255 / 0.22), rgb(255 255 255 / 0.09) 60%, rgb(255 255 255 / 0.13)),
+    radial-gradient(80% 90% at 15% 0%, color-mix(in srgb, rgb(143 140 255 / 0.7) 78%, var(--aura-mute)), transparent 80%),
+    radial-gradient(70% 90% at 100% 100%, color-mix(in srgb, rgb(63 184 200 / 0.7) 78%, var(--aura-mute)), transparent 78%),
+    color-mix(in srgb, rgb(52 54 138 / 0.7) 78%, var(--aura-mute));
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="aura"]:not([data-high-contrast="always"]) [role="option"] > button:first-child {
   border-radius: 999px;

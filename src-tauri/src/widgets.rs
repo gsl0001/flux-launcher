@@ -48,6 +48,8 @@ pub fn announce_change(app: &AppHandle) {
     if let Err(e) = app.emit(WIDGETS_CHANGED_EVENT, ()) {
         tracing::warn!("flux: could not tell the widgets the config changed: {e}");
     }
+    // The theme is one of the things that can have changed.
+    refresh_glass(app);
 }
 
 /// How the widgets are dressed. One value, every card — see `widgetTheme.ts`.
@@ -201,7 +203,67 @@ fn sync_layer(app: &AppHandle, layer: Option<bool>) -> Result<(), String> {
         }
     }
 
+    apply_glass(app, &cfg);
     Ok(())
+}
+
+/// The widget theme whose panes are frosted glass. While the launcher follows
+/// it, the launcher's window is given Windows' own acrylic, so everything
+/// behind the launcher is blurred. A page cannot blur the desktop under a
+/// transparent window; only the compositor can.
+///
+/// The widgets do not get it. Acrylic is drawn over a window's whole
+/// rectangle, which leaves a square of frost behind a rounded card, and the
+/// older blur renders black on a transparent window. Neither honoured a
+/// rounded window region when tried.
+const GLASS_THEME: &str = "aura";
+
+/// Whether the launcher has the blur now, so a config change that does not
+/// touch the theme does not set it again.
+static LAUNCHER_GLASS: std::sync::Mutex<Option<bool>> = std::sync::Mutex::new(None);
+
+/// For a launcher window that has just been rebuilt: it is a new window with
+/// no effect, whatever the old one had.
+pub fn glass_after_rebuild(app: &AppHandle) {
+    *LAUNCHER_GLASS.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    refresh_glass(app);
+}
+
+/// Re-reads the config and brings the launcher's blur in line with it.
+pub fn refresh_glass(app: &AppHandle) {
+    if let Ok(cfg) = config::config_path(app).and_then(|path| config::load(&path)) {
+        apply_glass(app, &cfg);
+    }
+}
+
+fn apply_glass(app: &AppHandle, cfg: &config::FluxConfig) {
+    use tauri::window::{Color, Effect, EffectsBuilder};
+
+    let Some(window) = app.get_webview_window("main") else {
+        // A launcher that has gone comes back as a new window with no effect.
+        *LAUNCHER_GLASS.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        return;
+    };
+    let want = cfg.widget_theme == GLASS_THEME && cfg.launcher_follows_widgets;
+    if *LAUNCHER_GLASS.lock().unwrap_or_else(|e| e.into_inner()) == Some(want) {
+        return;
+    }
+    let outcome = if want {
+        window.set_effects(
+            EffectsBuilder::new()
+                .effect(Effect::Acrylic)
+                // Barely tinted: the panes bring their own colour, and a heavy
+                // tint here would grey the blur under them.
+                .color(Color(16, 18, 40, 28))
+                .build(),
+        )
+    } else {
+        window.set_effects(None)
+    };
+    match outcome {
+        Ok(()) => *LAUNCHER_GLASS.lock().unwrap_or_else(|e| e.into_inner()) = Some(want),
+        Err(e) => tracing::warn!("flux: could not set the launcher's blur: {e}"),
+    }
 }
 
 /// Where a card was left, but only if that spot still exists.
