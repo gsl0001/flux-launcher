@@ -630,63 +630,75 @@ fn take_warm() -> Option<Vec<AppEntry>> {
     lock.lock().unwrap_or_else(|e| e.into_inner()).take()
 }
 
-/// How long one scan answers for everybody.
+/// One scan answering every caller that was waiting while it ran.
 ///
-/// Not a session cache, for the reason `take_warm` gives: an app installed
-/// while Flux is running must turn up the next time the user searches. This is
-/// only long enough to cover the callers that arrive together. The overlay and
-/// up to three desktop cards each ask for the index as they mount, and without
-/// it every one of them after the first ran the whole scan again, at the same
-/// moment, at login.
-const INDEX_SHARED_FOR: std::time::Duration = std::time::Duration::from_secs(20);
-
-/// The last scan and when it finished.
-static LAST_INDEX: Mutex<Option<(std::time::Instant, Vec<AppEntry>)>> = Mutex::new(None);
-
-/// Held across a rescan, so callers arriving during one wait for its answer
-/// rather than starting their own.
-static SCANNING: Mutex<()> = Mutex::new(());
-
-fn shared_index() -> Option<Vec<AppEntry>> {
-    LAST_INDEX
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .as_ref()
-        .filter(|(at, _)| at.elapsed() < INDEX_SHARED_FOR)
-        .map(|(_, entries)| entries.clone())
+/// Not a cache, for the reason `take_warm` gives: an app installed while Flux
+/// is running must turn up the next time the user searches, so a caller that
+/// arrives after a scan has finished always gets a scan of its own. This only
+/// covers the callers that overlap. The overlay and up to three desktop cards
+/// each ask for the index as they mount, and without it every one of them
+/// after the first ran the whole scan again, at the same moment, at login.
+struct SharedScan<T> {
+    /// How many answers have been produced. A caller reads this as it arrives;
+    /// if it has moved by the time the caller holds `scanning`, an answer was
+    /// produced while the caller waited and that answer is as fresh as its own
+    /// would have been.
+    finished: std::sync::atomic::AtomicU64,
+    last: Mutex<Option<T>>,
+    scanning: Mutex<()>,
 }
 
-fn share_index(entries: &[AppEntry]) {
-    *LAST_INDEX.lock().unwrap_or_else(|e| e.into_inner()) =
-        Some((std::time::Instant::now(), entries.to_vec()));
+impl<T: Clone> SharedScan<T> {
+    const fn new() -> Self {
+        Self {
+            finished: std::sync::atomic::AtomicU64::new(0),
+            last: Mutex::new(None),
+            scanning: Mutex::new(()),
+        }
+    }
+
+    /// Taken on arrival, before any waiting, and handed back to `run`.
+    fn arrive(&self) -> u64 {
+        self.finished.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// The answer produced while this caller waited, or `scan`'s.
+    fn run(&self, arrived: u64, scan: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+        let _scanning = self.scanning.lock().unwrap_or_else(|e| e.into_inner());
+        if self.finished.load(std::sync::atomic::Ordering::SeqCst) != arrived {
+            let last = self.last.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(answer) = last.as_ref() {
+                return Ok(answer.clone());
+            }
+        }
+        let answer = scan()?;
+        *self.last.lock().unwrap_or_else(|e| e.into_inner()) = Some(answer.clone());
+        self.finished
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Ok(answer)
+    }
 }
+
+static INDEX: SharedScan<Vec<AppEntry>> = SharedScan::new();
 
 #[tauri::command(async)]
 pub fn index_apps(app: AppHandle, generation: Option<u64>) -> Result<Vec<AppEntry>, String> {
     let search = crate::search_gen::Search::begin(generation);
+    let arrived = INDEX.arrive();
     // A caller that arrives while the startup scan is still running waits for
     // it rather than racing it with a second one.
     if !WARM_LANDED.load(std::sync::atomic::Ordering::SeqCst) {
         wait_for_warm(std::time::Duration::from_secs(3));
     }
-    // The warm index is already in memory, so a stale check in front of it
-    // would refuse a free answer. Only the rescan below can be abandoned.
-    if let Some(warm) = take_warm() {
-        share_index(&warm);
-        return Ok(warm);
-    }
-    if let Some(shared) = shared_index() {
-        return Ok(shared);
-    }
-    let _scanning = SCANNING.lock().unwrap_or_else(|e| e.into_inner());
-    // Whoever held the lock may have just finished the scan this was about to do.
-    if let Some(shared) = shared_index() {
-        return Ok(shared);
-    }
-    search.bail_if_stale()?;
-    let entries = build_index_cancellable(&app, Some(&search))?;
-    share_index(&entries);
-    Ok(entries)
+    INDEX.run(arrived, || {
+        // The warm index is already in memory, so a stale check in front of
+        // it would refuse a free answer. Only the rescan can be abandoned.
+        if let Some(warm) = take_warm() {
+            return Ok(warm);
+        }
+        search.bail_if_stale()?;
+        build_index_cancellable(&app, Some(&search))
+    })
 }
 
 /// The scan itself, split from the command so `warm` can run it off the IPC
@@ -887,6 +899,36 @@ pub fn run_program(path: String, args: Vec<String>) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn callers_that_overlap_a_scan_share_its_answer() {
+        let shared: SharedScan<u32> = SharedScan::new();
+        // Both arrive before either has scanned, as the cards do at login.
+        let first = shared.arrive();
+        let second = shared.arrive();
+        assert_eq!(shared.run(first, || Ok(1)), Ok(1));
+        assert_eq!(
+            shared.run(second, || panic!("the waiting caller scanned again")),
+            Ok(1)
+        );
+    }
+
+    #[test]
+    fn a_caller_that_arrives_after_a_scan_gets_its_own() {
+        let shared: SharedScan<u32> = SharedScan::new();
+        assert_eq!(shared.run(shared.arrive(), || Ok(1)), Ok(1));
+        // An app installed a second later must be in the next answer.
+        assert_eq!(shared.run(shared.arrive(), || Ok(2)), Ok(2));
+    }
+
+    #[test]
+    fn a_scan_that_fails_is_not_shared() {
+        let shared: SharedScan<u32> = SharedScan::new();
+        let first = shared.arrive();
+        let second = shared.arrive();
+        assert!(shared.run(first, || Err("stale".into())).is_err());
+        assert_eq!(shared.run(second, || Ok(7)), Ok(7));
+    }
     use std::path::PathBuf;
 
     fn temp_dir(tag: &str) -> PathBuf {
