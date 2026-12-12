@@ -978,10 +978,6 @@
 @keyframes flux-bg-spin {
   to { transform: rotate(360deg); }
 }
-@keyframes flux-bg-sheen {
-  0%, 55% { transform: translateX(-30vw) rotate(12deg); }
-  100% { transform: translateX(130vw) rotate(12deg); }
-}
 @keyframes flux-bg-scan {
   from { transform: translateY(-25vh); }
   to { transform: translateY(105vh); }
@@ -1008,8 +1004,13 @@
   :root[data-launcher-theme="widgets"]:not([data-motion="instant"]) [data-flux-themebg] > [data-layer="b"] {
     animation: flux-bg-drift-b 32s ease-in-out infinite alternate;
   }
-  :root[data-launcher-theme="widgets"][data-widget-theme="glass"]:not([data-motion="instant"]) [data-flux-themebg] > [data-layer="c"] {
-    animation: flux-bg-sheen 9s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  /* Glass holds still. Its sheet blurs what is behind it, and a blur over a
+     layer that moves has to be worked out again on every frame for as long as
+     the launcher is up: a 32px kernel over most of the screen, sixty times a
+     second, to animate a drift that takes half a minute. Still layers are
+     blurred once. */
+  :root[data-launcher-theme="widgets"][data-widget-theme="glass"]:not([data-motion="instant"]) [data-flux-themebg] > [data-layer] {
+    animation: none;
   }
   :root[data-launcher-theme="widgets"][data-widget-theme="carbon"]:not([data-motion="instant"]) [data-flux-themebg] > [data-layer="a"] {
     animation: none;

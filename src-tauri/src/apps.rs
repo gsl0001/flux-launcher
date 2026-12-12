@@ -569,6 +569,10 @@ fn start_menu_roots() -> Vec<PathBuf> {
 /// with a deadline rather than polling.
 static WARM: OnceLock<(Mutex<Option<Vec<AppEntry>>>, Condvar)> = OnceLock::new();
 
+/// Whether the startup scan has finished. The slot alone cannot say: it is
+/// `None` both before the scan lands and after `take_warm` has emptied it.
+static WARM_LANDED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn warm_slot() -> &'static (Mutex<Option<Vec<AppEntry>>>, Condvar) {
     WARM.get_or_init(|| (Mutex::new(None), Condvar::new()))
 }
@@ -596,6 +600,7 @@ pub fn warm(app: AppHandle) {
             });
             let (lock, ready) = warm_slot();
             *lock.lock().unwrap_or_else(|e| e.into_inner()) = Some(entries);
+            WARM_LANDED.store(true, std::sync::atomic::Ordering::SeqCst);
             ready.notify_all();
         })
         .map(|_| ())
@@ -625,16 +630,63 @@ fn take_warm() -> Option<Vec<AppEntry>> {
     lock.lock().unwrap_or_else(|e| e.into_inner()).take()
 }
 
+/// How long one scan answers for everybody.
+///
+/// Not a session cache, for the reason `take_warm` gives: an app installed
+/// while Flux is running must turn up the next time the user searches. This is
+/// only long enough to cover the callers that arrive together. The overlay and
+/// up to three desktop cards each ask for the index as they mount, and without
+/// it every one of them after the first ran the whole scan again, at the same
+/// moment, at login.
+const INDEX_SHARED_FOR: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// The last scan and when it finished.
+static LAST_INDEX: Mutex<Option<(std::time::Instant, Vec<AppEntry>)>> = Mutex::new(None);
+
+/// Held across a rescan, so callers arriving during one wait for its answer
+/// rather than starting their own.
+static SCANNING: Mutex<()> = Mutex::new(());
+
+fn shared_index() -> Option<Vec<AppEntry>> {
+    LAST_INDEX
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .filter(|(at, _)| at.elapsed() < INDEX_SHARED_FOR)
+        .map(|(_, entries)| entries.clone())
+}
+
+fn share_index(entries: &[AppEntry]) {
+    *LAST_INDEX.lock().unwrap_or_else(|e| e.into_inner()) =
+        Some((std::time::Instant::now(), entries.to_vec()));
+}
+
 #[tauri::command(async)]
 pub fn index_apps(app: AppHandle, generation: Option<u64>) -> Result<Vec<AppEntry>, String> {
     let search = crate::search_gen::Search::begin(generation);
+    // A caller that arrives while the startup scan is still running waits for
+    // it rather than racing it with a second one.
+    if !WARM_LANDED.load(std::sync::atomic::Ordering::SeqCst) {
+        wait_for_warm(std::time::Duration::from_secs(3));
+    }
     // The warm index is already in memory, so a stale check in front of it
     // would refuse a free answer. Only the rescan below can be abandoned.
     if let Some(warm) = take_warm() {
+        share_index(&warm);
         return Ok(warm);
     }
+    if let Some(shared) = shared_index() {
+        return Ok(shared);
+    }
+    let _scanning = SCANNING.lock().unwrap_or_else(|e| e.into_inner());
+    // Whoever held the lock may have just finished the scan this was about to do.
+    if let Some(shared) = shared_index() {
+        return Ok(shared);
+    }
     search.bail_if_stale()?;
-    build_index_cancellable(&app, Some(&search))
+    let entries = build_index_cancellable(&app, Some(&search))?;
+    share_index(&entries);
+    Ok(entries)
 }
 
 /// The scan itself, split from the command so `warm` can run it off the IPC
@@ -789,7 +841,7 @@ pub(crate) fn open(target: &str) -> Result<(), String> {
 /// Routed on the shape of `path` rather than an extra parameter, so the frontend
 /// does not have to know the difference: a packaged app has no path to start and
 /// the shell launches it by AUMID instead.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn launch_app(path: String) -> Result<(), String> {
     if packaged::is_packaged_aumid(&path) {
         return shell_open(&format!("shell:AppsFolder\\{path}"));
