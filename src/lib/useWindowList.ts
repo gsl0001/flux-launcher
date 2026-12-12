@@ -102,7 +102,15 @@ export function useWindowList() {
     void refresh().catch((e) => console.error("flux: could not list windows", e));
   }, [visible, refresh]);
 
-  useWindowsChanged(setWindows);
+  // Dropped while the overlay is hidden. The store goes on emitting for the
+  // desktop widgets, which are always on screen, so without this a hidden
+  // overlay re-rendered its window strip up to ten times a second whenever a
+  // window was dragged anywhere. The effect above re-reads on the next showing.
+  const shown = useRef(visible);
+  shown.current = visible;
+  useWindowsChanged((next) => {
+    if (shown.current) setWindows(next);
+  });
 
   return { windows, refresh };
 }

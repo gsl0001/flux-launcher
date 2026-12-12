@@ -811,7 +811,7 @@ pub fn config_path<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<PathB
         .map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_config(app: AppHandle) -> Result<FluxConfig, String> {
     load(&config_path(&app)?)
 }
@@ -828,7 +828,7 @@ fn consent_follows_the_place(before: &FluxConfig, after: &mut FluxConfig) {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_config(app: AppHandle, mut cfg: FluxConfig) -> Result<(), String> {
     let path = config_path(&app)?;
     {
