@@ -627,7 +627,27 @@ pub fn wait_for_warm(timeout: std::time::Duration) -> bool {
 /// milliseconds nobody is waiting on.
 fn take_warm() -> Option<Vec<AppEntry>> {
     let (lock, _) = warm_slot();
-    lock.lock().unwrap_or_else(|e| e.into_inner()).take()
+    take_unless_spent(lock, &WARM_SPENT)
+}
+
+/// Set once anything has answered `index_apps`, the warm index or a scan.
+///
+/// The startup scan can outlast the wait a caller gives it. That caller scans
+/// for itself, and the startup result then lands in the slot afterwards,
+/// older than an answer already given. Without this the next caller would be
+/// handed it in place of a fresh scan.
+static WARM_SPENT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Empties `slot`, and returns what was in it only to the first to ask.
+fn take_unless_spent<T>(
+    slot: &Mutex<Option<T>>,
+    spent: &std::sync::atomic::AtomicBool,
+) -> Option<T> {
+    let held = slot.lock().unwrap_or_else(|e| e.into_inner()).take();
+    if spent.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return None;
+    }
+    held
 }
 
 /// One scan answering every caller that was waiting while it ran.
@@ -919,6 +939,26 @@ mod tests {
         assert_eq!(shared.run(shared.arrive(), || Ok(1)), Ok(1));
         // An app installed a second later must be in the next answer.
         assert_eq!(shared.run(shared.arrive(), || Ok(2)), Ok(2));
+    }
+
+    #[test]
+    fn a_startup_index_that_lands_late_is_thrown_away() {
+        let spent = std::sync::atomic::AtomicBool::new(false);
+        let slot: Mutex<Option<u32>> = Mutex::new(None);
+        // The first caller gave up waiting, found nothing and scanned.
+        assert_eq!(take_unless_spent(&slot, &spent), None);
+        // The startup scan lands after that.
+        *slot.lock().unwrap() = Some(1);
+        assert_eq!(take_unless_spent(&slot, &spent), None);
+        assert_eq!(*slot.lock().unwrap(), None);
+    }
+
+    #[test]
+    fn a_startup_index_that_landed_in_time_is_used_once() {
+        let spent = std::sync::atomic::AtomicBool::new(false);
+        let slot = Mutex::new(Some(1));
+        assert_eq!(take_unless_spent(&slot, &spent), Some(1));
+        assert_eq!(take_unless_spent(&slot, &spent), None);
     }
 
     #[test]
