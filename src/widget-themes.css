@@ -544,31 +544,18 @@
   font-size: 12px;
   font-weight: 400;
   letter-spacing: 0.02em;
-  color: var(--w-text-2) !important; /* keep-important: WidgetCards sets color inline */
 }
 /* The two hero readouts, and only those, in round dots of light. */
 [data-widget-theme="aura"] :is([data-part="time"], [data-part="temp"]) {
   font-family: "Doto Variable", "Doto", ui-monospace, monospace;
   font-variation-settings: "ROND" 100;
   font-weight: 900;
-  letter-spacing: 0 !important; /* keep-important: WidgetCards sets letterSpacing inline */
   text-shadow: 0 1px 3px rgb(40 30 70 / 0.3);
-}
-/* The accent is the user's, and a magenta weekday on a magenta-to-slate pane
- * vanishes. White, as every other word on these cards is. */
-[data-widget-theme="aura"] [data-part="weekday"] {
-  color: var(--w-text) !important; /* keep-important: WidgetCards sets color inline */
 }
 /* Tiles as frosted chips light enough that a coloured glyph sits on them,
  * not in them. */
 [data-widget-theme="aura"] [data-part="tile"] {
-  background: rgb(255 255 255 / 0.2) !important; /* keep-important: WidgetCards sets background inline */
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.18);
-}
-/* A tool's own tint vanishes on the frosted tile; white glyphs read on all
- * five colours. */
-[data-widget-theme="aura"] [data-card="tools"] [data-part="tile"] {
-  color: #fff !important; /* keep-important: WidgetCards sets color inline */
 }
 /* The surface is the card's own layer and never repaints, so the gradient
  * stack and the grain above it cost one raster, not one per tick. The milky
@@ -582,16 +569,8 @@
   /* A step back from full saturation, for the same reason: only the pane is
      muted, never an icon or a glyph on it. */
   filter: saturate(0.78);
-  /* Matte comes from the grain below and the absence of any sheen, not from
-     greying the colour — a grey veil turns these pastels to dishwater. */
-  /* The first layer is the frost: an even milky haze over the colour, a touch
-     heavier at the top where light would catch a frosted pane. */
-  background:
-    linear-gradient(175deg, rgb(255 255 255 / 0.24), rgb(255 255 255 / 0.1) 60%, rgb(255 255 255 / 0.14)),
-    radial-gradient(70% 70% at 25% 20%, var(--aura-a), transparent 80%),
-    radial-gradient(70% 80% at 85% 90%, var(--aura-b), transparent 78%),
-    radial-gradient(60% 80% at 10% 95%, var(--aura-c), transparent 78%),
-    var(--aura-base) !important; /* keep-important: WidgetCards paints the surface inline (MATERIAL) */
+  /* The gradient stack itself is in inline-overrides.css: WidgetCards paints
+     the surface inline, so the stack has to be marked important. */
 }
 /* Film grain, which is what turns a CSS gradient into a frosted one. */
 [data-widget-theme="aura"] [data-part="surface"]::after {
@@ -697,9 +676,6 @@
 
 :is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]) [data-part="surface"] {
   will-change: transform;
-  background: var(--hud-frame) !important; /* keep-important: WidgetCards paints the surface inline (MATERIAL) */
-  box-shadow: none !important; /* keep-important: WidgetCards paints the surface inline (MATERIAL) */
-  border-radius: 0 !important; /* keep-important: WidgetCards paints the surface inline (MATERIAL) */
   clip-path: var(--hud-cut);
 }
 :is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]) [data-part="surface"]::before {
@@ -740,29 +716,17 @@
 :is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]) [data-part="heading"] {
   font-size: 15px;
   font-weight: 500;
-  color: var(--w-text) !important; /* keep-important: WidgetCards sets color inline */
 }
 :is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]) :is([data-part="time"], [data-part="temp"]) {
   font-weight: 300;
-  color: var(--hud-time) !important; /* keep-important: WidgetCards sets color inline */
 }
 [data-widget-theme="holo"] :is([data-part="time"], [data-part="temp"]) {
   text-shadow: 0 0 12px rgb(63 224 255 / 0.45);
-}
-:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]) [data-part="weekday"] {
-  color: #ffb02e !important; /* keep-important: WidgetCards sets color inline */
-}
-:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]) [data-part="high-low"] {
-  color: var(--w-alert) !important; /* keep-important: WidgetCards sets color inline */
-}
-[data-widget-theme="gunmetal"] [data-part="quiet"] {
-  color: #4aa3ff !important; /* keep-important: WidgetCards sets color inline */
 }
 /* Meters: an outlined rail with a lit bar riding inside it. */
 :is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]) [data-part="meter-track"] {
   height: 7px;
   border-radius: 1px;
-  background: transparent !important; /* keep-important: WidgetCards sets background inline */
   box-shadow: inset 0 0 0 1px var(--w-track), inset 0 0 0 1.5px rgb(0 0 0 / 0.2);
 }
 :is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]) [data-part="meter-fill"] {
@@ -773,11 +737,7 @@
 [data-widget-theme="holo"] [data-part="meter-fill"] {
   box-shadow: 0 0 6px rgb(198 255 61 / 0.55);
 }
-:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]) [data-part="meter-value"] {
-  color: var(--hud-time) !important; /* keep-important: WidgetCards sets color inline */
-}
 :is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]) [data-part="tile"] {
-  background: var(--w-tile) !important; /* keep-important: WidgetCards sets background inline */
   box-shadow: inset 0 0 0 1px var(--w-edge);
 }
 
@@ -841,7 +801,6 @@
   font-size: 24px;
   font-weight: 800;
   line-height: 1;
-  color: var(--w-text) !important; /* keep-important: WidgetCards sets color inline */
   padding-bottom: 6px;
   border-bottom: 2px solid var(--w-text);
 }
@@ -855,29 +814,20 @@
 [data-widget-theme="poster"] [data-part="meter-label"] {
   font-weight: 800;
   font-size: 18px;
-  color: var(--w-text) !important; /* keep-important: WidgetCards sets color inline */
 }
 [data-widget-theme="poster"] [data-part="meter-track"] {
   height: 12px;
 }
 [data-widget-theme="poster"] [data-part="weekday"] {
-  color: var(--w-mark) !important; /* keep-important: WidgetCards sets color inline */
   font-weight: 800;
 }
 [data-widget-theme="poster"] [data-part="tile"] {
-  background: var(--w-tile) !important; /* keep-important: WidgetCards sets background inline */
   box-shadow: inset 0 0 0 1.5px var(--w-edge);
 }
 /* Buttons reset text-transform, so the tool labels need telling twice; and the
  * tools' own colours would be a fourth colour. */
 [data-widget-theme="poster"] button {
   text-transform: inherit;
-}
-[data-widget-theme="poster"] [data-card="tools"] [data-part="tile"] {
-  color: var(--w-text) !important; /* keep-important: WidgetCards sets color inline */
-}
-[data-widget-theme="poster"] [data-part="tile"][data-running="true"] {
-  background: var(--w-mark) !important; /* keep-important: WidgetCards sets background inline */
 }
 
 /* Tokyo — an industrial control panel, labelled twice.
@@ -967,7 +917,6 @@
 [data-widget-theme="tokyo"] [data-part="heading"] {
   font-size: 13px;
   font-weight: 700;
-  color: var(--w-text) !important; /* keep-important: WidgetCards sets color inline */
   padding-bottom: 7px;
   border-bottom: 1px solid var(--w-line);
 }
@@ -991,11 +940,9 @@
   font-weight: 500;
 }
 [data-widget-theme="tokyo"] [data-part="weekday"] {
-  color: var(--w-mark) !important; /* keep-important: WidgetCards sets color inline */
   font-weight: 700;
 }
 [data-widget-theme="tokyo"] [data-part="meter-value"] {
-  color: var(--w-mark) !important; /* keep-important: WidgetCards sets color inline */
   font-weight: 600;
 }
 [data-widget-theme="tokyo"] [data-part="meter-track"] {
@@ -1006,7 +953,6 @@
   border-radius: 0;
 }
 [data-widget-theme="tokyo"] [data-part="tile"] {
-  background: var(--w-tile) !important; /* keep-important: WidgetCards sets background inline */
   box-shadow: inset 0 0 0 1px var(--w-edge), 0 2px 0 rgb(0 0 0 / 0.18);
 }
 
@@ -1043,21 +989,14 @@
   --w-alert-soft: rgb(243 139 168 / 0.22);
   --w-mark: #b4befe;
 }
-[data-widget-theme="caelestia"] [data-part="surface"] {
-  background:
-    linear-gradient(180deg, rgb(255 255 255 / 0.035), transparent 45%),
-    var(--w-bg) !important; /* keep-important: WidgetCards paints the surface inline (MATERIAL) */
-}
 [data-widget-theme="caelestia"] [data-part="heading"] {
   font-size: 12px;
   font-weight: 600;
-  color: var(--w-text) !important; /* keep-important: WidgetCards sets color inline */
 }
 [data-widget-theme="caelestia"] :is([data-part="time"], [data-part="temp"]) {
   font-weight: 700;
 }
 [data-widget-theme="caelestia"] [data-part="weekday"] {
-  color: var(--w-text-2) !important; /* keep-important: WidgetCards sets color inline */
   font-family: var(--w-font-num);
   font-weight: 500;
 }
@@ -1065,7 +1004,6 @@
   height: 8px;
 }
 [data-widget-theme="caelestia"] [data-part="tile"] {
-  background: var(--w-tile) !important; /* keep-important: WidgetCards sets background inline */
   box-shadow: inset 0 0 0 1px var(--w-edge);
 }
 
@@ -1135,9 +1073,6 @@
   color: var(--w-text-3);
   pointer-events: none;
 }
-[data-widget-theme="thermal"] [data-part="surface"] {
-  background: var(--w-bg) !important; /* keep-important: WidgetCards paints the surface inline (MATERIAL) */
-}
 /* Screws in the housing's corners; the scale along the screen's top edge. */
 [data-widget-theme="thermal"] [data-part="surface"]::after {
   content: "";
@@ -1155,7 +1090,6 @@
 [data-widget-theme="thermal"] [data-part="heading"] {
   font-size: 11px;
   font-weight: 700;
-  color: var(--w-text) !important; /* keep-important: WidgetCards sets color inline */
 }
 [data-widget-theme="thermal"] [data-part="heading"]::before {
   content: "";
@@ -1168,7 +1102,6 @@
 }
 [data-widget-theme="thermal"] :is([data-part="time"], [data-part="temp"]) {
   font-weight: 800;
-  color: #fff8e6 !important; /* keep-important: WidgetCards sets color inline */
   text-shadow: 0 2px 0 #ffd27a, 0 4px 0 #ff7a3a, 0 6px 0 #d6337f, 0 8px 0 #6b2fbf, 0 10px 0 #3a1f8f;
 }
 [data-widget-theme="thermal"] [data-part="weekday"] {
@@ -1176,7 +1109,6 @@
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
-  color: #1a0f08 !important; /* keep-important: WidgetCards sets color inline */
   padding: 1px 6px;
   border-radius: 4px;
   background: var(--w-mark);
@@ -1191,9 +1123,6 @@
 [data-widget-theme="thermal"] [data-part="meter-track"] {
   height: 18px;
   border-radius: 4px;
-  background:
-    repeating-linear-gradient(90deg, #1a1536 0 calc(5% - 2px), transparent 0 5%) 0 3px / 100% calc(100% - 6px) no-repeat,
-    var(--w-track) !important; /* keep-important: WidgetCards sets background inline */
   box-shadow: 0 2px 0 #2a2350;
 }
 /* Lit blocks: the reading rounded up to a whole block (5%), the scale
@@ -1204,11 +1133,8 @@
   --th-pitch: calc(500% / var(--th-w));
   top: 3px;
   bottom: 3px;
-  width: calc(var(--th-w) * 1%) !important; /* keep-important: WidgetCards sets the fill width inline */
   border-radius: 0;
   transition: none;
-  background: var(--th-meter) !important; /* keep-important: WidgetCards sets background inline */
-  background-size: calc(10000% / var(--th-w)) 100% !important; /* keep-important: WidgetCards' inline background shorthand resets this */
   -webkit-mask-image: repeating-linear-gradient(90deg, #000 0 calc(var(--th-pitch) - 2px), transparent 0 var(--th-pitch));
   mask-image: repeating-linear-gradient(90deg, #000 0 calc(var(--th-pitch) - 2px), transparent 0 var(--th-pitch));
 }
@@ -1216,26 +1142,14 @@
   font-family: var(--w-font-num);
   font-weight: 800;
 }
-[data-widget-theme="thermal"] [data-part="meter"][data-level="ok"] [data-part="meter-label"] {
-  color: var(--w-live) !important; /* keep-important: WidgetCards sets color inline */
-}
-[data-widget-theme="thermal"] [data-part="meter"][data-level="warn"] :is([data-part="meter-value"], [data-part="meter-label"]) {
-  color: var(--w-warn) !important; /* keep-important: WidgetCards sets color inline */
-}
-[data-widget-theme="thermal"] [data-part="meter"][data-level="alert"] :is([data-part="meter-value"], [data-part="meter-label"]) {
-  color: var(--w-alert) !important; /* keep-important: WidgetCards sets color inline */
-}
 /* Keycaps; a running app carries a heat band along its bottom. */
 [data-widget-theme="thermal"] [data-part="tile"] {
-  background: var(--w-tile) !important; /* keep-important: WidgetCards sets background inline */
   box-shadow: inset 0 2px 0 #3a3366, 0 4px 0 #0b0819;
 }
 [data-widget-theme="thermal"] [data-part="tile"][data-running] {
   box-shadow: inset 0 -5px 0 #ff7a3a, inset 0 2px 0 #3a3366, 0 4px 0 #0b0819;
 }
 [data-widget-theme="thermal"] [data-part="calendar-day"][data-today] {
-  background: var(--w-mark) !important; /* keep-important: WidgetCards sets background inline */
-  color: #1a0f08 !important; /* keep-important: WidgetCards sets color inline */
   box-shadow: 0 2px 0 #9a5a14;
 }
 
@@ -1275,9 +1189,6 @@
 }
 [data-widget-theme="liquid"] [data-part="surface"] {
   corner-shape: superellipse(2);
-  background:
-    linear-gradient(160deg, rgb(255 255 255 / 0.1), transparent 40%),
-    var(--w-bg) !important; /* keep-important: WidgetCards paints the surface inline (MATERIAL) */
 }
 @media (prefers-reduced-transparency: reduce) {
   [data-widget-theme="liquid"] [data-part="surface"] {
@@ -1288,20 +1199,16 @@
   font-size: 13px;
   font-weight: 600;
   letter-spacing: -0.005em;
-  color: var(--w-text) !important; /* keep-important: WidgetCards sets color inline */
 }
 [data-widget-theme="liquid"] :is([data-part="time"], [data-part="temp"]) {
   font-weight: 600;
-  letter-spacing: -0.045em !important; /* keep-important: WidgetCards sets letterSpacing inline */
 }
 [data-widget-theme="liquid"] [data-part="weekday"] {
-  color: var(--w-text) !important; /* keep-important: WidgetCards sets color inline */
   font-weight: 600;
 }
 /* Tiles are smaller pieces of the same glass: a clear wash and a lit lip. */
 [data-widget-theme="liquid"] [data-part="tile"] {
   corner-shape: superellipse(2);
-  background: var(--w-tile) !important; /* keep-important: WidgetCards sets background inline */
   box-shadow:
     inset 0 0 0 0.75px rgb(255 255 255 / 0.18),
     inset 1px 1px 0 -0.25px rgb(255 255 255 / 0.45);
@@ -1399,12 +1306,8 @@
 
 /* Headings speak like the page's headlines: a short bold sentence, tight. */
 [data-widget-theme="toybox"] [data-part="heading"] {
-  font-family: var(--w-font) !important; /* keep-important: WidgetCards sets the label voice inline (CAPTION) */
   font-size: 15px;
   font-weight: 700;
-  text-transform: none !important; /* keep-important: WidgetCards sets the label voice inline (CAPTION) */
-  letter-spacing: -0.02em !important; /* keep-important: WidgetCards sets the label voice inline (CAPTION) */
-  color: var(--w-text) !important; /* keep-important: WidgetCards sets color inline */
 }
 /* The serial: tracked mono, grey, set after the heading like a catalogue mark. */
 [data-widget-theme="toybox"] [data-part="heading"]::after {
@@ -1419,8 +1322,6 @@
  * lower right and a soft studio shadow under it. */
 [data-widget-theme="toybox"] :is([data-part="time"], [data-part="temp"]) {
   font-weight: 900;
-  letter-spacing: -0.03em !important; /* keep-important: WidgetCards sets letterSpacing inline */
-  color: var(--tb-face) !important; /* keep-important: WidgetCards sets color inline */
   text-shadow: var(--tb-extrude);
 }
 [data-widget-theme="toybox"] [data-part="meridiem"] {
@@ -1438,7 +1339,6 @@
   letter-spacing: 0.08em;
 }
 [data-widget-theme="toybox"] [data-part="weekday"] {
-  color: var(--w-mark) !important; /* keep-important: WidgetCards sets color inline */
   font-weight: 700;
 }
 [data-widget-theme="toybox"] [data-part="tile-label"] {
@@ -1450,7 +1350,6 @@
   box-shadow: inset 0 1.5px 2px rgb(0 0 0 / 0.28), inset 0 -1px 0 rgb(255 255 255 / 0.85);
 }
 [data-widget-theme="toybox"] :is([data-part="meter-fill"], [data-part="line-fill"], [data-part="pip"]) {
-  background-image: linear-gradient(180deg, rgb(255 255 255 / 0.55), rgb(255 255 255 / 0) 45%, rgb(0 0 0 / 0.22)) !important; /* keep-important: WidgetCards' inline background shorthand resets this */
   box-shadow: 0 1px 1.5px rgb(0 0 0 / 0.25);
 }
 [data-widget-theme="toybox"] [data-part="line-track"] {
@@ -1461,7 +1360,6 @@
  * and a soft floor shadow. They lift and light persimmon under the pointer,
  * sink when pressed, and stay lit while their app runs. */
 [data-widget-theme="toybox"] [data-part="tile"] {
-  background: linear-gradient(180deg, #fbfaf7, #e4e0d7) !important; /* keep-important: WidgetCards sets background inline */
   box-shadow:
     inset 0 1px 0 #ffffff,
     inset 0 -2px 0 rgb(0 0 0 / 0.08),
@@ -1470,7 +1368,6 @@
 }
 [data-widget-theme="toybox"] [data-part="tile"]:hover,
 [data-widget-theme="toybox"] [data-part="tile"][data-running="true"] {
-  background: linear-gradient(180deg, #ff7f5c, #ff5c34) !important; /* keep-important: WidgetCards sets background inline */
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 0.65),
     inset 0 -2px 0 rgb(140 36 12 / 0.25),
@@ -1486,7 +1383,6 @@
 }
 /* Small round toys: the running dot is a ball, the check a raised key. */
 [data-widget-theme="toybox"] [data-part="running-dot"] {
-  background: radial-gradient(circle at 35% 30%, #7a5565, #351e28 70%) !important; /* keep-important: WidgetCards sets background inline */
   box-shadow: 0 1px 1px rgb(0 0 0 / 0.3);
 }
 [data-widget-theme="toybox"] [data-part="check"] {
@@ -1556,7 +1452,6 @@
 }
 [data-widget-theme="toybox"] [data-part="check"][aria-checked="true"] {
   color: #e9f056;
-  background: linear-gradient(180deg, #4d2d3b, #1c0f15) !important; /* keep-important: WidgetCards sets background inline */
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.22), 0 1.5px 0 #000, 0 3px 4px -1px rgb(0 0 0 / 0.35);
 }
 
@@ -1634,12 +1529,8 @@
 [data-widget-theme="playroom"] [data-card="workspace"] { --pr-no: "x009"; }
 /* Headings rank by size: large, regular weight, sentence case. */
 [data-widget-theme="playroom"] [data-part="heading"] {
-  font-family: var(--w-font) !important; /* keep-important: WidgetCards sets the label voice inline (CAPTION) */
   font-size: 17px;
   font-weight: 500;
-  text-transform: none !important; /* keep-important: WidgetCards sets the label voice inline (CAPTION) */
-  letter-spacing: -0.015em !important; /* keep-important: WidgetCards sets the label voice inline (CAPTION) */
-  color: var(--w-text) !important; /* keep-important: WidgetCards sets color inline */
 }
 [data-widget-theme="playroom"] [data-part="heading"]::after {
   content: var(--pr-no, "");
@@ -1652,7 +1543,6 @@
 /* The display face: flat heavy persimmon, the page's one big word. */
 [data-widget-theme="playroom"] :is([data-part="time"], [data-part="temp"]) {
   font-weight: 800;
-  color: #e2401a !important; /* keep-important: WidgetCards sets color inline */
 }
 [data-widget-theme="playroom"] [data-part="meridiem"] {
   font-family: var(--w-font-label);
@@ -1671,7 +1561,6 @@
 }
 [data-widget-theme="playroom"] [data-part="weekday"] {
   font-weight: 700;
-  color: #351e28 !important; /* keep-important: WidgetCards sets color inline */
 }
 [data-widget-theme="playroom"] [data-part="date"] {
   color: var(--w-text-3);
@@ -1686,12 +1575,10 @@
 /* Keys: cream squircles on a flat darker lip; they press flat into the table.
  * Hover and running turn them wasabi on an olive lip. */
 [data-widget-theme="playroom"] [data-part="tile"] {
-  background: #ede6dd !important; /* keep-important: WidgetCards sets background inline */
   box-shadow: 0 4px 0 #d9cfc2;
 }
 [data-widget-theme="playroom"] [data-part="tile"]:hover,
 [data-widget-theme="playroom"] [data-part="tile"][data-running="true"] {
-  background: #e9f056 !important; /* keep-important: WidgetCards sets background inline */
   box-shadow: 0 4px 0 #b4bb2a;
 }
 [data-widget-theme="playroom"] [data-part="tile"]:active {
@@ -1699,7 +1586,6 @@
   box-shadow: 0 1px 0 #d9cfc2;
 }
 [data-widget-theme="playroom"] :is([data-card="tasks"], [data-card="workspace"]) [data-part="tile"] {
-  background: #f0eee9 !important; /* keep-important: WidgetCards sets background inline */
   box-shadow: 0 4px 0 #b4bb2a;
 }
 [data-widget-theme="playroom"] :is([data-part="tile"], [data-part="transports"]) svg {
@@ -1708,9 +1594,6 @@
 }
 [data-widget-theme="playroom"] [data-part="sky-icon"] svg {
   stroke-width: 2px;
-}
-[data-widget-theme="playroom"] [data-part="running-dot"] {
-  background: #351e28 !important; /* keep-important: WidgetCards sets background inline */
 }
 [data-widget-theme="playroom"] [data-part="check"] {
   border-radius: 4px;
@@ -1734,12 +1617,6 @@
 [data-widget-theme="playroom"] :is([data-card="tasks"], [data-card="workspace"]) :is([data-part="time"], [data-part="temp"]) {
   text-shadow: 3px 3px 0 #f0eee9;
 }
-[data-widget-theme="playroom"] [data-part="meter-track"] {
-  background: repeating-linear-gradient(-45deg, #dcd7ce 0 1.5px, transparent 1.5px 4px) !important; /* keep-important: WidgetCards sets background inline */
-}
-[data-widget-theme="playroom"] [data-card="system"] [data-part="meter-track"] {
-  background: repeating-linear-gradient(-45deg, #f0eee9 0 1.5px, transparent 1.5px 4px) !important; /* keep-important: WidgetCards sets background inline */
-}
 [data-widget-theme="playroom"] [data-part="surface"]::after {
   content: "";
   position: absolute;
@@ -1751,7 +1628,6 @@
   mix-blend-mode: multiply;
 }
 [data-widget-theme="playroom"] [data-part="check"][aria-checked="true"] {
-  background: #351e28 !important; /* keep-important: WidgetCards sets background inline */
   color: #e9f056;
   border-radius: 3px;
 }
@@ -1825,12 +1701,8 @@
 [data-widget-theme="prism"] [data-card="tasks"] { --pz-no: "x08"; }
 [data-widget-theme="prism"] [data-card="workspace"] { --pz-no: "x09"; }
 [data-widget-theme="prism"] [data-part="heading"] {
-  font-family: var(--w-font) !important; /* keep-important: WidgetCards sets the label voice inline (CAPTION) */
   font-size: 16px;
   font-weight: 700;
-  text-transform: none !important; /* keep-important: WidgetCards sets the label voice inline (CAPTION) */
-  letter-spacing: -0.025em !important; /* keep-important: WidgetCards sets the label voice inline (CAPTION) */
-  color: var(--w-text) !important; /* keep-important: WidgetCards sets color inline */
 }
 [data-widget-theme="prism"] [data-part="heading"]::after {
   content: var(--pz-no, "");
@@ -1843,7 +1715,6 @@
 /* Holographic numerals: the run clipped to the type. */
 [data-widget-theme="prism"] :is([data-part="time"], [data-part="temp"]) {
   font-weight: 800;
-  color: transparent !important; /* keep-important: WidgetCards sets color inline */
   background: var(--pz-holo);
   -webkit-background-clip: text;
   background-clip: text;
@@ -1859,7 +1730,6 @@
 }
 [data-widget-theme="prism"] [data-part="weekday"] {
   font-weight: 700;
-  color: var(--w-text) !important; /* keep-important: WidgetCards sets color inline */
 }
 [data-widget-theme="prism"] [data-part="date"] {
   color: var(--w-text-3);
@@ -1870,23 +1740,11 @@
 [data-widget-theme="prism"] [data-part="meter-track"] {
   height: 6px;
 }
-[data-widget-theme="prism"] :is([data-part="meter-fill"], [data-part="line-fill"], [data-part="pip"]) {
-  background: var(--pz-holo-bar) !important; /* keep-important: WidgetCards sets background inline */
-}
 /* Keys: rounded hexagons of white embossed plastic, lit from the upper left.
  * The pointer and a running app turn them holographic, and their ink white. */
 [data-widget-theme="prism"] [data-part="tile"] {
-  border-radius: 0 !important; /* keep-important: WidgetCards sets borderRadius inline */
-  background:
-    radial-gradient(circle at 34% 24%, #ffffff 0, #f6f6f6 38%, #e2e2e2 74%, #cfcfcf 100%) !important; /* keep-important: WidgetCards sets background inline */
   -webkit-mask: var(--pz-hex) center / contain no-repeat;
   mask: var(--pz-hex) center / contain no-repeat;
-}
-[data-widget-theme="prism"] [data-part="tile"]:hover,
-[data-widget-theme="prism"] [data-part="tile"][data-running="true"] {
-  background:
-    radial-gradient(circle at 30% 20%, rgb(255 255 255 / 0.35), transparent 45%),
-    var(--pz-holo) !important; /* keep-important: WidgetCards sets background inline */
 }
 [data-widget-theme="prism"] :is([data-part="tile"], [data-part="transports"]) svg {
   color: #251820;
@@ -1894,9 +1752,6 @@
 }
 [data-widget-theme="prism"] :is([data-part="tile"]:hover, [data-part="tile"][data-running="true"]) svg {
   color: #ffffff;
-}
-[data-widget-theme="prism"] [data-part="running-dot"] {
-  background: var(--pz-holo) !important; /* keep-important: WidgetCards sets background inline */
 }
 [data-widget-theme="prism"] [data-part="check"] {
   border-radius: 3px;
@@ -1954,7 +1809,6 @@
   vertical-align: 2.5px;
 }
 [data-widget-theme="prism"] [data-part="check"][aria-checked="true"] {
-  background: var(--pz-holo-bar) !important; /* keep-important: WidgetCards sets background inline */
   border-radius: 4px;
 }
 @keyframes flux-pz-sheen {
@@ -2014,8 +1868,6 @@
  * re-rasterise the dot grid under them. */
 [data-widget-theme="noir"] [data-part="surface"] {
   will-change: transform;
-  background: #2a2a3d !important; /* keep-important: WidgetCards paints the surface inline (MATERIAL) */
-  box-shadow: none !important; /* keep-important: WidgetCards paints the surface inline (MATERIAL) */
   clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
 }
 [data-widget-theme="noir"] [data-part="surface"]::before {
@@ -2067,11 +1919,7 @@
 
 /* Tiles and fields: tile fill, 6px cut. */
 [data-widget-theme="noir"] [data-part="tile"] {
-  background: #151520 !important; /* keep-important: WidgetCards sets background inline */
   clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 6px 100%, 0 calc(100% - 6px));
-}
-[data-widget-theme="noir"] [data-part="tile"]:hover {
-  background: #1d1d2b !important; /* keep-important: WidgetCards sets background inline */
 }
 [data-widget-theme="noir"] [data-part="tile"]:focus-visible {
   clip-path: none;
@@ -2081,9 +1929,6 @@
 [data-widget-theme="noir"] [data-part="running-dot"] {
   width: 8px;
   height: 2px;
-}
-[data-widget-theme="noir"] [data-part="divider"] {
-  background: #1d1d2b !important; /* keep-important: WidgetCards sets background inline */
 }
 
 /* Noir's motion. A widget is on screen all day, so nothing here loops: the card

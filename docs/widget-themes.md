@@ -71,7 +71,11 @@ grid, flex `order`, transforms and `@keyframes` all work.
 | `workspace` | `workspace` (`data-all-open`), `tile`, `workspace-name`, `pip` (`data-up`) |
 
 Some parts set their colour or size inline. Overriding those properties needs
-`!important`; overriding the token they read does not.
+`!important`; overriding the token they read does not. A built-in theme may
+mark the same property `!important` too, and then yours wins if its selector is
+at least as specific: `[data-widget-theme] [data-part="heading"]` beats the
+built-in `[data-widget-theme="aura"] [data-part="heading"]`, because both are
+two attribute selectors and your theme loads later.
 
 ## Limits
 

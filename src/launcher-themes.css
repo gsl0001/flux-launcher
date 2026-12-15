@@ -1148,8 +1148,6 @@
 :root[data-surface="liquid"]:not([data-high-contrast="always"]) :is([role="listbox"], [role="dialog"], [role="alertdialog"]) {
   border-radius: 26px;
   corner-shape: superellipse(2);
-  border-color: transparent !important; /* keep-important: SidebarGallery sets its dialog's borderColor inline */
-  background: var(--liquid-sheen), var(--liquid-popup) !important; /* keep-important: SidebarGallery sets its dialog's background inline */
   box-shadow: var(--liquid-rim), 0 16px 36px -12px rgb(0 0 0 / 0.45);
   backdrop-filter: none;
 }
@@ -1794,7 +1792,6 @@
 /* Pins are the catalogue itself: hexagon keys, numbered, given room to be
  * hexagons on the sheet. */
 :root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) div:has(> div[data-flux-beat="3"][data-flux-surface]) > [data-flux-beat="1"] ul {
-  grid-template-columns: none !important; /* keep-important: PinStrip sets gridTemplateColumns inline */
   grid-auto-flow: column;
   grid-auto-columns: 82px;
   gap: 4px;
