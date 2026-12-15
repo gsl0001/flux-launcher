@@ -12,7 +12,7 @@ const files = (dir: string): string[] =>
 
 describe("panel styles", () => {
   it("paints panels with classes, never inline styles", () => {
-    const offenders = files(SRC).filter((f) => readFileSync(f, "utf8").includes('"var(--panel-bg)"'));
+    const offenders = files(SRC).filter((f) => /["'`]var\(--panel-bg\)["'`]/.test(readFileSync(f, "utf8")));
     expect(offenders).toEqual([]);
   });
 });
