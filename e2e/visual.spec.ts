@@ -9,6 +9,10 @@ const FIXED = new Date("2026-12-14T18:49:00");
 async function open(page: Page, params: Record<string, string>) {
   await page.clock.setFixedTime(FIXED);
   await page.goto(`/review/index.html?${new URLSearchParams(params)}`);
+  // The first tests hit a cold dev server; without this they can capture the
+  // page before the app has mounted.
+  const mounted = params.view === "widget" ? "[data-widget-theme]" : 'input[role="combobox"]';
+  await page.locator(mounted).first().waitFor({ timeout: 30_000 });
   await page.evaluate(() => document.fonts.ready);
   // The entrance runs on the "instant" preset; this covers the first paint of
   // lazily loaded icons.
