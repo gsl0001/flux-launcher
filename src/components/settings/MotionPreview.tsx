@@ -30,8 +30,7 @@ export function MotionPreview({ replay }: { replay: string }) {
       initial="hidden"
       animate={controls}
       aria-hidden="true"
-      className="flex flex-col gap-2 rounded-xl border p-3"
-      style={{ background: "var(--panel-bg)", borderColor: "var(--panel-border)" }}
+      className="flux-panel flex flex-col gap-2 rounded-xl border p-3"
     >
       <motion.div variants={section} className="h-6 rounded-md bg-white/10" />
       <motion.div variants={section} className="flex gap-2">

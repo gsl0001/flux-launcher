@@ -648,7 +648,6 @@
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) :is(.flux-card, .flux-sheet, [role="listbox"]) {
   border-radius: 0;
-  border-color: transparent;
   box-shadow: inset 0 0 0 1.5px rgb(241 239 232 / 0.85);
   background: rgb(13 13 14 / 0.97) !important;
 }

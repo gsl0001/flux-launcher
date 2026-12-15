@@ -34,8 +34,7 @@ export function ClipboardNote() {
     <div
       data-flux-surface=""
       role="status"
-      className="flex shrink-0 items-start gap-3 rounded-xl border px-3 py-2"
-      style={{ background: "var(--panel-bg)", borderColor: "var(--panel-border)" }}
+      className="flux-panel flex shrink-0 items-start gap-3 rounded-xl border px-3 py-2"
     >
       <p className="flex-1 text-xs text-[var(--text-secondary)]">{CLIPBOARD_NOTE}</p>
       <button

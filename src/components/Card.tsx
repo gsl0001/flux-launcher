@@ -48,12 +48,7 @@ export function Card({
   return (
     <div
       data-flux-surface=""
-      className={`flux-card rounded-2xl border ${padding === "roomy" ? "p-4" : "p-3"} ${className}`}
-      style={{
-        background: "var(--panel-bg)",
-        borderColor: "var(--panel-border)",
-        backdropFilter: "blur(var(--panel-blur))",
-      }}
+      className={`flux-card flux-panel flux-panel-blur rounded-2xl border ${padding === "roomy" ? "p-4" : "p-3"} ${className}`}
     >
       {title && (
         <div className="flux-card-head mb-2 flex items-center justify-between">

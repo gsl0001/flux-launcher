@@ -147,12 +147,7 @@ export function Settings({ config, onUpdate, onBack, onRerunOnboarding }: Settin
           // scrolls focus into view, and by nothing a mouse could do. The rail
           // still sizes to its content whenever it fits, so the corners the
           // comment above is about stay on screen.
-          className="flux-liquid-panel flux-scroll flex max-h-full w-44 shrink-0 self-start flex-col gap-1 overflow-y-auto rounded-2xl border p-2"
-          style={{
-            background: "var(--panel-bg)",
-            borderColor: "var(--panel-border)",
-            backdropFilter: "blur(var(--panel-blur))",
-          }}
+          className="flux-liquid-panel flux-panel flux-panel-blur flux-scroll flex max-h-full w-44 shrink-0 self-start flex-col gap-1 overflow-y-auto rounded-2xl border p-2"
         >
           {SECTIONS.map((item) => (
             <button

@@ -163,3 +163,17 @@ body {
     border-color: rgb(255 255 255 / 0.35);
   }
 }
+
+/* The panel recipe, as classes rather than inline styles, so a theme can
+   repaint a panel without !important. `-blur` is the plain frost; `-filter`
+   lets a surface (Liquid sets --panel-filter) replace the frost entirely. */
+.flux-panel {
+  background: var(--panel-bg);
+  border-color: var(--panel-border);
+}
+.flux-panel-blur {
+  backdrop-filter: blur(var(--panel-blur));
+}
+.flux-panel-filter {
+  backdrop-filter: var(--panel-filter, blur(var(--panel-blur)));
+}
