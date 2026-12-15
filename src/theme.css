@@ -344,14 +344,6 @@
   border-radius: 0;
   clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
 }
-:root[data-surface="noir"] .flux-btn-primary {
-  background: var(--accent) !important;
-  border-color: transparent !important;
-  color: var(--void) !important;
-}
-:root[data-surface="noir"] .flux-btn-primary:hover:not(:disabled) {
-  background: var(--accent-strong) !important;
-}
 :root[data-surface="noir"] .flux-btn:focus-visible {
   clip-path: none;
 }
@@ -425,15 +417,9 @@
 }
 
 /* Pinned and widget tiles: tile fill, 6px cut. */
-/* `!important` because a tile that is also a `data-flux-surface` (a window
- * tile) would otherwise be flattened by the sheet rule below. */
 :root[data-surface="noir"] .flux-tile {
-  background: var(--tile) !important;
   border-color: transparent;
   clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 6px 100%, 0 calc(100% - 6px));
-}
-:root[data-surface="noir"] .flux-tile:hover:not(:disabled) {
-  background: var(--seam) !important;
 }
 :root[data-surface="noir"] .flux-tile[aria-selected="true"] {
   border-color: var(--accent);
@@ -448,7 +434,7 @@
   background: transparent;
   border-color: transparent;
 }
-/* Reduced motion swaps the edit-mode jiggle for a dashed edge (index.css); the
+/* Reduced motion swaps the edit-mode jiggle for a dashed edge (app.css); the
  * frame's transparent border and fill layer would hide it, so it is an
  * outline here, which paints over both. */
 @media (prefers-reduced-motion: reduce) {
@@ -854,15 +840,6 @@
   border: 1px solid var(--panel-border);
   border-radius: 20px;
   backdrop-filter: var(--panel-filter, blur(var(--panel-blur)));
-}
-
-/* `!important` because `Card` carries these three as inline styles — the
- * surface treatment is user-selected and has to beat utility classes — and an
- * inline declaration outranks any class rule without it. */
-.flux-sheet [data-flux-surface] {
-  background: transparent !important;
-  border-color: transparent !important;
-  backdrop-filter: none !important;
 }
 
 /* The caps section heading, as one recipe.

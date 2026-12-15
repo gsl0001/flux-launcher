@@ -12,6 +12,42 @@
  * paint — patterns, edges, fills — so none of it costs a frame.
  */
 
+/* ── From theme.css: its !important rules that the themes override ──────── */
+
+/* These live here, ahead of every theme block, rather than in theme.css,
+ * because theme.css is in the earlier flux-app layer and an earlier layer wins
+ * for `!important`: there they would beat the themes' own `!important` fills.
+ * Here they keep the place they had when nothing was layered — before the
+ * themes in source order, so the themes' more specific rules still win. */
+
+/* Noir's buttons: primary is the one action on a screen. */
+:root[data-surface="noir"] .flux-btn-primary {
+  background: var(--accent) !important;
+  border-color: transparent !important;
+  color: var(--void) !important;
+}
+:root[data-surface="noir"] .flux-btn-primary:hover:not(:disabled) {
+  background: var(--accent-strong) !important;
+}
+
+/* Noir's tiles. `!important` because a tile that is also a `data-flux-surface`
+ * (a window tile) would otherwise be flattened by the sheet rule below. */
+:root[data-surface="noir"] .flux-tile {
+  background: var(--tile) !important;
+}
+:root[data-surface="noir"] .flux-tile:hover:not(:disabled) {
+  background: var(--seam) !important;
+}
+
+/* The sheet's cards. `!important` because `Card` carries these three as inline
+ * styles — the surface treatment is user-selected and has to beat utility
+ * classes — and an inline declaration outranks any class rule without it. */
+.flux-sheet [data-flux-surface] {
+  background: transparent !important;
+  border-color: transparent !important;
+  backdrop-filter: none !important;
+}
+
 /* ── Shared: every theme ─────────────────────────────────────────────────── */
 
 /* Labels speak in the theme's label voice: its case, tracking and slant, and

@@ -4,7 +4,7 @@
  * One switch, nine answers, every card. The cards themselves never name a
  * colour, a typeface or a corner: each one is written against a small set of
  * custom properties — `--w-bg`, `--w-font`, `--w-ring`, `--w-radius` and their
- * neighbours — and a theme is a block in `index.css` that sets them. Swapping
+ * neighbours — and a theme is a block in `widget-themes.css` that sets them. Swapping
  * the theme is therefore setting one attribute on the widget's root, and adding
  * another is a CSS block and one entry here, with no component to touch.
  *

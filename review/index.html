@@ -4,17 +4,22 @@
     <meta charset="utf-8" />
     <title>Flux theme review</title>
     <style>
-      html,
-      body {
-        margin: 0;
-        height: 100%;
-      }
-      /* A stand-in wallpaper, so translucent themes show what they sit on. */
-      body {
-        background: linear-gradient(135deg, #3d6b8f 0%, #6d5a7a 45%, #c98a5a 100%);
-      }
-      #root {
-        height: 100%;
+      /* In a layer of its own, declared before the app's, so it ranks below
+         every app layer just as it did when the app's CSS was unlayered and
+         came later: the app's transparent body wins and the baselines hold. */
+      @layer review {
+        html,
+        body {
+          margin: 0;
+          height: 100%;
+        }
+        /* A stand-in wallpaper, so translucent themes show what they sit on. */
+        body {
+          background: linear-gradient(135deg, #3d6b8f 0%, #6d5a7a 45%, #c98a5a 100%);
+        }
+        #root {
+          height: 100%;
+        }
       }
     </style>
   </head>
