@@ -12,40 +12,39 @@
  * paint — patterns, edges, fills — so none of it costs a frame.
  */
 
-/* ── From theme.css: its !important rules that the themes override ──────── */
+/* ── From theme.css: rules that the themes override ──────────────────────── */
 
-/* These live here, ahead of every theme block, rather than in theme.css,
- * because theme.css is in the earlier flux-app layer and an earlier layer wins
- * for `!important`: there they would beat the themes' own `!important` fills.
- * Here they keep the place they had when nothing was layered — before the
- * themes in source order, so the themes' more specific rules still win. */
+/* These live here, ahead of every theme block, rather than in theme.css: they
+ * once carried the important flag to beat panels' inline styles, and in the
+ * earlier flux-app layer that flag would have beaten the themes' own fills.
+ * The inline styles are gone and so is the flag; they keep their place before
+ * the themes in source order, so the themes' more specific rules still win. */
 
 /* Noir's buttons: primary is the one action on a screen. */
 :root[data-surface="noir"] .flux-btn-primary {
-  background: var(--accent) !important;
-  border-color: transparent !important;
-  color: var(--void) !important;
+  background: var(--accent);
+  border-color: transparent;
+  color: var(--void);
 }
 :root[data-surface="noir"] .flux-btn-primary:hover:not(:disabled) {
-  background: var(--accent-strong) !important;
+  background: var(--accent-strong);
 }
 
-/* Noir's tiles. `!important` because a tile that is also a `data-flux-surface`
- * (a window tile) would otherwise be flattened by the sheet rule below. */
+/* Noir's tiles. More specific than the sheet rule below, so a tile that is
+ * also a `data-flux-surface` (a window tile) is not flattened by it. */
 :root[data-surface="noir"] .flux-tile {
-  background: var(--tile) !important;
+  background: var(--tile);
 }
 :root[data-surface="noir"] .flux-tile:hover:not(:disabled) {
-  background: var(--seam) !important;
+  background: var(--seam);
 }
 
-/* The sheet's cards. `!important` because `Card` carries these three as inline
- * styles — the surface treatment is user-selected and has to beat utility
- * classes — and an inline declaration outranks any class rule without it. */
+/* The sheet's cards sit flat on the sheet: no fill, edge or frost of their
+ * own. */
 .flux-sheet [data-flux-surface] {
-  background: transparent !important;
-  border-color: transparent !important;
-  backdrop-filter: none !important;
+  background: transparent;
+  border-color: transparent;
+  backdrop-filter: none;
 }
 
 /* ── Shared: every theme ─────────────────────────────────────────────────── */
@@ -411,15 +410,14 @@
   border-color: transparent;
   border-radius: 30px;
   box-shadow: var(--aura-rim);
-  /* `!important` because the panels paint `--panel-bg` inline. Every colour
-     carries a little alpha, as the widget panes do, so the screen behind
-     shows through the glass. */
+  /* Every colour carries a little alpha, as the widget panes do, so the
+     screen behind shows through the glass. */
   background:
     linear-gradient(175deg, rgb(255 255 255 / 0.22), rgb(255 255 255 / 0.09) 60%, rgb(255 255 255 / 0.13)),
     radial-gradient(70% 80% at 20% 15%, color-mix(in srgb, rgb(111 138 168 / 0.58) 78%, var(--aura-mute)), transparent 80%),
     radial-gradient(70% 90% at 90% 100%, color-mix(in srgb, rgb(63 192 204 / 0.58) 78%, var(--aura-mute)), transparent 78%),
     radial-gradient(60% 90% at 5% 100%, color-mix(in srgb, rgb(154 114 176 / 0.58) 78%, var(--aura-mute)), transparent 78%),
-    color-mix(in srgb, rgb(61 84 112 / 0.56) 78%, var(--aura-mute)) !important;
+    color-mix(in srgb, rgb(61 84 112 / 0.56) 78%, var(--aura-mute));
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="aura"]:not([data-high-contrast="always"]) .flux-card:has([role="combobox"]) {
   background:
@@ -427,7 +425,7 @@
     radial-gradient(70% 120% at 15% 0%, color-mix(in srgb, rgb(255 111 216 / 0.58) 78%, var(--aura-mute)), transparent 78%),
     radial-gradient(70% 140% at 95% 100%, color-mix(in srgb, rgb(255 154 74 / 0.58) 78%, var(--aura-mute)), transparent 76%),
     radial-gradient(60% 120% at 50% 110%, color-mix(in srgb, rgb(90 42 106 / 0.58) 78%, var(--aura-mute)), transparent 80%),
-    color-mix(in srgb, rgb(122 61 138 / 0.56) 78%, var(--aura-mute)) !important;
+    color-mix(in srgb, rgb(122 61 138 / 0.56) 78%, var(--aura-mute));
 }
 /* The workbench sheet holds the panes, so it steps back: dark frosted glass
  * with a quiet rim, or the coloured panes on it would merge into one slab. */
@@ -435,7 +433,7 @@
   background:
     radial-gradient(60% 50% at 15% 0%, rgb(255 111 216 / 0.14), transparent 70%),
     radial-gradient(60% 50% at 90% 100%, rgb(63 192 204 / 0.12), transparent 70%),
-    rgb(18 20 46 / 0.72) !important;
+    rgb(18 20 46 / 0.72);
   box-shadow:
     inset 0 0 0 1px rgb(255 255 255 / 0.22),
     inset 0 0 18px 2px rgb(255 255 255 / 0.06);
@@ -491,9 +489,9 @@
 /* Kind tags and key chips: small frosted pills in the text face, not solid
  * white blocks in mono capitals. */
 :root[data-launcher-theme="widgets"][data-widget-theme="aura"]:not([data-high-contrast="always"]) .flux-tag {
-  background: rgb(255 255 255 / 0.16) !important;
-  color: #fff !important;
-  border-color: transparent !important;
+  background: rgb(255 255 255 / 0.16);
+  color: #fff;
+  border-color: transparent;
   border-radius: 999px;
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.4);
   font-family: var(--w-font);
@@ -544,7 +542,7 @@
   isolation: isolate;
   border-color: transparent;
   box-shadow: none;
-  background: transparent !important;
+  background: transparent;
 }
 :root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) .flux-card:has([role="combobox"]) {
   z-index: 30;
@@ -571,10 +569,10 @@
     repeating-linear-gradient(90deg, var(--hud-tick) 0 3px, transparent 3px 6px) calc(100% - 56px) var(--hud-w) / 21px 2px no-repeat,
     repeating-linear-gradient(180deg, var(--hud-tick) 0 2px, transparent 2px 6px) calc(100% - var(--hud-w) - 4px) 30% / 2px 26px no-repeat,
     repeating-linear-gradient(180deg, var(--hud-tick) 0 2px, transparent 2px 6px) calc(var(--hud-w) + 4px) 70% / 2px 20px no-repeat,
-    var(--hud-hull) !important;
+    var(--hud-hull);
 }
 :root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) .flux-sheet {
-  background-color: var(--hud-sheet) !important;
+  background-color: var(--hud-sheet);
 }
 :root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) [role="listbox"] {
   padding: 6px;
@@ -614,9 +612,9 @@
   background: var(--w-tile);
 }
 :root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) .flux-tag {
-  background: transparent !important;
-  color: var(--w-mark) !important;
-  border: 1px solid var(--w-mark) !important;
+  background: transparent;
+  color: var(--w-mark);
+  border: 1px solid var(--w-mark);
   border-radius: 0;
   letter-spacing: 0.12em;
   clip-path: none;
@@ -649,7 +647,7 @@
 :root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) :is(.flux-card, .flux-sheet, [role="listbox"]) {
   border-radius: 0;
   box-shadow: inset 0 0 0 1.5px rgb(241 239 232 / 0.85);
-  background: rgb(13 13 14 / 0.97) !important;
+  background: rgb(13 13 14 / 0.97);
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) [role="listbox"] {
   padding: 6px;
@@ -680,8 +678,8 @@
   color: rgb(17 17 17 / 0.62);
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) .flux-field :is(.flux-tag, kbd) {
-  background: #111 !important;
-  color: #ecebe6 !important;
+  background: #111;
+  color: #ecebe6;
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) [role="option"] > button:first-child {
   border-radius: 0;
@@ -691,8 +689,8 @@
 }
 /* The result's letter chip is a faint wash, which disappears into the red. */
 :root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] [class*="bg-[var(--hull)]"] {
-  background: #111 !important;
-  color: #ecebe6 !important;
+  background: #111;
+  color: #ecebe6;
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"]::before {
   display: none;
@@ -702,9 +700,9 @@
   border: 1.5px solid rgb(241 239 232 / 0.55);
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) :is(.flux-tag, kbd) {
-  background: #ecebe6 !important;
-  color: #111 !important;
-  border-color: transparent !important;
+  background: #ecebe6;
+  color: #111;
+  border-color: transparent;
   border-radius: 0;
   font-family: var(--w-font);
   font-weight: 800;
@@ -728,12 +726,12 @@
     linear-gradient(rgb(236 235 228 / 0.4), rgb(236 235 228 / 0.4)) 12px calc(100% - 8px) / 1px 9px no-repeat,
     linear-gradient(rgb(236 235 228 / 0.4), rgb(236 235 228 / 0.4)) calc(100% - 8px) calc(100% - 12px) / 9px 1px no-repeat,
     linear-gradient(rgb(236 235 228 / 0.4), rgb(236 235 228 / 0.4)) calc(100% - 12px) calc(100% - 8px) / 1px 9px no-repeat,
-    rgb(21 21 21 / 0.96) !important;
+    rgb(21 21 21 / 0.96);
 }
 /* The list is all rows edge to edge, so crop marks there would land on one. */
 :root[data-launcher-theme="widgets"][data-widget-theme="tokyo"]:not([data-high-contrast="always"]) [role="listbox"] {
   padding: 6px;
-  background: rgb(21 21 21 / 0.96) !important;
+  background: rgb(21 21 21 / 0.96);
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="tokyo"]:not([data-high-contrast="always"]) .flux-card-head :is(.flux-eyebrow, .flux-eyebrow-quiet)::before {
   content: "";
@@ -769,9 +767,9 @@
   box-shadow: 0 2px 0 rgb(0 0 0 / 0.25);
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="tokyo"]:not([data-high-contrast="always"]) .flux-tag {
-  background: var(--w-mark) !important;
-  color: #151515 !important;
-  border-color: transparent !important;
+  background: var(--w-mark);
+  color: #151515;
+  border-color: transparent;
   border-radius: 0;
   font-family: var(--w-font);
   font-weight: 700;
@@ -794,13 +792,13 @@
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.06);
   background:
     linear-gradient(180deg, rgb(255 255 255 / 0.035), transparent 45%),
-    rgb(30 30 37 / 0.96) !important;
+    rgb(30 30 37 / 0.96);
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="caelestia"]:not([data-high-contrast="always"]) .flux-sheet {
   border-color: transparent;
   border-radius: 28px;
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.05);
-  background: rgb(20 20 26 / 0.9) !important;
+  background: rgb(20 20 26 / 0.9);
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="caelestia"]:not([data-high-contrast="always"]) [role="listbox"] {
   padding: 6px;
@@ -829,9 +827,9 @@
   background: #2b2b35;
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="caelestia"]:not([data-high-contrast="always"]) .flux-tag {
-  background: rgb(180 190 254 / 0.16) !important;
-  color: #b4befe !important;
-  border-color: transparent !important;
+  background: rgb(180 190 254 / 0.16);
+  color: #b4befe;
+  border-color: transparent;
   border-radius: 999px;
   font-family: var(--w-font-num);
   clip-path: none;
@@ -874,14 +872,14 @@
     var(--th-scale) 9px 9px / calc(100% - 18px) 4px no-repeat,
     repeating-linear-gradient(90deg, #4a4372 0 1px, transparent 0 50px) 22px 15px / calc(100% - 44px) 6px no-repeat,
     repeating-linear-gradient(90deg, #2f2858 0 1px, transparent 0 10px) 22px 15px / calc(100% - 44px) 4px no-repeat,
-    #08061a !important;
+    #08061a;
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) [role="listbox"] {
   border-color: transparent;
   border-radius: 10px;
   padding: 8px;
   box-shadow: inset 0 4px 0 #03020a;
-  background: #06041a !important;
+  background: #06041a;
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) .flux-card-head :is(.flux-eyebrow, .flux-eyebrow-quiet)::before {
   content: "";
@@ -929,19 +927,19 @@
   box-shadow: inset 0 2px 0 #ffa06a, 0 5px 0 #a3286f;
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) :where([role="option"][aria-selected="true"] > button:first-child, [role="option"][aria-selected="true"] > button:first-child *) {
-  color: #1a0f08 !important;
+  color: #1a0f08;
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"]::before {
   display: none;
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) [role="option"] [class*="bg-[var(--hull)]"] {
-  background: #3a1f8f !important;
-  color: #f4eee8 !important;
+  background: #3a1f8f;
+  color: #f4eee8;
   box-shadow: 0 3px 0 #120c38;
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] [class*="bg-[var(--hull)]"] {
-  background: #fff8e6 !important;
-  color: #1a0f08 !important;
+  background: #fff8e6;
+  color: #1a0f08;
   box-shadow: 0 3px 0 #d6337f;
 }
 /* Keycaps; the one under the pointer heats up, the pressed one goes down. */
@@ -967,12 +965,12 @@
   box-shadow: inset 0 2px 0 #ffa06a, 0 1px 0 #a3286f;
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) :where(.flux-tile-frame:has([aria-pressed="true"]), .flux-tile-frame:has([aria-pressed="true"]) *) {
-  color: #1a0f08 !important;
+  color: #1a0f08;
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) .flux-tag {
-  background: var(--w-mark) !important;
-  color: #1a0f08 !important;
-  border-color: transparent !important;
+  background: var(--w-mark);
+  color: #1a0f08;
+  border-color: transparent;
   border-radius: 4px;
   box-shadow: 0 2px 0 #9a5a14;
   font-family: var(--w-font-num);
@@ -981,8 +979,8 @@
   clip-path: none;
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] .flux-tag {
-  background: #1a0f08 !important;
-  color: #ffd27a !important;
+  background: #1a0f08;
+  color: #ffd27a;
   box-shadow: 0 2px 0 #a3286f;
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) kbd {
@@ -1024,10 +1022,10 @@
 /* Card sets material properties inline. */
 :root[data-surface="liquid"]:not([data-high-contrast="always"]) :is(.flux-sheet, .flux-card:not(.flux-sheet *), .flux-liquid-panel) {
   corner-shape: superellipse(2);
-  border-color: transparent !important;
-  background: var(--liquid-sheen), var(--liquid-fill) !important;
+  border-color: transparent;
+  background: var(--liquid-sheen), var(--liquid-fill);
   box-shadow: var(--liquid-rim), 0 16px 36px -12px rgb(0 0 0 / 0.38);
-  backdrop-filter: none !important;
+  backdrop-filter: none;
   text-shadow: 0 0.5px 1.5px rgb(0 0 0 / 0.28);
 }
 :root[data-surface="liquid"]:not([data-high-contrast="always"]) .flux-sheet {
@@ -1062,12 +1060,12 @@
 
 /* Popups have a stronger tint so page content underneath can't obscure text. */
 :root[data-surface="liquid"]:not([data-high-contrast="always"]) :is([role="listbox"], [role="dialog"], [role="alertdialog"]) {
-  border-radius: 26px !important;
+  border-radius: 26px;
   corner-shape: superellipse(2);
-  border-color: transparent !important;
-  background: var(--liquid-sheen), var(--liquid-popup) !important;
+  border-color: transparent !important; /* keep-important: SidebarGallery sets its dialog's borderColor inline */
+  background: var(--liquid-sheen), var(--liquid-popup) !important; /* keep-important: SidebarGallery sets its dialog's background inline */
   box-shadow: var(--liquid-rim), 0 16px 36px -12px rgb(0 0 0 / 0.45);
-  backdrop-filter: none !important;
+  backdrop-filter: none;
 }
 :root[data-surface="liquid"]:not([data-high-contrast="always"]) [role="listbox"] {
   padding: 6px;
@@ -1112,9 +1110,9 @@
 
 /* Kind tags and key chips: small clear pills in the text face. */
 :root[data-surface="liquid"]:not([data-high-contrast="always"]) .flux-tag {
-  background: rgb(255 255 255 / 0.14) !important;
-  color: var(--text-primary) !important;
-  border-color: transparent !important;
+  background: rgb(255 255 255 / 0.14);
+  color: var(--text-primary);
+  border-color: transparent;
   border-radius: 999px;
   box-shadow: var(--liquid-chip);
   font-family: var(--font-ui);
@@ -1173,19 +1171,19 @@
   border-color: transparent;
   border-radius: 14px;
   box-shadow: inset 0 0 0 1px #dcd7ce, 0 30px 60px rgb(0 0 0 / 0.18);
-  background: rgb(240 238 233 / 0.98) !important;
+  background: rgb(240 238 233 / 0.98);
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) :is(.flux-card, [role="listbox"]) {
   border-color: transparent;
   border-radius: 10px;
   box-shadow: var(--tb-slab);
-  background: rgb(240 238 233 / 0.98) !important;
+  background: rgb(240 238 233 / 0.98);
 }
 /* The search panel is the yellow band; its field is a line you write on. */
 :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) .flux-card:has([role="combobox"]) {
   /* A thick yellow slab: lit lip, an amber underside and a shadow on the sheet. */
   box-shadow: inset 0 1.5px 0 rgb(255 255 255 / 0.55), inset 0 -6px 0 #c4401d, 0 12px 22px -10px rgb(140 36 12 / 0.55);
-  background: linear-gradient(180deg, #ff7350, #ff5c34 60%) !important;
+  background: linear-gradient(180deg, #ff7350, #ff5c34 60%);
   --text-tertiary: rgb(0 0 0 / 0.74);
   --text-secondary: rgb(0 0 0 / 0.86);
 }
@@ -1235,7 +1233,7 @@
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.2), 0 2.5px 0 #12090d, 0 7px 12px -4px rgb(0 0 0 / 0.5);
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] [class*="bg-[var(--hull)]"] {
-  background: rgb(255 255 255 / 0.16) !important;
+  background: rgb(255 255 255 / 0.16);
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"]::before {
   display: none;
@@ -1257,9 +1255,9 @@
 }
 /* Tags and keys: outlined in ink at the page's 4px button corner. */
 :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) .flux-tag {
-  background: transparent !important;
-  color: #000 !important;
-  border-color: transparent !important;
+  background: transparent;
+  color: #000;
+  border-color: transparent;
   box-shadow: inset 0 0 0 1.5px #000;
   border-radius: 4px;
   font-family: var(--w-font-label);
@@ -1268,16 +1266,16 @@
   clip-path: none;
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) .flux-tag[data-tone="hot"] {
-  background: #000 !important;
-  color: #fff !important;
+  background: #000;
+  color: #fff;
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] .flux-tag {
-  color: #fff !important;
+  color: #fff;
   box-shadow: inset 0 0 0 1.5px #fff;
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] .flux-tag[data-tone="hot"] {
-  background: var(--tb-yellow) !important;
-  color: #000 !important;
+  background: var(--tb-yellow);
+  color: #000;
   box-shadow: none;
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) kbd {
@@ -1319,7 +1317,7 @@
   font-family: var(--w-font);
   font-weight: 900;
   color: #fff;
-  background: radial-gradient(circle at 35% 30%, #6fc9c3, #1f6f6d 55%, #134645) !important;
+  background: radial-gradient(circle at 35% 30%, #6fc9c3, #1f6f6d 55%, #134645);
   box-shadow: 0 0 0 1.5px #fff, 0 2px 3px rgb(0 0 0 / 0.3);
 }
 /* The command sheet is one moulded handheld rather than four pieces floating
@@ -1346,7 +1344,7 @@
   background: radial-gradient(circle, #ff5c34 2.2px, transparent 2.8px) 0 0 / 10px 6px;
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) div:has(> div[data-flux-beat="3"][data-flux-surface]) > [data-flux-beat="2"] .flux-card {
-  background: #f6f4f0 !important;
+  background: #f6f4f0;
   box-shadow: inset 0 1px 2px rgb(53 30 40 / 0.08), inset 0 0 0 1px #e0dbd2;
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) div:has(> div[data-flux-beat="3"][data-flux-surface]) .flux-tile {
@@ -1404,20 +1402,20 @@
   border-color: transparent;
   border-radius: 8px;
   box-shadow: none;
-  background: #f0eee9 !important;
+  background: #f0eee9;
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="playroom"]:not([data-high-contrast="always"]) :is(.flux-card, [role="listbox"]) {
   border-color: transparent;
   border-radius: 8px;
   box-shadow: none;
-  background: #f0eee9 !important;
+  background: #f0eee9;
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="playroom"]:not([data-high-contrast="always"]) [role="listbox"] {
   padding: 6px;
   box-shadow: 0 0 0 1.5px var(--pr-plum);
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="playroom"]:not([data-high-contrast="always"]) .flux-card:has([role="combobox"]) {
-  background: var(--pr-yellow) !important;
+  background: var(--pr-yellow);
   --text-tertiary: rgb(0 0 0 / 0.6);
   --text-secondary: rgb(0 0 0 / 0.78);
 }
@@ -1496,16 +1494,16 @@
   font-family: var(--w-font);
   font-weight: 800;
   color: #fff;
-  background: var(--pr-peri) !important;
+  background: var(--pr-peri);
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="playroom"]:not([data-high-contrast="always"]) [data-flux-pin-digit] {
   font: 700 10px var(--w-font-label);
   color: #000;
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="playroom"]:not([data-high-contrast="always"]) .flux-tag {
-  background: transparent !important;
-  color: #000 !important;
-  border-color: transparent !important;
+  background: transparent;
+  color: #000;
+  border-color: transparent;
   box-shadow: inset 0 0 0 1.5px #000;
   border-radius: 4px;
   font-family: var(--w-font-label);
@@ -1514,16 +1512,16 @@
   clip-path: none;
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="playroom"]:not([data-high-contrast="always"]) .flux-tag[data-tone="hot"] {
-  background: var(--pr-plum) !important;
-  color: #fff !important;
+  background: var(--pr-plum);
+  color: #fff;
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="playroom"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] .flux-tag {
-  color: #fff !important;
+  color: #fff;
   box-shadow: inset 0 0 0 1.5px #fff;
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="playroom"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] .flux-tag[data-tone="hot"] {
-  background: var(--pr-yellow) !important;
-  color: #000 !important;
+  background: var(--pr-yellow);
+  color: #000;
   box-shadow: none;
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="playroom"]:not([data-high-contrast="always"]) kbd {
@@ -1602,13 +1600,13 @@
   border-color: transparent;
   border-radius: 8px;
   box-shadow: inset 0 0 0 1px #e2ded6;
-  background: #f0eee9 !important;
+  background: #f0eee9;
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) :is(.flux-card, [role="listbox"]) {
   border-color: transparent;
   border-radius: 8px;
   box-shadow: inset 0 0 0 1px #e2ded6;
-  background: #f0eee9 !important;
+  background: #f0eee9;
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) [role="listbox"] {
   /* The results hang from the black search card: give them back dark ink. */
@@ -1620,7 +1618,7 @@
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) .flux-card:has([role="combobox"]) {
   box-shadow: none;
-  background: #351e28 !important;
+  background: #351e28;
   --text-primary: #fff;
   --text-secondary: rgb(255 255 255 / 0.78);
   --text-tertiary: rgb(255 255 255 / 0.55);
@@ -1638,10 +1636,10 @@
   color: rgb(255 255 255 / 0.45);
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) .flux-card:has([role="combobox"]) :is(.flux-tag, kbd):not([role="listbox"] *) {
-  color: #fff !important;
+  color: #fff;
   box-shadow: inset 0 0 0 1.5px #fff;
   border-color: #fff;
-  background: transparent !important;
+  background: transparent;
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) :is(.flux-eyebrow, .flux-eyebrow-quiet) {
   font-family: var(--w-font);
@@ -1702,7 +1700,7 @@
 /* Pins are the catalogue itself: hexagon keys, numbered, given room to be
  * hexagons on the sheet. */
 :root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) div:has(> div[data-flux-beat="3"][data-flux-surface]) > [data-flux-beat="1"] ul {
-  grid-template-columns: none !important;
+  grid-template-columns: none !important; /* keep-important: PinStrip sets gridTemplateColumns inline */
   grid-auto-flow: column;
   grid-auto-columns: 82px;
   gap: 4px;
@@ -1740,14 +1738,14 @@
   font-family: var(--w-font);
   font-weight: 800;
   color: #fff;
-  background: var(--pz-holo) !important;
+  background: var(--pz-holo);
   -webkit-mask: var(--pz-hex) center / contain no-repeat;
   mask: var(--pz-hex) center / contain no-repeat;
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) .flux-tag {
-  background: transparent !important;
-  color: #232323 !important;
-  border-color: transparent !important;
+  background: transparent;
+  color: #232323;
+  border-color: transparent;
   box-shadow: inset 0 0 0 1.5px #232323;
   border-radius: 4px;
   font-family: var(--w-font-label);
@@ -1756,16 +1754,16 @@
   clip-path: none;
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) .flux-tag[data-tone="hot"] {
-  background: #351e28 !important;
-  color: #fff !important;
+  background: #351e28;
+  color: #fff;
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] .flux-tag {
-  color: #fff !important;
+  color: #fff;
   box-shadow: inset 0 0 0 1.5px #fff;
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] .flux-tag[data-tone="hot"] {
-  background: #fff !important;
-  color: #351e28 !important;
+  background: #fff;
+  color: #351e28;
   box-shadow: none;
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) kbd {
