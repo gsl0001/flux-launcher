@@ -22,11 +22,17 @@ void (async () => {
   await import("../main");
   const query = q.get("query");
   if (!query) return;
-  setTimeout(() => {
+  // The search field may mount late, so wait for it rather than guess a delay.
+  const started = Date.now();
+  const timer = setInterval(() => {
     const input = document.querySelector<HTMLInputElement>('input[role="combobox"]');
-    if (!input) return;
+    if (!input) {
+      if (Date.now() - started > 15000) clearInterval(timer);
+      return;
+    }
+    clearInterval(timer);
     input.focus();
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, query);
     input.dispatchEvent(new Event("input", { bubbles: true }));
-  }, 1200);
+  }, 200);
 })();
