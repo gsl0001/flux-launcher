@@ -16,6 +16,7 @@ describe("cascade layers", () => {
   });
 
   it("imports each stylesheet into its layer", () => {
+    expect(withoutComments).toContain('@import "./guard.css" layer(flux-guard);');
     expect(withoutComments).toContain('@import "./theme.css" layer(flux-app);');
     expect(withoutComments).toContain('@import "./app.css" layer(flux-app);');
     expect(withoutComments).toContain('@import "./launcher-themes.css" layer(flux-builtin);');
@@ -23,9 +24,20 @@ describe("cascade layers", () => {
   });
 
   it("keeps style rules out of index.css, where they would be unlayered", () => {
+    // Tailwind's directives are not rules, and `@theme` holds tokens rather
+    // than selectors, so its body is set aside before looking.
     const rules = withoutComments
+      .replace(/@theme\s*\{[^}]*\}/g, "")
       .split("\n")
-      .filter((l) => /^\s*(\[|\.|#|:root|html|body|@media|@keyframes|@supports)/.test(l));
+      .filter((l) => !/^\s*@(import|layer|theme|custom-variant)\b/.test(l))
+      .filter((l) => /^\s*([a-z*.#:[]|@)/i.test(l));
     expect(rules).toEqual([]);
+  });
+
+  it("makes every guardrail important, or it would lose to the themes", () => {
+    const guard = readFileSync(resolve(__dirname, "../guard.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const declarations = guard.split("\n").filter((l) => /^\s*[\w-]+\s*:[^{]*;\s*$/.test(l));
+    expect(declarations.length).toBeGreaterThan(0);
+    expect(declarations.filter((l) => !l.includes("!important"))).toEqual([]);
   });
 });

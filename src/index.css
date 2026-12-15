@@ -2,7 +2,7 @@
 /* Flux's cascade layers, after Tailwind's own. Later layers win for normal
    declarations and earlier ones win for !important, so a user theme (unlayered)
    beats every built-in rule while the guardrails in flux-guard beat the theme.
-   See docs/superpowers/specs/2026-12-14-theme-builder-design.md. */
+   See the theme builder design for the layers' roles. */
 @layer flux-guard, flux-app, flux-builtin, flux-builder;
 /* Three faces, three jobs — see the `--font-*` tokens in theme.css. Inter stays
    because long window titles still want a face with no opinion. All three are
@@ -26,6 +26,7 @@
 @import "@fontsource-variable/tektur";
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/geist-mono";
+@import "./guard.css" layer(flux-guard);
 @import "./theme.css" layer(flux-app);
 @import "./app.css" layer(flux-app);
 @import "./launcher-themes.css" layer(flux-builtin);

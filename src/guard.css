@@ -1,0 +1,84 @@
+/* Guardrails: what no theme may undo, built-in or the user's own.
+ *
+ * This file is imported into `flux-guard`, the first of Flux's layers. A normal
+ * declaration in the first layer loses to every later one, and an important
+ * one beats them all — so every declaration here is `!important`, and that is
+ * the whole mechanism rather than a habit. Without it these would rank below
+ * the themes they exist to overrule.
+ *
+ * AX-6 / ST-14 — high contrast's tokens. The rules that repaint elements with
+ * them (a 2px border on every control, the selected state in Highlight) stay in
+ * theme.css; they read these tokens, so a theme that sets `--accent` on the
+ * root can no longer put its own colour back under high contrast.
+ *
+ * Written once and selected two ways: `@media (forced-colors: active)`, which
+ * is Windows high-contrast mode and needs no JavaScript at all, and
+ * `:root[data-high-contrast="always"]`, which App writes from the config for a
+ * user who wants the treatment without turning the OS over to it.
+ *
+ * The values are Windows' own system colour keywords. Under forced colours the
+ * browser substitutes the user's theme for them; under `always` on an ordinary
+ * desktop they resolve to the CSS system palette, which is the same set of
+ * roles at default values. Either way nothing here names a hue.
+ */
+@media (forced-colors: active) {
+  /* `:root[data-accent]` and `:root[data-surface]` because App writes both on
+     `<html>`, and an attribute selector there would outrank a bare `:root` in
+     the same layer. */
+  :root,
+  :root[data-accent],
+  :root[data-surface] {
+    --panel-bg: Canvas !important;
+    --panel-border: CanvasText !important;
+    /* The whole point: no translucent surface survives, because a system
+       colour composited over a wallpaper is no longer a system colour. */
+    --panel-blur: 0px !important;
+    --popover: Canvas !important;
+    --void: Canvas !important;
+    --dim-rgb: 0 0 0 !important;
+    /* App writes `--dim` inline on `<html>` from the opacity setting. Under
+       high contrast the backdrop must be the system colour and not the system
+       colour with 15% of a wallpaper showing through it. */
+    --dim: 1 !important;
+    --rule: CanvasText !important;
+    --text-primary: CanvasText !important;
+    --text-secondary: CanvasText !important;
+    --text-tertiary: CanvasText !important;
+    --accent: Highlight !important;
+    --accent-soft: Highlight !important;
+    --accent-glow: Highlight !important;
+    --accent-text: LinkText !important;
+    --focus: Highlight !important;
+    --danger: CanvasText !important;
+    --danger-soft: Canvas !important;
+    --danger-text: CanvasText !important;
+    --nominal: CanvasText !important;
+    --caution: CanvasText !important;
+    --warning: CanvasText !important;
+  }
+}
+
+:root[data-high-contrast="always"] {
+  --panel-bg: Canvas !important;
+  --panel-border: CanvasText !important;
+  --panel-blur: 0px !important;
+  --popover: Canvas !important;
+  --void: Canvas !important;
+  --dim-rgb: 0 0 0 !important;
+  --dim: 1 !important;
+  --rule: CanvasText !important;
+  --text-primary: CanvasText !important;
+  --text-secondary: CanvasText !important;
+  --text-tertiary: CanvasText !important;
+  --accent: Highlight !important;
+  --accent-soft: Highlight !important;
+  --accent-glow: Highlight !important;
+  --accent-text: LinkText !important;
+  --focus: Highlight !important;
+  --danger: CanvasText !important;
+  --danger-soft: Canvas !important;
+  --danger-text: CanvasText !important;
+  --nominal: CanvasText !important;
+  --caution: CanvasText !important;
+  --warning: CanvasText !important;
+}

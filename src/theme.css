@@ -879,62 +879,17 @@
  * 2px border on every interactive element. The accent is replaced by the system
  * highlight colour."
  *
- * Written once and selected two ways: `@media (forced-colors: active)`, which
- * is Windows high-contrast mode and needs no JavaScript at all — so AX-6's
+ * The tokens (system colours for the panel, text and accent) are in guard.css,
+ * where no theme can undo them. These rules paint elements with them, and are
+ * selected the same two ways: `@media (forced-colors: active)`, which is
+ * Windows high-contrast mode and needs no JavaScript at all — so AX-6's
  * "repaints within one showing" is true because nothing has to notice — and
- * `:root[data-high-contrast="always"]`, which App writes from the config for a
- * user who wants the treatment without turning the OS over to it. The two
- * selectors carry the same declarations rather than one `@import`-ing the
+ * `:root[data-high-contrast="always"]`, which App writes from the config. The
+ * two selectors carry the same declarations rather than one `@import`-ing the
  * other, because a media query cannot be nested inside an attribute selector
  * and a shared class would have to be threaded through every component.
- *
- * The values are Windows' own system colour keywords. Under forced colours the
- * browser substitutes the user's theme for them; under `always` on an ordinary
- * desktop they resolve to the CSS system palette, which is the same set of
- * roles at default values. Either way nothing here names a hue.
  */
 @media (forced-colors: active) {
-  /* The three selectors are one rule, and the two attribute ones are why it
-     works. App writes `data-accent` and `data-surface` on `<html>`, and
-     `:root[data-accent="amber"]` outranks a bare `:root` however far down the
-     file it sits — so measured against the running app under forced colours
-     the accent stayed `#f59e0b` and `--panel-blur` stayed at glass's 8px,
-     which is the one thing this block exists to prevent. Matching their
-     specificity and coming after them settles it. The `always` block below
-     never had the problem: it is already an attribute selector. */
-  :root,
-  :root[data-accent],
-  :root[data-surface] {
-    --panel-bg: Canvas;
-    --panel-border: CanvasText;
-    /* The whole point: no translucent surface survives, because a system
-       colour composited over a wallpaper is no longer a system colour. */
-    --panel-blur: 0px;
-    --popover: Canvas;
-    --void: Canvas;
-    --dim-rgb: 0 0 0;
-    /* `!important` because App writes `--dim` inline on `<html>` from the
-       opacity setting, and an inline declaration outranks any selector. Under
-       high contrast the backdrop must be the system colour and not the system
-       colour with 15% of a wallpaper showing through it. */
-    --dim: 1 !important;
-    --rule: CanvasText;
-    --text-primary: CanvasText;
-    --text-secondary: CanvasText;
-    --text-tertiary: CanvasText;
-    --accent: Highlight;
-    --accent-soft: Highlight;
-    --accent-glow: Highlight;
-    --accent-text: LinkText;
-    --focus: Highlight;
-    --danger: CanvasText;
-    --danger-soft: Canvas;
-    --danger-text: CanvasText;
-    --nominal: CanvasText;
-    --caution: CanvasText;
-    --warning: CanvasText;
-  }
-
   /* A colour-only distinction is not a distinction here (AX-6's acceptance:
      "no invisible control, no colour-only distinction"), so every interactive
      element carries a border of its own. */
@@ -976,33 +931,6 @@
     background: Highlight;
     color: HighlightText;
   }
-}
-
-:root[data-high-contrast="always"] {
-  --panel-bg: Canvas;
-  --panel-border: CanvasText;
-  --panel-blur: 0px;
-  --popover: Canvas;
-  --void: Canvas;
-  --dim-rgb: 0 0 0;
-  /* Same reason as the forced-colours block: the inline `--dim` App writes
-     on `<html>` outranks this selector without it. */
-  --dim: 1 !important;
-  --rule: CanvasText;
-  --text-primary: CanvasText;
-  --text-secondary: CanvasText;
-  --text-tertiary: CanvasText;
-  --accent: Highlight;
-  --accent-soft: Highlight;
-  --accent-glow: Highlight;
-  --accent-text: LinkText;
-  --focus: Highlight;
-  --danger: CanvasText;
-  --danger-soft: Canvas;
-  --danger-text: CanvasText;
-  --nominal: CanvasText;
-  --caution: CanvasText;
-  --warning: CanvasText;
 }
 
 :root[data-high-contrast="always"] button,
