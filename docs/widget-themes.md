@@ -25,8 +25,8 @@ Every line is optional. `name` defaults to the file name, and `hint` is the
 small line under the name in Settings. `base` is the built-in theme painted
 underneath, and defaults to `slate`: `slate`, `glass`, `carbon`, `paper`,
 `everforest`, `kanagawa`, `dawn`, `matrix`, `halftone`, `aura`, `holo`,
-`gunmetal`, `poster`, `tokyo`, `caelestia`, `liquid`, `thermal`. The header must be the
-first thing in the file.
+`gunmetal`, `poster`, `tokyo`, `caelestia`, `liquid`, `thermal`, `toybox`,
+`playroom`, `prism`. The header must be the first thing in the file.
 
 A theme on `base: liquid` keeps Liquid's tinted glass card and lit rim.
 
