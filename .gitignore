@@ -48,3 +48,8 @@ perf-baseline.json
 # for drift. Every field carries the runner, the commit and the moment it was
 # written, so a number from somebody's laptop says so on its face, and RL-1
 # already forbids publishing what a fixed runner did not measure.
+
+# Playwright: visual baselines are per machine and never committed
+.visual-baselines/
+test-results/
+playwright-report/

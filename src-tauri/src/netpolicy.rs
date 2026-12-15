@@ -38,6 +38,9 @@ pub const ALLOWED_HOSTS: &[&str] = &[
     // is what the URL-handling code uses as a placeholder.
     "example.com",
     "www.example.com",
+    // Not a call either: the SVG namespace name, which the review page's
+    // generated icons declare (`xmlns`) and no browser ever fetches.
+    "www.w3.org",
     // Tauri's own loopback origins, named by the CSP (PA-53). Not outbound.
     "ipc.localhost",
     "asset.localhost",

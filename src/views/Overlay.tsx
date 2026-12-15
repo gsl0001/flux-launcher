@@ -106,12 +106,7 @@ function IconRail({
       // for and these five buttons are inert; the one that is not — Settings —
       // is also in the footer and in search, so nothing becomes unreachable.
       // (The column's Settings tool does not count: the user can remove it.)
-      className="short:hidden flex w-12 shrink-0 flex-col items-center gap-1.5 self-start rounded-xl border py-2"
-      style={{
-        background: "var(--panel-bg)",
-        borderColor: "var(--panel-border)",
-        backdropFilter: "var(--panel-filter, blur(var(--panel-blur)))",
-      }}
+      className="flux-panel flux-panel-filter short:hidden flex w-12 shrink-0 flex-col items-center gap-1.5 self-start rounded-xl border py-2"
     >
       {/* The mark heads the rail, where the sheet's wordmark sits on the brand
           board (DESIGN.md › Layout). */}
@@ -202,7 +197,7 @@ function Footer({ version, onOpenSettings }: { version: string; onOpenSettings: 
       {/* Three chips on their own panels rather than one strip of loose prose:
           the status badge at one corner, the tip in the middle where it is
           actually read, and the dismissal at the other corner. */}
-      <span className="flex shrink-0 items-center gap-2.5 rounded-xl px-3 py-2" style={CHIP}>
+      <span className="flux-panel flux-panel-filter border flex shrink-0 items-center gap-2.5 rounded-xl px-3 py-2">
         <FluxMark size={20} />
         <span className="flux-display text-[13px] font-extrabold text-[var(--text-primary)]">Flux</span>
         <span className="h-2 w-2 rounded-full" style={{ background: "var(--nominal)" }} />
@@ -212,7 +207,7 @@ function Footer({ version, onOpenSettings }: { version: string; onOpenSettings: 
 
       {/* The keyboard, as key chips (DESIGN.md › Tags and key chips). No emoji
           and no accent: the one accent on this screen is the selected row. */}
-      <span className="flex min-w-0 items-center gap-3 rounded-xl px-4 py-2" style={CHIP}>
+      <span className="flux-panel flux-panel-filter border flex min-w-0 items-center gap-3 rounded-xl px-4 py-2">
         <span className="truncate">
           Press <kbd className="rounded bg-white/10 px-1.5 py-0.5">1-9</kbd> to launch pinned items
           instantly
@@ -226,20 +221,12 @@ function Footer({ version, onOpenSettings }: { version: string; onOpenSettings: 
         </button>
       </span>
 
-      <span className="shrink-0 rounded-xl px-3 py-2" style={CHIP}>
+      <span className="flux-panel flux-panel-filter border shrink-0 rounded-xl px-3 py-2">
         Press <kbd className="rounded bg-white/10 px-1.5 py-0.5">Esc</kbd> to close
       </span>
     </motion.footer>
   );
 }
-
-/** The footer chips share the panel recipe without being `Card`s: they carry
- *  no heading, no padding scale and no click-away contract. */
-const CHIP = {
-  background: "var(--panel-bg)",
-  border: "1px solid var(--panel-border)",
-  backdropFilter: "var(--panel-filter, blur(var(--panel-blur)))",
-} as const;
 
 /**
  * The command sheet: one column, and the results in place of everything else.

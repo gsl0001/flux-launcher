@@ -109,14 +109,9 @@ export function QuickLook({
           aria-modal="false"
           aria-label={`Preview of ${targets.map((t) => t.name).join(", ")}`}
           aria-describedby={targets.map((_, i) => `${summaryId}-${i}`).join(" ")}
-          className={`flex min-h-0 flex-1 flex-col gap-2 overflow-hidden rounded-2xl border p-3 ${
+          className={`flux-panel flux-panel-blur flex min-h-0 flex-1 flex-col gap-2 overflow-hidden rounded-2xl border p-3 ${
             targets.length > 1 ? "grid grid-cols-2" : ""
           }`}
-          style={{
-            background: "var(--panel-bg)",
-            borderColor: "var(--panel-border)",
-            backdropFilter: "blur(var(--panel-blur))",
-          }}
         >
           {/* The key is what resets a pane: a new target is a new mount, so
               nothing inside has to unwind the last file's state. */}

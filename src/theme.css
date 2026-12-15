@@ -344,14 +344,6 @@
   border-radius: 0;
   clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
 }
-:root[data-surface="noir"] .flux-btn-primary {
-  background: var(--accent) !important;
-  border-color: transparent !important;
-  color: var(--void) !important;
-}
-:root[data-surface="noir"] .flux-btn-primary:hover:not(:disabled) {
-  background: var(--accent-strong) !important;
-}
 :root[data-surface="noir"] .flux-btn:focus-visible {
   clip-path: none;
 }
@@ -425,15 +417,9 @@
 }
 
 /* Pinned and widget tiles: tile fill, 6px cut. */
-/* `!important` because a tile that is also a `data-flux-surface` (a window
- * tile) would otherwise be flattened by the sheet rule below. */
 :root[data-surface="noir"] .flux-tile {
-  background: var(--tile) !important;
   border-color: transparent;
   clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 6px 100%, 0 calc(100% - 6px));
-}
-:root[data-surface="noir"] .flux-tile:hover:not(:disabled) {
-  background: var(--seam) !important;
 }
 :root[data-surface="noir"] .flux-tile[aria-selected="true"] {
   border-color: var(--accent);
@@ -448,7 +434,7 @@
   background: transparent;
   border-color: transparent;
 }
-/* Reduced motion swaps the edit-mode jiggle for a dashed edge (index.css); the
+/* Reduced motion swaps the edit-mode jiggle for a dashed edge (app.css); the
  * frame's transparent border and fill layer would hide it, so it is an
  * outline here, which paints over both. */
 @media (prefers-reduced-motion: reduce) {
@@ -726,73 +712,6 @@
   color: var(--void);
 }
 
-/* The launcher dressed in the widget theme ("Launcher matches widget theme").
- * App puts the theme's `data-widget-theme` on <html> beside
- * `data-launcher-theme="widgets"`, so the `--w-*` tokens resolve at the root
- * and the launcher's own tokens are read from them. Outside the contrast
- * matrix, which covers the surfaces only. High contrast still wins. */
-:root[data-launcher-theme="widgets"]:not([data-high-contrast="always"]) {
-  --panel-bg: var(--w-bg);
-  --panel-border: var(--w-line);
-  --panel-blur: 0px;
-  --popover: rgb(from var(--w-bg) r g b / 1);
-  --text-primary: var(--w-text);
-  --text-secondary: var(--w-text-2);
-  --text-tertiary: var(--w-text-3);
-  --accent: var(--w-mark);
-  --accent-strong: var(--w-mark);
-  --accent-text: var(--w-mark);
-  --accent-soft: color-mix(in srgb, var(--w-mark) 16%, transparent);
-  --accent-glow: color-mix(in srgb, var(--w-mark) 30%, transparent);
-  --focus: var(--w-mark);
-  --nominal: var(--w-live);
-  --caution: var(--w-warn);
-  --warning: var(--w-alert);
-  --ember-wash: var(--w-alert-soft);
-  /* Destructive text in the theme's alert, not the rose drawn for dark glass:
-   * on a light theme that rose is pale pink on paper. */
-  --danger: var(--w-alert);
-  --danger-text: var(--w-alert);
-  --danger-soft: var(--w-alert-soft);
-  --rule: var(--w-line);
-  --seam: var(--w-track);
-  --tile: var(--w-tile);
-  --hull: var(--w-field);
-  --selected-row: var(--w-hover);
-  --font-ui: var(--w-font);
-  --font-title: var(--w-font);
-  --font-data: var(--w-font-num);
-  --font-display: var(--w-font-num);
-  /* Tailwind's white/black tints follow the theme's ink, so light themes
-   * (paper, dawn, halftone) get visible hovers and hairlines. */
-  --color-white: var(--w-text);
-}
-/* The theme's corner, scaled down for the smaller radii, and on the sheet,
- * whose 20px is a literal. Not under Noir, which is square and cuts its
- * corners instead. */
-:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) {
-  --radius-sm: calc(var(--w-radius) * 0.15);
-  --radius-md: calc(var(--w-radius) * 0.25);
-  --radius-lg: calc(var(--w-radius) * 0.35);
-  --radius-xl: calc(var(--w-radius) * 0.5);
-  --radius-2xl: calc(var(--w-radius) * 0.7);
-  --radius-3xl: calc(var(--w-radius) * 0.9);
-}
-:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) .flux-sheet {
-  border-radius: var(--w-radius);
-}
-/* Panel headings in the theme's second ink, as the widget cards set theirs:
- * its third is for hints, and too faint for a heading on several themes. */
-:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) .flux-eyebrow-quiet {
-  color: var(--text-secondary);
-}
-/* The search field's dark tint is a literal too, and a grey band on a light
- * theme. */
-:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) [role="combobox"] {
-  background-color: var(--w-field);
-  border-color: var(--w-line);
-}
-
 :root[data-surface="glass"] {
   /* Near-opaque rather than half-transparent, and a much deeper blur: in the
    * reference the desktop is a colour behind the panels, not a texture through
@@ -856,15 +775,6 @@
   backdrop-filter: var(--panel-filter, blur(var(--panel-blur)));
 }
 
-/* `!important` because `Card` carries these three as inline styles — the
- * surface treatment is user-selected and has to beat utility classes — and an
- * inline declaration outranks any class rule without it. */
-.flux-sheet [data-flux-surface] {
-  background: transparent !important;
-  border-color: transparent !important;
-  backdrop-filter: none !important;
-}
-
 /* The caps section heading, as one recipe.
  *
  * There were five variants of this single visual idea — differing in size,
@@ -902,62 +812,17 @@
  * 2px border on every interactive element. The accent is replaced by the system
  * highlight colour."
  *
- * Written once and selected two ways: `@media (forced-colors: active)`, which
- * is Windows high-contrast mode and needs no JavaScript at all — so AX-6's
+ * The tokens (system colours for the panel, text and accent) are in guard.css,
+ * where no theme can undo them. These rules paint elements with them, and are
+ * selected the same two ways: `@media (forced-colors: active)`, which is
+ * Windows high-contrast mode and needs no JavaScript at all — so AX-6's
  * "repaints within one showing" is true because nothing has to notice — and
- * `:root[data-high-contrast="always"]`, which App writes from the config for a
- * user who wants the treatment without turning the OS over to it. The two
- * selectors carry the same declarations rather than one `@import`-ing the
+ * `:root[data-high-contrast="always"]`, which App writes from the config. The
+ * two selectors carry the same declarations rather than one `@import`-ing the
  * other, because a media query cannot be nested inside an attribute selector
  * and a shared class would have to be threaded through every component.
- *
- * The values are Windows' own system colour keywords. Under forced colours the
- * browser substitutes the user's theme for them; under `always` on an ordinary
- * desktop they resolve to the CSS system palette, which is the same set of
- * roles at default values. Either way nothing here names a hue.
  */
 @media (forced-colors: active) {
-  /* The three selectors are one rule, and the two attribute ones are why it
-     works. App writes `data-accent` and `data-surface` on `<html>`, and
-     `:root[data-accent="amber"]` outranks a bare `:root` however far down the
-     file it sits — so measured against the running app under forced colours
-     the accent stayed `#f59e0b` and `--panel-blur` stayed at glass's 8px,
-     which is the one thing this block exists to prevent. Matching their
-     specificity and coming after them settles it. The `always` block below
-     never had the problem: it is already an attribute selector. */
-  :root,
-  :root[data-accent],
-  :root[data-surface] {
-    --panel-bg: Canvas;
-    --panel-border: CanvasText;
-    /* The whole point: no translucent surface survives, because a system
-       colour composited over a wallpaper is no longer a system colour. */
-    --panel-blur: 0px;
-    --popover: Canvas;
-    --void: Canvas;
-    --dim-rgb: 0 0 0;
-    /* `!important` because App writes `--dim` inline on `<html>` from the
-       opacity setting, and an inline declaration outranks any selector. Under
-       high contrast the backdrop must be the system colour and not the system
-       colour with 15% of a wallpaper showing through it. */
-    --dim: 1 !important;
-    --rule: CanvasText;
-    --text-primary: CanvasText;
-    --text-secondary: CanvasText;
-    --text-tertiary: CanvasText;
-    --accent: Highlight;
-    --accent-soft: Highlight;
-    --accent-glow: Highlight;
-    --accent-text: LinkText;
-    --focus: Highlight;
-    --danger: CanvasText;
-    --danger-soft: Canvas;
-    --danger-text: CanvasText;
-    --nominal: CanvasText;
-    --caution: CanvasText;
-    --warning: CanvasText;
-  }
-
   /* A colour-only distinction is not a distinction here (AX-6's acceptance:
      "no invisible control, no colour-only distinction"), so every interactive
      element carries a border of its own. */
@@ -999,33 +864,6 @@
     background: Highlight;
     color: HighlightText;
   }
-}
-
-:root[data-high-contrast="always"] {
-  --panel-bg: Canvas;
-  --panel-border: CanvasText;
-  --panel-blur: 0px;
-  --popover: Canvas;
-  --void: Canvas;
-  --dim-rgb: 0 0 0;
-  /* Same reason as the forced-colours block: the inline `--dim` App writes
-     on `<html>` outranks this selector without it. */
-  --dim: 1 !important;
-  --rule: CanvasText;
-  --text-primary: CanvasText;
-  --text-secondary: CanvasText;
-  --text-tertiary: CanvasText;
-  --accent: Highlight;
-  --accent-soft: Highlight;
-  --accent-glow: Highlight;
-  --accent-text: LinkText;
-  --focus: Highlight;
-  --danger: CanvasText;
-  --danger-soft: Canvas;
-  --danger-text: CanvasText;
-  --nominal: CanvasText;
-  --caution: CanvasText;
-  --warning: CanvasText;
 }
 
 :root[data-high-contrast="always"] button,

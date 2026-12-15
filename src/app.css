@@ -1,0 +1,179 @@
+/* Flux renders as a transparent full-screen overlay: the OS compositor shows
+   the desktop behind it, so nothing in the tree may paint an opaque backdrop. */
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  background: transparent;
+}
+
+body {
+  color: var(--fg);
+  font-family: var(--font-ui);
+  overflow: hidden;
+  user-select: none;
+}
+
+/* The long-title exception, as a recipe rather than a utility.
+ *
+ * A window title is arbitrary text the user did not write, often a path or a
+ * sentence, and the grotesk's tight apertures and narrow `g` are exactly the
+ * wrong thing to read forty of at 12px. Signal noir sets it in Geist, never
+ * the Tektur display face, which is for words Flux itself writes. Naming it
+ * `.flux-title` keeps the reason attached to the call site —
+ * `font-[family-name:…]` at eight of them would not. */
+.flux-title {
+  font-family: var(--font-title);
+}
+
+/* Every scrolling region in Flux, in one recipe.
+ *
+ * WebView2 is Chromium, and Chromium's default scrollbar is an opaque
+ * light-grey slab — on a dark glass panel it lands as a bright white bar, which
+ * on the active-apps strip was the loudest thing in the whole overlay. The
+ * scrollbar is kept rather than hidden because it is the only sign that a strip
+ * or list runs past its edge.
+ *
+ * Applied by hand rather than to every element, because these rules are
+ * inherited-by-nobody and a blanket `*` selector would also restyle the
+ * scrollbars inside controls that draw their own. */
+.flux-scroll {
+  /* Classic (non-overlay) scrollbars consume layout, so a strip that just
+     crossed the overflow threshold would grow 6px and shift the row below. */
+  scrollbar-gutter: stable;
+}
+
+.flux-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.flux-scroll::-webkit-scrollbar-track,
+.flux-scroll::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+.flux-scroll::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.14);
+}
+
+.flux-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgb(255 255 255 / 0.28);
+}
+
+/* The weather card's sky, moving.
+ *
+ * Keyframes rather than the app's motion presets: those describe how the
+ * overlay arrives and leaves, and a widget never arrives — it sits on the
+ * desktop for days. What moves here is weather, which is a loop with no
+ * beginning.
+ *
+ * Everything is slow on purpose. A widget you notice twice is a widget you end
+ * up moving out of the way, so the sun takes a minute and a half to come round
+ * and the cloud drifts a single pixel each way. */
+@keyframes flux-sky-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes flux-sky-drift {
+  0%,
+  100% {
+    transform: translateX(-1px);
+  }
+  50% {
+    transform: translateX(1px);
+  }
+}
+
+/* Drops start above where they are drawn and fade out below it, so the rain
+   reads as falling past the cloud rather than as a line stretching. */
+@keyframes flux-sky-fall {
+  0% {
+    opacity: 0;
+    transform: translateY(-2.5px);
+  }
+  35% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
+
+@keyframes flux-sky-flash {
+  0%,
+  70%,
+  100% {
+    opacity: 1;
+  }
+  78% {
+    opacity: 0.25;
+  }
+  86% {
+    opacity: 1;
+  }
+}
+
+/* The record on the Sound card, turning at roughly a real 33rpm — one turn
+   every 1.8 seconds is far too fast to sit on a desktop all day, so this is
+   eight seconds, the same reasoning the sky animations settled on. It runs
+   only while something is actually playing, so a paused card is a still one. */
+@keyframes flux-record {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+/* Someone who has asked their machine to stop moving things has asked this
+   too. The icon keeps its shape and its colour; it simply holds still. */
+@media (prefers-reduced-motion: reduce) {
+  [data-sky-motion],
+  [data-record] {
+    animation: none !important;
+  }
+}
+
+/* The overlay column's edit mode: every module rocks a little, the way iOS
+ * says "these can be moved". `rotate`, not `transform`, so it composes with
+ * the transform framer writes while modules slide into new places. Reduced
+ * motion keeps them still and dashes the edge instead, which says the same
+ * thing without moving. */
+@keyframes flux-jiggle {
+  0%,
+  100% {
+    rotate: -1.2deg;
+  }
+  50% {
+    rotate: 1.2deg;
+  }
+}
+
+.flux-jiggle {
+  animation: flux-jiggle 280ms ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flux-jiggle {
+    animation: none;
+    border-style: dashed;
+    border-color: rgb(255 255 255 / 0.35);
+  }
+}
+
+/* The panel recipe, as classes rather than inline styles, so a theme can
+   repaint a panel without !important. `-blur` is the plain frost; `-filter`
+   lets a surface (Liquid sets --panel-filter) replace the frost entirely. */
+.flux-panel {
+  background: var(--panel-bg);
+  border-color: var(--panel-border);
+}
+.flux-panel-blur {
+  backdrop-filter: blur(var(--panel-blur));
+}
+.flux-panel-filter {
+  backdrop-filter: var(--panel-filter, blur(var(--panel-blur)));
+}

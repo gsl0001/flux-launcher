@@ -183,7 +183,7 @@ const HAIRLINE = "var(--w-line)";
 
 /** The surface every card draws for itself: a fill, a corner and an edge, each
  *  of them the theme's answer rather than this file's — see the theme blocks in
- *  `index.css`.
+ *  `widget-themes.css`.
  *
  *  The edge is an inset shadow and not a border, because this layer is sized to
  *  the card and the window is sized to the card: a border would add two pixels
