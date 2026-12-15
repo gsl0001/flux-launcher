@@ -5,11 +5,12 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
+    "build": "tsc && tsc -p tsconfig.e2e.json && vite build",
     "preview": "vite preview",
     "test": "vitest run",
     "visual:baseline": "playwright test --update-snapshots",
     "visual:check": "playwright test",
+    "style:diff": "node e2e/style-diff.mjs",
     "perf:bench": "vitest run --no-file-parallelism src/lib/perf/sources.bench.test.ts src/lib/perf/keystroke.bench.test.ts src/lib/motion.test.ts",
     "perf:report": "node --experimental-strip-types scripts/perf-report.mjs",
     "perf:promote": "node --experimental-strip-types scripts/perf-promote.mjs",
