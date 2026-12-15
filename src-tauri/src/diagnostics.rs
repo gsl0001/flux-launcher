@@ -101,7 +101,7 @@ fn acknowledged_at() -> u64 {
 }
 
 /// PA-50. A single dismissible line in Settings, shown once.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn crash_notice() -> CrashNotice {
     let crashes = diag::recent_crashes(7);
     let newest = crashes.first().and_then(|p| crash_stamp(p)).unwrap_or(0);
@@ -113,7 +113,7 @@ pub fn crash_notice() -> CrashNotice {
 }
 
 /// Dismissal. Records the acknowledgement so reopening Settings is quiet.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn acknowledge_crash(at_ms: u64) -> Result<(), String> {
     let path = ack_path().ok_or("no local data directory")?;
     if let Some(parent) = path.parent() {
@@ -160,7 +160,7 @@ pub struct PerfSummary {
 ///
 /// Queries, clipboard contents and window titles never appear because nothing
 /// ever logs them, which is PA-47's rule rather than a filter applied here.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn copy_diagnostics(app: AppHandle, perf: Option<PerfSummary>) -> Result<String, String> {
     let perf = perf.unwrap_or_default();
     let stats = crate::perf::process_stats();
@@ -475,7 +475,7 @@ pub const BUNDLE_CRASH_DIR: &str = "crashes";
 /// `copy_diagnostics`, the log lines by PA-47's layer on the way *in*, the crash
 /// files by the panic hook. Nothing is re-redacted here, because a second
 /// implementation of the redaction rules is a second one to keep correct.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_diagnostics_bundle(path: String, report: String) -> Result<String, String> {
     write_bundle(std::path::Path::new(&path), &report)?;
     Ok(path)

@@ -732,10 +732,55 @@ fn sweep(app: &AppHandle) -> bool {
 /// Not `main` alone: the desktop widget layer subscribes to the same event and
 /// draws the same window list, and a widget showing an hour-old list because
 /// the overlay happened to be down is the defect the event exists to fix.
+///
+/// Asked twenty times a second by the pump, so it must not go through Tauri:
+/// off the main thread, `is_visible` and `hwnd` each post a message to the main
+/// thread and wait for the answer. With seven windows that was about 140
+/// round-trips a second for the life of the process, every one of them a wake
+/// of the event loop, and it was most of Flux's idle CPU. The handles are
+/// fetched every few seconds instead, and visibility is read from Windows
+/// directly, which takes no message and no lock.
 fn anyone_watching(app: &AppHandle) -> bool {
-    app.webview_windows()
-        .values()
-        .any(|w| w.is_visible().unwrap_or(false))
+    /// How stale the handle list may be. A window opened since the last fetch
+    /// is not counted until the next one; the overlay's own handle is there
+    /// from the first fetch, so a showing is seen on the very next tick.
+    const HANDLES_FOR: Duration = Duration::from_secs(5);
+    static HANDLES: Mutex<Option<(std::time::Instant, Vec<isize>)>> = Mutex::new(None);
+
+    let handles = {
+        let mut held = HANDLES.lock().unwrap_or_else(|e| e.into_inner());
+        let stale = held
+            .as_ref()
+            .is_none_or(|(at, _)| at.elapsed() >= HANDLES_FOR);
+        if stale {
+            let fresh = app
+                .webview_windows()
+                .values()
+                .filter_map(|w| w.hwnd().ok().map(|hwnd| hwnd.0 as isize))
+                .collect();
+            *held = Some((std::time::Instant::now(), fresh));
+        }
+        held.as_ref()
+            .map(|(_, list)| list.clone())
+            .unwrap_or_default()
+    };
+    handles.into_iter().any(is_window_visible)
+}
+
+/// `IsWindowVisible` for a raw handle. A handle that has since been destroyed
+/// answers false.
+#[cfg(windows)]
+fn is_window_visible(hwnd: isize) -> bool {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::IsWindowVisible;
+    // SAFETY: takes a handle by value and reads its state; a dead or foreign
+    // handle is answered, not dereferenced.
+    unsafe { IsWindowVisible(HWND(hwnd as _)) }.as_bool()
+}
+
+#[cfg(not(windows))]
+fn is_window_visible(_hwnd: isize) -> bool {
+    false
 }
 
 /// Hands the store's current view to whoever is watching. No enumeration: that

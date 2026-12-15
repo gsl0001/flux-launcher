@@ -583,26 +583,56 @@ fn wgc_supported() -> bool {
 
 /// The D3D11 device the capture reads through.
 ///
-/// Per thread rather than per process. The spec asks for one device, and the
-/// reason it does — not paying to create one per capture — is met by a
-/// thread-local on the blocking pool, whose threads are reused. A single shared
-/// device would not be: its *immediate context* is the thing captures read
-/// through and it must be externally synchronised, so one device would put a
-/// mutex across the three concurrent captures the strip issues and serialise
-/// exactly the work that was made concurrent on purpose.
+/// A small pool rather than one device or one per thread. The spec asks for
+/// one device, and the reason it does is not paying to create one per capture.
+/// A single shared device would not do: its *immediate context* is the thing
+/// captures read through and it must be externally synchronised, so one device
+/// would put a mutex across the three concurrent captures the strip issues and
+/// serialise exactly the work that was made concurrent on purpose.
 ///
-/// `Clone` is three COM refcount bumps, which is what lets `with_gpu` hand a
-/// capture its own handle instead of holding the thread-local borrowed for the
-/// length of one.
-#[derive(Clone)]
+/// It used to be a thread-local, on the reasoning that the blocking pool's
+/// threads are reused. They are, but `within_budget` runs every tier on a
+/// thread of its own that lives for one capture, so the thread-local was empty
+/// every time and each capture built and tore down a whole device: with the
+/// strip refreshing eight windows a second, eight devices a second. A capture
+/// now takes a device out of the pool and puts it back, so there are only ever
+/// as many as there are captures running at once.
 struct Gpu {
     device: ID3D11Device,
     context: ID3D11DeviceContext,
     winrt: windows::Graphics::DirectX::Direct3D11::IDirect3DDevice,
 }
 
-thread_local! {
-    static GPU: std::cell::RefCell<Option<Gpu>> = const { std::cell::RefCell::new(None) };
+// SAFETY: a `Gpu` moves between threads only through the pool, which hands it
+// to one capture at a time, so nothing in it is ever used from two threads at
+// once. That is the one rule its members have. The device was made without
+// `D3D11_CREATE_DEVICE_SINGLETHREADED` and is free-threaded; the immediate
+// context may be used from any thread provided calls are not concurrent; and
+// the WinRT wrapper `CreateDirect3D11DeviceFromDXGIDevice` returns is agile.
+// `windows` does not mark the wrapper `Send` because it cannot know that.
+unsafe impl Send for Gpu {}
+
+/// Devices not in use. A capture that outlives its budget keeps the one it
+/// took until it finishes, which is why this is a pool and not a fixed set.
+static GPUS: std::sync::Mutex<Vec<Gpu>> = std::sync::Mutex::new(Vec::new());
+
+/// How many idle devices are kept. The strip runs three captures at once; one
+/// more covers the background sweep.
+const GPUS_KEPT: usize = 4;
+
+fn take_gpu() -> windows::core::Result<Gpu> {
+    let idle = GPUS.lock().unwrap_or_else(|e| e.into_inner()).pop();
+    match idle {
+        Some(gpu) => Ok(gpu),
+        None => create_gpu(),
+    }
+}
+
+fn give_back(gpu: Gpu) {
+    let mut idle = GPUS.lock().unwrap_or_else(|e| e.into_inner());
+    if idle.len() < GPUS_KEPT {
+        idle.push(gpu);
+    }
 }
 
 fn create_gpu() -> windows::core::Result<Gpu> {
@@ -667,7 +697,7 @@ fn is_device_lost(e: &windows::core::Error) -> bool {
     )
 }
 
-/// Runs `f` against this thread's device, making one if there is none.
+/// Runs `f` against a device from the pool, making one if none is idle.
 ///
 /// A removed device fails every call made through it forever, so that one
 /// failure drops it and a second attempt builds a fresh one. Exactly one retry:
@@ -675,26 +705,22 @@ fn is_device_lost(e: &windows::core::Error) -> bool {
 /// than with the device, and the ladder should move on rather than keep trying.
 fn with_gpu<T>(f: impl Fn(&Gpu) -> windows::core::Result<T>) -> windows::core::Result<T> {
     for attempt in 0..2 {
-        // Cloned out of the cell before the capture runs. A capture holds the
-        // device for up to a quarter of a second, and holding a `RefCell`
-        // borrow across all of that turns any future re-entry into `with_gpu`
-        // into a panic rather than a nested lookup. The clone is three COM
-        // refcount bumps.
-        let gpu = GPU.with(|slot| -> windows::core::Result<Gpu> {
-            let mut slot = slot.borrow_mut();
-            if slot.is_none() {
-                *slot = Some(create_gpu()?);
-            }
-            Ok(slot.as_ref().expect("just created").clone())
-        })?;
-
+        let gpu = take_gpu()?;
         match f(&gpu) {
-            Ok(value) => return Ok(value),
+            Ok(value) => {
+                give_back(gpu);
+                return Ok(value);
+            }
             Err(e) if attempt == 0 && is_device_lost(&e) => {
                 tracing::warn!("flux: the capture device was lost ({e}); rebuilding it once");
-                GPU.with(|slot| *slot.borrow_mut() = None);
+                // What took this one took the idle ones with it: they were
+                // made on the same adapter.
+                GPUS.lock().unwrap_or_else(|e| e.into_inner()).clear();
             }
-            Err(e) => return Err(e),
+            Err(e) => {
+                give_back(gpu);
+                return Err(e);
+            }
         }
     }
     unreachable!("the loop returns on both outcomes of its last pass")
