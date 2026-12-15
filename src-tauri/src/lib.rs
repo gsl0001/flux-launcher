@@ -1486,6 +1486,9 @@ pub fn run() {
                     tracing::warn!("flux: could not open the desktop widgets: {e}");
                 }
             }
+            // The launcher's own blur, which `sync` above only reaches when
+            // the widget layer is on.
+            widgets::refresh_glass(app.handle());
             themes::watch(app.handle().clone());
 
             // AU-2's capability probe and the AU-3, AU-5, QT-1 and QT-2
@@ -2202,6 +2205,7 @@ fn recreate_window(app: &AppHandle, label: &str, is_widget: bool) {
         // did not ask for. So the view is announced and the window left as it
         // is.
         Ok(window) => {
+            widgets::glass_after_rebuild(app);
             let view = last_view();
             if let Err(e) = window.emit_to("main", OPEN_VIEW_EVENT, view.as_str()) {
                 tracing::warn!("flux: could not restore the view after a rebuild: {e}");

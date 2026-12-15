@@ -762,9 +762,18 @@ body {
  * every stop fades long, so no blob has an edge. */
 [data-widget-theme="aura"] [data-part="surface"] {
   will-change: transform;
+  /* A little of the desktop shows through the pane. On the surface, which is
+     its own layer under the content, so the words and the rim stay solid. */
+  opacity: 0.86;
+  /* A step back from full saturation, for the same reason: only the pane is
+     muted, never an icon or a glyph on it. */
+  filter: saturate(0.78);
   /* Matte comes from the grain below and the absence of any sheen, not from
      greying the colour — a grey veil turns these pastels to dishwater. */
+  /* The first layer is the frost: an even milky haze over the colour, a touch
+     heavier at the top where light would catch a frosted pane. */
   background:
+    linear-gradient(175deg, rgb(255 255 255 / 0.24), rgb(255 255 255 / 0.1) 60%, rgb(255 255 255 / 0.14)),
     radial-gradient(70% 70% at 25% 20%, var(--aura-a), transparent 80%),
     radial-gradient(70% 80% at 85% 90%, var(--aura-b), transparent 78%),
     radial-gradient(60% 80% at 10% 95%, var(--aura-c), transparent 78%),
@@ -778,7 +787,7 @@ body {
   border-radius: inherit;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   mix-blend-mode: soft-light;
-  opacity: 0.25;
+  opacity: 0.5;
   pointer-events: none;
 }
 
