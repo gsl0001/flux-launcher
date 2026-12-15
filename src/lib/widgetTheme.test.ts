@@ -7,7 +7,7 @@ import {
 } from "./widgetTheme";
 
 describe("widget themes", () => {
-  it("offers the seventeen, Signal noir's first", () => {
+  it("offers the eighteen, Signal noir's first", () => {
     expect([...WIDGET_THEMES]).toEqual([
       "noir",
       "slate",
@@ -26,6 +26,7 @@ describe("widget themes", () => {
       "tokyo",
       "caelestia",
       "liquid",
+      "thermal",
     ]);
   });
 

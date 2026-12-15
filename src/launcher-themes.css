@@ -804,6 +804,157 @@
     radial-gradient(50% 45% at 75% 75%, rgb(243 139 168 / 0.07), transparent 70%);
 }
 
+/* ── Thermal: a thermal camera you could pick up, in flat colour ─────────── */
+/* Each pane is an extruded housing with screws and a flat cast shadow, its
+ * screen recessed with the stepped scale and a tick ruler across the top. The
+ * field is a sunken slot, the list a sunken well; the chosen row rises out of
+ * it as a solid orange slab. Tiles, tags and keys are keycaps with a lip.
+ * Flat colour only: every gradient here is a hard-edged band, never a blend. */
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) {
+  --font-data: var(--w-font-num);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) :is(.flux-card, .flux-sheet) {
+  border-color: transparent;
+  border-radius: 14px;
+  box-shadow:
+    inset 0 2px 0 #2f2858,
+    inset 0 -4px 0 #0b0819,
+    inset 0 0 0 8px #1d1838,
+    inset 0 4px 0 9px #03020a,
+    0 8px 0 #0b0819,
+    14px 22px 0 #03020a;
+  background:
+    radial-gradient(circle, #4a4372 0 3px, transparent 3.5px) 5px 5px / 7px 7px no-repeat,
+    radial-gradient(circle, #4a4372 0 3px, transparent 3.5px) calc(100% - 5px) 5px / 7px 7px no-repeat,
+    radial-gradient(circle, #4a4372 0 3px, transparent 3.5px) 5px calc(100% - 5px) / 7px 7px no-repeat,
+    radial-gradient(circle, #4a4372 0 3px, transparent 3.5px) calc(100% - 5px) calc(100% - 5px) / 7px 7px no-repeat,
+    var(--th-scale) 9px 9px / calc(100% - 18px) 4px no-repeat,
+    repeating-linear-gradient(90deg, #4a4372 0 1px, transparent 0 50px) 22px 15px / calc(100% - 44px) 6px no-repeat,
+    repeating-linear-gradient(90deg, #2f2858 0 1px, transparent 0 10px) 22px 15px / calc(100% - 44px) 4px no-repeat,
+    #08061a !important;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) [role="listbox"] {
+  border-color: transparent;
+  border-radius: 10px;
+  padding: 8px;
+  box-shadow: inset 0 4px 0 #03020a;
+  background: #06041a !important;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) .flux-card-head :is(.flux-eyebrow, .flux-eyebrow-quiet)::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 9px;
+  vertical-align: 1px;
+  background: var(--w-mark);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) :is(.flux-eyebrow, .flux-eyebrow-quiet) {
+  font-family: var(--w-font-label);
+  font-weight: 700;
+  color: var(--w-text);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) .flux-card-head {
+  border-bottom: 1px solid #2a2350;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) [role="combobox"] {
+  border-radius: 8px;
+  border-color: var(--w-mark);
+  border-width: 2px;
+  background-color: #03020a;
+  background-image: none;
+  box-shadow: inset 0 4px 0 #000;
+  font-family: var(--w-font-num);
+  font-weight: 600;
+  color: #fff8e6;
+  caret-color: var(--w-mark);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) .flux-field > :not(input) {
+  color: var(--w-mark);
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) [role="option"] > button:first-child {
+  border-radius: 8px;
+  transition: transform 120ms ease;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) [role="option"]:not([aria-selected="true"]) > button:first-child:hover {
+  background: #1a1536;
+}
+/* The chosen row: a solid slab lifted out of the well. */
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] > button:first-child {
+  transform: translateY(-3px);
+  background: #ff7a3a;
+  box-shadow: inset 0 2px 0 #ffa06a, 0 5px 0 #a3286f;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) :where([role="option"][aria-selected="true"] > button:first-child, [role="option"][aria-selected="true"] > button:first-child *) {
+  color: #1a0f08 !important;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"]::before {
+  display: none;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) [role="option"] [class*="bg-[var(--hull)]"] {
+  background: #3a1f8f !important;
+  color: #f4eee8 !important;
+  box-shadow: 0 3px 0 #120c38;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] [class*="bg-[var(--hull)]"] {
+  background: #fff8e6 !important;
+  color: #1a0f08 !important;
+  box-shadow: 0 3px 0 #d6337f;
+}
+/* Keycaps; the one under the pointer heats up, the pressed one goes down. */
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) :is(.flux-tile, .flux-tile-frame) {
+  border-color: transparent;
+  border-radius: 9px;
+  background: #2a2350;
+  box-shadow: inset 0 2px 0 #3a3366, 0 5px 0 #0b0819;
+  transition: transform 120ms ease;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) .flux-tile:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: transparent;
+  box-shadow: inset 0 2px 0 #3a3366, inset 0 -6px 0 #ff7a3a, 0 6px 0 #0b0819;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) .flux-tile:active:not(:disabled) {
+  transform: translateY(4px);
+  box-shadow: inset 0 2px 0 #3a3366, 0 1px 0 #0b0819;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) .flux-tile-frame:has([aria-pressed="true"]) {
+  transform: translateY(4px);
+  background: #ff7a3a;
+  box-shadow: inset 0 2px 0 #ffa06a, 0 1px 0 #a3286f;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) :where(.flux-tile-frame:has([aria-pressed="true"]), .flux-tile-frame:has([aria-pressed="true"]) *) {
+  color: #1a0f08 !important;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) .flux-tag {
+  background: var(--w-mark) !important;
+  color: #1a0f08 !important;
+  border-color: transparent !important;
+  border-radius: 4px;
+  box-shadow: 0 2px 0 #9a5a14;
+  font-family: var(--w-font-num);
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  clip-path: none;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] .flux-tag {
+  background: #1a0f08 !important;
+  color: #ffd27a !important;
+  box-shadow: 0 2px 0 #a3286f;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) kbd {
+  font-family: var(--w-font-num);
+  font-weight: 700;
+  border-color: transparent;
+  border-radius: 5px;
+  color: #2a1a0a;
+  background: #f4eee8;
+  box-shadow: 0 3px 0 #9c8460;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) [data-flux-dim] {
+  background-image: none;
+}
+
 /* ── Liquid: Apple's Liquid Glass ────────────────────────────────────────── */
 /* The workbench shares one prepared wallpaper. Highlights and tint give each
  * surface its depth, and only the search field has a live backdrop. */
@@ -1118,6 +1269,34 @@
   mask-image: radial-gradient(circle, #000 0, transparent 62%);
 }
 
+/* Thermal: the desk as a posterised heat map laid flat as a floor, running
+ * back to a solid amber horizon, under a cyan grid that streams toward you one
+ * cell at a time so it loops without a jump. Flat steps, no blur. */
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"] [data-flux-themebg] {
+  background: linear-gradient(#ffb547, #ffb547) 0 calc(33% - 2px) / 100% 3px no-repeat, #07050f;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"] [data-flux-themebg] > :is([data-layer="a"], [data-layer="c"]) {
+  display: block;
+  left: -40%; right: -40%; top: 33%; height: 110%;
+  transform: perspective(900px) rotateX(62deg);
+  transform-origin: 50% 0;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"] [data-flux-themebg] > [data-layer="a"] {
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1440 900' preserveAspectRatio='none'%3E%3Crect width='1440' height='900' fill='%230d0a24'/%3E%3Cellipse cx='1000' cy='270' rx='430' ry='290' fill='%231a1248'/%3E%3Cellipse cx='1000' cy='270' rx='330' ry='220' fill='%233a1f8f'/%3E%3Cellipse cx='1005' cy='272' rx='240' ry='160' fill='%236b2fbf'/%3E%3Cellipse cx='1008' cy='274' rx='160' ry='110' fill='%23d6337f'/%3E%3Cellipse cx='1012' cy='276' rx='95' ry='64' fill='%23ff7a3a'/%3E%3Cellipse cx='1015' cy='278' rx='44' ry='30' fill='%23ffd27a'/%3E%3Cellipse cx='1016' cy='279' rx='16' ry='11' fill='%23fff8e6'/%3E%3Cellipse cx='420' cy='540' rx='330' ry='200' fill='%231a1248'/%3E%3Cellipse cx='425' cy='545' rx='220' ry='130' fill='%233a1f8f'/%3E%3Cellipse cx='430' cy='548' rx='120' ry='72' fill='%236b2fbf'/%3E%3Cellipse cx='432' cy='550' rx='54' ry='32' fill='%23d6337f'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"] [data-flux-themebg] > [data-layer="c"] {
+  top: calc(33% - 60px);
+  height: calc(110% + 60px);
+  background:
+    repeating-linear-gradient(90deg, #1f4a66 0 2px, transparent 0 60px),
+    repeating-linear-gradient(180deg, #1f4a66 0 2px, transparent 0 60px);
+  opacity: 0.6;
+}
+@keyframes flux-bg-th-stream {
+  from { transform: perspective(900px) rotateX(62deg) translateY(0); }
+  to { transform: perspective(900px) rotateX(62deg) translateY(60px); }
+}
+
 @keyframes flux-bg-drift-a {
   from { transform: translate(0, 0); }
   to { transform: translate(9vmax, 6vmax); }
@@ -1195,5 +1374,11 @@
   }
   :root[data-launcher-theme="widgets"][data-widget-theme="halftone"]:not([data-motion="instant"]) [data-flux-themebg] > [data-layer="a"] {
     animation: flux-bg-tile-12 6s linear infinite;
+  }
+  :root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-motion="instant"]) [data-flux-themebg] > [data-layer="a"] {
+    animation: none;
+  }
+  :root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-motion="instant"]) [data-flux-themebg] > [data-layer="c"] {
+    animation: flux-bg-th-stream 3s linear infinite;
   }
 }

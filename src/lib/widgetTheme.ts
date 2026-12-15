@@ -18,7 +18,8 @@
  * warm paper, a pair of dot-matrix displays — one lit, one printed — and a
  * frosted lozenge with a glow of colour trapped inside it, two heads-up
  * displays, a fight poster, a labelled control panel, a quiet shell and a
- * slab of clear glass that bends the wallpaper at its rim. Each
+ * slab of clear glass that bends the wallpaper at its rim, and a thermal
+ * camera's view of the machine. Each
  * sets its own face, its own numerals, its own edge and its own corner, because
  * a theme that changes only colour is a theme nobody but the person who picked
  * it can see.
@@ -41,6 +42,7 @@ export const WIDGET_THEMES = [
   "tokyo",
   "caelestia",
   "liquid",
+  "thermal",
 ] as const;
 
 export type WidgetTheme = (typeof WIDGET_THEMES)[number];
@@ -79,6 +81,7 @@ export const WIDGET_THEME_LABELS: Record<WidgetTheme, string> = {
   tokyo: "Tokyo",
   caelestia: "Caelestia",
   liquid: "Liquid",
+  thermal: "Thermal",
 };
 
 /** What each one is, in the words you would use to point at it — the face and
@@ -101,4 +104,5 @@ export const WIDGET_THEME_HINTS: Record<WidgetTheme, string> = {
   tokyo: "Industrial panels, orange tags, kana",
   caelestia: "Soft charcoal, mono readouts, pastels",
   liquid: "Translucent glass with a softly lit rim",
+  thermal: "Flat thermal palette, keycaps and housings",
 };
