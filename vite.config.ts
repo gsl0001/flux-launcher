@@ -13,7 +13,7 @@ export default defineConfig(async () => ({
   test: {
     // Parallel build worktrees live under .claude/; their trees carry their
     // own node_modules state and must not run as part of this project's suite.
-    exclude: ["**/node_modules/**", "**/dist/**", ".claude/**", "src-tauri/**"],
+    exclude: ["**/node_modules/**", "**/dist/**", ".claude/**", "src-tauri/**", "e2e/**"],
   },
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
