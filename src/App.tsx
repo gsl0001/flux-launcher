@@ -519,7 +519,7 @@ function App() {
   // here rather than written raw, so a hand-edited nonsense value — or an old
   // config still saying "orange" — still paints.
   // "Launcher matches widget theme": the widget theme's tokens resolve on
-  // <html> and theme.css reads the launcher's own from them. Noir keeps its
+  // <html> and launcher-themes.css reads the launcher's own from them. Noir keeps its
   // whole component layer; every other theme sits on the neutral `solid`
   // treatment, whose tokens the bridge then overrides.
   const followsWidgets = !!config?.launcher_follows_widgets;

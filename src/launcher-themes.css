@@ -47,6 +47,77 @@
   backdrop-filter: none;
 }
 
+/* The launcher dressed in the widget theme ("Launcher matches widget theme").
+ * App puts the theme's `data-widget-theme` on <html> beside
+ * `data-launcher-theme="widgets"`, so the `--w-*` tokens resolve at the root
+ * and the launcher's own tokens are read from them. Outside the contrast
+ * matrix, which covers the surfaces only. High contrast still wins.
+ *
+ * In this layer and not theme.css's, because some of these outrank a theme's
+ * rule by specificity alone (Liquid's sheet corner and search field), and from
+ * the earlier layer they would lose to every rule here however specific. */
+:root[data-launcher-theme="widgets"]:not([data-high-contrast="always"]) {
+  --panel-bg: var(--w-bg);
+  --panel-border: var(--w-line);
+  --panel-blur: 0px;
+  --popover: rgb(from var(--w-bg) r g b / 1);
+  --text-primary: var(--w-text);
+  --text-secondary: var(--w-text-2);
+  --text-tertiary: var(--w-text-3);
+  --accent: var(--w-mark);
+  --accent-strong: var(--w-mark);
+  --accent-text: var(--w-mark);
+  --accent-soft: color-mix(in srgb, var(--w-mark) 16%, transparent);
+  --accent-glow: color-mix(in srgb, var(--w-mark) 30%, transparent);
+  --focus: var(--w-mark);
+  --nominal: var(--w-live);
+  --caution: var(--w-warn);
+  --warning: var(--w-alert);
+  --ember-wash: var(--w-alert-soft);
+  /* Destructive text in the theme's alert, not the rose drawn for dark glass:
+   * on a light theme that rose is pale pink on paper. */
+  --danger: var(--w-alert);
+  --danger-text: var(--w-alert);
+  --danger-soft: var(--w-alert-soft);
+  --rule: var(--w-line);
+  --seam: var(--w-track);
+  --tile: var(--w-tile);
+  --hull: var(--w-field);
+  --selected-row: var(--w-hover);
+  --font-ui: var(--w-font);
+  --font-title: var(--w-font);
+  --font-data: var(--w-font-num);
+  --font-display: var(--w-font-num);
+  /* Tailwind's white/black tints follow the theme's ink, so light themes
+   * (paper, dawn, halftone) get visible hovers and hairlines. */
+  --color-white: var(--w-text);
+}
+/* The theme's corner, scaled down for the smaller radii, and on the sheet,
+ * whose 20px is a literal. Not under Noir, which is square and cuts its
+ * corners instead. */
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) {
+  --radius-sm: calc(var(--w-radius) * 0.15);
+  --radius-md: calc(var(--w-radius) * 0.25);
+  --radius-lg: calc(var(--w-radius) * 0.35);
+  --radius-xl: calc(var(--w-radius) * 0.5);
+  --radius-2xl: calc(var(--w-radius) * 0.7);
+  --radius-3xl: calc(var(--w-radius) * 0.9);
+}
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) .flux-sheet {
+  border-radius: var(--w-radius);
+}
+/* Panel headings in the theme's second ink, as the widget cards set theirs:
+ * its third is for hints, and too faint for a heading on several themes. */
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) .flux-eyebrow-quiet {
+  color: var(--text-secondary);
+}
+/* The search field's dark tint is a literal too, and a grey band on a light
+ * theme. */
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) [role="combobox"] {
+  background-color: var(--w-field);
+  border-color: var(--w-line);
+}
+
 /* ── Shared: every theme ─────────────────────────────────────────────────── */
 
 /* Labels speak in the theme's label voice: its case, tracking and slant, and
@@ -407,7 +478,6 @@
     inset 0 0 8px 1px rgb(255 255 255 / 0.22);
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="aura"]:not([data-high-contrast="always"]) :is(.flux-card, .flux-sheet) {
-  border-color: transparent;
   border-radius: 30px;
   box-shadow: var(--aura-rim);
   /* Every colour carries a little alpha, as the widget panes do, so the
@@ -418,6 +488,10 @@
     radial-gradient(70% 90% at 90% 100%, color-mix(in srgb, rgb(63 192 204 / 0.58) 78%, var(--aura-mute)), transparent 78%),
     radial-gradient(60% 90% at 5% 100%, color-mix(in srgb, rgb(154 114 176 / 0.58) 78%, var(--aura-mute)), transparent 78%),
     color-mix(in srgb, rgb(61 84 112 / 0.56) 78%, var(--aura-mute));
+}
+/* Not on the cards, which keep the panel's own hairline. */
+:root[data-launcher-theme="widgets"][data-widget-theme="aura"]:not([data-high-contrast="always"]) .flux-sheet {
+  border-color: transparent;
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="aura"]:not([data-high-contrast="always"]) .flux-card:has([role="combobox"]) {
   background:
@@ -540,7 +614,6 @@
 :root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) .flux-card {
   position: relative;
   isolation: isolate;
-  border-color: transparent;
   box-shadow: none;
   background: transparent;
 }
@@ -649,6 +722,10 @@
   box-shadow: inset 0 0 0 1.5px rgb(241 239 232 / 0.85);
   background: rgb(13 13 14 / 0.97);
 }
+/* Not on the cards, which keep the panel's own hairline. */
+:root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) :is(.flux-sheet, [role="listbox"]) {
+  border-color: transparent;
+}
 :root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) [role="listbox"] {
   padding: 6px;
 }
@@ -719,7 +796,6 @@
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="tokyo"]:not([data-high-contrast="always"]) :is(.flux-card, .flux-sheet, [role="listbox"]) {
   border-radius: 2px;
-  border-color: rgb(236 235 228 / 0.16);
   box-shadow: none;
   background:
     linear-gradient(rgb(236 235 228 / 0.4), rgb(236 235 228 / 0.4)) 8px calc(100% - 12px) / 9px 1px no-repeat,
@@ -727,6 +803,10 @@
     linear-gradient(rgb(236 235 228 / 0.4), rgb(236 235 228 / 0.4)) calc(100% - 8px) calc(100% - 12px) / 9px 1px no-repeat,
     linear-gradient(rgb(236 235 228 / 0.4), rgb(236 235 228 / 0.4)) calc(100% - 12px) calc(100% - 8px) / 1px 9px no-repeat,
     rgb(21 21 21 / 0.96);
+}
+/* Not on the cards, which keep the panel's own hairline. */
+:root[data-launcher-theme="widgets"][data-widget-theme="tokyo"]:not([data-high-contrast="always"]) :is(.flux-sheet, [role="listbox"]) {
+  border-color: rgb(236 235 228 / 0.16);
 }
 /* The list is all rows edge to edge, so crop marks there would land on one. */
 :root[data-launcher-theme="widgets"][data-widget-theme="tokyo"]:not([data-high-contrast="always"]) [role="listbox"] {
@@ -787,12 +867,15 @@
 /* Soft charcoal panes with deep corners and almost no edge; the field and the
  * chosen row are rounded wells, tags lavender pills, keys set in mono. */
 :root[data-launcher-theme="widgets"][data-widget-theme="caelestia"]:not([data-high-contrast="always"]) :is(.flux-card, [role="listbox"]) {
-  border-color: transparent;
   border-radius: 22px;
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.06);
   background:
     linear-gradient(180deg, rgb(255 255 255 / 0.035), transparent 45%),
     rgb(30 30 37 / 0.96);
+}
+/* Not on the cards, which keep the panel's own hairline. */
+:root[data-launcher-theme="widgets"][data-widget-theme="caelestia"]:not([data-high-contrast="always"]) [role="listbox"] {
+  border-color: transparent;
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="caelestia"]:not([data-high-contrast="always"]) .flux-sheet {
   border-color: transparent;
@@ -855,7 +938,6 @@
   --font-data: var(--w-font-num);
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) :is(.flux-card, .flux-sheet) {
-  border-color: transparent;
   border-radius: 14px;
   box-shadow:
     inset 0 2px 0 #2f2858,
@@ -873,6 +955,10 @@
     repeating-linear-gradient(90deg, #4a4372 0 1px, transparent 0 50px) 22px 15px / calc(100% - 44px) 6px no-repeat,
     repeating-linear-gradient(90deg, #2f2858 0 1px, transparent 0 10px) 22px 15px / calc(100% - 44px) 4px no-repeat,
     #08061a;
+}
+/* Not on the cards, which keep the panel's own hairline. */
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) .flux-sheet {
+  border-color: transparent;
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) [role="listbox"] {
   border-color: transparent;
@@ -1174,10 +1260,13 @@
   background: rgb(240 238 233 / 0.98);
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) :is(.flux-card, [role="listbox"]) {
-  border-color: transparent;
   border-radius: 10px;
   box-shadow: var(--tb-slab);
   background: rgb(240 238 233 / 0.98);
+}
+/* Not on the cards, which keep the panel's own hairline. */
+:root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) [role="listbox"] {
+  border-color: transparent;
 }
 /* The search panel is the yellow band; its field is a line you write on. */
 :root[data-launcher-theme="widgets"][data-widget-theme="toybox"]:not([data-high-contrast="always"]) .flux-card:has([role="combobox"]) {
@@ -1405,10 +1494,13 @@
   background: #f0eee9;
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="playroom"]:not([data-high-contrast="always"]) :is(.flux-card, [role="listbox"]) {
-  border-color: transparent;
   border-radius: 8px;
   box-shadow: none;
   background: #f0eee9;
+}
+/* Not on the cards, which keep the panel's own hairline. */
+:root[data-launcher-theme="widgets"][data-widget-theme="playroom"]:not([data-high-contrast="always"]) [role="listbox"] {
+  border-color: transparent;
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="playroom"]:not([data-high-contrast="always"]) [role="listbox"] {
   padding: 6px;
@@ -1603,10 +1695,13 @@
   background: #f0eee9;
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) :is(.flux-card, [role="listbox"]) {
-  border-color: transparent;
   border-radius: 8px;
   box-shadow: inset 0 0 0 1px #e2ded6;
   background: #f0eee9;
+}
+/* Not on the cards, which keep the panel's own hairline. */
+:root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) [role="listbox"] {
+  border-color: transparent;
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) [role="listbox"] {
   /* The results hang from the black search card: give them back dark ink. */
@@ -1638,7 +1733,6 @@
 :root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) .flux-card:has([role="combobox"]) :is(.flux-tag, kbd):not([role="listbox"] *) {
   color: #fff;
   box-shadow: inset 0 0 0 1.5px #fff;
-  border-color: #fff;
   background: transparent;
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) :is(.flux-eyebrow, .flux-eyebrow-quiet) {
