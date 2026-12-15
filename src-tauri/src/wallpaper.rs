@@ -61,13 +61,14 @@ fn take_string(p: PWSTR) -> Option<String> {
 /// What Windows says the desktop looks like right now.
 fn read_layout() -> Result<Layout, String> {
     let _com = ComGuard::new();
-    let wall: IDesktopWallpaper =
-        unsafe { CoCreateInstance(&DesktopWallpaper, None, CLSCTX_ALL) }.map_err(|e| e.to_string())?;
+    let wall: IDesktopWallpaper = unsafe { CoCreateInstance(&DesktopWallpaper, None, CLSCTX_ALL) }
+        .map_err(|e| e.to_string())?;
 
     let count = unsafe { wall.GetMonitorDevicePathCount() }.map_err(|e| e.to_string())?;
     let mut monitors = Vec::new();
     for i in 0..count {
-        let Some(id) = take_string(unsafe { wall.GetMonitorDevicePathAt(i) }.map_err(|e| e.to_string())?)
+        let Some(id) =
+            take_string(unsafe { wall.GetMonitorDevicePathAt(i) }.map_err(|e| e.to_string())?)
         else {
             continue;
         };
@@ -75,7 +76,9 @@ fn read_layout() -> Result<Layout, String> {
         let id = PCWSTR(wide.as_ptr());
         // A monitor that is listed but detached has no rectangle; it is not
         // part of the desktop, so it is not part of the picture.
-        let Ok(r) = (unsafe { wall.GetMonitorRECT(id) }) else { continue };
+        let Ok(r) = (unsafe { wall.GetMonitorRECT(id) }) else {
+            continue;
+        };
         if r.right <= r.left || r.bottom <= r.top {
             continue;
         }
@@ -88,7 +91,11 @@ fn read_layout() -> Result<Layout, String> {
             .as_ref()
             .and_then(|p| std::fs::metadata(p).ok())
             .and_then(|m| m.modified().ok());
-        monitors.push(Monitor { rect: (r.left, r.top, r.right, r.bottom), path, modified });
+        monitors.push(Monitor {
+            rect: (r.left, r.top, r.right, r.bottom),
+            path,
+            modified,
+        });
     }
     if monitors.is_empty() {
         return Err("no monitors".into());
@@ -96,10 +103,20 @@ fn read_layout() -> Result<Layout, String> {
 
     let position = unsafe { wall.GetPosition() }.map(|p| p.0).unwrap_or(4);
     // COLORREF is 0x00BBGGRR.
-    let c = unsafe { wall.GetBackgroundColor() }.map(|c| c.0).unwrap_or(0);
-    let background = [(c & 0xff) as u8, ((c >> 8) & 0xff) as u8, ((c >> 16) & 0xff) as u8];
+    let c = unsafe { wall.GetBackgroundColor() }
+        .map(|c| c.0)
+        .unwrap_or(0);
+    let background = [
+        (c & 0xff) as u8,
+        ((c >> 8) & 0xff) as u8,
+        ((c >> 16) & 0xff) as u8,
+    ];
 
-    Ok(Layout { monitors, position, background })
+    Ok(Layout {
+        monitors,
+        position,
+        background,
+    })
 }
 
 /// The picture Windows itself last rendered for the desktop. It is always a
@@ -126,7 +143,12 @@ fn decode(path: &PathBuf) -> Option<RgbImage> {
 
 /// Draw `src` into the `rect` of `dst` (rect in `dst`'s own pixels) the way
 /// the given wallpaper position does.
-fn place(dst: &mut RgbImage, src: &RgbImage, rect: (i64, i64, u32, u32), position: DESKTOP_WALLPAPER_POSITION) {
+fn place(
+    dst: &mut RgbImage,
+    src: &RgbImage,
+    rect: (i64, i64, u32, u32),
+    position: DESKTOP_WALLPAPER_POSITION,
+) {
     let (rx, ry, rw, rh) = rect;
     let (sw, sh) = (src.width() as f64, src.height() as f64);
     if sw == 0.0 || sh == 0.0 || rw == 0 || rh == 0 {
@@ -168,7 +190,10 @@ fn place(dst: &mut RgbImage, src: &RgbImage, rect: (i64, i64, u32, u32), positio
         scaled = imageops::resize(src, w, h, FilterType::Triangle);
         &scaled
     };
-    let at = (rx + (rw as i64 - w as i64) / 2, ry + (rh as i64 - h as i64) / 2);
+    let at = (
+        rx + (rw as i64 - w as i64) / 2,
+        ry + (rh as i64 - h as i64) / 2,
+    );
     blit(dst, pic, at, (rx, ry, rw, rh));
 }
 
@@ -176,8 +201,12 @@ fn place(dst: &mut RgbImage, src: &RgbImage, rect: (i64, i64, u32, u32), positio
 fn blit(dst: &mut RgbImage, src: &RgbImage, at: (i64, i64), clip: (i64, i64, u32, u32)) {
     let x0 = at.0.max(clip.0).max(0);
     let y0 = at.1.max(clip.1).max(0);
-    let x1 = (at.0 + src.width() as i64).min(clip.0 + clip.2 as i64).min(dst.width() as i64);
-    let y1 = (at.1 + src.height() as i64).min(clip.1 + clip.3 as i64).min(dst.height() as i64);
+    let x1 = (at.0 + src.width() as i64)
+        .min(clip.0 + clip.2 as i64)
+        .min(dst.width() as i64);
+    let y1 = (at.1 + src.height() as i64)
+        .min(clip.1 + clip.3 as i64)
+        .min(dst.height() as i64);
     for y in y0..y1 {
         for x in x0..x1 {
             let p = *src.get_pixel((x - at.0) as u32, (y - at.1) as u32);
@@ -197,7 +226,12 @@ fn compose(layout: &Layout) -> Composite {
 
     if position == DWPOS_SPAN {
         // One picture across the whole virtual screen.
-        if let Some(pic) = layout.monitors.iter().find_map(|m| m.path.as_ref()).and_then(decode) {
+        if let Some(pic) = layout
+            .monitors
+            .iter()
+            .find_map(|m| m.path.as_ref())
+            .and_then(decode)
+        {
             place(&mut image, &pic, (0, 0, w, h), position);
         }
     } else {
@@ -210,7 +244,9 @@ fn compose(layout: &Layout) -> Composite {
                     None => continue,
                 }
             }
-            let Some((_, pic)) = decoded.iter().find(|(p, _)| p == path) else { continue };
+            let Some((_, pic)) = decoded.iter().find(|(p, _)| p == path) else {
+                continue;
+            };
             let rect = (
                 (m.rect.0 - left) as i64,
                 (m.rect.1 - top) as i64,
@@ -221,7 +257,11 @@ fn compose(layout: &Layout) -> Composite {
         }
     }
 
-    Composite { layout: layout.clone(), origin: (left, top), image }
+    Composite {
+        layout: layout.clone(),
+        origin: (left, top),
+        image,
+    }
 }
 
 fn backdrop(c: &Composite, x: i32, y: i32, width: u32, height: u32, revision: u32) -> Vec<u8> {
@@ -258,7 +298,9 @@ pub async fn wallpaper_backdrop(
 ) -> Result<tauri::ipc::Response, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let layout = read_layout()?;
-        let mut cache = CACHE.lock().map_err(|_| "wallpaper cache poisoned".to_string())?;
+        let mut cache = CACHE
+            .lock()
+            .map_err(|_| "wallpaper cache poisoned".to_string())?;
         if cache.composite.as_ref().map(|c| &c.layout) != Some(&layout) {
             cache.composite = Some(compose(&layout));
             cache.revision = cache.revision.wrapping_add(1);
@@ -288,7 +330,12 @@ mod tests {
         let mut dst = solid(100, 50, 0);
         // A square picture on a 2:1 monitor: scaled to 100x100, cropped top and
         // bottom, so every pixel of the monitor is picture.
-        place(&mut dst, &solid(10, 10, 200), (0, 0, 100, 50), DESKTOP_WALLPAPER_POSITION(4));
+        place(
+            &mut dst,
+            &solid(10, 10, 200),
+            (0, 0, 100, 50),
+            DESKTOP_WALLPAPER_POSITION(4),
+        );
         assert!(dst.pixels().all(|p| p[0] == 200));
     }
 
@@ -296,14 +343,22 @@ mod tests {
     fn fit_letterboxes_in_the_background_colour() {
         let mut dst = solid(100, 50, 7);
         place(&mut dst, &solid(10, 10, 200), (0, 0, 100, 50), DWPOS_FIT);
-        assert_eq!(dst.get_pixel(0, 25)[0], 7, "the bars either side stay background");
+        assert_eq!(
+            dst.get_pixel(0, 25)[0],
+            7,
+            "the bars either side stay background"
+        );
         assert_eq!(dst.get_pixel(50, 25)[0], 200);
     }
 
     #[test]
     fn backdrop_caps_four_k_output_and_clamps_to_the_desktop_edges() {
         let c = Composite {
-            layout: Layout { monitors: vec![], position: 0, background: [0; 3] },
+            layout: Layout {
+                monitors: vec![],
+                position: 0,
+                background: [0; 3],
+            },
             origin: (-2, -2),
             image: solid(2, 2, 128),
         };
@@ -311,7 +366,9 @@ mod tests {
         let header = |offset| u32::from_le_bytes(buf[offset..offset + 4].try_into().unwrap());
         assert_eq!((header(0), header(4), header(8)), (7, 480, 270));
         assert_eq!(buf.len(), 12 + 480 * 270 * 4);
-        assert!(buf[12..].chunks_exact(4).all(|p| p == [128, 128, 128, 255]));
+        let (pixels, rest) = buf[12..].as_chunks::<4>();
+        assert!(rest.is_empty());
+        assert!(pixels.iter().all(|p| *p == [128, 128, 128, 255]));
     }
 
     /// Reads this machine's real desktop, so it is not part of the suite:
@@ -331,7 +388,10 @@ mod tests {
         let h = u32::from_le_bytes(buf[8..12].try_into().unwrap());
         assert!(w.max(h) <= BACKDROP_MAX_SIDE);
         if let Ok(out) = std::env::var("FLUX_WALLPAPER_OUT") {
-            image::RgbaImage::from_raw(w, h, buf[12..].to_vec()).unwrap().save(out).unwrap();
+            image::RgbaImage::from_raw(w, h, buf[12..].to_vec())
+                .unwrap()
+                .save(out)
+                .unwrap();
         }
     }
 
@@ -339,8 +399,16 @@ mod tests {
     fn a_monitor_left_of_the_primary_lands_at_its_own_offset() {
         let layout = Layout {
             monitors: vec![
-                Monitor { rect: (-100, 0, 0, 50), path: None, modified: None },
-                Monitor { rect: (0, 0, 100, 50), path: None, modified: None },
+                Monitor {
+                    rect: (-100, 0, 0, 50),
+                    path: None,
+                    modified: None,
+                },
+                Monitor {
+                    rect: (0, 0, 100, 50),
+                    path: None,
+                    modified: None,
+                },
             ],
             position: 4,
             background: [9, 9, 9],

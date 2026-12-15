@@ -22,11 +22,11 @@ mod themes;
 mod thumbs;
 mod toggles;
 mod usage;
+mod wallpaper;
 mod widgets;
 mod window_focus;
 mod window_store;
 mod windows_list;
-mod wallpaper;
 // Section 01's platform work, appended rather than filed alphabetically: the
 // list above is being edited by several people at once, and a line added at the
 // end is a line nobody has to merge.
