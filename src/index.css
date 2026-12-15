@@ -1246,6 +1246,247 @@ body {
   box-shadow: inset 0 0 0 1px var(--w-edge);
 }
 
+/* Thermal — a thermal camera you could pick up, in flat colour.
+ *
+ * Seven hard steps of the iron palette and nothing between them: no blends,
+ * no glows, no blur. Depth is solid — a lit top edge, a dark lip, a flat cast
+ * band. Every card is a housing with a screw in each corner and a screen
+ * recessed into it, the scale across the screen's top; tiles are keycaps with
+ * a heat band along the bottom when running; meters are twenty blocks in a
+ * trough, each block the colour of its place on the scale, rounded up to whole
+ * blocks. The clock is extruded through the scale in flat 2px steps. All of it
+ * inset: the widget window clips anything outside the card. `--th-scale`,
+ * `--th-meter` and `--th-id` can be repainted by a theme on `base: thermal`. */
+[data-widget-theme="thermal"] {
+  --th-scale: linear-gradient(90deg, #120c38 0 14.29%, #3a1f8f 0 28.57%, #6b2fbf 0 42.86%, #d6337f 0 57.14%, #ff7a3a 0 71.43%, #ffd27a 0 85.71%, #fff8e6 0);
+  --th-meter: linear-gradient(90deg, #3a1f8f 0 15%, #6b2fbf 0 35%, #d6337f 0 55%, #ff7a3a 0 75%, #ffd27a 0 90%, #fff8e6 0);
+
+  --w-font: "Space Grotesk Variable", "Space Grotesk", "Inter Variable", sans-serif;
+  --w-font-num: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, monospace;
+  --w-font-label: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, monospace;
+  --w-tracking: 0em;
+  --w-num-tracking: -0.05em;
+  --w-label-case: uppercase;
+  --w-label-tracking: 0.16em;
+  --w-radius: 14px;
+  --w-tile-radius: 20%;
+  --w-ring:
+    inset 0 2px 0 #2f2858,
+    inset 0 -4px 0 #0b0819,
+    inset 0 0 0 7px #1d1838,
+    inset 0 4px 0 8px #03020a;
+  --w-hover: #1a1536;
+
+  --w-bg: #08061a;
+  --w-text: #f4eee8;
+  --w-text-2: #b9b3cc;
+  --w-text-3: #9690ad;
+  --w-line: #2a2350;
+  --w-field: #03020a;
+  --w-panel: #120e28;
+  --w-track: #03020a;
+  --w-tile: #2a2350;
+  --w-edge: #3a3366;
+  --w-live: #5ec8ff;
+  --w-warn: #ff9a3c;
+  --w-alert: #ff3d7f;
+  --w-alert-soft: #4a1430;
+  --w-mark: #ffb547;
+}
+[data-widget-theme="thermal"] [data-card="clock"] { --th-id: "TM-01"; }
+[data-widget-theme="thermal"] [data-card="system"] { --th-id: "SYS-04 · LOAD"; }
+[data-widget-theme="thermal"] [data-card="recent"] { --th-id: "RC-06"; }
+[data-widget-theme="thermal"] [data-card="weather"] { --th-id: "WX-01 · IR"; }
+[data-widget-theme="thermal"] [data-card="audio"] { --th-id: "AU-01"; }
+[data-widget-theme="thermal"] [data-card="tasks"] { --th-id: "TD-01"; }
+[data-widget-theme="thermal"] [data-card="workspace"] { --th-id: "WS-01"; }
+
+[data-widget-theme="thermal"] [data-part="card"]::before {
+  content: var(--th-id, "");
+  position: absolute;
+  top: 17px;
+  right: 40px;
+  z-index: 1;
+  font: 700 9px/1 "JetBrains Mono Variable", "JetBrains Mono", monospace;
+  letter-spacing: 0.16em;
+  color: var(--w-text-3);
+  pointer-events: none;
+}
+[data-widget-theme="thermal"] [data-part="surface"] {
+  background: var(--w-bg) !important;
+}
+/* Screws in the housing's corners; the scale along the screen's top edge. */
+[data-widget-theme="thermal"] [data-part="surface"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  background:
+    radial-gradient(circle, #4a4372 0 3px, transparent 3.5px) 5px 5px / 7px 7px no-repeat,
+    radial-gradient(circle, #4a4372 0 3px, transparent 3.5px) calc(100% - 5px) 5px / 7px 7px no-repeat,
+    radial-gradient(circle, #4a4372 0 3px, transparent 3.5px) 5px calc(100% - 5px) / 7px 7px no-repeat,
+    radial-gradient(circle, #4a4372 0 3px, transparent 3.5px) calc(100% - 5px) calc(100% - 5px) / 7px 7px no-repeat,
+    var(--th-scale) 8px 8px / calc(100% - 16px) 4px no-repeat;
+}
+[data-widget-theme="thermal"] [data-part="heading"] {
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  color: var(--w-text) !important;
+}
+[data-widget-theme="thermal"] [data-part="heading"]::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 9px;
+  vertical-align: 1px;
+  background: var(--w-mark);
+}
+[data-widget-theme="thermal"] :is([data-part="time"], [data-part="temp"]) {
+  font-weight: 800 !important;
+  color: #fff8e6 !important;
+  text-shadow: 0 2px 0 #ffd27a, 0 4px 0 #ff7a3a, 0 6px 0 #d6337f, 0 8px 0 #6b2fbf, 0 10px 0 #3a1f8f;
+}
+[data-widget-theme="thermal"] [data-part="weekday"] {
+  font-family: var(--w-font-num);
+  font-weight: 700 !important;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #1a0f08 !important;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--w-mark);
+  box-shadow: 0 2px 0 #9a5a14;
+}
+[data-widget-theme="thermal"] [data-part="meter-label"] {
+  font-family: var(--w-font-num);
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+/* A trough with twenty unlit blocks in it. */
+[data-widget-theme="thermal"] [data-part="meter-track"] {
+  height: 18px;
+  border-radius: 4px !important;
+  background:
+    repeating-linear-gradient(90deg, #1a1536 0 calc(5% - 2px), transparent 0 5%) 0 3px / 100% calc(100% - 6px) no-repeat,
+    var(--w-track) !important;
+  box-shadow: 0 2px 0 #2a2350;
+}
+/* Lit blocks: the reading rounded up to a whole block (5%), the scale
+ * stretched over the full track so each block keeps its own step, chopped on
+ * the track's pitch (5% of the track is 500%/width of the fill). */
+[data-widget-theme="thermal"] [data-part="meter-fill"] {
+  --th-w: max(round(up, var(--w-pct), 5), 0.0001);
+  --th-pitch: calc(500% / var(--th-w));
+  top: 3px !important;
+  bottom: 3px !important;
+  width: calc(var(--th-w) * 1%) !important;
+  border-radius: 0 !important;
+  transition: none !important;
+  background: var(--th-meter) !important;
+  background-size: calc(10000% / var(--th-w)) 100% !important;
+  -webkit-mask-image: repeating-linear-gradient(90deg, #000 0 calc(var(--th-pitch) - 2px), transparent 0 var(--th-pitch));
+  mask-image: repeating-linear-gradient(90deg, #000 0 calc(var(--th-pitch) - 2px), transparent 0 var(--th-pitch));
+}
+[data-widget-theme="thermal"] [data-part="meter-value"] {
+  font-family: var(--w-font-num);
+  font-weight: 800 !important;
+}
+[data-widget-theme="thermal"] [data-part="meter"][data-level="ok"] [data-part="meter-label"] {
+  color: var(--w-live) !important;
+}
+[data-widget-theme="thermal"] [data-part="meter"][data-level="warn"] :is([data-part="meter-value"], [data-part="meter-label"]) {
+  color: var(--w-warn) !important;
+}
+[data-widget-theme="thermal"] [data-part="meter"][data-level="alert"] :is([data-part="meter-value"], [data-part="meter-label"]) {
+  color: var(--w-alert) !important;
+}
+/* Keycaps; a running app carries a heat band along its bottom. */
+[data-widget-theme="thermal"] [data-part="tile"] {
+  background: var(--w-tile) !important;
+  box-shadow: inset 0 2px 0 #3a3366, 0 4px 0 #0b0819;
+}
+[data-widget-theme="thermal"] [data-part="tile"][data-running] {
+  box-shadow: inset 0 -5px 0 #ff7a3a, inset 0 2px 0 #3a3366, 0 4px 0 #0b0819;
+}
+[data-widget-theme="thermal"] [data-part="calendar-day"][data-today] {
+  background: var(--w-mark) !important;
+  color: #1a0f08 !important;
+  box-shadow: 0 2px 0 #9a5a14;
+}
+
+/* Liquid widgets use a tinted surface with a lit rim during both idle and drag. */
+[data-widget-theme="liquid"] {
+  --w-font: "Inter Variable", Inter, system-ui, sans-serif;
+  --w-font-num: "Inter Variable", Inter, system-ui, sans-serif;
+  --w-tracking: -0.006em;
+  --w-num-tracking: -0.04em;
+  --w-label-tracking: 0em;
+  --w-radius: 28px;
+  --w-tile-radius: 30%;
+  --w-hover: rgb(255 255 255 / 0.12);
+  --w-ring:
+    inset 0 0 0 1px rgb(255 255 255 / 0.12),
+    inset 1.25px 1.25px 0 -0.25px rgb(255 255 255 / 0.55),
+    inset -1px -1px 0 -0.25px rgb(255 255 255 / 0.22);
+
+  --w-bg: rgb(30 32 40 / 0.91);
+  --w-text: #ffffff;
+  --w-text-2: rgb(255 255 255 / 0.72);
+  --w-text-3: rgb(255 255 255 / 0.5);
+  --w-line: rgb(255 255 255 / 0.16);
+  --w-field: rgb(255 255 255 / 0.12);
+  --w-panel: rgb(255 255 255 / 0.08);
+  --w-track: rgb(255 255 255 / 0.2);
+  --w-tile: rgb(255 255 255 / 0.14);
+  --w-edge: rgb(255 255 255 / 0.3);
+  --w-live: #34c759;
+  --w-warn: #ff9f0a;
+  --w-alert: #ff453a;
+  --w-alert-soft: rgb(255 69 58 / 0.3);
+  --w-mark: #ffffff;
+}
+[data-widget-theme="liquid"] [data-part="card"] {
+  text-shadow: 0 0.5px 1.5px rgb(0 0 0 / 0.3), 0 0 10px rgb(0 0 0 / 0.12);
+}
+[data-widget-theme="liquid"] [data-part="surface"] {
+  corner-shape: superellipse(2);
+  background:
+    linear-gradient(160deg, rgb(255 255 255 / 0.1), transparent 40%),
+    var(--w-bg) !important;
+}
+@media (prefers-reduced-transparency: reduce) {
+  [data-widget-theme="liquid"] [data-part="surface"] {
+    --w-bg: #1e2028;
+  }
+}
+[data-widget-theme="liquid"] [data-part="heading"] {
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  letter-spacing: -0.005em;
+  color: var(--w-text) !important;
+}
+[data-widget-theme="liquid"] :is([data-part="time"], [data-part="temp"]) {
+  font-weight: 600 !important;
+  letter-spacing: -0.045em !important;
+}
+[data-widget-theme="liquid"] [data-part="weekday"] {
+  color: var(--w-text) !important;
+  font-weight: 600 !important;
+}
+/* Tiles are smaller pieces of the same glass: a clear wash and a lit lip. */
+[data-widget-theme="liquid"] [data-part="tile"] {
+  corner-shape: superellipse(2);
+  background: var(--w-tile) !important;
+  box-shadow:
+    inset 0 0 0 0.75px rgb(255 255 255 / 0.18),
+    inset 1px 1px 0 -0.25px rgb(255 255 255 / 0.45);
+}
+[data-widget-theme="liquid"] [data-part="meter-track"] {
+  height: 6px;
+}
+
 /* Noir — Signal noir on the desktop, and the default for a new install.
  * Opaque hull with a wire ring and an almost-square corner; readouts in Tektur,
  * labels in tracked Geist Mono caps. Cyan is a live reading, caution and ember

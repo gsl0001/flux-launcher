@@ -217,7 +217,9 @@ describe("KB-10: Esc, layer by layer, in one session", () => {
     } finally {
       window.removeEventListener("keydown", onEscape);
     }
-  });
+    // Nine layers in one session: well under a second alone, but past the 5 s
+    // default on the CI runner while it shares the PC with other work.
+  }, 20_000);
 });
 
 describe("KB-10: add-mode and an editing column, open together", () => {

@@ -1,13 +1,15 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "widgets",
-  "description": "The desktop widget panel. A capability of its own rather than adding the window to the default one: this window is furniture on the desktop and needs three abilities the overlay does not, while the overlay's show/hide/focus are ones it must never have.",
+  "description": "The desktop widget panel. A capability of its own rather than adding the window to the default one: this window is furniture on the desktop and needs abilities the overlay does not (to size, place and drag itself, and to read where it is so the Liquid theme can fetch the wallpaper under it), while the overlay's show/hide/focus are ones it must never have.",
   "windows": ["widget-*"],
   "permissions": [
     "core:window:allow-set-size",
     "core:window:allow-set-position",
     "core:window:allow-current-monitor",
     "core:window:allow-start-dragging",
+    "core:window:allow-inner-position",
+    "core:window:allow-inner-size",
     "core:event:default"
   ]
 }

@@ -110,7 +110,7 @@ function IconRail({
       style={{
         background: "var(--panel-bg)",
         borderColor: "var(--panel-border)",
-        backdropFilter: "blur(var(--panel-blur))",
+        backdropFilter: "var(--panel-filter, blur(var(--panel-blur)))",
       }}
     >
       {/* The mark heads the rail, where the sheet's wordmark sits on the brand
@@ -238,7 +238,7 @@ function Footer({ version, onOpenSettings }: { version: string; onOpenSettings: 
 const CHIP = {
   background: "var(--panel-bg)",
   border: "1px solid var(--panel-border)",
-  backdropFilter: "blur(var(--panel-blur))",
+  backdropFilter: "var(--panel-filter, blur(var(--panel-blur)))",
 } as const;
 
 /**
