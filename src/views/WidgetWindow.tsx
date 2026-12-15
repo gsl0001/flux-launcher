@@ -153,6 +153,7 @@ export function WidgetWindow() {
   // A theme file, when one is picked (shared with the launcher, which can
   // wear the same theme).
   const userTheme = useUserTheme(config?.widget_theme);
+  const theme = resolveWidgetTheme(userTheme?.base ?? config?.widget_theme);
 
   // The window is sized to the card rather than to a guess in Rust: how tall a
   // card is depends on what it has to show, and Rust would have to duplicate
@@ -483,16 +484,9 @@ export function WidgetWindow() {
     void drainNudges(host);
   };
 
+  // The corner grip owns native dragging because Windows swallows mouseup
+  // during a move. The rest of the card can then still open on click.
   return (
-    // The body is a button in all but name: a click opens the card. That is why
-    // the drag region is the grip in the corner rather than the whole card —
-    // Tauri starts a native window drag on mousedown, and the OS move loop
-    // swallows the mouseup, so a card that is its own drag handle can never
-    // register a click at all.
-    //
-    // Right-click opens Settings, as it does on the desktop behind it. The
-    // expanded card carries a Settings button too, because a gesture nothing on
-    // screen mentions is one only the person who wrote it knows about.
     <div
       onClick={(e) => {
         // The launch tiles, its search field, the recent rows and the
@@ -514,7 +508,7 @@ export function WidgetWindow() {
       // set they resolve to. One attribute, and the whole layer is redressed.
       // A theme file sits on top of its `base`, so it only has to say what it
       // changes; its own stylesheet is the `<style>` below.
-      data-widget-theme={resolveWidgetTheme(userTheme?.base ?? config?.widget_theme)}
+      data-widget-theme={theme}
       data-user-theme={userTheme?.id.slice(USER_THEME_PREFIX.length)}
       className="group relative flex cursor-pointer flex-col"
       // A transform rather than a width: one number carries the whole card,

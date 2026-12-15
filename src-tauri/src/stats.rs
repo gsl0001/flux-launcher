@@ -62,7 +62,12 @@ pub struct Monitor {
     /// `None` when this machine publishes no GPU counter. Opened once, because
     /// a PDH query is a subscription and re-opening it each poll would throw
     /// away the baseline every reading is measured against.
-    gpu: Option<Gpu>,
+    ///
+    /// The outer `None` is "not opened yet". Opening the query is the slow part
+    /// of this struct, hundreds of milliseconds on a cold machine, and it used
+    /// to happen in `setup` on the main thread before the tray icon existed.
+    /// It now happens on the first poll, which is already on a worker.
+    gpu: Option<Option<Gpu>>,
 }
 
 impl Monitor {
@@ -74,7 +79,7 @@ impl Monitor {
             disks: Disks::new(),
             networks: Networks::new_with_refreshed_list(),
             last: None,
-            gpu: Gpu::new(),
+            gpu: None,
         }
     }
 }
@@ -268,7 +273,11 @@ fn sample(monitor: &mut Monitor, wifi_ssid: Option<String>) -> Stats {
         _ => (0.0, 0.0),
     };
 
-    let gpu_pct = monitor.gpu.as_mut().and_then(Gpu::read);
+    let gpu_pct = monitor
+        .gpu
+        .get_or_insert_with(Gpu::new)
+        .as_mut()
+        .and_then(Gpu::read);
 
     Stats {
         cpu_pct: monitor.system.global_cpu_usage(),

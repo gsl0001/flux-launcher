@@ -762,9 +762,18 @@ body {
  * every stop fades long, so no blob has an edge. */
 [data-widget-theme="aura"] [data-part="surface"] {
   will-change: transform;
+  /* A little of the desktop shows through the pane. On the surface, which is
+     its own layer under the content, so the words and the rim stay solid. */
+  opacity: 0.86;
+  /* A step back from full saturation, for the same reason: only the pane is
+     muted, never an icon or a glyph on it. */
+  filter: saturate(0.78);
   /* Matte comes from the grain below and the absence of any sheen, not from
      greying the colour — a grey veil turns these pastels to dishwater. */
+  /* The first layer is the frost: an even milky haze over the colour, a touch
+     heavier at the top where light would catch a frosted pane. */
   background:
+    linear-gradient(175deg, rgb(255 255 255 / 0.24), rgb(255 255 255 / 0.1) 60%, rgb(255 255 255 / 0.14)),
     radial-gradient(70% 70% at 25% 20%, var(--aura-a), transparent 80%),
     radial-gradient(70% 80% at 85% 90%, var(--aura-b), transparent 78%),
     radial-gradient(60% 80% at 10% 95%, var(--aura-c), transparent 78%),
@@ -778,7 +787,7 @@ body {
   border-radius: inherit;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   mix-blend-mode: soft-light;
-  opacity: 0.25;
+  opacity: 0.5;
   pointer-events: none;
 }
 
@@ -1244,6 +1253,904 @@ body {
 [data-widget-theme="caelestia"] [data-part="tile"] {
   background: var(--w-tile) !important;
   box-shadow: inset 0 0 0 1px var(--w-edge);
+}
+
+/* Thermal — a thermal camera you could pick up, in flat colour.
+ *
+ * Seven hard steps of the iron palette and nothing between them: no blends,
+ * no glows, no blur. Depth is solid — a lit top edge, a dark lip, a flat cast
+ * band. Every card is a housing with a screw in each corner and a screen
+ * recessed into it, the scale across the screen's top; tiles are keycaps with
+ * a heat band along the bottom when running; meters are twenty blocks in a
+ * trough, each block the colour of its place on the scale, rounded up to whole
+ * blocks. The clock is extruded through the scale in flat 2px steps. All of it
+ * inset: the widget window clips anything outside the card. `--th-scale`,
+ * `--th-meter` and `--th-id` can be repainted by a theme on `base: thermal`. */
+[data-widget-theme="thermal"] {
+  --th-scale: linear-gradient(90deg, #120c38 0 14.29%, #3a1f8f 0 28.57%, #6b2fbf 0 42.86%, #d6337f 0 57.14%, #ff7a3a 0 71.43%, #ffd27a 0 85.71%, #fff8e6 0);
+  --th-meter: linear-gradient(90deg, #3a1f8f 0 15%, #6b2fbf 0 35%, #d6337f 0 55%, #ff7a3a 0 75%, #ffd27a 0 90%, #fff8e6 0);
+
+  --w-font: "Space Grotesk Variable", "Space Grotesk", "Inter Variable", sans-serif;
+  --w-font-num: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, monospace;
+  --w-font-label: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, monospace;
+  --w-tracking: 0em;
+  --w-num-tracking: -0.05em;
+  --w-label-case: uppercase;
+  --w-label-tracking: 0.16em;
+  --w-radius: 14px;
+  --w-tile-radius: 20%;
+  --w-ring:
+    inset 0 2px 0 #2f2858,
+    inset 0 -4px 0 #0b0819,
+    inset 0 0 0 7px #1d1838,
+    inset 0 4px 0 8px #03020a;
+  --w-hover: #1a1536;
+
+  --w-bg: #08061a;
+  --w-text: #f4eee8;
+  --w-text-2: #b9b3cc;
+  --w-text-3: #9690ad;
+  --w-line: #2a2350;
+  --w-field: #03020a;
+  --w-panel: #120e28;
+  --w-track: #03020a;
+  --w-tile: #2a2350;
+  --w-edge: #3a3366;
+  --w-live: #5ec8ff;
+  --w-warn: #ff9a3c;
+  --w-alert: #ff3d7f;
+  --w-alert-soft: #4a1430;
+  --w-mark: #ffb547;
+}
+[data-widget-theme="thermal"] [data-card="clock"] { --th-id: "TM-01"; }
+[data-widget-theme="thermal"] [data-card="system"] { --th-id: "SYS-04 · LOAD"; }
+[data-widget-theme="thermal"] [data-card="recent"] { --th-id: "RC-06"; }
+[data-widget-theme="thermal"] [data-card="weather"] { --th-id: "WX-01 · IR"; }
+[data-widget-theme="thermal"] [data-card="audio"] { --th-id: "AU-01"; }
+[data-widget-theme="thermal"] [data-card="tasks"] { --th-id: "TD-01"; }
+[data-widget-theme="thermal"] [data-card="workspace"] { --th-id: "WS-01"; }
+
+[data-widget-theme="thermal"] [data-part="card"]::before {
+  content: var(--th-id, "");
+  position: absolute;
+  top: 17px;
+  right: 40px;
+  z-index: 1;
+  font: 700 9px/1 "JetBrains Mono Variable", "JetBrains Mono", monospace;
+  letter-spacing: 0.16em;
+  color: var(--w-text-3);
+  pointer-events: none;
+}
+[data-widget-theme="thermal"] [data-part="surface"] {
+  background: var(--w-bg) !important;
+}
+/* Screws in the housing's corners; the scale along the screen's top edge. */
+[data-widget-theme="thermal"] [data-part="surface"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  background:
+    radial-gradient(circle, #4a4372 0 3px, transparent 3.5px) 5px 5px / 7px 7px no-repeat,
+    radial-gradient(circle, #4a4372 0 3px, transparent 3.5px) calc(100% - 5px) 5px / 7px 7px no-repeat,
+    radial-gradient(circle, #4a4372 0 3px, transparent 3.5px) 5px calc(100% - 5px) / 7px 7px no-repeat,
+    radial-gradient(circle, #4a4372 0 3px, transparent 3.5px) calc(100% - 5px) calc(100% - 5px) / 7px 7px no-repeat,
+    var(--th-scale) 8px 8px / calc(100% - 16px) 4px no-repeat;
+}
+[data-widget-theme="thermal"] [data-part="heading"] {
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  color: var(--w-text) !important;
+}
+[data-widget-theme="thermal"] [data-part="heading"]::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 9px;
+  vertical-align: 1px;
+  background: var(--w-mark);
+}
+[data-widget-theme="thermal"] :is([data-part="time"], [data-part="temp"]) {
+  font-weight: 800 !important;
+  color: #fff8e6 !important;
+  text-shadow: 0 2px 0 #ffd27a, 0 4px 0 #ff7a3a, 0 6px 0 #d6337f, 0 8px 0 #6b2fbf, 0 10px 0 #3a1f8f;
+}
+[data-widget-theme="thermal"] [data-part="weekday"] {
+  font-family: var(--w-font-num);
+  font-weight: 700 !important;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #1a0f08 !important;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--w-mark);
+  box-shadow: 0 2px 0 #9a5a14;
+}
+[data-widget-theme="thermal"] [data-part="meter-label"] {
+  font-family: var(--w-font-num);
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+/* A trough with twenty unlit blocks in it. */
+[data-widget-theme="thermal"] [data-part="meter-track"] {
+  height: 18px;
+  border-radius: 4px !important;
+  background:
+    repeating-linear-gradient(90deg, #1a1536 0 calc(5% - 2px), transparent 0 5%) 0 3px / 100% calc(100% - 6px) no-repeat,
+    var(--w-track) !important;
+  box-shadow: 0 2px 0 #2a2350;
+}
+/* Lit blocks: the reading rounded up to a whole block (5%), the scale
+ * stretched over the full track so each block keeps its own step, chopped on
+ * the track's pitch (5% of the track is 500%/width of the fill). */
+[data-widget-theme="thermal"] [data-part="meter-fill"] {
+  --th-w: max(round(up, var(--w-pct), 5), 0.0001);
+  --th-pitch: calc(500% / var(--th-w));
+  top: 3px !important;
+  bottom: 3px !important;
+  width: calc(var(--th-w) * 1%) !important;
+  border-radius: 0 !important;
+  transition: none !important;
+  background: var(--th-meter) !important;
+  background-size: calc(10000% / var(--th-w)) 100% !important;
+  -webkit-mask-image: repeating-linear-gradient(90deg, #000 0 calc(var(--th-pitch) - 2px), transparent 0 var(--th-pitch));
+  mask-image: repeating-linear-gradient(90deg, #000 0 calc(var(--th-pitch) - 2px), transparent 0 var(--th-pitch));
+}
+[data-widget-theme="thermal"] [data-part="meter-value"] {
+  font-family: var(--w-font-num);
+  font-weight: 800 !important;
+}
+[data-widget-theme="thermal"] [data-part="meter"][data-level="ok"] [data-part="meter-label"] {
+  color: var(--w-live) !important;
+}
+[data-widget-theme="thermal"] [data-part="meter"][data-level="warn"] :is([data-part="meter-value"], [data-part="meter-label"]) {
+  color: var(--w-warn) !important;
+}
+[data-widget-theme="thermal"] [data-part="meter"][data-level="alert"] :is([data-part="meter-value"], [data-part="meter-label"]) {
+  color: var(--w-alert) !important;
+}
+/* Keycaps; a running app carries a heat band along its bottom. */
+[data-widget-theme="thermal"] [data-part="tile"] {
+  background: var(--w-tile) !important;
+  box-shadow: inset 0 2px 0 #3a3366, 0 4px 0 #0b0819;
+}
+[data-widget-theme="thermal"] [data-part="tile"][data-running] {
+  box-shadow: inset 0 -5px 0 #ff7a3a, inset 0 2px 0 #3a3366, 0 4px 0 #0b0819;
+}
+[data-widget-theme="thermal"] [data-part="calendar-day"][data-today] {
+  background: var(--w-mark) !important;
+  color: #1a0f08 !important;
+  box-shadow: 0 2px 0 #9a5a14;
+}
+
+/* Liquid widgets use a tinted surface with a lit rim during both idle and drag. */
+[data-widget-theme="liquid"] {
+  --w-font: "Inter Variable", Inter, system-ui, sans-serif;
+  --w-font-num: "Inter Variable", Inter, system-ui, sans-serif;
+  --w-tracking: -0.006em;
+  --w-num-tracking: -0.04em;
+  --w-label-tracking: 0em;
+  --w-radius: 28px;
+  --w-tile-radius: 30%;
+  --w-hover: rgb(255 255 255 / 0.12);
+  --w-ring:
+    inset 0 0 0 1px rgb(255 255 255 / 0.12),
+    inset 1.25px 1.25px 0 -0.25px rgb(255 255 255 / 0.55),
+    inset -1px -1px 0 -0.25px rgb(255 255 255 / 0.22);
+
+  --w-bg: rgb(30 32 40 / 0.91);
+  --w-text: #ffffff;
+  --w-text-2: rgb(255 255 255 / 0.72);
+  --w-text-3: rgb(255 255 255 / 0.5);
+  --w-line: rgb(255 255 255 / 0.16);
+  --w-field: rgb(255 255 255 / 0.12);
+  --w-panel: rgb(255 255 255 / 0.08);
+  --w-track: rgb(255 255 255 / 0.2);
+  --w-tile: rgb(255 255 255 / 0.14);
+  --w-edge: rgb(255 255 255 / 0.3);
+  --w-live: #34c759;
+  --w-warn: #ff9f0a;
+  --w-alert: #ff453a;
+  --w-alert-soft: rgb(255 69 58 / 0.3);
+  --w-mark: #ffffff;
+}
+[data-widget-theme="liquid"] [data-part="card"] {
+  text-shadow: 0 0.5px 1.5px rgb(0 0 0 / 0.3), 0 0 10px rgb(0 0 0 / 0.12);
+}
+[data-widget-theme="liquid"] [data-part="surface"] {
+  corner-shape: superellipse(2);
+  background:
+    linear-gradient(160deg, rgb(255 255 255 / 0.1), transparent 40%),
+    var(--w-bg) !important;
+}
+@media (prefers-reduced-transparency: reduce) {
+  [data-widget-theme="liquid"] [data-part="surface"] {
+    --w-bg: #1e2028;
+  }
+}
+[data-widget-theme="liquid"] [data-part="heading"] {
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  letter-spacing: -0.005em;
+  color: var(--w-text) !important;
+}
+[data-widget-theme="liquid"] :is([data-part="time"], [data-part="temp"]) {
+  font-weight: 600 !important;
+  letter-spacing: -0.045em !important;
+}
+[data-widget-theme="liquid"] [data-part="weekday"] {
+  color: var(--w-text) !important;
+  font-weight: 600 !important;
+}
+/* Tiles are smaller pieces of the same glass: a clear wash and a lit lip. */
+[data-widget-theme="liquid"] [data-part="tile"] {
+  corner-shape: superellipse(2);
+  background: var(--w-tile) !important;
+  box-shadow:
+    inset 0 0 0 0.75px rgb(255 255 255 / 0.18),
+    inset 1px 1px 0 -0.25px rgb(255 255 255 / 0.45);
+}
+[data-widget-theme="liquid"] [data-part="meter-track"] {
+  height: 6px;
+}
+
+/* Toybox — a white studio, toys under the lights.
+ *
+ * White cards with a grey hairline and a small corner; readouts are heavy black
+ * numerals extruded like moulded type, lit from the upper left; headings are
+ * short bold sentences and every caption small tracked mono capitals with a
+ * grey serial after it. Two cards are printed as bands — the system card on
+ * cool blue, the to-do and workspace cards on persimmon — and the one colour
+ * of its own is teal, spent on the weekday, the pegs and the icons' depth.
+ * Persimmon is also what the pointer touches and what is running.
+ *
+ * The palette follows the 2026 colour forecasts: Pantone's Cloud Dancer for
+ * the ground, Pinterest's Cool Blue, Persimmon, Plum Noir (the moulded ink)
+ * and Wasabi (the tick), and WGSN/Coloro's Transformative Teal. */
+[data-widget-theme="toybox"] {
+  --w-font: "Inter Variable", Inter, system-ui, sans-serif;
+  --w-font-num: "Inter Variable", Inter, system-ui, sans-serif;
+  --w-font-label: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, Consolas, monospace;
+  --w-tracking: -0.01em;
+  --w-num-tracking: -0.055em;
+  --w-label-case: uppercase;
+  --w-label-tracking: 0.08em;
+  --w-radius: 10px;
+  --w-tile-radius: 24%;
+  /* A moulded slab: a lit top lip, a hairline, and a thin underside. */
+  --w-ring:
+    inset 0 1px 0 #ffffff,
+    inset 0 0 0 1px #dcd7ce,
+    inset 0 -3px 0 rgb(53 30 40 / 0.07);
+  --w-hover: rgb(255 92 52 / 0.22);
+
+  --w-bg: rgb(240 238 233 / 0.98);
+  --w-text: #1d1216;
+  --w-text-2: #4a3d42;
+  --w-text-3: #74686c;
+  --w-line: #e2ded6;
+  --w-field: #e7e3db;
+  --w-panel: #f6f4f0;
+  --w-track: #e2ded6;
+  --w-tile: #e7e3db;
+  --w-edge: rgb(0 0 0 / 0.16);
+  --w-live: #351e28;
+  --w-warn: #b87a00;
+  --w-alert: #d0281a;
+  --w-alert-soft: rgb(208 40 26 / 0.16);
+  --w-mark: #1f6f6d;
+  --accent: #1f6f6d;
+  --tb-face: #4d2d3b;
+  --tb-extrude:
+    0.6px 0.6px 0 #351e28, 1.2px 1.2px 0 #2d1922, 1.8px 1.8px 0 #25141c, 2.4px 2.4px 0 #1c0f15,
+    4px 7px 7px rgb(0 0 0 / 0.16), 8px 14px 16px rgb(0 0 0 / 0.08);
+}
+/* The bands: cool blue for the machine, persimmon for the lists. */
+[data-widget-theme="toybox"] [data-card="system"] {
+  --w-bg: rgb(215 239 255 / 0.98);
+  --w-ring: inset 0 1px 0 rgb(255 255 255 / 0.8), inset 0 -3px 0 rgb(31 111 109 / 0.16);
+  --w-track: #ffffff;
+  --w-tile: #ffffff;
+  --w-field: #ffffff;
+  --w-line: rgb(0 0 0 / 0.1);
+  --w-text-3: #4f6470;
+}
+[data-widget-theme="toybox"] :is([data-card="tasks"], [data-card="workspace"]) {
+  --w-bg: rgb(255 92 52 / 0.98);
+  --w-ring: inset 0 1px 0 rgb(255 255 255 / 0.45), inset 0 -3px 0 rgb(140 36 12 / 0.45);
+  --w-hover: rgb(0 0 0 / 0.08);
+  --w-text-2: rgb(0 0 0 / 0.86);
+  --w-text-3: rgb(0 0 0 / 0.72);
+  --w-line: rgb(0 0 0 / 0.18);
+  --w-field: rgb(255 255 255 / 0.55);
+  --w-panel: rgb(255 255 255 / 0.35);
+  --w-track: rgb(0 0 0 / 0.14);
+  --w-tile: rgb(255 255 255 / 0.6);
+  --w-edge: #000000;
+  --w-live: #000000;
+  --w-alert: #000000;
+  --w-mark: #000000;
+}
+[data-widget-theme="toybox"] [data-card="clock"] { --tb-no: "x001"; }
+[data-widget-theme="toybox"] [data-card="system"] { --tb-no: "x002"; }
+[data-widget-theme="toybox"] [data-card="launch"] { --tb-no: "x003"; }
+[data-widget-theme="toybox"] [data-card="recent"] { --tb-no: "x004"; }
+[data-widget-theme="toybox"] [data-card="weather"] { --tb-no: "x005"; }
+[data-widget-theme="toybox"] [data-card="audio"] { --tb-no: "x006"; }
+[data-widget-theme="toybox"] [data-card="tools"] { --tb-no: "x007"; }
+[data-widget-theme="toybox"] [data-card="tasks"] { --tb-no: "x008"; }
+[data-widget-theme="toybox"] [data-card="workspace"] { --tb-no: "x009"; }
+
+/* Headings speak like the page's headlines: a short bold sentence, tight. */
+[data-widget-theme="toybox"] [data-part="heading"] {
+  font-family: var(--w-font) !important;
+  font-size: 15px !important;
+  font-weight: 700 !important;
+  text-transform: none !important;
+  letter-spacing: -0.02em !important;
+  color: var(--w-text) !important;
+}
+/* The serial: tracked mono, grey, set after the heading like a catalogue mark. */
+[data-widget-theme="toybox"] [data-part="heading"]::after {
+  content: var(--tb-no, "");
+  margin-left: 8px;
+  font: 700 9px var(--w-font-label);
+  letter-spacing: 0.1em;
+  color: var(--w-text-3);
+  vertical-align: 2px;
+}
+/* The readouts are moulded type: a dark face with its depth stepped out to the
+ * lower right and a soft studio shadow under it. */
+[data-widget-theme="toybox"] :is([data-part="time"], [data-part="temp"]) {
+  font-weight: 900 !important;
+  letter-spacing: -0.03em !important;
+  color: var(--tb-face) !important;
+  text-shadow: var(--tb-extrude);
+}
+[data-widget-theme="toybox"] [data-part="meridiem"] {
+  text-shadow: none;
+  font: 700 10px var(--w-font-label) !important;
+  letter-spacing: 0.1em !important;
+  text-transform: uppercase;
+}
+[data-widget-theme="toybox"] [data-part="meter-value"] {
+  font-weight: 800 !important;
+}
+[data-widget-theme="toybox"] :is([data-part="weekday"], [data-part="date"], [data-part="meter-label"], [data-part="tile-label"]) {
+  font-family: var(--w-font-label);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+[data-widget-theme="toybox"] [data-part="weekday"] {
+  color: var(--w-mark) !important;
+  font-weight: 700 !important;
+}
+[data-widget-theme="toybox"] [data-part="tile-label"] {
+  font-size: 9.5px !important;
+}
+/* Meters are grooves pressed into the card, filled with a glossy rod. */
+[data-widget-theme="toybox"] [data-part="meter-track"] {
+  height: 10px;
+  box-shadow: inset 0 1.5px 2px rgb(0 0 0 / 0.28), inset 0 -1px 0 rgb(255 255 255 / 0.85);
+}
+[data-widget-theme="toybox"] :is([data-part="meter-fill"], [data-part="line-fill"], [data-part="pip"]) {
+  background-image: linear-gradient(180deg, rgb(255 255 255 / 0.55), rgb(255 255 255 / 0) 45%, rgb(0 0 0 / 0.22)) !important;
+  box-shadow: 0 1px 1.5px rgb(0 0 0 / 0.25);
+}
+[data-widget-theme="toybox"] [data-part="line-track"] {
+  height: 5px;
+  box-shadow: inset 0 1px 1.5px rgb(0 0 0 / 0.25);
+}
+/* Tiles are moulded keys on the shelf: a lit top, a side wall stepped below
+ * and a soft floor shadow. They lift and light persimmon under the pointer,
+ * sink when pressed, and stay lit while their app runs. */
+[data-widget-theme="toybox"] [data-part="tile"] {
+  background: linear-gradient(180deg, #fbfaf7, #e4e0d7) !important;
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    inset 0 -2px 0 rgb(0 0 0 / 0.08),
+    0 2.5px 0 #c3bdb1,
+    0 7px 10px -3px rgb(53 30 40 / 0.28);
+}
+[data-widget-theme="toybox"] [data-part="tile"]:hover,
+[data-widget-theme="toybox"] [data-part="tile"][data-running="true"] {
+  background: linear-gradient(180deg, #ff7f5c, #ff5c34) !important;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.65),
+    inset 0 -2px 0 rgb(140 36 12 / 0.25),
+    0 2.5px 0 #c4401d,
+    0 8px 12px -3px rgb(140 36 12 / 0.38);
+}
+[data-widget-theme="toybox"] [data-part="tile"]:hover {
+  translate: 0 -1px;
+}
+[data-widget-theme="toybox"] [data-part="tile"]:active {
+  translate: 0 2px;
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.2), 0 0.5px 0 #c3bdb1;
+}
+/* Small round toys: the running dot is a ball, the check a raised key. */
+[data-widget-theme="toybox"] [data-part="running-dot"] {
+  background: radial-gradient(circle at 35% 30%, #7a5565, #351e28 70%) !important;
+  box-shadow: 0 1px 1px rgb(0 0 0 / 0.3);
+}
+[data-widget-theme="toybox"] [data-part="check"] {
+  background: linear-gradient(180deg, #ffffff, #ececec);
+  box-shadow: inset 0 1px 0 #fff, 0 1.5px 0 rgb(0 0 0 / 0.35), 0 3px 4px -1px rgb(0 0 0 / 0.25);
+}
+[data-widget-theme="toybox"] [data-part="record"] {
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.7), 0 2px 0 rgb(0 0 0 / 0.12), 0 8px 12px -4px rgb(0 0 0 / 0.35);
+}
+/* The icons are moulded like the numerals: a thick black ink line, extruded a
+ * step down-right in teal (white once the key lights up). App icons,
+ * which are pictures and cannot be redrawn, are decals: a white die-cut edge
+ * and a shadow, stuck onto the key. Weather keeps its colour and takes the
+ * extrusion in black. */
+[data-widget-theme="toybox"] :is([data-part="tile"], [data-part="transports"]) svg {
+  color: #1d1216 !important;
+  stroke-width: 2.2px;
+  filter: drop-shadow(0.8px 0.8px 0 #2a9490) drop-shadow(0.8px 0.8px 0 #1f6f6d);
+}
+[data-widget-theme="toybox"] :is([data-part="tile"]:hover, [data-part="tile"][data-running="true"]) svg {
+  filter: drop-shadow(0.8px 0.8px 0 #fff) drop-shadow(0.8px 0.8px 0 #c4401d);
+}
+[data-widget-theme="toybox"] [data-part="tile"] img {
+  filter:
+    drop-shadow(1.2px 0 0 #fff) drop-shadow(-1.2px 0 0 #fff) drop-shadow(0 1.2px 0 #fff) drop-shadow(0 -1.2px 0 #fff)
+    drop-shadow(0 2px 2px rgb(0 0 0 / 0.3));
+}
+[data-widget-theme="toybox"] [data-part="sky-icon"] svg {
+  stroke-width: 2.1px;
+  filter: drop-shadow(0.9px 0.9px 0 #000) drop-shadow(0.9px 0.9px 0 #000) drop-shadow(2px 4px 4px rgb(0 0 0 / 0.2));
+}
+[data-widget-theme="toybox"] button {
+  text-transform: inherit;
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-widget-theme="toybox"] [data-part="tile"] {
+    transition: background-color 140ms ease-out, translate 140ms ease-out, box-shadow 140ms ease-out;
+  }
+}
+
+/* Character, Toybox: the plastic itself. A faint grain moulded into every
+ * card, a toy peg at the head of each title (teal, or plum on the persimmon
+ * bands), and a finished task pressed into a raised plum key. */
+[data-widget-theme="toybox"] [data-part="surface"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  opacity: 0.22;
+  mix-blend-mode: multiply;
+}
+[data-widget-theme="toybox"] [data-part="heading"]::before {
+  content: "";
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 7px;
+  vertical-align: 1px;
+  border-radius: 50%;
+  background: var(--tb-peg, radial-gradient(circle at 35% 30%, #7fd3cd, #1f6f6d 55%, #134645));
+  box-shadow: 0 1px 1.5px rgb(0 0 0 / 0.35);
+}
+[data-widget-theme="toybox"] :is([data-card="tasks"], [data-card="workspace"]) {
+  --tb-peg: radial-gradient(circle at 35% 30%, #7a5565, #351e28 60%, #1c0f15);
+}
+[data-widget-theme="toybox"] [data-part="check"][aria-checked="true"] {
+  color: #e9f056;
+  background: linear-gradient(180deg, #4d2d3b, #1c0f15) !important;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.22), 0 1.5px 0 #000, 0 3px 4px -1px rgb(0 0 0 / 0.35);
+}
+
+/* Playroom — the same studio, printed flat.
+ *
+ * Toybox's sibling, built from a measured extraction rather than an
+ * impression: white and light-grey grounds, black ink, mono capitals at 0.08em
+ * and no shadow, gradient or glow anywhere. Rank is size, not weight, so
+ * headings are large and regular. The one display colour is persimmon, spent
+ * on the clock and the temperature as flat heavy type; wasabi is a whole
+ * band, never a highlight. The only depth is the keys: cream squircles standing
+ * on a flat darker lip, like objects photographed on a white table. */
+[data-widget-theme="playroom"] {
+  --w-font: "Inter Variable", Inter, system-ui, sans-serif;
+  --w-font-num: "Inter Variable", Inter, system-ui, sans-serif;
+  --w-font-label: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, Consolas, monospace;
+  --w-tracking: -0.005em;
+  --w-num-tracking: -0.05em;
+  --w-label-case: uppercase;
+  --w-label-tracking: 0.08em;
+  --w-radius: 8px;
+  --w-tile-radius: 24%;
+  --w-ring: none;
+  --w-hover: #e7e3db;
+
+  --w-bg: rgb(240 238 233 / 0.99);
+  --w-text: #1d1216;
+  --w-text-2: #3a2d33;
+  --w-text-3: #7d7175;
+  --w-line: #e2ded6;
+  --w-field: #e4e0d8;
+  --w-panel: #e4e0d8;
+  --w-track: #e2ded6;
+  --w-tile: #ede6dd;
+  --w-edge: #351e28;
+  --w-live: #351e28;
+  --w-warn: #b8661a;
+  --w-alert: #e0352b;
+  --w-alert-soft: rgb(224 53 43 / 0.14);
+  --w-mark: #e2401a;
+  --accent: #e2401a;
+}
+/* Bands, as the page lays them: jade for the statement, wasabi for the lists.
+ * Ground Cloud Dancer, ink Plum Noir, with Cool Blue as the second plate. */
+[data-widget-theme="playroom"] [data-card="system"] {
+  --w-bg: rgb(174 184 160 / 0.99);
+  --w-track: #f0eee9;
+  --w-field: #f0eee9;
+  --w-line: rgb(0 0 0 / 0.12);
+  --w-text-2: #1d1216;
+  --w-text-3: #343a2c;
+  --w-live: #1d1216;
+}
+[data-widget-theme="playroom"] :is([data-card="tasks"], [data-card="workspace"]) {
+  --w-bg: rgb(233 240 86 / 0.99);
+  --w-hover: rgb(0 0 0 / 0.07);
+  --w-text-2: #000000;
+  --w-text-3: rgb(0 0 0 / 0.62);
+  --w-line: rgb(0 0 0 / 0.16);
+  --w-field: rgb(255 255 255 / 0.5);
+  --w-panel: rgb(255 255 255 / 0.35);
+  --w-track: rgb(0 0 0 / 0.14);
+  --w-tile: #ffffff;
+  --w-mark: #351e28;
+  --w-alert: #a8130b;
+}
+[data-widget-theme="playroom"] [data-card="clock"] { --pr-no: "x001"; }
+[data-widget-theme="playroom"] [data-card="system"] { --pr-no: "x002"; }
+[data-widget-theme="playroom"] [data-card="launch"] { --pr-no: "x003"; }
+[data-widget-theme="playroom"] [data-card="recent"] { --pr-no: "x004"; }
+[data-widget-theme="playroom"] [data-card="weather"] { --pr-no: "x005"; }
+[data-widget-theme="playroom"] [data-card="audio"] { --pr-no: "x006"; }
+[data-widget-theme="playroom"] [data-card="tools"] { --pr-no: "x007"; }
+[data-widget-theme="playroom"] [data-card="tasks"] { --pr-no: "x008"; }
+[data-widget-theme="playroom"] [data-card="workspace"] { --pr-no: "x009"; }
+/* Headings rank by size: large, regular weight, sentence case. */
+[data-widget-theme="playroom"] [data-part="heading"] {
+  font-family: var(--w-font) !important;
+  font-size: 17px !important;
+  font-weight: 500 !important;
+  text-transform: none !important;
+  letter-spacing: -0.015em !important;
+  color: var(--w-text) !important;
+}
+[data-widget-theme="playroom"] [data-part="heading"]::after {
+  content: var(--pr-no, "");
+  margin-left: 8px;
+  font: 400 10px var(--w-font-label);
+  letter-spacing: 0.08em;
+  color: var(--w-text-3);
+  vertical-align: 2px;
+}
+/* The display face: flat heavy persimmon, the page's one big word. */
+[data-widget-theme="playroom"] :is([data-part="time"], [data-part="temp"]) {
+  font-weight: 800 !important;
+  color: #e2401a !important;
+}
+[data-widget-theme="playroom"] [data-part="meridiem"] {
+  font-family: var(--w-font-label);
+  font-weight: 700;
+  color: #351e28;
+  text-shadow: none;
+}
+[data-widget-theme="playroom"] [data-part="meter-value"] {
+  font-weight: 600 !important;
+}
+[data-widget-theme="playroom"] :is([data-part="weekday"], [data-part="date"], [data-part="meter-label"], [data-part="tile-label"]) {
+  font-family: var(--w-font-label);
+  font-size: 11px !important;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+[data-widget-theme="playroom"] [data-part="weekday"] {
+  font-weight: 700 !important;
+  color: #351e28 !important;
+}
+[data-widget-theme="playroom"] [data-part="date"] {
+  color: var(--w-text-3) !important;
+}
+[data-widget-theme="playroom"] [data-part="meter-track"] {
+  height: 6px;
+  border-radius: 1px;
+}
+[data-widget-theme="playroom"] :is([data-part="meter-fill"], [data-part="line-fill"], [data-part="pip"]) {
+  border-radius: 1px;
+}
+/* Keys: cream squircles on a flat darker lip; they press flat into the table.
+ * Hover and running turn them wasabi on an olive lip. */
+[data-widget-theme="playroom"] [data-part="tile"] {
+  background: #ede6dd !important;
+  box-shadow: 0 4px 0 #d9cfc2;
+}
+[data-widget-theme="playroom"] [data-part="tile"]:hover,
+[data-widget-theme="playroom"] [data-part="tile"][data-running="true"] {
+  background: #e9f056 !important;
+  box-shadow: 0 4px 0 #b4bb2a;
+}
+[data-widget-theme="playroom"] [data-part="tile"]:active {
+  translate: 0 3px;
+  box-shadow: 0 1px 0 #d9cfc2;
+}
+[data-widget-theme="playroom"] :is([data-card="tasks"], [data-card="workspace"]) [data-part="tile"] {
+  background: #f0eee9 !important;
+  box-shadow: 0 4px 0 #b4bb2a;
+}
+[data-widget-theme="playroom"] :is([data-part="tile"], [data-part="transports"]) svg {
+  color: #351e28 !important;
+  stroke-width: 2px;
+}
+[data-widget-theme="playroom"] [data-part="sky-icon"] svg {
+  stroke-width: 2px;
+}
+[data-widget-theme="playroom"] [data-part="running-dot"] {
+  background: #351e28 !important;
+}
+[data-widget-theme="playroom"] [data-part="check"] {
+  border-radius: 4px;
+}
+[data-widget-theme="playroom"] button {
+  text-transform: inherit;
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-widget-theme="playroom"] [data-part="tile"] {
+    transition: background-color 0.3s ease, translate 120ms ease-out, box-shadow 120ms ease-out;
+  }
+}
+
+/* Character, Playroom: print. The clock and temperature are pulled twice, the
+ * persimmon over a cool-blue plate that missed its register; the empty part of
+ * every meter is hatched like a printer's tint; and the cards carry a faint
+ * paper tooth. */
+[data-widget-theme="playroom"] :is([data-part="time"], [data-part="temp"]) {
+  text-shadow: 3px 3px 0 #a9dcff;
+}
+[data-widget-theme="playroom"] :is([data-card="tasks"], [data-card="workspace"]) :is([data-part="time"], [data-part="temp"]) {
+  text-shadow: 3px 3px 0 #f0eee9;
+}
+[data-widget-theme="playroom"] [data-part="meter-track"] {
+  background: repeating-linear-gradient(-45deg, #dcd7ce 0 1.5px, transparent 1.5px 4px) !important;
+}
+[data-widget-theme="playroom"] [data-card="system"] [data-part="meter-track"] {
+  background: repeating-linear-gradient(-45deg, #f0eee9 0 1.5px, transparent 1.5px 4px) !important;
+}
+[data-widget-theme="playroom"] [data-part="surface"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  opacity: 0.12;
+  mix-blend-mode: multiply;
+}
+[data-widget-theme="playroom"] [data-part="check"][aria-checked="true"] {
+  background: #351e28 !important;
+  color: #e9f056;
+  border-radius: 3px;
+}
+
+/* Prism — a catalogue of hexagonal keys with a holographic sheen.
+ *
+ * From the reference's object catalogue rather than its homepage: every key is
+ * a rounded hexagon of white embossed plastic, shaded like a die, and the one
+ * colour is a holographic run — plum into persimmon, magenta and teal —
+ * spent on the numerals, the meter fills and whatever the pointer touches.
+ * Cards are white at an 8px corner with a hairline; the system card is the
+ * plum skin. Headings are bold, tight and near-plum; captions are tracked
+ * mono capitals with a grey catalogue serial. */
+[data-widget-theme="prism"] {
+  --w-font: "Inter Variable", Inter, system-ui, sans-serif;
+  --w-font-num: "Inter Variable", Inter, system-ui, sans-serif;
+  --w-font-label: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, Consolas, monospace;
+  --w-tracking: -0.01em;
+  --w-num-tracking: -0.05em;
+  --w-label-case: uppercase;
+  --w-label-tracking: 0.08em;
+  --w-radius: 8px;
+  --w-tile-radius: 0;
+  --w-ring: inset 0 0 0 1px #e2ded6;
+  --w-hover: #e9e6df;
+
+  --w-bg: rgb(240 238 233 / 0.99);
+  --w-text: #251820;
+  --w-text-2: #44363d;
+  --w-text-3: #85797d;
+  --w-line: #e2ded6;
+  --w-field: #e9e6df;
+  --w-panel: #f6f4f0;
+  --w-track: #e2ded6;
+  --w-tile: #ebe8e1;
+  --w-edge: #251820;
+  --w-live: #251820;
+  --w-warn: #d9431c;
+  --w-alert: #e8202a;
+  --w-alert-soft: rgb(232 32 42 / 0.14);
+  --w-mark: #1f6f6d;
+  --accent: #1f6f6d;
+  --pz-holo: linear-gradient(125deg, #351e28 0%, #351e28 20%, #ff5c34 42%, #c2368a 60%, #1f6f6d 80%, #178a84 100%);
+  /* The same run without its plum, for fills on the light cards. */
+  --pz-holo-bar: linear-gradient(90deg, #ff5c34, #c2368a 40%, #1f6f6d 75%, #178a84);
+  /* A rounded hexagon, point up, as a mask for the keys. */
+  --pz-hex: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpolygon points='50,9 87,30 87,70 50,91 13,70 13,30' stroke='%23000' stroke-width='16' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+/* The plum skin: the machine card, inked in Plum Noir. */
+[data-widget-theme="prism"] [data-card="system"] {
+  --w-bg: rgb(53 30 40 / 0.99);
+  --w-ring: none;
+  /* On the plum skin the run turns to its light end: persimmon into wasabi,
+   * mint and cool blue. */
+  --pz-holo-bar: linear-gradient(90deg, #ff5c34, #e9f056 38%, #6fd6cb 70%, #d7efff);
+  --w-text: #ffffff;
+  --w-text-2: rgb(255 255 255 / 0.82);
+  --w-text-3: rgb(255 255 255 / 0.5);
+  --w-line: rgb(255 255 255 / 0.12);
+  --w-track: rgb(255 255 255 / 0.14);
+  --w-field: rgb(255 255 255 / 0.1);
+  --w-live: #ffffff;
+}
+[data-widget-theme="prism"] [data-card="clock"] { --pz-no: "x01"; }
+[data-widget-theme="prism"] [data-card="system"] { --pz-no: "x02"; }
+[data-widget-theme="prism"] [data-card="launch"] { --pz-no: "x03"; }
+[data-widget-theme="prism"] [data-card="recent"] { --pz-no: "x04"; }
+[data-widget-theme="prism"] [data-card="weather"] { --pz-no: "x05"; }
+[data-widget-theme="prism"] [data-card="audio"] { --pz-no: "x06"; }
+[data-widget-theme="prism"] [data-card="tools"] { --pz-no: "x07"; }
+[data-widget-theme="prism"] [data-card="tasks"] { --pz-no: "x08"; }
+[data-widget-theme="prism"] [data-card="workspace"] { --pz-no: "x09"; }
+[data-widget-theme="prism"] [data-part="heading"] {
+  font-family: var(--w-font) !important;
+  font-size: 16px !important;
+  font-weight: 700 !important;
+  text-transform: none !important;
+  letter-spacing: -0.025em !important;
+  color: var(--w-text) !important;
+}
+[data-widget-theme="prism"] [data-part="heading"]::after {
+  content: var(--pz-no, "");
+  margin-left: 8px;
+  font: 700 9.5px var(--w-font-label);
+  letter-spacing: 0.1em;
+  color: var(--w-text-3);
+  vertical-align: 2px;
+}
+/* Holographic numerals: the run clipped to the type. */
+[data-widget-theme="prism"] :is([data-part="time"], [data-part="temp"]) {
+  font-weight: 800 !important;
+  color: transparent !important;
+  background: var(--pz-holo);
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+[data-widget-theme="prism"] [data-part="meridiem"] {
+  font-family: var(--w-font-label);
+  font-weight: 700;
+}
+[data-widget-theme="prism"] :is([data-part="weekday"], [data-part="date"], [data-part="meter-label"], [data-part="tile-label"]) {
+  font-family: var(--w-font-label);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+[data-widget-theme="prism"] [data-part="weekday"] {
+  font-weight: 700 !important;
+  color: var(--w-text) !important;
+}
+[data-widget-theme="prism"] [data-part="date"] {
+  color: var(--w-text-3) !important;
+}
+[data-widget-theme="prism"] [data-part="meter-value"] {
+  font-weight: 700 !important;
+}
+[data-widget-theme="prism"] [data-part="meter-track"] {
+  height: 6px;
+}
+[data-widget-theme="prism"] :is([data-part="meter-fill"], [data-part="line-fill"], [data-part="pip"]) {
+  background: var(--pz-holo-bar) !important;
+}
+/* Keys: rounded hexagons of white embossed plastic, lit from the upper left.
+ * The pointer and a running app turn them holographic, and their ink white. */
+[data-widget-theme="prism"] [data-part="tile"] {
+  border-radius: 0 !important;
+  background:
+    radial-gradient(circle at 34% 24%, #ffffff 0, #f6f6f6 38%, #e2e2e2 74%, #cfcfcf 100%) !important;
+  -webkit-mask: var(--pz-hex) center / contain no-repeat;
+  mask: var(--pz-hex) center / contain no-repeat;
+}
+[data-widget-theme="prism"] [data-part="tile"]:hover,
+[data-widget-theme="prism"] [data-part="tile"][data-running="true"] {
+  background:
+    radial-gradient(circle at 30% 20%, rgb(255 255 255 / 0.35), transparent 45%),
+    var(--pz-holo) !important;
+}
+[data-widget-theme="prism"] :is([data-part="tile"], [data-part="transports"]) svg {
+  color: #251820 !important;
+  stroke-width: 2px;
+}
+[data-widget-theme="prism"] :is([data-part="tile"]:hover, [data-part="tile"][data-running="true"]) svg {
+  color: #ffffff !important;
+}
+[data-widget-theme="prism"] [data-part="running-dot"] {
+  background: var(--pz-holo) !important;
+}
+[data-widget-theme="prism"] [data-part="check"] {
+  border-radius: 3px;
+}
+[data-widget-theme="prism"] button {
+  text-transform: inherit;
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-widget-theme="prism"] [data-part="tile"] {
+    transition: scale 160ms ease-out;
+  }
+  [data-widget-theme="prism"] [data-part="tile"]:hover {
+    scale: 1.06;
+  }
+}
+
+/* Character, Prism: the foil. The holographic run drifts slowly across the
+ * numerals as a hologram does when you tilt it; white cards carry a ghost of
+ * the hexagon lattice in one corner; the catalogue serial is a small inked
+ * chip; and the plum skin wears a foil strip along its top edge. */
+[data-widget-theme="prism"] :is([data-part="time"], [data-part="temp"]) {
+  background-size: 220% 100%;
+}
+[data-widget-theme="prism"] [data-part="surface"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='48.5' viewBox='0 0 28 48.5'%3E%3Cpath d='M14 0 28 8.08v16.17L14 32.33 0 24.25V8.08zM14 32.33V48.5' fill='none' stroke='%23000' stroke-width='1'/%3E%3C/svg%3E");
+  background-size: 22px 38px;
+  opacity: 0.05;
+  -webkit-mask-image: radial-gradient(120% 120% at 100% 0%, #000 0, transparent 55%);
+  mask-image: radial-gradient(120% 120% at 100% 0%, #000 0, transparent 55%);
+}
+[data-widget-theme="prism"] [data-card="system"] [data-part="surface"]::after {
+  filter: invert(1);
+  opacity: 0.09;
+}
+[data-widget-theme="prism"] [data-card="system"] [data-part="surface"]::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 14px;
+  right: 14px;
+  height: 2px;
+  border-radius: 0 0 2px 2px;
+  background: var(--pz-holo-bar);
+}
+[data-widget-theme="prism"] [data-part="heading"]::after {
+  padding: 1.5px 5px 1px;
+  border-radius: 3px;
+  color: var(--w-bg);
+  background: var(--w-text);
+  vertical-align: 2.5px;
+}
+[data-widget-theme="prism"] [data-part="check"][aria-checked="true"] {
+  background: var(--pz-holo-bar) !important;
+  border-radius: 4px;
+}
+@keyframes flux-pz-sheen {
+  from { background-position: 0% 50%; }
+  to { background-position: 100% 50%; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-widget-theme="prism"] :is([data-part="time"], [data-part="temp"]) {
+    animation: flux-pz-sheen 9s ease-in-out infinite alternate;
+  }
 }
 
 /* Noir — Signal noir on the desktop, and the default for a new install.

@@ -22,6 +22,7 @@ mod themes;
 mod thumbs;
 mod toggles;
 mod usage;
+mod wallpaper;
 mod widgets;
 mod window_focus;
 mod window_store;
@@ -1279,6 +1280,7 @@ pub fn run() {
             themes::open_themes_folder,
             widgets::sync_widgets,
             widgets::open_widget_settings,
+            wallpaper::wallpaper_backdrop,
             clipboard::clipboard_list,
             clipboard::clipboard_get,
             clipboard::clipboard_preview,
@@ -1365,6 +1367,15 @@ pub fn run() {
                     );
                     config::FluxConfig::default()
                 });
+
+            // A first launch has no way in yet: the user has not learned the
+            // hotkey, and the Store's Open button starts Flux hidden. Showing the
+            // window is what puts onboarding in front of them.
+            if !cfg.onboarded {
+                if let Some(window) = app.get_webview_window("main") {
+                    show_overlay(&window);
+                }
+            }
 
             // Managed empty before anything is registered, so a keypress landing
             // in the gap finds the state rather than nothing: the plugin handler
@@ -1475,6 +1486,9 @@ pub fn run() {
                     tracing::warn!("flux: could not open the desktop widgets: {e}");
                 }
             }
+            // The launcher's own blur, which `sync` above only reaches when
+            // the widget layer is on.
+            widgets::refresh_glass(app.handle());
             themes::watch(app.handle().clone());
 
             // AU-2's capability probe and the AU-3, AU-5, QT-1 and QT-2
@@ -2191,6 +2205,7 @@ fn recreate_window(app: &AppHandle, label: &str, is_widget: bool) {
         // did not ask for. So the view is announced and the window left as it
         // is.
         Ok(window) => {
+            widgets::glass_after_rebuild(app);
             let view = last_view();
             if let Err(e) = window.emit_to("main", OPEN_VIEW_EVENT, view.as_str()) {
                 tracing::warn!("flux: could not restore the view after a rebuild: {e}");

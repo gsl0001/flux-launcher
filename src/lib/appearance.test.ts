@@ -4,7 +4,7 @@ import { ACCENTS, LAYOUTS, SURFACES, resolveAccent, resolveLayout, resolveSurfac
 describe("appearance", () => {
   it("offers the seven accents and four surfaces, Signal noir's first", () => {
     expect([...ACCENTS]).toEqual(["flux", "amber", "violet", "cyan", "emerald", "rose", "slate"]);
-    expect([...SURFACES]).toEqual(["noir", "glass", "solid", "minimal"]);
+    expect([...SURFACES]).toEqual(["noir", "glass", "solid", "minimal", "liquid"]);
   });
 
   it("keeps the old config values working", () => {

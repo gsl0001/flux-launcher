@@ -569,6 +569,10 @@ fn start_menu_roots() -> Vec<PathBuf> {
 /// with a deadline rather than polling.
 static WARM: OnceLock<(Mutex<Option<Vec<AppEntry>>>, Condvar)> = OnceLock::new();
 
+/// Whether the startup scan has finished. The slot alone cannot say: it is
+/// `None` both before the scan lands and after `take_warm` has emptied it.
+static WARM_LANDED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn warm_slot() -> &'static (Mutex<Option<Vec<AppEntry>>>, Condvar) {
     WARM.get_or_init(|| (Mutex::new(None), Condvar::new()))
 }
@@ -596,6 +600,7 @@ pub fn warm(app: AppHandle) {
             });
             let (lock, ready) = warm_slot();
             *lock.lock().unwrap_or_else(|e| e.into_inner()) = Some(entries);
+            WARM_LANDED.store(true, std::sync::atomic::Ordering::SeqCst);
             ready.notify_all();
         })
         .map(|_| ())
@@ -622,19 +627,98 @@ pub fn wait_for_warm(timeout: std::time::Duration) -> bool {
 /// milliseconds nobody is waiting on.
 fn take_warm() -> Option<Vec<AppEntry>> {
     let (lock, _) = warm_slot();
-    lock.lock().unwrap_or_else(|e| e.into_inner()).take()
+    take_unless_spent(lock, &WARM_SPENT)
 }
+
+/// Set once anything has answered `index_apps`, the warm index or a scan.
+///
+/// The startup scan can outlast the wait a caller gives it. That caller scans
+/// for itself, and the startup result then lands in the slot afterwards,
+/// older than an answer already given. Without this the next caller would be
+/// handed it in place of a fresh scan.
+static WARM_SPENT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Empties `slot`, and returns what was in it only to the first to ask.
+fn take_unless_spent<T>(
+    slot: &Mutex<Option<T>>,
+    spent: &std::sync::atomic::AtomicBool,
+) -> Option<T> {
+    let held = slot.lock().unwrap_or_else(|e| e.into_inner()).take();
+    if spent.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return None;
+    }
+    held
+}
+
+/// One scan answering every caller that was waiting while it ran.
+///
+/// Not a cache, for the reason `take_warm` gives: an app installed while Flux
+/// is running must turn up the next time the user searches, so a caller that
+/// arrives after a scan has finished always gets a scan of its own. This only
+/// covers the callers that overlap. The overlay and up to three desktop cards
+/// each ask for the index as they mount, and without it every one of them
+/// after the first ran the whole scan again, at the same moment, at login.
+struct SharedScan<T> {
+    /// How many answers have been produced. A caller reads this as it arrives;
+    /// if it has moved by the time the caller holds `scanning`, an answer was
+    /// produced while the caller waited and that answer is as fresh as its own
+    /// would have been.
+    finished: std::sync::atomic::AtomicU64,
+    last: Mutex<Option<T>>,
+    scanning: Mutex<()>,
+}
+
+impl<T: Clone> SharedScan<T> {
+    const fn new() -> Self {
+        Self {
+            finished: std::sync::atomic::AtomicU64::new(0),
+            last: Mutex::new(None),
+            scanning: Mutex::new(()),
+        }
+    }
+
+    /// Taken on arrival, before any waiting, and handed back to `run`.
+    fn arrive(&self) -> u64 {
+        self.finished.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// The answer produced while this caller waited, or `scan`'s.
+    fn run(&self, arrived: u64, scan: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+        let _scanning = self.scanning.lock().unwrap_or_else(|e| e.into_inner());
+        if self.finished.load(std::sync::atomic::Ordering::SeqCst) != arrived {
+            let last = self.last.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(answer) = last.as_ref() {
+                return Ok(answer.clone());
+            }
+        }
+        let answer = scan()?;
+        *self.last.lock().unwrap_or_else(|e| e.into_inner()) = Some(answer.clone());
+        self.finished
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Ok(answer)
+    }
+}
+
+static INDEX: SharedScan<Vec<AppEntry>> = SharedScan::new();
 
 #[tauri::command(async)]
 pub fn index_apps(app: AppHandle, generation: Option<u64>) -> Result<Vec<AppEntry>, String> {
     let search = crate::search_gen::Search::begin(generation);
-    // The warm index is already in memory, so a stale check in front of it
-    // would refuse a free answer. Only the rescan below can be abandoned.
-    if let Some(warm) = take_warm() {
-        return Ok(warm);
+    let arrived = INDEX.arrive();
+    // A caller that arrives while the startup scan is still running waits for
+    // it rather than racing it with a second one.
+    if !WARM_LANDED.load(std::sync::atomic::Ordering::SeqCst) {
+        wait_for_warm(std::time::Duration::from_secs(3));
     }
-    search.bail_if_stale()?;
-    build_index_cancellable(&app, Some(&search))
+    INDEX.run(arrived, || {
+        // The warm index is already in memory, so a stale check in front of
+        // it would refuse a free answer. Only the rescan can be abandoned.
+        if let Some(warm) = take_warm() {
+            return Ok(warm);
+        }
+        search.bail_if_stale()?;
+        build_index_cancellable(&app, Some(&search))
+    })
 }
 
 /// The scan itself, split from the command so `warm` can run it off the IPC
@@ -789,7 +873,7 @@ pub(crate) fn open(target: &str) -> Result<(), String> {
 /// Routed on the shape of `path` rather than an extra parameter, so the frontend
 /// does not have to know the difference: a packaged app has no path to start and
 /// the shell launches it by AUMID instead.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn launch_app(path: String) -> Result<(), String> {
     if packaged::is_packaged_aumid(&path) {
         return shell_open(&format!("shell:AppsFolder\\{path}"));
@@ -835,6 +919,56 @@ pub fn run_program(path: String, args: Vec<String>) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn callers_that_overlap_a_scan_share_its_answer() {
+        let shared: SharedScan<u32> = SharedScan::new();
+        // Both arrive before either has scanned, as the cards do at login.
+        let first = shared.arrive();
+        let second = shared.arrive();
+        assert_eq!(shared.run(first, || Ok(1)), Ok(1));
+        assert_eq!(
+            shared.run(second, || panic!("the waiting caller scanned again")),
+            Ok(1)
+        );
+    }
+
+    #[test]
+    fn a_caller_that_arrives_after_a_scan_gets_its_own() {
+        let shared: SharedScan<u32> = SharedScan::new();
+        assert_eq!(shared.run(shared.arrive(), || Ok(1)), Ok(1));
+        // An app installed a second later must be in the next answer.
+        assert_eq!(shared.run(shared.arrive(), || Ok(2)), Ok(2));
+    }
+
+    #[test]
+    fn a_startup_index_that_lands_late_is_thrown_away() {
+        let spent = std::sync::atomic::AtomicBool::new(false);
+        let slot: Mutex<Option<u32>> = Mutex::new(None);
+        // The first caller gave up waiting, found nothing and scanned.
+        assert_eq!(take_unless_spent(&slot, &spent), None);
+        // The startup scan lands after that.
+        *slot.lock().unwrap() = Some(1);
+        assert_eq!(take_unless_spent(&slot, &spent), None);
+        assert_eq!(*slot.lock().unwrap(), None);
+    }
+
+    #[test]
+    fn a_startup_index_that_landed_in_time_is_used_once() {
+        let spent = std::sync::atomic::AtomicBool::new(false);
+        let slot = Mutex::new(Some(1));
+        assert_eq!(take_unless_spent(&slot, &spent), Some(1));
+        assert_eq!(take_unless_spent(&slot, &spent), None);
+    }
+
+    #[test]
+    fn a_scan_that_fails_is_not_shared() {
+        let shared: SharedScan<u32> = SharedScan::new();
+        let first = shared.arrive();
+        let second = shared.arrive();
+        assert!(shared.run(first, || Err("stale".into())).is_err());
+        assert_eq!(shared.run(second, || Ok(7)), Ok(7));
+    }
     use std::path::PathBuf;
 
     fn temp_dir(tag: &str) -> PathBuf {

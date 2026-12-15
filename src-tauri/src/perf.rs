@@ -202,7 +202,7 @@ pub struct ProcessStats {
     pub commit: &'static str,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn process_stats() -> ProcessStats {
     ProcessStats {
         memory: sum_tree(&sample_processes(), std::process::id()),

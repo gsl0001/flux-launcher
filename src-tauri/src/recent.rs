@@ -155,7 +155,7 @@ pub fn get_recent_files(
 /// `launch_app` uses. Also the route the search bar's web-search fallback takes,
 /// which is why it must go through `apps::open` rather than `apps::start`: a URL
 /// cannot survive `cmd`'s `%VAR%` expansion.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn open_path(path: String) -> Result<(), String> {
     apps::open(&path)
 }

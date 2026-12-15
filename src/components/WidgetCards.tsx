@@ -41,6 +41,7 @@ import {
 import { coverGradient, dominantPair } from "../lib/cover";
 import { appKey, rankByFrecency } from "../lib/frecency";
 import { fuzzyScored } from "../lib/fuzzy";
+import { everyMinute, keepIfSameList, pollWhileVisible } from "../lib/widgetPoll";
 import {
   dueState,
   exeName,
@@ -93,7 +94,6 @@ import { WorkspaceIcon } from "../lib/workspaceIcons";
 /** Meters and the clock share this: two seconds is under human patience for a
  *  number that changes, and far enough apart to stay off the CPU it measures. */
 const STATS_MS = 2000;
-const CLOCK_MS = 1000;
 /** The weather moves in tens of minutes, so asking more often than that is
  *  someone else's bandwidth spent on nothing. */
 const WEATHER_MS = 15 * 60 * 1000;
@@ -370,10 +370,8 @@ function More({ children }: { children: ReactNode }) {
 export function ClockCard({ expanded }: CardProps) {
   const [now, setNow] = useState(() => new Date());
 
-  useEffect(() => {
-    const id = setInterval(() => setNow(new Date()), CLOCK_MS);
-    return () => clearInterval(id);
-  }, []);
+  // The card shows hours and minutes, so it ticks on the minute.
+  useEffect(() => everyMinute(() => setNow(new Date())), []);
 
   const { clock, meridiem } = splitTime(
     now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }),
@@ -654,11 +652,10 @@ export function SystemCard({ expanded }: CardProps) {
         },
         (e) => console.error("flux: widget stats failed", e),
       );
-    void read();
-    const id = setInterval(read, STATS_MS);
+    const stop = pollWhileVisible(read, STATS_MS);
     return () => {
       live = false;
-      clearInterval(id);
+      stop();
     };
   }, []);
 
@@ -807,17 +804,17 @@ export function LaunchCard({
       listWindows().then(
         (list) => {
           if (!live) return;
-          setRunning(list.map((app) => app.exe));
+          const next = list.map((app) => app.exe);
+          setRunning((seen) => keepIfSameList(seen, next));
         },
         // A failed poll leaves the last answer standing: a dot five seconds
         // stale beats a card that blinks its state off and on.
         (e) => console.error("flux: widget running apps failed", e),
       );
-    void read();
-    const id = setInterval(read, RUNNING_MS);
+    const stop = pollWhileVisible(read, RUNNING_MS);
     return () => {
       live = false;
-      clearInterval(id);
+      stop();
     };
   }, []);
 
@@ -2305,25 +2302,25 @@ export function AudioCard({ expanded }: CardProps) {
 
   useEffect(() => {
     let live = true;
-    const read = () => {
-      getAudioState().then(
-        (next) => {
-          // A reading that lands mid-drag would yank the slider back to where
-          // the machine was a moment ago, under the finger still moving it.
-          if (live && !dragging.current) setAudio(next);
-        },
-        (e) => console.error("flux: widget audio failed", e),
-      );
-      getNowPlaying().then(
-        (next) => live && setMedia(next),
-        (e) => console.error("flux: widget now-playing failed", e),
-      );
-    };
-    void read();
-    const id = setInterval(read, AUDIO_MS);
+    const read = () =>
+      Promise.all([
+        getAudioState().then(
+          (next) => {
+            // A reading that lands mid-drag would yank the slider back to where
+            // the machine was a moment ago, under the finger still moving it.
+            if (live && !dragging.current) setAudio(next);
+          },
+          (e) => console.error("flux: widget audio failed", e),
+        ),
+        getNowPlaying().then(
+          (next) => live && setMedia(next),
+          (e) => console.error("flux: widget now-playing failed", e),
+        ),
+      ]);
+    const stop = pollWhileVisible(read, AUDIO_MS);
     return () => {
       live = false;
-      clearInterval(id);
+      stop();
     };
   }, []);
 
@@ -3621,14 +3618,17 @@ export function WorkspaceCard({
     let live = true;
     const read = () =>
       listWindows().then(
-        (list) => live && setRunning(list.map((app) => app.exe)),
+        (list) => {
+          if (!live) return;
+          const next = list.map((app) => app.exe);
+          setRunning((seen) => keepIfSameList(seen, next));
+        },
         (e) => console.error("flux: widget running apps failed", e),
       );
-    void read();
-    const id = setInterval(read, RUNNING_MS);
+    const stop = pollWhileVisible(read, RUNNING_MS);
     return () => {
       live = false;
-      clearInterval(id);
+      stop();
     };
   }, []);
 

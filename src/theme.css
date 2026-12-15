@@ -822,6 +822,24 @@
   --panel-blur: 8px;
 }
 
+/* Liquid's translucent fill relies on the panel and wallpaper dim together. */
+:root[data-surface="liquid"] {
+  --panel-bg: rgb(8 9 12 / 0.5);
+  --panel-border: transparent;
+  --panel-filter: none;
+  --popover: rgb(26 28 36 / 0.96);
+  --font-ui: "Inter Variable", Inter, "Segoe UI Variable Text", system-ui, sans-serif;
+  --font-title: "Inter Variable", Inter, "Segoe UI Variable Display", system-ui, sans-serif;
+  --font-data: "Inter Variable", Inter, system-ui, sans-serif;
+  --font-display: "Inter Variable", Inter, system-ui, sans-serif;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-2xl: 26px;
+  --radius-3xl: 32px;
+}
+
 /* The one sheet the reference draws: a single rounded panel holding the rail,
  * the search field, the pinned grid, Recent and the right column. The cards
  * inside it keep their padding, their headings and their click-away contract
@@ -835,7 +853,7 @@
   background: var(--panel-bg);
   border: 1px solid var(--panel-border);
   border-radius: 20px;
-  backdrop-filter: blur(var(--panel-blur));
+  backdrop-filter: var(--panel-filter, blur(var(--panel-blur)));
 }
 
 /* `!important` because `Card` carries these three as inline styles — the

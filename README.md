@@ -27,7 +27,7 @@ entry or a snippet, without touching the mouse.
 | **Audio and toggles** | Switch speakers or headphones, and toggle things like dark mode, from the search box. |
 | **Custom commands** | Type `/` to run your own commands, set up in Settings → Commands. |
 | **Desktop widgets** *(optional)* | Clock, system meters, weather, recents, pinned apps, now playing, to-dos, workspaces and tools, sitting on your desktop. |
-| **Themes** | 16 widget themes: Noir, Slate, Glass, Carbon, Paper, Everforest, Kanagawa, Dawn, Matrix, Halftone, Aura, Holo, Gunmetal, Poster, Tokyo and Caelestia. You can also [write your own](docs/widget-themes.md). |
+| **Themes** | 21 widget themes: Noir, Slate, Glass, Carbon, Paper, Everforest, Kanagawa, Dawn, Matrix, Halftone, Aura, Holo, Gunmetal, Poster, Tokyo, Caelestia, Liquid, Thermal, Toybox, Playroom and Prism. You can also [write your own](docs/widget-themes.md). |
 
 ## Keyboard shortcuts
 

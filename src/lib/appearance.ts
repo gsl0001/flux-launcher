@@ -3,7 +3,7 @@ import { MOTION_NAMES, MOTION_PRESETS, resolveMotion, type MotionName } from "./
 export const ACCENTS = ["flux", "amber", "violet", "cyan", "emerald", "rose", "slate"] as const;
 export type Accent = (typeof ACCENTS)[number];
 
-export const SURFACES = ["noir", "glass", "solid", "minimal"] as const;
+export const SURFACES = ["noir", "glass", "solid", "minimal", "liquid"] as const;
 export type Surface = (typeof SURFACES)[number];
 
 /**
@@ -148,6 +148,9 @@ export const SURFACE_DIM_FLOOR: Record<Surface, number> = {
   glass: 0.6,
   solid: 0.5,
   minimal: 0.8,
+  // Clear glass over the wallpaper the overlay paints: its fill is thin, so
+  // the dim carries the legibility, as it does for minimal (same 0.80 floor).
+  liquid: 0.8,
 };
 
 /**
@@ -181,6 +184,7 @@ export const SURFACE_LABELS: Record<Surface, string> = {
   glass: "Glass",
   solid: "Solid",
   minimal: "Minimal",
+  liquid: "Liquid",
 };
 
 /**
@@ -214,6 +218,7 @@ export const SURFACE_HINTS: Record<Surface, string> = {
   glass: "Blurred and translucent",
   solid: "Opaque, no blur",
   minimal: "Outline only, no fill",
+  liquid: "Soft wallpaper, translucent panels, and lit edges",
 };
 
 /** Motion labels live here beside the other two axes so the pickers — Settings'
