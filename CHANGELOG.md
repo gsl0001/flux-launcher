@@ -20,6 +20,23 @@ the helper and `uiAccess` — that is what "production" means here.
 
 ## [Unreleased]
 
+### Added
+
+- **Five new themes** for the widgets and the launcher, twenty-one in all:
+  Liquid (tinted glass over a soft copy of the wallpaper), Thermal (a thermal
+  camera in flat colour), Toybox (a white studio of moulded toys), Playroom
+  (the same studio printed flat) and Prism (hexagonal keys with a holographic
+  sheen).
+- **Frosted Aura.** Aura's panes are slightly translucent with a milky haze,
+  and while the launcher follows the widget theme its window gets Windows'
+  acrylic blur. The widgets themselves are not blurred.
+
+### Fixed
+
+- **A first launch showed nothing.** Flux starts hidden, so someone who had
+  just installed it saw only the tray icon. It now opens straight to
+  onboarding when onboarding has not been done.
+
 ## [0.2.4] - 2026-12-08
 
 ### Fixed
