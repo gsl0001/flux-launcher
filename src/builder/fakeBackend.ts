@@ -5,6 +5,19 @@
  *
  * Icons are generated, never real app logos, because this page is published.
  */
+import type {
+  AppEntry,
+  AudioDevices,
+  AudioState,
+  FluxConfig,
+  RecentFile,
+  Stats,
+  ToggleGroup,
+  ToggleInfo,
+  UserTheme,
+  WindowInfo,
+} from "../lib/commands";
+import type { Usage } from "../lib/frecency";
 
 export type FakeOptions = {
   /** A widget theme id, or "surface" for the launcher's own surface. */
@@ -41,7 +54,9 @@ export function neutralIcon(name: string): string {
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 
-export function sampleConfig(o: FakeOptions): Record<string, unknown> {
+/** A complete config: every page of Settings reads some field of it. Where
+ *  the sample has no opinion, the value is Flux's own default (config.rs). */
+export function sampleConfig(o: FakeOptions): FluxConfig {
   const followsWidgets = o.theme !== "surface";
   return {
     schema: 2,
@@ -58,19 +73,37 @@ export function sampleConfig(o: FakeOptions): Record<string, unknown> {
     widget_scale: {},
     widget_cards: [],
     widget_theme: followsWidgets ? o.theme : "noir",
-    launcher_follows_widgets: followsWidgets,
     widget_tools: [],
     launch_vertical: false,
     launch_columns: 8,
+    weather_place: "",
+    weather_connect: false,
     opacity: 0.7,
     pins: PIN_NAMES.map((n) => `C:\\P\\${n}.lnk`),
     workspaces: [{ name: "Code", icon: "code", apps: [] }],
     commands: [],
     clipboard_enabled: false,
+    clipboard_budget_bytes: 1024 * 1024 * 1024,
+    clipboard_max_age_days: null,
+    clipboard_exclude: ["keepass.exe"],
+    clipboard_hotkey: "Ctrl+Alt+V",
+    audio_keep_comms_device: false,
+    audio_favourites: [],
+    audio_cycle_hotkey: "Ctrl+Alt+O",
     quick_toggles: ["wifi", "bluetooth", "dark_mode"],
+    quick_toggles_experimental: false,
+    dark_mode_apps_only: false,
     sidebar: [],
+    quicklook_space_always: false,
+    snippets_expand_enabled: false,
+    snippets_exclude: [],
+    snippets_exclude_is_allowlist: false,
     high_contrast: "auto",
+    clipboard_store_images: true,
+    clipboard_store_files: true,
+    clipboard_max_items: 10_000,
     show_over_fullscreen: false,
+    launcher_follows_widgets: followsWidgets,
     sources: { apps: true, settings: true, snippets: true, web: true, windows: true },
   };
 }
@@ -79,7 +112,7 @@ function sampleAnswers(o: FakeOptions): Record<string, unknown> {
   const now = Date.now();
   const apps = PIN_NAMES.map((name) => {
     const path = `C:\\P\\${name}.lnk`;
-    return { name, path, target: path, icon: neutralIcon(name), kind: "win32" };
+    return { name, path, target: path, icon: neutralIcon(name), kind: "win32" } satisfies AppEntry;
   });
   const recents = (
     [
@@ -89,14 +122,17 @@ function sampleAnswers(o: FakeOptions): Record<string, unknown> {
       ["Screenshots", "C:\\Users\\me\\Pictures\\Screenshots", "folder", 125],
       ["notes.md", "C:\\Users\\me\\Documents\\Projects\\notes.md", "file", 140],
     ] as const
-  ).map(([name, path, kind, mins]) => ({
-    name,
-    path,
-    kind,
-    icon: kind === "file" ? neutralIcon(name.split(".").pop() ?? name) : null,
-    last_used_ms: now - mins * 60000,
-  }));
-  const win = (hwnd: number, title: string, exe_name: string, minimized = false) => ({
+  ).map(
+    ([name, path, kind, mins]) =>
+      ({
+        name,
+        path,
+        kind,
+        icon: kind === "file" ? neutralIcon(name.split(".").pop() ?? name) : null,
+        last_used_ms: now - mins * 60000,
+      }) satisfies RecentFile,
+  );
+  const win = (hwnd: number, title: string, exe_name: string, minimized = false): WindowInfo => ({
     hwnd,
     pid: hwnd,
     exe: `C:\\x\\${exe_name}`,
@@ -120,7 +156,7 @@ function sampleAnswers(o: FakeOptions): Record<string, unknown> {
     z_order: hwnd,
     identity_key: `k${hwnd}`,
   });
-  const toggle = (id: string, label: string, group: string, on: boolean) => ({
+  const toggle = (id: string, label: string, group: ToggleGroup, on: boolean): ToggleInfo => ({
     id,
     label,
     group,
@@ -157,16 +193,22 @@ function sampleAnswers(o: FakeOptions): Record<string, unknown> {
       uptime_s: 86400,
       net_down_bps: 0,
       net_up_bps: 0,
-    },
-    get_usage: {},
-    get_audio_state: { volume: 40, muted: false, mic_muted: false },
-    list_widget_themes: [],
+    } satisfies Stats,
+    get_usage: {} satisfies Usage,
+    get_audio_state: { volume: 40, muted: false, mic_muted: false } satisfies AudioState,
+    list_audio_devices: { endpoints: [], switching_available: false } satisfies AudioDevices,
+    list_widget_themes: [] satisfies UserTheme[],
     "plugin:window|is_visible": !o.hidden,
     "plugin:window|available_monitors": [],
     "plugin:app|version": "0.2.4",
     "plugin:event|listen": 1,
   };
 }
+
+/** Commands not answered above that return a list, so an empty one is a
+ *  true answer. Anything else gets `null`, which every caller of a command
+ *  returning an object already has to handle. */
+const LIST_COMMANDS = /^(get_settings_index|snippets_list|toggles_diagnostics|log_tail)$/;
 
 type Callback = (payload: unknown) => void;
 
@@ -202,7 +244,7 @@ export function installFakeBackend(o: FakeOptions): void {
         (listeners[event] ??= []).push(Number(args.handler));
       }
       if (cmd in answers) return structuredClone(answers[cmd]);
-      return /^(list_|index_|get_recent|get_settings|snippets_list|toggles)/.test(cmd) ? [] : null;
+      return LIST_COMMANDS.test(cmd) ? [] : null;
     },
   };
 }

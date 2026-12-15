@@ -40,10 +40,16 @@ describe("fake backend", () => {
     for (const app of apps) expect(app.icon.startsWith("data:image/svg+xml,")).toBe(true);
   });
 
-  it("returns an empty list for unknown list commands and null otherwise", async () => {
+  it("returns an empty list for the list commands it has no sample for, and null otherwise", async () => {
     installFakeBackend({ theme: "noir" });
-    expect(await internals().invoke("list_anything")).toEqual([]);
+    expect(await internals().invoke("snippets_list")).toEqual([]);
+    expect(await internals().invoke("list_anything")).toBeNull();
     expect(await internals().invoke("do_something")).toBeNull();
+  });
+
+  it("answers the audio devices with an object, not a list", async () => {
+    installFakeBackend({ theme: "noir" });
+    expect(await internals().invoke("list_audio_devices")).toEqual({ endpoints: [], switching_available: false });
   });
 
   it("replays events to listeners through __fluxEmit", async () => {
