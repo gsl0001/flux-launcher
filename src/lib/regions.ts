@@ -15,17 +15,19 @@ export function markRegions(grid: HTMLElement): void {
   const regions = [...grid.children].filter(
     (c): c is HTMLElement => c instanceof HTMLElement && c.dataset.region !== undefined,
   );
-  if (!areas || areas === "none") {
-    delete grid.dataset.templated;
-    for (const r of regions) delete r.dataset.unplaced;
-    return;
-  }
-  const names = new Set(areas.replace(/"/g, " ").split(/\s+/).filter((n) => n && !/^\.+$/.test(n)));
-  grid.dataset.templated = "";
-  for (const r of regions) {
-    if (names.has(r.dataset.region!)) delete r.dataset.unplaced;
-    else r.dataset.unplaced = "";
-  }
+  const templated = !!areas && areas !== "none";
+  const names = templated
+    ? new Set(areas.replace(/"/g, " ").split(/\s+/).filter((n) => n && !/^\.+$/.test(n)))
+    : null;
+  flag(grid, "templated", templated);
+  for (const r of regions) flag(r, "unplaced", names !== null && !names.has(r.dataset.region!));
+}
+
+/** Writes only a change: the observer that calls markRegions fires on every
+ *  re-render, and an unchanged attribute rewritten is still a DOM mutation. */
+function flag(el: HTMLElement, name: "templated" | "unplaced", on: boolean) {
+  if (on && el.dataset[name] !== "") el.dataset[name] = "";
+  else if (!on && el.dataset[name] !== undefined) delete el.dataset[name];
 }
 
 /** A widget window's layout grid: the clock's face, any other card's root. */

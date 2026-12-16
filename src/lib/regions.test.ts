@@ -40,6 +40,17 @@ describe("markRegions", () => {
     expect(unplaced(el)).toEqual(["folders", "detail"]);
   });
 
+  it("rewrites nothing when the template has not changed", async () => {
+    const el = grid('"apps apps" "heading ."', ["heading", "apps", "folders"]);
+    markRegions(el);
+    const watch = new MutationObserver(() => {});
+    watch.observe(el, { attributes: true, subtree: true });
+    markRegions(el);
+    const records = watch.takeRecords();
+    watch.disconnect();
+    expect(records).toEqual([]);
+  });
+
   it("clears its marks when the template goes away", () => {
     const el = grid('"apps"', ["heading", "apps"]);
     markRegions(el);
