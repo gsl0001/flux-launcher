@@ -254,23 +254,19 @@ function Widget({
   card,
   children,
   className = "",
-  grid = false,
   width = CARD_WIDTH,
 }: {
   /** Which card this is, for a theme file's `[data-card="…"]` selectors. */
   card: string;
   children: ReactNode;
   className?: string;
-  grid?: boolean;
   width?: number | string;
 }) {
   return (
     <div
       data-card={card}
       data-part="card"
-      // A card whose root is its layout grid (theme contract) is made a grid by
-      // widget-parts.css; the flex classes would only fight it.
-      className={`relative ${grid ? "" : "flex flex-col"} ${className}`}
+      className={`relative ${className}`}
       style={{ width }}
     >
       {/* The material is a layer of its own, behind the content rather than
@@ -632,7 +628,7 @@ export function SystemCard({ expanded }: CardProps) {
   }, []);
 
   return (
-    <Widget card="system" grid className="gap-4 px-6 pt-5 pb-[22px]">
+    <Widget card="system" className="gap-4 px-6 pt-5 pb-[22px]">
       {/* No heading. Four meters labelled CPU, GPU, RAM and SSD do not need a
           card above them saying "System". */}
       <div data-part="meters" data-region="meters" className="flex flex-col gap-3.5">
@@ -935,7 +931,7 @@ export function LaunchCard({
     // the same thing from its own copy of the config would be a beat behind
     // every time the toggle is pressed — which is exactly what left a standing
     // strip painted across a 360px card.
-    <Widget card="launch" grid className="gap-2 p-4" width={width}>
+    <Widget card="launch" className="gap-2 p-4" width={width}>
       {/* One axis or the other, from the same two numbers: `columns` is how many
           tiles fit along the strip before it wraps, and the tile is the same
           size either way — so turning the strip is turning it, not redrawing
@@ -1353,7 +1349,7 @@ export function RecentCard({ expanded }: CardProps) {
   const tile = tileSize(RECENT_TILES, CARD_WIDTH - 48, TILE_GAP, 56);
 
   return (
-    <Widget card="recent" grid className="gap-3.5 px-6 py-5">
+    <Widget card="recent" className="gap-3.5 px-6 py-5">
       <Heading region="heading">Recent</Heading>
 
       {/* The programs, then the folders, then — once the card is opened — the
@@ -1842,7 +1838,7 @@ export function WeatherCard({
 
   if (place.trim() && !connected) {
     return (
-      <Widget card="weather" grid className="gap-2 px-6 py-5">
+      <Widget card="weather" className="gap-2 px-6 py-5">
         <Heading region="heading">Weather</Heading>
         <Quiet region="quiet">
           {`To show the weather, Flux asks Open-Meteo where ${place.trim()} is and what the weather there is. Like any web request, that also shows Open-Meteo your IP address. Flux sends nothing else, and you can disconnect in Settings.`}
@@ -1867,7 +1863,7 @@ export function WeatherCard({
 
   if (!place.trim()) {
     return (
-      <Widget card="weather" grid className="gap-2 px-6 py-5">
+      <Widget card="weather" className="gap-2 px-6 py-5">
         <Heading region="heading">Weather</Heading>
         <Quiet region="quiet">Set a location in Settings.</Quiet>
         {/* PR-8's third kind of network request, disclosed where it is turned
@@ -1885,7 +1881,7 @@ export function WeatherCard({
   const state = sky(weather?.code ?? null);
 
   return (
-    <Widget card="weather" grid className="gap-2 px-6 py-5">
+    <Widget card="weather" className="gap-2 px-6 py-5">
       {!weather ? (
         <>
           <Heading region="heading">Weather</Heading>
@@ -2345,7 +2341,7 @@ export function AudioCard({ expanded }: CardProps) {
   const timed = (media?.duration_s ?? 0) > 0;
 
   return (
-    <Widget card="audio" grid className="gap-3 px-6 pt-5 pb-[18px]">
+    <Widget card="audio" className="gap-3 px-6 pt-5 pb-[18px]">
       {/* The cover, spread thin behind the whole card. A record on a flat fill
           is a picture sitting on a panel; the same colours washed across the
           card behind it are what make the card look like it belongs to the
@@ -2778,7 +2774,7 @@ export function ToolsCard({ tools, expanded }: CardProps & { tools: string[] }) 
   };
 
   return (
-    <Widget card="tools" grid className="gap-3 px-6 pt-5 pb-[18px]">
+    <Widget card="tools" className="gap-3 px-6 pt-5 pb-[18px]">
       {/* The plus outlives an empty card on purpose: taking the last tool off
           a card that then hid its own add button would be a card with no way
           back. Closed and empty is the only state that says so in words, and
@@ -3118,7 +3114,7 @@ export function TasksCard({ expanded }: CardProps) {
   const overdue = open.filter((t) => dueState(t.due_ms, now) === "overdue").length;
 
   return (
-    <Widget card="tasks" grid className="gap-2 px-6 pt-5 pb-[18px]">
+    <Widget card="tasks" className="gap-2 px-6 pt-5 pb-[18px]">
       <div data-region="header" className="flex items-baseline justify-between gap-3">
         <Heading>To-do</Heading>
         {/* The count earns its place only when something is late. "4 open" is a
@@ -3599,8 +3595,8 @@ export function WorkspaceCard({
   if (workspaces.length === 0) {
     return (
       <Widget card="workspace" className="gap-2 px-6 py-5">
-        <Heading>Workspaces</Heading>
-        <Quiet>Group some apps in Settings and they will appear here.</Quiet>
+        <Heading region="heading">Workspaces</Heading>
+        <Quiet region="quiet">Group some apps in Settings and they will appear here.</Quiet>
 
       </Widget>
     );
@@ -3608,9 +3604,9 @@ export function WorkspaceCard({
 
   return (
     <Widget card="workspace" className="gap-3 px-6 pt-5 pb-[18px]">
-      <Heading>Workspaces</Heading>
+      <Heading region="heading">Workspaces</Heading>
 
-      <div className="flex flex-col gap-1">
+      <div data-region="list" className="flex flex-col gap-1">
         {workspaces.map((workspace) => {
           const { up, count } = stateOf(workspace);
           const all = workspace.apps.length > 0 && count === workspace.apps.length;
@@ -3632,20 +3628,15 @@ export function WorkspaceCard({
             >
               <span
                 data-part="tile"
+                data-state={all ? "all" : undefined}
                 className="flex shrink-0 items-center justify-center"
-                style={{
-                  width: 38,
-                  height: 38,
-                  borderRadius: "var(--w-tile-radius)",
-                  background: "var(--w-tile)",
-                  color: all ? RUNNING_DOT : LABEL.secondary,
-                }}
+                style={{ width: 38, height: 38 }}
               >
                 <WorkspaceIcon name={workspace.icon} className="h-[19px] w-[19px]" />
               </span>
 
               <span className="flex min-w-0 flex-1 flex-col gap-[5px]">
-                <span data-part="workspace-name" className="truncate text-[14px]" style={{ color: LABEL.primary }}>
+                <span data-part="workspace-name" className="truncate text-[14px]">
                   {workspace.name}
                 </span>
                 {/* One pip per app. A picture of the group's state, rather than
@@ -3656,8 +3647,8 @@ export function WorkspaceCard({
                       key={index}
                       data-part="pip"
                       data-up={isUp || undefined}
+                      data-state={isUp ? "up" : undefined}
                       className="h-[3px] w-[14px] rounded-full"
-                      style={{ background: isUp ? RUNNING_DOT : "var(--w-track)" }}
                     />
                   ))}
                 </span>
@@ -3675,13 +3666,13 @@ export function WorkspaceCard({
       </div>
 
       {failed && (
-        <p className="text-[12px]" style={{ color: ALERT }}>
+        <p data-region="error" className="text-[12px]" style={{ color: ALERT }}>
           Could not open {failed}.
         </p>
       )}
 
       {expanded && (
-        <More>
+        <More region="detail">
           <div className="flex flex-col gap-2.5">
             {workspaces.map((workspace) => (
               <Row

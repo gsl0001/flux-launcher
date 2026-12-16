@@ -30,6 +30,19 @@
   border-radius: var(--w-radius);
 }
 
+/* Every card's root is its layout grid, except the clock's, whose grid is its
+   face. Flow, not a template (theme contract, plan 2): regions stack in DOM
+   order as the old flex column stacked them, and a theme that wants a layout
+   sets grid-template-areas itself. */
+[data-part~="card"]:not([data-card="clock"]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+[data-card="clock"][data-part~="card"] {
+  display: flex;
+  flex-direction: column;
+}
+
 /* The name of a reading, as opposed to a reading: a card's heading and a row's
  * label. The one piece of text a theme restyles wholesale, so the label voice
  * is a set of tokens rather than fixed values. */
@@ -80,12 +93,7 @@
 [data-part~="calendar-day"][data-outside] { color: var(--w-text-3); }
 [data-part~="calendar-day"][data-today] { background: var(--accent); color: #ffffff; }
 
-/* The system card: its root is the grid, the regions stacking in DOM order. */
-[data-card="system"][data-part~="card"] {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-}
-
+/* The system card: the meters, the network line and the opened detail. */
 [data-part~="meter-label"] {
   color: var(--w-text-2);
   text-transform: var(--w-label-case);
@@ -101,13 +109,8 @@
 [data-part~="meter"][data-level="alert"] [data-part~="meter-fill"] { background: var(--w-alert); }
 [data-part~="meter"][data-level="unknown"] [data-part~="meter-fill"] { background: var(--w-text-3); }
 
-/* The launch card: its root is the grid, the strip and the adding panel
-   stacking in DOM order. A tile's size stays inline; it is measured. */
-[data-card="launch"][data-part~="card"] {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-}
-
+/* The launch card: the strip and the adding panel. A tile's size stays
+   inline; it is measured. */
 [data-card="launch"] [data-part~="tile"] {
   border-radius: var(--w-tile-radius);
   background: var(--w-tile);
@@ -119,14 +122,9 @@
   color: var(--w-text);
 }
 
-/* The recent card: its root is the grid, heading, the two tile rows, the
-   empty line and the opened file list stacking in DOM order. Tile size and
-   each row's track template stay inline; they are measured. */
-[data-card="recent"][data-part~="card"] {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-}
-
+/* The recent card: heading, the two tile rows, the empty line and the opened
+   file list. Tile size and each row's track template stay inline; they are
+   measured. */
 [data-card="recent"] [data-part~="tile"] {
   border-radius: var(--w-tile-radius);
   background: var(--w-tile);
@@ -134,28 +132,20 @@
 [data-card="recent"] [data-part~="tile"][data-kind="folder"] { background: var(--w-panel); }
 :is([data-card="recent"], [data-card="tools"]) [data-part~="tile-label"] { color: var(--w-text-2); }
 
-/* The weather card: its root is the grid. Connect, no place and loading stack
-   heading and quiet lines (and the Connect button); a reading stacks now and
-   the opened detail. The button keeps its own width, as flex's self-start
-   kept it. The sky icon's size and tint stay inline; they are per condition. */
-[data-card="weather"][data-part~="card"] {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-}
+/* The weather card: connect, no place and loading stack heading and quiet
+   lines (and the Connect button); a reading stacks now and the opened detail.
+   The button keeps its own width, as flex's self-start kept it. The sky icon's
+   size and tint stay inline; they are per condition. */
 [data-card="weather"] > [data-region="connect"] { justify-self: start; }
 
 [data-part~="temp"] { color: var(--w-text); letter-spacing: var(--w-num-tracking); }
 [data-part~="condition"],
 [data-part~="high-low"] { color: var(--w-text-2); }
 
-/* The audio card: its root is the grid, now playing, the position line, the
-   controls and the opened detail stacking in DOM order. The cover wash is an
-   absolute layer behind them, not a grid item; its gradient stays inline, it
-   is sampled from the cover. So does the record's size. */
-[data-card="audio"][data-part~="card"] {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-}
+/* The audio card: now playing, the position line, the controls and the opened
+   detail. The cover wash is an absolute layer behind them, not a grid item;
+   its gradient stays inline, it is sampled from the cover. So does the
+   record's size. */
 [data-part~="cover-wash"] {
   border-radius: var(--w-radius);
   transition: background 600ms ease;
@@ -188,16 +178,11 @@
 [data-part~="line-track"] { background: var(--w-track); }
 [data-part~="line-fill"] { background: var(--w-live); }
 
-/* The tools card: its root is the grid, the tool grid (or the empty line),
-   the failure line and the adding panel stacking in DOM order. A tile's size
-   and the tool grids' tracks stay inline; they are measured. Each tile sets
-   --w-tint to its tool's colour: a wash of it, faint enough that six in a row
-   still read as one card, with the glyph at full strength. */
-[data-card="tools"][data-part~="card"] {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-}
-
+/* The tools card: the tool grid (or the empty line), the failure line and the
+   adding panel. A tile's size and the tool grids' tracks stay inline; they are
+   measured. Each tile sets --w-tint to its tool's colour: a wash of it, faint
+   enough that six in a row still read as one card, with the glyph at full
+   strength. */
 [data-card="tools"] [data-part~="tile"] {
   border-radius: var(--w-tile-radius);
   background: linear-gradient(
@@ -215,14 +200,9 @@
 /* Done, in the adding mode: the glyph alone, as it has always drawn. */
 [data-card="tools"] [data-part~="tile"][data-state="done"] { background: transparent; }
 
-/* The tasks card: its root is the grid, the header row, the list (or the
-   quiet line) and the opened detail stacking in DOM order. A tagged check
-   sets --w-tag to its tag's colour, and its border carries it. */
-[data-card="tasks"][data-part~="card"] {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-}
-
+/* The tasks card: the header row, the list (or the quiet line) and the opened
+   detail. A tagged check sets --w-tag to its tag's colour, and its border
+   carries it. */
 [data-part~="overdue"] { color: var(--w-alert); }
 
 [data-part~="check"] {
@@ -240,3 +220,16 @@
 [data-part~="task-due"] { color: var(--w-text-3); }
 [data-part~="task-due"][data-state="today"] { color: var(--w-text-2); }
 [data-part~="task-due"][data-state="late"] { color: var(--w-alert); }
+
+/* The workspace card: the list of groups, the failure line and the opened
+   detail. A tile's size stays inline. The running green marks a group that is
+   fully up on its tile, and an app that is up on its pip. */
+[data-card="workspace"] [data-part~="tile"] {
+  border-radius: var(--w-tile-radius);
+  background: var(--w-tile);
+  color: var(--w-text-2);
+}
+[data-card="workspace"] [data-part~="tile"][data-state="all"] { color: var(--w-live); }
+[data-part~="workspace-name"] { color: var(--w-text); }
+[data-part~="pip"] { background: var(--w-track); }
+[data-part~="pip"][data-state="up"] { background: var(--w-live); }
