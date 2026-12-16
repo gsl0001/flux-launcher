@@ -82,3 +82,13 @@
   --caution: CanvasText !important;
   --warning: CanvasText !important;
 }
+
+/* Theme contract: a region the theme's template leaves out gets its own
+   full-width row after the template's, never an implicit cell shared with
+   another region. markRegions (src/lib/regions.ts) sets both attributes. */
+[data-templated] {
+  grid-auto-flow: row !important;
+}
+[data-templated] > [data-unplaced] {
+  grid-area: auto / 1 / auto / -1 !important;
+}

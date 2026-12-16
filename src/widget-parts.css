@@ -242,3 +242,28 @@
 [data-part~="workspace-name"] { color: var(--w-text); }
 [data-part~="pip"] { background: var(--w-track); }
 [data-part~="pip"][data-state="up"] { background: var(--w-live); }
+
+/* Region names bind to template areas only on a grid that has a template
+   (markRegions sets data-templated). On a flow grid a named area that the
+   template doesn't define would stack every region in one implicit cell. */
+[data-templated] > [data-region="apps"] { grid-area: apps; }
+[data-templated] > [data-region="connect"] { grid-area: connect; }
+[data-templated] > [data-region="controls"] { grid-area: controls; }
+[data-templated] > [data-region="date"] { grid-area: date; }
+[data-templated] > [data-region="detail"] { grid-area: detail; }
+[data-templated] > [data-region="error"] { grid-area: error; }
+[data-templated] > [data-region="folders"] { grid-area: folders; }
+[data-templated] > [data-region="header"] { grid-area: header; }
+[data-templated] > [data-region="heading"] { grid-area: heading; }
+[data-templated] > [data-region="list"] { grid-area: list; }
+[data-templated] > [data-region="meters"] { grid-area: meters; }
+[data-templated] > [data-region="network"] { grid-area: network; }
+[data-templated] > [data-region="now"] { grid-area: now; }
+[data-templated] > [data-region="now-playing"] { grid-area: now-playing; }
+[data-templated] > [data-region="panel"] { grid-area: panel; }
+[data-templated] > [data-region="progress"] { grid-area: progress; }
+[data-templated] > [data-region="quiet"] { grid-area: quiet; }
+[data-templated] > [data-region="tasks"] { grid-area: tasks; }
+[data-templated] > [data-region="tiles"] { grid-area: tiles; }
+[data-templated] > [data-region="time"] { grid-area: time; }
+[data-templated] > [data-region="tools"] { grid-area: tools; }
