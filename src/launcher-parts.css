@@ -26,3 +26,83 @@
 [data-templated] > [data-region="pins"] { grid-area: pins; }
 [data-templated] > [data-region="recent"] { grid-area: recent; }
 [data-templated] > [data-region="status"] { grid-area: status; }
+
+/* The Workbench: the rail, the centre (search, then Pinned beside Workspaces,
+   then Recent, then the live windows) or the open tab's view, Quick Look when
+   it is open, and the sidebar. The rail sits on the centre's left edge. Gaps
+   are gutter tracks because they differ: 12px around the centre, 8px before
+   the sidebar.
+   align-items: start so no region is stretched to another's height: the
+   sidebar has no growing member, so stretching only ever produced tall empty
+   panels.
+   The live windows' row is flexible so that a region spanning every row (the
+   rail, a tab view, Quick Look, the sidebar) puts any extra height there,
+   under the windows strip, instead of spreading it through the centre's rows:
+   the grid sizes items that span a flexible track in its flexible step. */
+[data-layout="workbench"] {
+  display: grid;
+  gap: 0;
+  align-items: start;
+  grid-template-columns: 48px 12px minmax(0, 1fr) 12px clamp(220px, 22vw, 280px) 8px clamp(250px, 22vw, 300px);
+  grid-template-rows: auto 12px auto 12px auto 12px 1fr;
+  grid-template-areas:
+    "nav . search  search  search     . tools"
+    "nav . .       .       .          . tools"
+    "nav . pinned  .       workspaces . tools"
+    "nav . .       .       .          . tools"
+    "nav . recent  recent  recent     . tools"
+    "nav . .       .       .          . tools"
+    "nav . windows windows windows    . tools";
+}
+/* A tab view replaces the five centre regions. */
+[data-layout="workbench"]:not([data-tab="workbench"]) {
+  grid-template-areas:
+    "nav . main main main . tools"
+    "nav . main main main . tools"
+    "nav . main main main . tools"
+    "nav . main main main . tools"
+    "nav . main main main . tools"
+    "nav . main main main . tools"
+    "nav . main main main . tools";
+}
+/* Quick Look takes a column only where there is room; below 1100px it covers
+   the layout (guard.css). */
+@media (min-width: 1100px) {
+  [data-layout="workbench"][data-preview="open"] {
+    grid-template-columns: 48px 12px minmax(0, 1fr) 12px clamp(220px, 22vw, 280px) 12px clamp(320px, 26vw, 520px) 8px clamp(250px, 22vw, 300px);
+    grid-template-areas:
+      "nav . search  search  search     . preview . tools"
+      "nav . .       .       .          . preview . tools"
+      "nav . pinned  .       workspaces . preview . tools"
+      "nav . .       .       .          . preview . tools"
+      "nav . recent  recent  recent     . preview . tools"
+      "nav . .       .       .          . preview . tools"
+      "nav . windows windows windows    . preview . tools";
+  }
+  [data-layout="workbench"][data-preview="open"]:not([data-tab="workbench"]) {
+    grid-template-areas:
+      "nav . main main main . preview . tools"
+      "nav . main main main . preview . tools"
+      "nav . main main main . preview . tools"
+      "nav . main main main . preview . tools"
+      "nav . main main main . preview . tools"
+      "nav . main main main . preview . tools"
+      "nav . main main main . preview . tools";
+  }
+}
+/* Pinned and Workspaces were one stretched row: the same height as each
+   other. Every other region starts at the top of its area. */
+[data-layout="workbench"] > :is([data-region="pinned"], [data-region="workspaces"]) {
+  align-self: stretch;
+}
+
+/* Flux always templates the Workbench, so its names bind unconditionally. */
+[data-layout="workbench"] > [data-region="nav"] { grid-area: nav; }
+[data-layout="workbench"] > [data-region="main"] { grid-area: main; }
+[data-layout="workbench"] > [data-region="search"] { grid-area: search; }
+[data-layout="workbench"] > [data-region="pinned"] { grid-area: pinned; }
+[data-layout="workbench"] > [data-region="workspaces"] { grid-area: workspaces; }
+[data-layout="workbench"] > [data-region="recent"] { grid-area: recent; }
+[data-layout="workbench"] > [data-region="windows"] { grid-area: windows; }
+[data-layout="workbench"] > [data-region="preview"] { grid-area: preview; }
+[data-layout="workbench"] > [data-region="tools"] { grid-area: tools; }

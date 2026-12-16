@@ -95,6 +95,7 @@ function IconRail({
       aria-label="Sections"
       data-flux-surface=""
       data-lpart="rail"
+      data-region="nav"
       // The rail reads the panel tokens for the same reason `Card` does: a
       // surface setting that visibly skipped the rail would look like a bug.
       //
@@ -710,10 +711,9 @@ export function Overlay({ config, onUpdate, onOpenSettings, initialQuery = "" }:
       className="mx-auto flex h-full min-h-0 w-full max-w-[1280px] flex-col gap-3 overflow-y-auto p-4"
     >
       <ClipboardNote />
-      {/* `items-start` so neither column is stretched to the other's height: the
-          right column has no growing member, so stretching only ever produced
-          tall empty panels. Below the breakpoint the two columns stack, which is
-          what turns the whole page into one scrollable single-column list. */}
+      {/* The island is the Workbench's layout grid, and its direct children
+          are the regions. Flux's template (launcher-parts.css) places them; a
+          short screen stacks them (guard.css). */}
       {/* `shrink-0` is load-bearing, not decoration. Without it this row is the
           one shrinkable item in the scroll container, so a viewport too short
           for the content squashed the row's *box* to nothing while its children
@@ -724,45 +724,47 @@ export function Overlay({ config, onUpdate, onOpenSettings, initialQuery = "" }:
           the leftover space *inside* the cards — a Recent card of five rows and
           a tail of empty glass. The island is exactly as tall as what it shows;
           the dim owns the rest of the screen, which is what a HUD looks like. */}
-      <div className="flux-sheet short:flex-col short:items-stretch flex min-h-0 shrink-0 items-start gap-2 p-2">
-        {/* Center column: rail on its left edge, then the open tab. */}
-        {/* gap-4 like every other gap in the overlay; it was the lone gap-3. */}
-        <div className="flex min-w-0 flex-1 gap-3">
-          <IconRail
-            tab={tab}
-            onTabChange={setTab}
-            onOpenSettings={onOpenSettings}
-            onCompact={() => void onUpdate({ layout: "sheet" })}
-          />
+      <div
+        data-layout="workbench"
+        data-tab={tab}
+        data-preview={preview.open ? "open" : undefined}
+        className="flux-sheet min-h-0 shrink-0 p-2"
+      >
+        <IconRail
+          tab={tab}
+          onTabChange={setTab}
+          onOpenSettings={onOpenSettings}
+          onCompact={() => void onUpdate({ layout: "sheet" })}
+        />
 
-          {tab === "apps" && (
-            <motion.div variants={section} initial="hidden" animate="show" custom={0} className="flex h-[78vh] min-h-0 min-w-0 flex-1 flex-col">
-              <AllAppsView apps={apps} indexing={indexing} />
-            </motion.div>
-          )}
-          {tab === "workspaces" && (
-            <motion.div variants={section} initial="hidden" animate="show" custom={0} className="flex h-[78vh] min-h-0 min-w-0 flex-1 flex-col">
-              <WorkspacesView
-                workspaces={config.workspaces}
-                apps={apps}
-                activeApps={activeApps}
-                onOpenSettings={onOpenSettings}
-              />
-            </motion.div>
-          )}
-          {tab === "files" && (
-            <motion.div variants={section} initial="hidden" animate="show" custom={0} className="flex h-[78vh] min-h-0 min-w-0 flex-1 flex-col">
-              <FilesView recents={recents} loaded={recentsLoaded} />
-            </motion.div>
-          )}
+        {tab === "apps" && (
+          <motion.div variants={section} initial="hidden" animate="show" custom={0} data-region="main" className="flex h-[78vh] min-h-0 min-w-0 flex-col">
+            <AllAppsView apps={apps} indexing={indexing} />
+          </motion.div>
+        )}
+        {tab === "workspaces" && (
+          <motion.div variants={section} initial="hidden" animate="show" custom={0} data-region="main" className="flex h-[78vh] min-h-0 min-w-0 flex-col">
+            <WorkspacesView
+              workspaces={config.workspaces}
+              apps={apps}
+              activeApps={activeApps}
+              onOpenSettings={onOpenSettings}
+            />
+          </motion.div>
+        )}
+        {tab === "files" && (
+          <motion.div variants={section} initial="hidden" animate="show" custom={0} data-region="main" className="flex h-[78vh] min-h-0 min-w-0 flex-col">
+            <FilesView recents={recents} loaded={recentsLoaded} />
+          </motion.div>
+        )}
 
-          {tab === "workbench" && (
-          <div className="flex min-w-0 flex-1 flex-col gap-3">
-            {/* Every section in this block declares its own initial/animate:
-                the tab switch remounts them long after the root's entrance
-                controls fired, and a variants-only child mounted then stays
-                parked on "hidden" — the whole tab renders invisible. */}
-            <motion.div variants={section} initial="hidden" animate="show" custom={0} className="relative z-30">
+        {/* Every Workbench region below declares its own initial/animate: the
+            tab switch remounts them long after the root's entrance controls
+            fired, and a variants-only child mounted then stays parked on
+            "hidden" — the whole tab renders invisible. */}
+        {tab === "workbench" && (
+          <>
+            <motion.div variants={section} initial="hidden" animate="show" custom={0} data-region="search" className="relative z-30">
               <SearchBar
                 apps={apps}
                 commands={config.commands ?? []}
@@ -790,18 +792,21 @@ export function Overlay({ config, onUpdate, onOpenSettings, initialQuery = "" }:
                 one-press launchers, side by side, compact. Managing pins moved
                 to Settings with the compact strip; the + here only opens
                 add-mode, and it stays on screen when the strip is empty —
-                hiding it would trap an empty state with no way back. */}
+                hiding it would trap an empty state with no way back. The two
+                regions stretch to one height (launcher-parts.css), so the card
+                fills its region. */}
             <motion.div
               variants={section}
               initial="hidden"
               animate="show"
               custom={1}
-              className="relative z-20 flex shrink-0 items-stretch gap-3"
+              data-region="pinned"
+              className="relative z-20"
             >
               <Card
                 title="Pinned"
                 tone="quiet"
-                className="min-w-0 flex-1"
+                className="h-full"
                 action={
                   <button
                     type="button"
@@ -831,14 +836,21 @@ export function Overlay({ config, onUpdate, onOpenSettings, initialQuery = "" }:
                   />
                 )}
               </Card>
-              <div className="w-[clamp(220px,22vw,280px)] shrink-0">
-                <WorkspaceBar
-                  workspaces={config.workspaces}
-                  apps={apps}
-                  activeApps={activeApps}
-                  onOpenSettings={onOpenSettings}
-                />
-              </div>
+            </motion.div>
+            <motion.div
+              variants={section}
+              initial="hidden"
+              animate="show"
+              custom={1}
+              data-region="workspaces"
+              className="relative z-20"
+            >
+              <WorkspaceBar
+                workspaces={config.workspaces}
+                apps={apps}
+                activeApps={activeApps}
+                onOpenSettings={onOpenSettings}
+              />
             </motion.div>
 
             {/* Natural height with a ceiling, not `flex-1`: the card is as
@@ -850,6 +862,7 @@ export function Overlay({ config, onUpdate, onOpenSettings, initialQuery = "" }:
               initial="hidden"
               animate="show"
               custom={2}
+              data-region="recent"
               className="flex max-h-[420px] min-h-0 shrink-0 flex-col"
             >
               <RecentFiles files={recents} apps={apps} usage={usage} loaded={recentsLoaded} />
@@ -857,7 +870,7 @@ export function Overlay({ config, onUpdate, onOpenSettings, initialQuery = "" }:
 
             {/* The strip of live windows closes the column: what is open right
                 now, as pictures rather than a list. */}
-            <motion.div variants={section} initial="hidden" animate="show" custom={2} className="shrink-0">
+            <motion.div variants={section} initial="hidden" animate="show" custom={2} data-region="windows">
               <LiveWindows
                 windows={activeApps}
                 live={config.live_window_previews}
@@ -868,27 +881,26 @@ export function Overlay({ config, onUpdate, onOpenSettings, initialQuery = "" }:
                 }}
               />
             </motion.div>
-          </div>
-          )}
+          </>
+        )}
 
-          {/* PS-14: the preview sits to the right of the result list at
-              ≥ 1100 px and covers the results below that, where there is no
-              room for two columns. It never opens a second OS window, and it
-              never takes focus — the search field keeps it (QL-14). */}
-          {preview.open && (
-            <div className="relative flex h-[78vh] min-h-0 w-[clamp(320px,26vw,520px)] shrink-0 flex-col max-[1099px]:absolute max-[1099px]:inset-0 max-[1099px]:z-40 max-[1099px]:w-auto">
-              <QuickLook targets={preview.targets} scrollRef={preview.scrollRef} />
-            </div>
-          )}
-        </div>
+        {/* PS-14: the preview sits to the right of the result list at
+            ≥ 1100 px and covers the results below that, where there is no
+            room for two columns. It never opens a second OS window, and it
+            never takes focus — the search field keeps it (QL-14). */}
+        {preview.open && (
+          <div
+            data-region="preview"
+            className="relative flex h-[78vh] min-h-0 flex-col max-[1099px]:absolute max-[1099px]:inset-0 max-[1099px]:z-40 max-[1099px]:w-auto"
+          >
+            <QuickLook targets={preview.targets} scrollRef={preview.scrollRef} />
+          </div>
+        )}
 
         {/* Right column: the user's Control Center — tools, readings, actions
             and toggles as modules they arrange themselves (Edit). Full width
             on a short screen, where the grid goes to eight columns. */}
-        <motion.div
-          data-flux-beat={1}
-          className="short:w-full flex w-[clamp(250px,22vw,300px)] shrink-0 flex-col gap-3"
-        >
+        <motion.div data-flux-beat={1} data-region="tools" className="flex flex-col gap-3">
           <Sidebar
             config={config}
             onUpdate={onUpdate}

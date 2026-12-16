@@ -94,3 +94,63 @@
 [data-templated] > [data-unplaced] {
   grid-area: auto / 1 / auto / -1 !important;
 }
+
+/* Short screens: Flux's stacked Workbench, whatever a theme's template says,
+   because a three-column template on a 700px-high screen leaves the launcher
+   unusable. The rail is hidden there (short:hidden), the centre fills the
+   width, and the sidebar sits under it at full width, 8px below, which is what
+   turns the whole page into one scrollable list. Spec: "Defaults that keep
+   today's behaviour". */
+@media (max-height: 700px) {
+  [data-layout="workbench"] {
+    grid-template-columns: minmax(0, 1fr) 12px clamp(220px, 22vw, 280px) !important;
+    grid-template-rows: auto 12px auto 12px auto 12px 1fr 8px auto !important;
+    grid-template-areas:
+      "search  search  search"
+      ".       .       ."
+      "pinned  .       workspaces"
+      ".       .       ."
+      "recent  recent  recent"
+      ".       .       ."
+      "windows windows windows"
+      ".       .       ."
+      "tools   tools   tools" !important;
+  }
+  [data-layout="workbench"]:not([data-tab="workbench"]) {
+    grid-template-areas:
+      "main main main" "main main main" "main main main" "main main main"
+      "main main main" "main main main" "main main main"
+      ".    .    ."
+      "tools tools tools" !important;
+  }
+}
+@media (max-height: 700px) and (min-width: 1100px) {
+  [data-layout="workbench"][data-preview="open"] {
+    grid-template-columns: minmax(0, 1fr) 12px clamp(220px, 22vw, 280px) 12px clamp(320px, 26vw, 520px) !important;
+    grid-template-areas:
+      "search  search  search     . preview"
+      ".       .       .          . preview"
+      "pinned  .       workspaces . preview"
+      ".       .       .          . preview"
+      "recent  recent  recent     . preview"
+      ".       .       .          . preview"
+      "windows windows windows    . preview"
+      ".       .       .          . ."
+      "tools   tools   tools      tools tools" !important;
+  }
+  [data-layout="workbench"][data-preview="open"]:not([data-tab="workbench"]) {
+    grid-template-areas:
+      "main main main . preview" "main main main . preview" "main main main . preview"
+      "main main main . preview" "main main main . preview" "main main main . preview"
+      "main main main . preview"
+      ".    .    .    . ."
+      "tools tools tools tools tools" !important;
+  }
+}
+/* Below 1100px Quick Look covers the layout instead of taking a column. */
+@media (max-width: 1099px) {
+  [data-layout="workbench"] > [data-region="preview"] {
+    position: absolute !important;
+    grid-area: auto !important;
+  }
+}
