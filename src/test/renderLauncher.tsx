@@ -1,0 +1,35 @@
+// src/test/renderLauncher.tsx
+import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { expect } from "vitest";
+import App from "../App";
+import { installFakeBackend } from "../builder/fakeBackend";
+import type { LauncherLayout } from "../lib/themeContract";
+
+const realFetch = window.fetch;
+
+/** Undoes `installFakeBackend` and unmounts what a test rendered. */
+export function uninstallFake() {
+  cleanup();
+  window.fetch = realFetch;
+  const w = window as unknown as Record<string, unknown>;
+  delete w.__TAURI_INTERNALS__;
+  delete w.__TAURI_EVENT_PLUGIN_INTERNALS__;
+  delete w.__fluxEmit;
+}
+
+/** The whole app on the fake backend, in one layout, once the search field is
+ *  up; with a query, once its first result is. */
+export async function renderLauncher(layout: LauncherLayout, query?: string) {
+  installFakeBackend({ theme: "noir", layout });
+  const view = render(<App />);
+  const input = await waitFor(() => {
+    const found = view.container.querySelector<HTMLInputElement>('input[role="combobox"]');
+    expect(found).not.toBeNull();
+    return found!;
+  });
+  if (query) {
+    fireEvent.change(input, { target: { value: query } });
+    await waitFor(() => expect(view.container.querySelector('[role="option"]')).not.toBeNull());
+  }
+  return view;
+}

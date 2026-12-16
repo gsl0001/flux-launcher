@@ -661,6 +661,7 @@ function App() {
                     onUpdate={update}
                     onOpenSettings={openSettings}
                     initialQuery={view === "clipboard" ? CLIPBOARD_PREFIX : ""}
+                    themeCss={followsWidgets ? userTheme?.css : undefined}
                   />
                 )}
               </>

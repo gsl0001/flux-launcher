@@ -26,6 +26,7 @@ import { resolveLayout } from "../lib/appearance";
 import { useFocusTrap } from "../lib/a11y/focus";
 import { useRefresh } from "../lib/RefreshProvider";
 import { keepIfSame } from "../lib/keepIfSame";
+import { launcherGrid, markRegions } from "../lib/regions";
 
 /** Past the longest entrance (`cinematic`'s last beat lands by ~550ms). */
 const REREAD_AFTER_ENTRANCE_MS = 600;
@@ -447,9 +448,11 @@ interface OverlayProps {
    * whatever asked for that showing.
    */
   initialQuery?: string;
+  /** The user theme's stylesheet, which App renders outside the layout grid. */
+  themeCss?: string;
 }
 
-export function Overlay({ config, onUpdate, onOpenSettings, initialQuery = "" }: OverlayProps) {
+export function Overlay({ config, onUpdate, onOpenSettings, initialQuery = "", themeCss }: OverlayProps) {
   const { section } = useMotion();
   const [version, setVersion] = useState("");
   const [apps, setApps] = useState<AppEntry[]>([]);
@@ -648,6 +651,24 @@ export function Overlay({ config, onUpdate, onOpenSettings, initialQuery = "" }:
   );
 
   const layout = resolveLayout(config.layout);
+
+  // Theme contract: mark regions the theme's template leaves out (see
+  // regions.ts). Again whenever the grid's content changes, and whenever the
+  // theme does: a theme changes the template without touching the DOM, and
+  // the user theme's <style> sits outside the grid, so `themeCss` is how a
+  // change to it gets here.
+  useLayoutEffect(() => {
+    const root = shell.current;
+    if (!root) return;
+    const mark = () => {
+      const grid = launcherGrid(root);
+      if (grid) markRegions(grid);
+    };
+    mark();
+    const watch = new MutationObserver(mark);
+    watch.observe(root, { childList: true, subtree: true });
+    return () => watch.disconnect();
+  }, [layout, tab, preview.open, config.surface, config.widget_theme, config.launcher_follows_widgets, themeCss]);
 
   if (layout === "sheet") {
     return (

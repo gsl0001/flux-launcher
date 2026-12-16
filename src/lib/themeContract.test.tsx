@@ -2,18 +2,18 @@
 // src/lib/themeContract.test.tsx
 import { readFileSync } from "node:fs";
 import type { ReactElement } from "react";
-import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import App from "../App";
 import { installFakeBackend, sampleConfig } from "../builder/fakeBackend";
 import {
   AudioCard, ClockCard, LaunchCard, RecentCard, SystemCard, TasksCard, ToolsCard, WeatherCard, WorkspaceCard,
 } from "../components/WidgetCards";
 import { appKey, type Usage } from "./frecency";
+import { renderLauncher, uninstallFake } from "../test/renderLauncher";
 import { widgetGrid } from "./regions";
 import {
   FLUX_WINDOWS, LAUNCHER_LAYOUTS, LAUNCHER_PARTS, LAUNCHER_REGIONS, WIDGET_CARDS, WIDGET_PARTS, WIDGET_REGIONS,
-  type LauncherLayout, type WidgetCard,
+  type WidgetCard,
 } from "./themeContract";
 
 const cards = readFileSync("src/components/WidgetCards.tsx", "utf8");
@@ -186,17 +186,6 @@ const NOT_ITEMS = '[data-part~="surface"], [data-part~="cover-wash"], style';
 
 const describeEl = (el: Element) => el.outerHTML.slice(0, 160);
 
-const realFetch = window.fetch;
-
-function uninstallFake() {
-  cleanup();
-  window.fetch = realFetch;
-  const w = window as unknown as Record<string, unknown>;
-  delete w.__TAURI_INTERNALS__;
-  delete w.__TAURI_EVENT_PLUGIN_INTERNALS__;
-  delete w.__fluxEmit;
-}
-
 describe("the rendered cards", () => {
   afterEach(uninstallFake);
 
@@ -249,21 +238,6 @@ describe("the rendered cards", () => {
     });
   }
 });
-
-async function renderLauncher(layout: LauncherLayout, query?: string) {
-  installFakeBackend({ theme: "noir", layout });
-  const view = render(<App />);
-  const input = await waitFor(() => {
-    const found = view.container.querySelector<HTMLInputElement>('input[role="combobox"]');
-    expect(found).not.toBeNull();
-    return found!;
-  });
-  if (query) {
-    fireEvent.change(input, { target: { value: query } });
-    await waitFor(() => expect(view.container.querySelector('[role="option"]')).not.toBeNull());
-  }
-  return view;
-}
 
 const lparts = (root: ParentNode) =>
   new Set([...root.querySelectorAll("[data-lpart]")].flatMap((el) => el.getAttribute("data-lpart")!.split(" ")));
