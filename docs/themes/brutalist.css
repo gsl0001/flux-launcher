@@ -53,10 +53,18 @@
 }
 
 /* Clock: a poster. Huge numerals, a rule, the day on a yellow strip. */
+/* The face is a grid: one column, stacked, each line full width. The 10px gap
+   is a margin on the date rather than a row-gap, so a closed card (no detail
+   row) leaves no gap behind. */
 [data-card="clock"] [data-part="face"] {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "time" "date" "detail";
+}
+[data-card="clock"] [data-part="face"] > :is([data-region="time"], [data-region="date"]) {
+  justify-self: stretch;
+}
+[data-card="clock"] [data-part="face"] > [data-region="date"] {
+  margin: 10px 0 0;
 }
 [data-card="clock"] [data-part="time"] {
   font-size: 92px;
