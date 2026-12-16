@@ -2,18 +2,18 @@
 // src/lib/themeContract.test.tsx
 import { readFileSync } from "node:fs";
 import type { ReactElement } from "react";
-import { act, fireEvent, render, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { installFakeBackend, sampleConfig } from "../builder/fakeBackend";
 import {
   AudioCard, ClockCard, LaunchCard, RecentCard, SystemCard, TasksCard, ToolsCard, WeatherCard, WorkspaceCard,
 } from "../components/WidgetCards";
 import { appKey, type Usage } from "./frecency";
 import { renderLauncher, uninstallFake } from "../test/renderLauncher";
-import { widgetGrid } from "./regions";
+import { launcherGrid, widgetGrid } from "./regions";
 import {
   FLUX_WINDOWS, LAUNCHER_LAYOUTS, LAUNCHER_PARTS, LAUNCHER_REGIONS, WIDGET_CARDS, WIDGET_PARTS, WIDGET_REGIONS,
-  type WidgetCard,
+  type LauncherLayout, type WidgetCard,
 } from "./themeContract";
 
 const cards = readFileSync("src/components/WidgetCards.tsx", "utf8");
@@ -235,6 +235,7 @@ describe("the rendered cards", () => {
       for (const el of view.container.querySelectorAll("[data-region]")) {
         expect(el.parentElement, `${c.name}: a region that isn't a direct child of the grid: ${describeEl(el)}`).toBe(grid);
       }
+      expect(view.container.querySelector("[data-lpart]"), `${c.name}: a launcher part inside a widget card`).toBeNull();
     });
   }
 });
@@ -242,27 +243,148 @@ describe("the rendered cards", () => {
 const lparts = (root: ParentNode) =>
   new Set([...root.querySelectorAll("[data-lpart]")].flatMap((el) => el.getAttribute("data-lpart")!.split(" ")));
 
-describe("the rendered launcher", () => {
-  afterEach(uninstallFake);
+type View = Awaited<ReturnType<typeof renderLauncher>>;
 
-  it.each(LAUNCHER_LAYOUTS)("%s names only contract parts", async (layout) => {
-    const view = await renderLauncher(layout);
-    for (const name of lparts(view.container)) expect(LAUNCHER_PARTS).toContain(name);
-    expect(view.container.querySelector("[data-part]")).toBeNull();
+const click = (view: View, selector: string) =>
+  act(async () => {
+    fireEvent.click(view.container.querySelector(selector)!);
   });
 
-  it("renders every part across the two layouts", async () => {
+const NOTES = "notes.md";
+
+interface LauncherState {
+  name: string;
+  layout: LauncherLayout;
+  query?: string;
+  /** Written to localStorage before the render. */
+  storage?: Record<string, string>;
+  setup?: (view: View) => Promise<void>;
+  /** Rendered inside the provider that says the launcher is up. */
+  shown?: boolean;
+  /** A selector that must be on screen once `setup` is done. */
+  ready?: string;
+}
+
+const openPreview = async (view: View) => {
+  const field = view.container.querySelector<HTMLInputElement>('input[role="combobox"]')!;
+  field.setSelectionRange(field.value.length, field.value.length);
+  await act(async () => {
+    fireEvent.keyDown(field, { key: " ", code: "Space" });
+  });
+};
+
+const tab = (label: string) => async (view: View) => click(view, `button[aria-label="${label}"]`);
+
+const STATES: LauncherState[] = [
+  ...LAUNCHER_LAYOUTS.flatMap((layout): LauncherState[] => [
+    { name: `${layout}`, layout },
+    { name: `${layout} with results`, layout, query: "notes", ready: '[role="option"]' },
+    { name: `${layout} with settings rows`, layout, query: "/", ready: '[data-lpart~="icon-plate"]' },
+    { name: `${layout} with letter icons`, layout, query: "lock", ready: '[data-lpart~="monogram"]' },
+    { name: `${layout} with Quick Look`, layout, query: NOTES, setup: openPreview, ready: '[data-lpart~="preview-pane"]' },
+    {
+      name: `${layout} with the clipboard note`,
+      layout,
+      storage: { "flux.clipboard_note_armed": "1" },
+      ready: '[data-lpart~="notice"]',
+    },
+  ]),
+  { name: "workbench on Workspaces", layout: "workbench", setup: tab("Workspaces") },
+  { name: "workbench on All apps", layout: "workbench", setup: tab("All apps") },
+  { name: "workbench on Files", layout: "workbench", setup: tab("Files") },
+  {
+    name: "workbench in add mode",
+    layout: "workbench",
+    setup: async (view) => {
+      const add = [...view.container.querySelectorAll("button")].find((b) => b.textContent?.trim() === "+ Add")!;
+      await act(async () => fireEvent.click(add));
+    },
+  },
+  {
+    name: "workbench with the sidebar gallery open",
+    layout: "workbench",
+    shown: true,
+    setup: async (view) => {
+      // Editing waits for the quick toggles to load.
+      await waitFor(() => expect(view.container.querySelector('button[aria-label="Edit controls"]:not([disabled])')).not.toBeNull());
+      await click(view, 'button[aria-label="Edit controls"]');
+      fireEvent.click(await screen.findByRole("button", { name: "Add control" }));
+    },
+    ready: '[data-lpart~="dialog"]',
+  },
+];
+
+/** Renders one state and returns its view once it has drawn what it names. */
+async function renderState(state: LauncherState): Promise<View> {
+  for (const [k, v] of Object.entries(state.storage ?? {})) window.localStorage.setItem(k, v);
+  const view = await renderLauncher(state.layout, state.query, state.shown);
+  await state.setup?.(view);
+  if (state.ready) {
+    await waitFor(() => expect(view.container.querySelector(state.ready!), `${state.name}: never drew ${state.ready}`).not.toBeNull());
+  }
+  return view;
+}
+
+describe("the rendered launcher", () => {
+  // This jsdom build ships no `localStorage`; the clipboard note's flag needs a store.
+  beforeEach(() => {
+    const store = new Map<string, string>();
+    Object.defineProperty(window, "localStorage", {
+      configurable: true,
+      value: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => void store.set(k, v),
+        removeItem: (k: string) => void store.delete(k),
+        clear: () => store.clear(),
+      },
+    });
+    // Once a store exists, the one-time card would otherwise cover the launcher.
+    window.localStorage.setItem("flux.whatsNew.v1", "1");
+  });
+  afterEach(uninstallFake);
+
+  it.each(STATES.map((s) => [s.name, s] as const))("%s holds to the contract", async (name, state) => {
+    const view = await renderState(state);
+    const { layout } = state;
+
+    const grid = launcherGrid(view.container)!;
+    expect(grid.dataset.layout).toBe(layout);
     const seen = new Set<string>();
-    for (const layout of LAUNCHER_LAYOUTS) {
-      for (const query of [undefined, "notes"]) {
-        const view = await renderLauncher(layout, query);
-        for (const n of lparts(view.container)) seen.add(n);
-        uninstallFake();
-      }
+    for (const child of grid.children) {
+      const region = child.getAttribute("data-region");
+      expect(region, `${name}: a direct child of the grid with no region: ${describeEl(child)}`).not.toBeNull();
+      expect(LAUNCHER_REGIONS[layout], `${name}: region "${region}" isn't in the contract`).toContain(region);
+      expect(seen.has(region!), `${name}: region "${region}" appears twice`).toBe(false);
+      seen.add(region!);
     }
-    // Parts that only exist in a state these renders don't reach are covered
-    // by the state cases.
-    const stateOnly = ["dialog", "notice", "preview-body", "preview-pane", "icon-plate", "monogram"];
-    expect([...LAUNCHER_PARTS].filter((p) => !seen.has(p) && !stateOnly.includes(p))).toEqual([]);
+    for (const el of view.container.querySelectorAll("[data-region]")) {
+      // A widget card could appear in the launcher one day; it has its own grid.
+      if (el.closest("[data-card]")) continue;
+      expect(el.parentElement, `${name}: a region that isn't a direct child of the grid: ${describeEl(el)}`).toBe(grid);
+    }
+    for (const el of view.container.querySelectorAll("[data-lpart]")) {
+      for (const n of el.getAttribute("data-lpart")!.split(" ")) {
+        expect(LAUNCHER_PARTS, `${name}: part "${n}" isn't in the contract: ${describeEl(el)}`).toContain(n);
+      }
+      expect(el.hasAttribute("data-part"), `${name}: both data-part and data-lpart: ${describeEl(el)}`).toBe(false);
+    }
+    expect(view.container.querySelector("[data-part]"), `${name}: a widget part in the launcher`).toBeNull();
+  });
+
+  it("renders every part and every region across the states", async () => {
+    const parts = new Set<string>();
+    const regions: Record<LauncherLayout, Set<string>> = { workbench: new Set(), sheet: new Set() };
+    for (const state of STATES) {
+      const view = await renderState(state);
+      for (const n of lparts(view.container)) parts.add(n);
+      for (const child of launcherGrid(view.container)!.children) {
+        regions[state.layout].add(child.getAttribute("data-region")!);
+      }
+      uninstallFake();
+    }
+    expect([...LAUNCHER_PARTS].filter((p) => !parts.has(p))).toEqual([]);
+    for (const layout of LAUNCHER_LAYOUTS) {
+      expect(LAUNCHER_REGIONS[layout].filter((r) => !regions[layout].has(r)), `${layout}: regions never rendered`).toEqual([]);
+    }
   });
 });

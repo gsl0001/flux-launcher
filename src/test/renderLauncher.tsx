@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { expect } from "vitest";
 import App from "../App";
 import { installFakeBackend } from "../builder/fakeBackend";
+import { RefreshProvider } from "../lib/RefreshProvider";
 import type { LauncherLayout } from "../lib/themeContract";
 
 const realFetch = window.fetch;
@@ -18,10 +19,12 @@ export function uninstallFake() {
 }
 
 /** The whole app on the fake backend, in one layout, once the search field is
- *  up; with a query, once its first result is. */
-export async function renderLauncher(layout: LauncherLayout, query?: string) {
+ *  up; with a query, once its first result is. `shown` puts it inside the
+ *  provider `LauncherRoot` supplies, so what polls only while the launcher is
+ *  up (the sidebar's toggles) polls. */
+export async function renderLauncher(layout: LauncherLayout, query?: string, shown = false) {
   installFakeBackend({ theme: "noir", layout });
-  const view = render(<App />);
+  const view = render(shown ? <RefreshProvider><App /></RefreshProvider> : <App />);
   const input = await waitFor(() => {
     const found = view.container.querySelector<HTMLInputElement>('input[role="combobox"]');
     expect(found).not.toBeNull();
