@@ -10,6 +10,7 @@ import type {
   AudioDevices,
   AudioState,
   FluxConfig,
+  NowPlaying,
   Notes,
   RecentFile,
   Stats,
@@ -64,6 +65,57 @@ export function neutralIcon(name: string): string {
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 
+const SAMPLE_PLACE = "Springfield";
+
+/** Open-Meteo's two answers, in its own shape, for the weather card. Times are
+ *  the place's local time on the review suite's frozen date, 2026-12-14 18:49,
+ *  so the forecast strip starts at 7pm. */
+export function sampleWeather(url: string): unknown {
+  if (url.includes("geocoding-api.open-meteo.com")) {
+    return { results: [{ name: SAMPLE_PLACE, latitude: 40, longitude: -89 }] };
+  }
+  const time = Array.from({ length: 48 }, (_, i) => {
+    const hour = String(i % 24).padStart(2, "0");
+    return `2026-12-${i < 24 ? 14 : 15}T${hour}:00`;
+  });
+  return {
+    current: {
+      time: "2026-12-14T18:45",
+      temperature_2m: 7.2,
+      weather_code: 2,
+      apparent_temperature: 4.6,
+      wind_speed_10m: 14.3,
+      relative_humidity_2m: 71,
+    },
+    hourly: { time, temperature_2m: time.map((_, i) => 9 - Math.abs(i - 14) * 0.5) },
+    daily: { temperature_2m_max: [10.4], temperature_2m_min: [2.1] },
+  };
+}
+
+/** A generated sleeve, as the `data:` URL `get_media_art` answers with, so the
+ *  record and the wash behind the card have colours to show. */
+const SAMPLE_COVER =
+  "data:image/svg+xml," +
+  encodeURIComponent(
+    `<svg xmlns='http://www.w3.org/2000/svg' width='120' height='120'>` +
+      `<defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'>` +
+      `<stop offset='0' stop-color='#d9480f'/><stop offset='1' stop-color='#5f3dc4'/>` +
+      `</linearGradient></defs><rect width='120' height='120' fill='url(#g)'/></svg>`,
+  );
+
+/** Playing, but at a fixed point: the fake answers every poll the same, so the
+ *  position line never moves between screenshots. */
+const SAMPLE_TRACK: NowPlaying = {
+  title: "Sample Track",
+  artist: "Sample Artist",
+  playing: true,
+  can_next: true,
+  can_previous: true,
+  source: "C:\\x\\player.exe",
+  position_s: 83,
+  duration_s: 215,
+};
+
 /** A complete config: every page of Settings reads some field of it. Where
  *  the sample has no opinion, the value is Flux's own default (config.rs). */
 export function sampleConfig(o: FakeOptions): FluxConfig {
@@ -86,8 +138,8 @@ export function sampleConfig(o: FakeOptions): FluxConfig {
     widget_tools: ["calculator", "terminal", "snipping", "task_manager"],
     launch_vertical: false,
     launch_columns: 8,
-    weather_place: "",
-    weather_connect: false,
+    weather_place: SAMPLE_PLACE,
+    weather_connect: true,
     opacity: 0.7,
     pins: PIN_NAMES.map(pinPath),
     workspaces: [
@@ -224,7 +276,10 @@ function sampleAnswers(o: FakeOptions): Record<string, unknown> {
     } satisfies Stats,
     get_usage: {} satisfies Usage,
     get_notes: notes,
-    get_audio_state: { volume: 40, muted: false, mic_muted: false } satisfies AudioState,
+    // A scalar, as the Rust side sends it: the card prints it as a percent.
+    get_audio_state: { volume: 0.4, muted: false, mic_muted: false } satisfies AudioState,
+    get_now_playing: SAMPLE_TRACK,
+    get_media_art: SAMPLE_COVER,
     list_audio_devices: { endpoints: [], switching_available: false } satisfies AudioDevices,
     list_widget_themes: [] satisfies UserTheme[],
     "plugin:window|is_visible": !o.hidden,
@@ -248,6 +303,19 @@ export function installFakeBackend(o: FakeOptions): void {
   const listeners: Record<string, number[]> = {};
   let next = 0;
   const w = window as unknown as Record<string, unknown>;
+
+  // The weather card asks Open-Meteo itself, not the backend. The review page
+  // is screenshotted and published, so it never reaches the real service.
+  const realFetch = window.fetch.bind(window);
+  window.fetch = async (input, init) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    if (/^https:\/\/([a-z-]+\.)?open-meteo\.com\//.test(url)) {
+      return new Response(JSON.stringify(sampleWeather(url)), {
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    return realFetch(input, init);
+  };
 
   w.__fluxEmit = (event: string, payload: unknown) =>
     (listeners[event] ?? []).forEach((h) => callbacks.get(h)?.({ event, id: 0, payload }));
