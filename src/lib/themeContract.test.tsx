@@ -10,7 +10,10 @@ import {
 } from "../components/WidgetCards";
 import { appKey, type Usage } from "./frecency";
 import { widgetGrid } from "./regions";
-import { FLUX_WINDOWS, WIDGET_CARDS, WIDGET_PARTS, WIDGET_REGIONS, type WidgetCard } from "./themeContract";
+import {
+  FLUX_WINDOWS, LAUNCHER_LAYOUTS, LAUNCHER_PARTS, LAUNCHER_REGIONS, WIDGET_CARDS, WIDGET_PARTS, WIDGET_REGIONS,
+  type WidgetCard,
+} from "./themeContract";
 
 const cards = readFileSync("src/components/WidgetCards.tsx", "utf8");
 
@@ -62,6 +65,26 @@ describe("the widget contract", () => {
   it("uses lowercase, hyphenated names everywhere", () => {
     const all = [...WIDGET_PARTS, ...WIDGET_CARDS, ...Object.values(WIDGET_REGIONS).flat()];
     for (const name of all) expect(name).toMatch(/^[a-z]+(-[a-z]+)*$/);
+  });
+});
+
+describe("the launcher contract", () => {
+  it("names the two layouts", () => {
+    expect([...LAUNCHER_LAYOUTS]).toEqual(["workbench", "sheet"]);
+  });
+
+  it("lists regions for each layout and only for layouts", () => {
+    expect(Object.keys(LAUNCHER_REGIONS).sort()).toEqual([...LAUNCHER_LAYOUTS].sort());
+  });
+
+  it("has no duplicate names", () => {
+    expect(new Set(LAUNCHER_PARTS).size).toBe(LAUNCHER_PARTS.length);
+    for (const l of LAUNCHER_LAYOUTS) expect(new Set(LAUNCHER_REGIONS[l]).size).toBe(LAUNCHER_REGIONS[l].length);
+  });
+
+  it("uses lowercase, hyphenated names", () => {
+    const all = [...LAUNCHER_PARTS, ...LAUNCHER_LAYOUTS, ...Object.values(LAUNCHER_REGIONS).flat()];
+    for (const n of all) expect(n).toMatch(/^[a-z]+(-[a-z]+)*$/);
   });
 });
 
