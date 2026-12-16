@@ -1660,11 +1660,13 @@ function SkyIcon({ state, size }: { state: Sky; size: number }) {
     <span
       data-part="sky-icon"
       className="relative flex shrink-0 items-center justify-center"
+      // Inline on purpose: computed per render (theme contract, plan 2).
       style={{ width: size, height: size }}
     >
       <span
         aria-hidden="true"
         className="pointer-events-none absolute rounded-full"
+        // Inline on purpose: computed per render (theme contract, plan 2).
         style={{
           width: size * 1.9,
           height: size * 1.9,
@@ -1680,6 +1682,7 @@ function SkyIcon({ state, size }: { state: Sky; size: number }) {
       strokeLinecap="round"
       strokeLinejoin="round"
       className="relative"
+      // Inline on purpose: computed per render (theme contract, plan 2).
       style={{ width: size, height: size, ...wander }}
       data-sky-motion={state.motion ?? "still"}
     >
@@ -1839,13 +1842,14 @@ export function WeatherCard({
 
   if (place.trim() && !connected) {
     return (
-      <Widget card="weather" className="gap-2 px-6 py-5">
-        <Heading>Weather</Heading>
-        <Quiet>
+      <Widget card="weather" grid className="gap-2 px-6 py-5">
+        <Heading region="heading">Weather</Heading>
+        <Quiet region="quiet">
           {`To show the weather, Flux asks Open-Meteo where ${place.trim()} is and what the weather there is. Like any web request, that also shows Open-Meteo your IP address. Flux sends nothing else, and you can disconnect in Settings.`}
         </Quiet>
         <button
           type="button"
+          data-region="connect"
           // The card's own click expands it; this one only connects.
           onClick={(e) => {
             e.stopPropagation();
@@ -1856,20 +1860,20 @@ export function WeatherCard({
         >
           Connect
         </button>
-        {connectError && <Quiet>{connectError}</Quiet>}
+        {connectError && <Quiet region="quiet">{connectError}</Quiet>}
       </Widget>
     );
   }
 
   if (!place.trim()) {
     return (
-      <Widget card="weather" className="gap-2 px-6 py-5">
-        <Heading>Weather</Heading>
-        <Quiet>Set a location in Settings.</Quiet>
+      <Widget card="weather" grid className="gap-2 px-6 py-5">
+        <Heading region="heading">Weather</Heading>
+        <Quiet region="quiet">Set a location in Settings.</Quiet>
         {/* PR-8's third kind of network request, disclosed where it is turned
             on rather than only on the Privacy page. Until a place is set this
             card makes no request at all, which is what the sentence says. */}
-        <Quiet>
+        <Quiet region="quiet">
           After you set one and press Connect, Flux asks Open-Meteo where that place is and what the
           weather there is. It is the only thing this card sends anywhere, and clearing the place
           stops it.
@@ -1881,26 +1885,22 @@ export function WeatherCard({
   const state = sky(weather?.code ?? null);
 
   return (
-    <Widget card="weather" className="gap-2 px-6 py-5">
+    <Widget card="weather" grid className="gap-2 px-6 py-5">
       {!weather ? (
         <>
-          <Heading>Weather</Heading>
-          <Quiet>{error ?? "Checking the sky…"}</Quiet>
+          <Heading region="heading">Weather</Heading>
+          <Quiet region="quiet">{error ?? "Checking the sky…"}</Quiet>
         </>
       ) : (
         <>
-          <div data-part="now" className="flex items-center gap-4">
+          <div data-part="now" data-region="now" className="flex items-center gap-4">
             <SkyIcon state={state} size={40} />
 
             <div className="flex min-w-0 flex-1 flex-col gap-px">
-              <p
-                data-part="temp"
-                className="text-[30px] font-semibold tabular-nums"
-                style={{ color: LABEL.primary, letterSpacing: "var(--w-num-tracking)" }}
-              >
+              <p data-part="temp" className="text-[30px] font-semibold tabular-nums">
                 {Math.round(weather.tempC)}°
               </p>
-              <p data-part="condition" className="truncate text-[14px]" style={{ color: LABEL.secondary }}>
+              <p data-part="condition" className="truncate text-[14px]">
                 {state.text} · {weather.place}
               </p>
             </div>
@@ -1908,7 +1908,6 @@ export function WeatherCard({
             <div
               data-part="high-low"
               className="flex shrink-0 flex-col items-end gap-[3px] text-[14px] tabular-nums"
-              style={{ color: LABEL.secondary }}
             >
               <span>H {Math.round(weather.highC)}°</span>
               <span>L {Math.round(weather.lowC)}°</span>
@@ -1916,7 +1915,7 @@ export function WeatherCard({
           </div>
 
           {expanded && (
-            <div className="mt-2">
+            <div data-region="detail" className="mt-2">
               <More>
                 {weather.hours.length > 0 && (
                   <div data-part="forecast" className="flex justify-between gap-1">

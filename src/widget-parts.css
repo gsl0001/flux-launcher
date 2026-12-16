@@ -133,3 +133,17 @@
 }
 [data-card="recent"] [data-part~="tile"][data-kind="folder"] { background: var(--w-panel); }
 [data-card="recent"] [data-part~="tile-label"] { color: var(--w-text-2); }
+
+/* The weather card: its root is the grid. Connect, no place and loading stack
+   heading and quiet lines (and the Connect button); a reading stacks now and
+   the opened detail. The button keeps its own width, as flex's self-start
+   kept it. The sky icon's size and tint stay inline; they are per condition. */
+[data-card="weather"][data-part~="card"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+[data-card="weather"] > [data-region="connect"] { justify-self: start; }
+
+[data-part~="temp"] { color: var(--w-text); letter-spacing: var(--w-num-tracking); }
+[data-part~="condition"],
+[data-part~="high-low"] { color: var(--w-text-2); }
