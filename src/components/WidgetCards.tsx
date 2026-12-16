@@ -2021,7 +2021,6 @@ function Transport({
   disabled?: boolean;
   onClick: () => void;
 }) {
-  const size = lead ? 34 : 30;
   return (
     <button
       type="button"
@@ -2031,15 +2030,6 @@ function Transport({
       onClick={onClick}
       data-part={lead ? "transport-lead" : "transport"}
       className="flex shrink-0 items-center justify-center rounded-full transition active:scale-95 hover:bg-[var(--w-hover)] disabled:hover:bg-transparent focus-visible:outline-none"
-      style={{
-        width: size,
-        height: size,
-        // Dimmed rather than hidden at the ends of what the session allows: a
-        // control that vanishes takes its neighbours with it, and the row moves
-        // under the pointer that was about to press it.
-        color: disabled ? LABEL.tertiary : LABEL.primary,
-        background: lead ? "var(--w-field)" : "transparent",
-      }}
     >
       <svg
         aria-hidden="true"
@@ -2083,15 +2073,10 @@ function Record({ art, playing, size }: { art: string | null; playing: boolean; 
   return (
     <span
       data-part="record"
+      data-state={art ? "art" : undefined}
       className="relative shrink-0 overflow-hidden rounded-full"
-      style={{
-        width: size,
-        height: size,
-        background: art ? "#0b0b0d" : "var(--w-tile)",
-        // The rim: a record is not a flat circle, and one inset ring is the
-        // whole of the illusion at this size.
-        boxShadow: "inset 0 0 0 1px rgb(0 0 0 / 0.5), inset 0 2px 6px rgb(0 0 0 / 0.35)",
-      }}
+      // Inline on purpose: computed per render (theme contract, plan 2).
+      style={{ width: size, height: size }}
     >
       {/* No cover, no record. The grooves and the centre label are what make a
           disc read as one, and laid over a placeholder glyph they only hide it —
@@ -2158,20 +2143,11 @@ function Record({ art, playing, size }: { art: string | null; playing: boolean; 
 
 /** A hairline that fills left to right. The card's one shape for "how far
  *  through something are we", used by the track position and by the volume. */
-function Line({
-  fraction,
-  colour,
-  glide = false,
-}: {
-  fraction: number;
-  colour: string;
-  glide?: boolean;
-}) {
+function Line({ fraction, glide = false }: { fraction: number; glide?: boolean }) {
   return (
     <span
       data-part="line-track"
       className="relative h-[3px] min-w-0 flex-1 overflow-hidden rounded-full"
-      style={{ background: "var(--w-track)" }}
     >
       {/* Full width and scaled down, rather than a width that animates.
           Animating `width` re-runs layout on every frame, and this particular
@@ -2182,9 +2158,9 @@ function Line({
       <span
         data-part="line-fill"
         className="absolute inset-0 origin-left rounded-full"
+        // Inline on purpose: computed per render (theme contract, plan 2).
         style={{
           transform: `scaleX(${Math.max(0, Math.min(1, fraction))})`,
-          background: colour,
           // The poll lands every three seconds; a bar that jumped every three
           // seconds would read as broken. Gliding over exactly the poll
           // interval makes it continuous without anything having to tick.
@@ -2369,7 +2345,7 @@ export function AudioCard({ expanded }: CardProps) {
   const timed = (media?.duration_s ?? 0) > 0;
 
   return (
-    <Widget card="audio" className="gap-3 px-6 pt-5 pb-[18px]">
+    <Widget card="audio" grid className="gap-3 px-6 pt-5 pb-[18px]">
       {/* The cover, spread thin behind the whole card. A record on a flat fill
           is a picture sitting on a panel; the same colours washed across the
           card behind it are what make the card look like it belongs to the
@@ -2379,15 +2355,12 @@ export function AudioCard({ expanded }: CardProps) {
           aria-hidden="true"
           data-part="cover-wash"
           className="pointer-events-none absolute inset-0 -z-10"
-          style={{
-            borderRadius: "var(--w-radius)",
-            background: wash,
-            transition: "background 600ms ease",
-          }}
+          // Inline on purpose: computed per render (theme contract, plan 2).
+          style={{ background: wash }}
         />
       )}
 
-      <div data-part="now-playing" className="flex items-center gap-3.5">
+      <div data-part="now-playing" data-region="now-playing" className="flex items-center gap-3.5">
         <Record art={art} playing={media?.playing ?? false} size={58} />
 
         <span className="flex min-w-0 flex-1 flex-col">
@@ -2396,7 +2369,6 @@ export function AudioCard({ expanded }: CardProps) {
               <span
                 data-part="title"
                 className="truncate text-[16px] font-semibold"
-                style={{ color: LABEL.primary, letterSpacing: "var(--w-num-tracking)" }}
                 title={media.title}
               >
                 {media.title}
@@ -2418,7 +2390,7 @@ export function AudioCard({ expanded }: CardProps) {
                     className="shrink-0 rounded-[3px] object-contain"
                   />
                 )}
-                <span data-part="artist" className="truncate text-[13px]" style={{ color: LABEL.secondary }}>
+                <span data-part="artist" className="truncate text-[13px]">
                   {media.artist || (logo ? "" : exeName(media.source))}
                 </span>
               </span>
@@ -2432,7 +2404,7 @@ export function AudioCard({ expanded }: CardProps) {
       {/* Only when the session says how long the thing is. A live stream has no
           length, and a bar that could never fill is worse than no bar. */}
       {media && timed && (
-        <div data-part="progress" className="flex items-center gap-2.5">
+        <div data-part="progress" data-region="progress" className="flex items-center gap-2.5">
           <span
             className="w-[34px] shrink-0 text-[11px] tabular-nums"
             style={{ color: LABEL.tertiary }}
@@ -2441,7 +2413,6 @@ export function AudioCard({ expanded }: CardProps) {
           </span>
           <Line
             fraction={media.position_s / media.duration_s}
-            colour={RUNNING_DOT}
             glide={media.playing}
           />
           <span
@@ -2453,7 +2424,7 @@ export function AudioCard({ expanded }: CardProps) {
         </div>
       )}
 
-      <div data-part="controls" className="flex items-center gap-3">
+      <div data-part="controls" data-region="controls" className="flex items-center gap-3">
         {media && (
           <span data-part="transports" className="-ml-1.5 flex shrink-0 items-center gap-0.5">
             <Transport
@@ -2524,7 +2495,7 @@ export function AudioCard({ expanded }: CardProps) {
       </div>
 
       {expanded && (
-        <More>
+        <More region="detail">
           <div className="flex flex-col gap-2.5">
             <div className="flex items-baseline justify-between gap-3">
               <span className="text-[13px]" style={{ color: LABEL.secondary, ...CAPTION }}>
@@ -3198,7 +3169,7 @@ export function TasksCard({ expanded }: CardProps) {
               line at the foot; opened, the finished items are listed under it. */}
           {done.length > 0 && (
             <div className="flex items-center gap-2.5 pt-2">
-              <Line fraction={done.length / tasks.length} colour={RUNNING_DOT} />
+              <Line fraction={done.length / tasks.length} />
               <span className="shrink-0 text-[11px] tabular-nums" style={{ color: LABEL.tertiary }}>
                 {done.length} of {tasks.length} done
               </span>

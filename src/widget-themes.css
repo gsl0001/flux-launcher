@@ -1385,9 +1385,6 @@
   background: linear-gradient(180deg, #ffffff, #ececec);
   box-shadow: inset 0 1px 0 #fff, 0 1.5px 0 rgb(0 0 0 / 0.35), 0 3px 4px -1px rgb(0 0 0 / 0.25);
 }
-[data-widget-theme="toybox"] [data-part="record"] {
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.7), 0 2px 0 rgb(0 0 0 / 0.12), 0 8px 12px -4px rgb(0 0 0 / 0.35);
-}
 /* The icons are moulded like the numerals: a thick black ink line, extruded a
  * step down-right in teal (white once the key lights up). App icons,
  * which are pictures and cannot be redrawn, are decals: a white die-cut edge
