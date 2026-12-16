@@ -254,7 +254,7 @@ function Widget({
   card,
   children,
   className = "",
-  width = CARD_WIDTH,
+  width,
 }: {
   /** Which card this is, for a theme file's `[data-card="…"]` selectors. */
   card: string;
@@ -267,7 +267,10 @@ function Widget({
       data-card={card}
       data-part="card"
       className={`relative ${className}`}
-      style={{ width }}
+      // Only the launch strip passes a width: it measures its own tiles. Every
+      // other card is as wide as --w-card-width says (theme contract), which a
+      // theme may change, so it must not be inline.
+      style={width === undefined ? undefined : { width }}
     >
       {/* The material is a layer of its own, behind the content rather than
           around it, and it is the only thing carrying the backdrop blur.

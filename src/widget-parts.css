@@ -30,6 +30,14 @@
   border-radius: var(--w-radius);
 }
 
+/* A card's width, as a property a theme can set (theme contract): 360px is
+   the column every card was drawn to. The tile maths inside the launch,
+   recent and tools cards still assumes 360px, so a narrower card keeps its
+   tile sizes. A theme that narrows a card restyles the tiles too. */
+[data-part~="card"] {
+  width: var(--w-card-width, 360px);
+}
+
 /* Every card's root is its layout grid, except the clock's, whose grid is its
    face. Flow, not a template (theme contract, plan 2): regions stack in DOM
    order as the old flex column stacked them, and a theme that wants a layout
