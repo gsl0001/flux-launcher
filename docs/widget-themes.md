@@ -103,7 +103,8 @@ Limits of the template:
   empty. That can be an empty row inside the template.
 - Regions are re-checked when the theme, the theme file, the opened state or
   the card's contents change. A media query or container query that only
-  changes the template is not noticed until one of those happens.
+  changes the template is not noticed until one of those happens, and
+  neither is a change of high contrast mode on its own.
 
 **States.** Parts that change with the data carry a `data-state`. It is the
 canonical form, and each value is absent when it does not apply.
@@ -123,9 +124,14 @@ Other attributes: `meter` carries `data-level` (`ok`, `warn`, `alert` or
 `unknown`) and `--w-pct` (0 to 100); `tile` in the recent card carries
 `data-kind` (`app` or `folder`), and its `tiles` rows carry `data-kind` too
 (`apps` or `folders`); launch `tiles` has `data-vertical` and its `tile` has
-`data-running`; `calendar-day` has `data-today` and `data-outside`. The older
-`data-up` (`pip`), `data-all-open` (`workspace`), `data-done` and `data-late`
-(`task`) stay as aliases of the states above.
+`data-running`; `calendar-day` has `data-today` and `data-outside`.
+
+The older attributes stay as aliases of the states above, and not all of them
+are on the same element as the state they mirror. `data-up` is on the `pip`
+itself. `data-all-open` is on the `workspace` row, the button that holds the
+`tile` whose state is `all`. `data-done` and `data-late` are on the `task` row,
+which holds the `task-text`, `check` and `task-due` that carry `done` and
+`late`.
 
 A few values are computed for each render and stay inline: tile and badge
 sizes, the number of grid columns, a rotation or a progress width, and

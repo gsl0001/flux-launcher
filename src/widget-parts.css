@@ -26,15 +26,12 @@
   box-shadow: var(--w-ring);
 }
 
-[data-part~="card"] {
-  border-radius: var(--w-radius);
-}
-
 /* A card's width, as a property a theme can set (theme contract): 360px is
    the column every card was drawn to. The tile maths inside the launch,
    recent and tools cards still assumes 360px, so a narrower card keeps its
    tile sizes. A theme that narrows a card restyles the tiles too. */
 [data-part~="card"] {
+  border-radius: var(--w-radius);
   width: var(--w-card-width, 360px);
 }
 

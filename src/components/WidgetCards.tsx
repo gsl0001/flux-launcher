@@ -142,15 +142,13 @@ const TILE_MIN = 34;
 const COLUMNS_MIN = 3;
 const COLUMNS_MAX = 15;
 
-/** The dot under a running app — the same green the meters use for "fine", so
- *  one colour keeps one meaning — and the red the card wears while things are
- *  being added and removed, which is the same red a meter turns at 85%.
+/** The red the card wears while things are being added and removed, which is
+ *  the same red a meter turns at 85%.
  *
  *  The red comes in two strengths. Solid on the hairline that draws the shape,
  *  and a third of it for the fill: at full strength the button was the loudest
  *  thing on a desktop it is supposed to sit quietly on, and the tile is a way
  *  out of a mode rather than a warning about one. */
-const RUNNING_DOT = "var(--w-live)";
 const ALERT = "var(--w-alert)";
 const ALERT_SOFT = "var(--w-alert-soft)";
 /** How often the strip asks which apps are up. Enumerating every window and
@@ -3658,7 +3656,7 @@ export function WorkspaceCard({
 
               <span
                 className="shrink-0 text-[12px] tabular-nums"
-                style={{ color: all ? RUNNING_DOT : LABEL.tertiary }}
+                style={{ color: all ? "var(--w-live)" : LABEL.tertiary }}
               >
                 {busy === workspace.name ? "opening…" : all ? "open" : `${short} to go`}
               </span>
