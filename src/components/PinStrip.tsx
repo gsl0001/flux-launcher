@@ -100,8 +100,9 @@ export function PinStrip({
     // the overlay. MAX_PINS is a UI limit, not a config one, so a hand-edited
     // config's extra pins wrap onto further rows of nine instead of squashing.
     <ul
+      data-lpart="pin-strip"
       className={`grid gap-1.5 ${align === "center" ? "justify-center" : "justify-start"}`}
-      style={{ gridTemplateColumns: `repeat(${Math.min(pins.length, MAX_PINS)}, minmax(0, 64px))` }}
+      style={{ "--l-pin-columns": `repeat(${Math.min(pins.length, MAX_PINS)}, minmax(0, 64px))` } as React.CSSProperties}
     >
       {pins.map((path, i) => {
         const app = byPath.get(path) ?? null;

@@ -21,16 +21,9 @@ describe("cascade layers", () => {
     expect(withoutComments).toContain('@import "./theme.css" layer(flux-app);');
     expect(withoutComments).toContain('@import "./app.css" layer(flux-app);');
     expect(withoutComments).toContain('@import "./widget-parts.css" layer(flux-app);');
+    expect(withoutComments).toContain('@import "./launcher-parts.css" layer(flux-app);');
     expect(withoutComments).toContain('@import "./launcher-themes.css" layer(flux-builtin);');
     expect(withoutComments).toContain('@import "./widget-themes.css" layer(flux-builtin);');
-  });
-
-  it("imports the inline-style overrides unlayered, after the layered sheets", () => {
-    // Unlayered so a user theme's own !important can still beat them.
-    const imports = withoutComments.split("\n").map((l) => l.trim()).filter((l) => l.startsWith("@import"));
-    const overrides = imports.indexOf('@import "./inline-overrides.css";');
-    expect(overrides).toBeGreaterThan(imports.indexOf('@import "./widget-themes.css" layer(flux-builtin);'));
-    expect(overrides).toBe(imports.length - 1);
   });
 
   it("keeps style rules out of index.css, where they would be unlayered", () => {

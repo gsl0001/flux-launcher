@@ -1146,6 +1146,8 @@
 
 /* Popups have a stronger tint so page content underneath can't obscure text. */
 :root[data-surface="liquid"]:not([data-high-contrast="always"]) :is([data-lpart~="results"], [data-lpart~="dialog"], [data-lpart~="preview-pane"], [role="alertdialog"]) {
+  border-color: transparent;
+  background: var(--liquid-sheen), var(--liquid-popup);
   border-radius: 26px;
   corner-shape: superellipse(2);
   box-shadow: var(--liquid-rim), 0 16px 36px -12px rgb(0 0 0 / 0.45);
@@ -1792,6 +1794,7 @@
 /* Pins are the catalogue itself: hexagon keys, numbered, given room to be
  * hexagons on the sheet. */
 :root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) [data-layout="sheet"] > [data-region="pins"] ul {
+  grid-template-columns: none;
   grid-auto-flow: column;
   grid-auto-columns: 82px;
   gap: 4px;

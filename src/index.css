@@ -33,11 +33,6 @@
 @import "./launcher-parts.css" layer(flux-app);
 @import "./launcher-themes.css" layer(flux-builtin);
 @import "./widget-themes.css" layer(flux-builtin);
-/* Unlayered on purpose. These are the built-ins' important declarations, which
-   must beat React inline styles, and an important declaration in a layer would
-   also beat every user theme's. Unlayered, a user theme's own important
-   declaration still wins at equal specificity, as it did before the layers. */
-@import "./inline-overrides.css";
 
 /* Tailwind's `font-mono` is repointed at the data role rather than at a family,
    so the ~20 call sites that already say "this is machine data" keep saying it

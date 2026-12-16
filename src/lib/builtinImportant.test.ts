@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -15,27 +15,8 @@ describe("built-in themes", () => {
     expect(lines).toEqual([]);
   });
 
-  it("inline-overrides.css holds only important declarations, each with a stated reason", () => {
-    const css = read("../inline-overrides.css");
-    const unmarked = css
-      .split("\n")
-      .map((line, i) => ({ line: i + 1, text: line.trim() }))
-      .filter(({ text }) => text.includes("!important") && !text.includes("/* keep-important:"));
-    expect(unmarked).toEqual([]);
-
-    const declarations = css
-      .replace(/\/\*[\s\S]*?\*\//g, "")
-      .replace(/[^{}]*\{/g, "{")
-      .split(/[{};]/)
-      .map((d) => d.replace(/\s+/g, " ").trim())
-      .filter(Boolean);
-    expect(declarations.length).toBeGreaterThan(0);
-    expect(declarations.filter((d) => !d.endsWith("!important"))).toEqual([]);
-  });
-
-  it("keeps no widget rule in inline-overrides.css", () => {
-    const overrides = read("../inline-overrides.css");
-    expect(overrides).not.toContain("keep-important: WidgetCards");
-    expect(overrides).not.toContain("[data-part");
+  it("has no unlayered stylesheet of important built-in rules", () => {
+    expect(existsSync("src/inline-overrides.css")).toBe(false);
+    expect(readFileSync("src/index.css", "utf8")).not.toContain("inline-overrides");
   });
 });

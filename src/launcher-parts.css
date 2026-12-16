@@ -106,3 +106,13 @@
 [data-layout="workbench"] > [data-region="windows"] { grid-area: windows; }
 [data-layout="workbench"] > [data-region="preview"] { grid-area: preview; }
 [data-layout="workbench"] > [data-region="tools"] { grid-area: tools; }
+
+/* The pin strip's column count follows the number of pins, so it is computed
+   per render; a theme overrides grid-template-columns itself. */
+[data-lpart~="pin-strip"] { grid-template-columns: var(--l-pin-columns); }
+
+/* The Sidebar's "Add a control" gallery. */
+[data-lpart~="dialog"] {
+  background: var(--popover);
+  border-color: var(--panel-border);
+}
