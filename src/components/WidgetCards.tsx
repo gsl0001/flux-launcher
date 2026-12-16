@@ -2844,7 +2844,7 @@ export function ToolsCard({ tools, expanded }: CardProps & { tools: string[] }) 
           like a tile that worked silently, and every one of these is supposed to
           put something on screen. */}
       {failed && (
-        <p data-region="error" className="text-[12px]" style={{ color: ALERT }}>
+        <p data-region="error" className="text-[12px]">
           {failed} could not be opened.
         </p>
       )}
@@ -3668,7 +3668,7 @@ export function WorkspaceCard({
       </div>
 
       {failed && (
-        <p data-region="error" className="text-[12px]" style={{ color: ALERT }}>
+        <p data-region="error" className="text-[12px]">
           Could not open {failed}.
         </p>
       )}

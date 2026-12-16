@@ -129,10 +129,15 @@ Other attributes: `meter` carries `data-level` (`ok`, `warn`, `alert` or
 
 A few values are computed for each render and stay inline: tile and badge
 sizes, the number of grid columns, a rotation or a progress width, and
-animation timing. Everything else is ordinary CSS, so a plain declaration
-overrides it without `!important`, because your stylesheet loads after the
-built-in ones and a built-in theme no longer marks widget properties
-`!important`. A colour that comes from the data, such as a task's tag, is
+animation timing. Every part and region is styled with ordinary CSS, so a
+plain declaration overrides it without `!important`, because your stylesheet
+loads after the built-in ones and a built-in theme no longer marks widget
+properties `!important`. Some unnamed elements inside parts still carry an
+inline colour: the readings in the system card's `network` line, the status
+text at the end of each `workspace` row, and the rows of the opened detail
+lists inside `more`. Style those through their part with `!important` (for
+example `[data-part~="network"] span`), or set the tokens they read
+(`--w-text`, `--w-text-2`, `--w-text-3`, `--w-alert`, `--w-live`). A colour that comes from the data, such as a task's tag, is
 passed in a custom property (`--w-tag`, `--w-tint`) that a rule reads, so
 override the property or the rule that reads it.
 

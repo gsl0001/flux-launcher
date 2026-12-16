@@ -243,6 +243,9 @@
 [data-part~="pip"] { background: var(--w-track); }
 [data-part~="pip"][data-state="up"] { background: var(--w-live); }
 
+/* The failure line under the tools and workspace cards. */
+[data-region="error"] { color: var(--w-alert); }
+
 /* Region names bind to template areas only on a grid that has a template
    (markRegions sets data-templated). On a flow grid a named area that the
    template doesn't define would stack every region in one implicit cell. */
