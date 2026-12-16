@@ -80,7 +80,8 @@
    (theme contract, plan 2). The time (with its meridiem inside it) and the
    date both sit on the face's bottom edge, the date at the far end, and the
    opened month spans the next row. The gap is a margin rather than
-   column-gap, so it only applies between the two. */
+   column-gap, so it only applies between the two. The regions take their
+   areas from the [data-templated] bindings at the end of this file. */
 [data-card="clock"] [data-part~="face"] {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -88,9 +89,8 @@
     "time . date"
     "detail detail detail";
 }
-[data-card="clock"] [data-part~="face"] > [data-region="time"] { grid-area: time; align-self: end; }
-[data-card="clock"] [data-part~="face"] > [data-region="date"] { grid-area: date; align-self: end; margin-left: 12px; }
-[data-card="clock"] [data-part~="face"] > [data-region="detail"] { grid-area: detail; }
+[data-card="clock"] [data-part~="face"] > [data-region="time"] { align-self: end; }
+[data-card="clock"] [data-part~="face"] > [data-region="date"] { align-self: end; margin-left: 12px; }
 
 [data-part~="time"] { color: var(--w-text); letter-spacing: var(--w-num-tracking); }
 [data-part~="meridiem"] { color: var(--w-text-3); }
