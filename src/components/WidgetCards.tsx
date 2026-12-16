@@ -935,7 +935,7 @@ export function LaunchCard({
     // the same thing from its own copy of the config would be a beat behind
     // every time the toggle is pressed — which is exactly what left a standing
     // strip painted across a 360px card.
-    <Widget card="launch" className="gap-2 p-4" width={width}>
+    <Widget card="launch" grid className="gap-2 p-4" width={width}>
       {/* One axis or the other, from the same two numbers: `columns` is how many
           tiles fit along the strip before it wraps, and the tile is the same
           size either way — so turning the strip is turning it, not redrawing
@@ -943,8 +943,10 @@ export function LaunchCard({
           downwards first and only then start a second column. */}
       <div
         data-part="tiles"
+        data-region="tiles"
         data-vertical={vertical || undefined}
         className="grid"
+        // Inline on purpose: computed per render (theme contract, plan 2).
         style={
           vertical
             ? {
@@ -985,12 +987,8 @@ export function LaunchCard({
                   className={`flex items-center justify-center transition focus-visible:outline-none ${
                     adding ? "cursor-default" : "active:scale-95"
                   }`}
-                  style={{
-                    width: size,
-                    height: size,
-                    borderRadius: radius,
-                    background: "var(--w-tile)",
-                  }}
+                  // Inline on purpose: computed per render (theme contract, plan 2).
+                  style={{ width: size, height: size }}
                 >
                   {/* An unresolved pin — the index is still loading, or the app
                       has been uninstalled — draws an empty tile rather than a
@@ -1043,8 +1041,8 @@ export function LaunchCard({
                 <span
                   aria-hidden="true"
                   data-part="running-dot"
+                  data-state={live ? "live" : undefined}
                   className="absolute -bottom-2 left-1/2 h-[5px] w-[5px] -translate-x-1/2 rounded-full transition-colors"
-                  style={{ background: live ? RUNNING_DOT : "transparent" }}
                 />
               </span>
             </div>
@@ -1104,7 +1102,8 @@ export function LaunchCard({
         // Held to the card's own width whatever the strip is doing: a vertical
         // strip is about ninety pixels across, and a search field that had to
         // fit inside that would be a search field for one word.
-        <div className="flex flex-col gap-2" style={{ width: panel }}>
+        // Inline on purpose: computed per render (theme contract, plan 2).
+        <div data-region="panel" className="flex flex-col gap-2" style={{ width: panel }}>
           {/* A widget window is built unfocused, so whether this takes a
                 caret before the card has been clicked is the OS's call; every
                 app installed is still reachable by scrolling if it does not. */}
@@ -1120,7 +1119,6 @@ export function LaunchCard({
             // a text field is the one exception to.
             data-part="field"
             className="w-full select-text rounded-[12px] px-3 py-2 text-[13px] outline-none placeholder:text-[var(--w-text-3)]"
-            style={{ background: "var(--w-field)", color: LABEL.primary }}
           />
 
           <div className="flex items-center justify-between gap-2">

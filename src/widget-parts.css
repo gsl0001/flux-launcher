@@ -100,3 +100,21 @@
 [data-part~="meter"][data-level="warn"] [data-part~="meter-fill"] { background: var(--w-warn); }
 [data-part~="meter"][data-level="alert"] [data-part~="meter-fill"] { background: var(--w-alert); }
 [data-part~="meter"][data-level="unknown"] [data-part~="meter-fill"] { background: var(--w-text-3); }
+
+/* The launch card: its root is the grid, the strip and the adding panel
+   stacking in DOM order. A tile's size stays inline; it is measured. */
+[data-card="launch"][data-part~="card"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+[data-card="launch"] [data-part~="tile"] {
+  border-radius: var(--w-tile-radius);
+  background: var(--w-tile);
+}
+[data-part~="running-dot"] { background: transparent; }
+[data-part~="running-dot"][data-state="live"] { background: var(--w-live); }
+[data-card="launch"] [data-part~="field"] {
+  background: var(--w-field);
+  color: var(--w-text);
+}
