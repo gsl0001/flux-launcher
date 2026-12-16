@@ -25,7 +25,7 @@ const body = [
   "|---|---|",
   ...WIDGET_CARDS.map((c) => `| \`${c}\` | ${code(WIDGET_REGIONS[c])} |`),
   "",
-  "**Card width:** set `--w-card-width` on a card (default `360px`).",
+  "**Card width:** set `--w-card-width` on a card (default `360px`), on every card except `launch`, whose width follows its tiles.",
   "",
   END,
 ].join("\n");

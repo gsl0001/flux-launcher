@@ -81,7 +81,7 @@ grid, flex `order`, transforms and `@keyframes` all work.
 | `tasks` | `header`, `quiet`, `tasks`, `detail` |
 | `workspace` | `heading`, `quiet`, `list`, `error`, `detail` |
 
-**Card width:** set `--w-card-width` on a card (default `360px`).
+**Card width:** set `--w-card-width` on a card (default `360px`), on every card except `launch`, whose width follows its tiles.
 
 <!-- contract:end -->
 
