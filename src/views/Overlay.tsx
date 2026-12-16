@@ -656,7 +656,8 @@ export function Overlay({ config, onUpdate, onOpenSettings, initialQuery = "", t
   // regions.ts). Again whenever the grid's content changes, and whenever the
   // theme does: a theme changes the template without touching the DOM, and
   // the user theme's <style> sits outside the grid, so `themeCss` is how a
-  // change to it gets here.
+  // change to it gets here. And on resize: a template set inside a media query
+  // changes with the window and nothing else.
   useLayoutEffect(() => {
     const root = shell.current;
     if (!root) return;
@@ -667,7 +668,11 @@ export function Overlay({ config, onUpdate, onOpenSettings, initialQuery = "", t
     mark();
     const watch = new MutationObserver(mark);
     watch.observe(root, { childList: true, subtree: true });
-    return () => watch.disconnect();
+    window.addEventListener("resize", mark);
+    return () => {
+      watch.disconnect();
+      window.removeEventListener("resize", mark);
+    };
   }, [layout, tab, preview.open, config.surface, config.widget_theme, config.launcher_follows_widgets, themeCss]);
 
   if (layout === "sheet") {

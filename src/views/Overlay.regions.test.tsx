@@ -25,3 +25,23 @@ it.each(["workbench", "sheet"] as const)("%s marks a region a template leaves ou
   await waitFor(() => expect(grid.querySelector('[data-region="recent"]')?.hasAttribute("data-unplaced")).toBe(true));
   expect(grid.querySelector('[data-region="search"]')?.hasAttribute("data-unplaced")).toBe(false);
 });
+
+// A template set inside a media query changes on resize with no DOM change.
+it("re-marks when the window resizes", async () => {
+  const view = await renderLauncher("workbench");
+  const grid = launcherGrid(view.container)!;
+  let areas = "none";
+  vi.spyOn(window, "getComputedStyle").mockImplementation(
+    (el) => ({ gridTemplateAreas: el === grid ? areas : "none" }) as CSSStyleDeclaration,
+  );
+  areas = '"search"';
+  act(() => {
+    window.dispatchEvent(new Event("resize"));
+  });
+  expect(grid.querySelector('[data-region="recent"]')?.hasAttribute("data-unplaced")).toBe(true);
+  areas = "none";
+  act(() => {
+    window.dispatchEvent(new Event("resize"));
+  });
+  expect(grid.querySelector('[data-region="recent"]')?.hasAttribute("data-unplaced")).toBe(false);
+});

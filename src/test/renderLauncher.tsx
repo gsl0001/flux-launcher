@@ -8,6 +8,10 @@ import type { LauncherLayout } from "../lib/themeContract";
 
 const realFetch = window.fetch;
 
+// The first render loads the whole app; on a CI runner that can take longer
+// than waitFor's one-second default.
+const BOOT = { timeout: 10_000 };
+
 /** Undoes `installFakeBackend` and unmounts what a test rendered. */
 export function uninstallFake() {
   cleanup();
@@ -29,10 +33,10 @@ export async function renderLauncher(layout: LauncherLayout, query?: string, sho
     const found = view.container.querySelector<HTMLInputElement>('input[role="combobox"]');
     expect(found).not.toBeNull();
     return found!;
-  });
+  }, BOOT);
   if (query) {
     fireEvent.change(input, { target: { value: query } });
-    await waitFor(() => expect(view.container.querySelector('[role="option"]')).not.toBeNull());
+    await waitFor(() => expect(view.container.querySelector('[role="option"]')).not.toBeNull(), BOOT);
   }
   return view;
 }
