@@ -30,6 +30,7 @@
 @import "./theme.css" layer(flux-app);
 @import "./app.css" layer(flux-app);
 @import "./widget-parts.css" layer(flux-app);
+@import "./launcher-parts.css" layer(flux-app);
 @import "./launcher-themes.css" layer(flux-builtin);
 @import "./widget-themes.css" layer(flux-builtin);
 /* Unlayered on purpose. These are the built-ins' important declarations, which

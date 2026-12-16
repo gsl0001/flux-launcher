@@ -337,13 +337,13 @@ function CommandSheet({
     // which leaves centring no free space to spend, so a tall sheet top-aligns
     // and scrolls instead of hiding its head above scrollTop 0.
     <div className="flex min-h-full w-full flex-col items-center justify-center">
-      <div className="flex w-full max-w-[620px] flex-col gap-3">
+      <div data-layout="sheet" className="w-full max-w-[620px]">
         {/* OB-8 is owed by the act of turning capture on and is paid on the next
             showing, "in either overlay layout" — so it is here as well as in the
             workbench. Above the field, because it is the first thing the user is
             meant to see. */}
-        <ClipboardNote />
-        <motion.div data-flux-beat={0} className="relative z-30">
+        <ClipboardNote region="note" />
+        <motion.div data-flux-beat={0} data-region="search" className="relative z-30">
           <SearchBar
             apps={apps}
             commands={commands}
@@ -373,6 +373,7 @@ function CommandSheet({
         {preview.open && (
           <motion.div
             data-flux-beat={1}
+            data-region="preview"
             className="flex max-h-[min(46vh,520px)] min-h-0 flex-col"
           >
             <QuickLook targets={preview.targets} scrollRef={preview.scrollRef} />
@@ -383,12 +384,13 @@ function CommandSheet({
             The sheet shipped without it, which left the footer naming a shortcut
             nothing on screen showed. Beat 1 — the slot the workbench gives its
             pins. Launch-only: managing pins stays a workbench/Settings job. */}
-        <motion.div data-flux-beat={1} className="relative z-20 shrink-0">
+        <motion.div data-flux-beat={1} data-region="pins" className="relative z-20 shrink-0">
           <PinStrip apps={apps} indexing={indexing} pins={pins} />
         </motion.div>
 
         <motion.div
           data-flux-beat={2}
+          data-region="recent"
           className="flex max-h-[min(38vh,420px)] min-h-0 flex-col"
         >
           <RecentFiles files={recents} apps={apps} usage={usage} loaded={recentsLoaded} />
@@ -400,6 +402,7 @@ function CommandSheet({
         <motion.div
           data-flux-beat={3}
           data-flux-surface=""
+          data-region="status"
           data-lpart="strip"
           className="short:flex-col short:items-start short:gap-1 flex shrink-0 items-center justify-between gap-4 px-1 text-[length:var(--text-label)] text-[color:var(--text-tertiary)]"
         >

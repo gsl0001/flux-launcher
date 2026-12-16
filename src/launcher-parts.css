@@ -1,0 +1,28 @@
+/* Flux's own launcher layout: the two layout grids and the names of their
+   regions. Layer flux-app, so a built-in theme (flux-builtin) or a user theme
+   (unlayered) overrides any of it with a plain declaration. Spec: "1. Theme
+   contract", launcher half. */
+
+/* The Sheet is a flow grid: one column, regions in DOM order with the gap the
+   flex column had. A theme that wants a layout sets grid-template-areas; the
+   [data-templated] bindings below then place the regions.
+   align-items: start, because a region stretched to its row has a definite
+   height, and inside one capped by max-height (Recent, Quick Look) a nested
+   flex column then sizes its rows differently from the flex column's: Noir's
+   Recent header came out a pixel taller. */
+[data-layout="sheet"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+  align-items: start;
+}
+
+/* Region names bind to areas only on a templated grid: on a flow grid a name
+   the template doesn't define would open an implicit cell. markRegions sets
+   data-templated. */
+[data-templated] > [data-region="note"] { grid-area: note; }
+[data-templated] > [data-region="search"] { grid-area: search; }
+[data-templated] > [data-region="preview"] { grid-area: preview; }
+[data-templated] > [data-region="pins"] { grid-area: pins; }
+[data-templated] > [data-region="recent"] { grid-area: recent; }
+[data-templated] > [data-region="status"] { grid-area: status; }

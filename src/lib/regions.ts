@@ -37,3 +37,8 @@ export function widgetGrid(root: ParentNode): HTMLElement | null {
     root.querySelector<HTMLElement>('[data-part~="card"]')
   );
 }
+
+/** The launcher's layout grid, in either layout. */
+export function launcherGrid(root: ParentNode): HTMLElement | null {
+  return root.querySelector<HTMLElement>("[data-layout]");
+}
