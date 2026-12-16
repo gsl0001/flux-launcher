@@ -155,7 +155,7 @@ function Tile({ window, shot, pending, selected, onFocus, onHover }: WindowTileP
         {/* Inter, not the grotesk: this is the one screen in Flux that shows
             twenty arbitrary window titles at once at 12px, and it is the case
             the direction singles out as readability over flavour. */}
-        <span className="flux-title min-w-0 flex-1 truncate text-xs text-[var(--text-secondary)]">
+        <span data-lpart="item-title" className="flux-title min-w-0 flex-1 truncate text-xs text-[var(--text-secondary)]">
           {window.title}
         </span>
       </div>

@@ -419,7 +419,7 @@ export function LiveWindows({ windows, onRefresh, live = false }: LiveWindowsPro
                 >
                   <span data-flux-thumb="" className="relative flex h-[82px] w-full [@media(max-height:900px)]:h-[60px] items-center justify-center overflow-hidden rounded-lg bg-black/40">
                     {w.minimized && shot && (
-                      <span className="flux-tag absolute right-1 top-1 z-10">Min</span>
+                      <span data-lpart="tag" className="flux-tag absolute right-1 top-1 z-10">Min</span>
                     )}
                     {/* The lock-on: brackets close on the picture, a scan line
                         crosses it, and the tag says what is happening. */}
@@ -427,7 +427,7 @@ export function LiveWindows({ windows, onRefresh, live = false }: LiveWindowsPro
                       <>
                         <span aria-hidden="true" data-flux-lock="brackets" className="absolute z-20" />
                         <span aria-hidden="true" data-flux-lock="scan" className="absolute inset-0 z-20" />
-                        <span aria-hidden="true" className="flux-tag absolute bottom-1 left-1 z-20" data-tone="hot" data-flux-lock="tag">
+                        <span aria-hidden="true" data-lpart="tag" className="flux-tag absolute bottom-1 left-1 z-20" data-tone="hot" data-flux-lock="tag">
                           Switch
                         </span>
                       </>

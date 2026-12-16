@@ -108,7 +108,7 @@ export function ActiveApps({ apps, onRefresh, onFocusSearch }: ActiveAppsProps) 
                 an 11rem chip. Inter, where readability outranks flavour. */}
             <span
               style={{ fontSize: "var(--text-label)" }}
-              className="flux-title truncate text-[var(--text-secondary)]"
+              data-lpart="item-title" className="flux-title truncate text-[var(--text-secondary)]"
             >
               {app.title}
             </span>

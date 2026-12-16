@@ -144,7 +144,7 @@ export function RecentFiles({ files, apps, usage, loaded }: RecentFilesProps) {
                       truncation edge, and readability outranks flavour. */}
                   <span
                     style={{ fontSize: "var(--text-body)" }}
-                    className="flux-title block truncate text-[var(--text-primary)]"
+                    data-lpart="item-title" className="flux-title block truncate text-[var(--text-primary)]"
                   >
                     {item.name}
                   </span>

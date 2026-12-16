@@ -253,7 +253,7 @@ function Pane({
       <header className="min-w-0">
         <p
           style={{ fontSize: "var(--text-body)" }}
-          className="flux-title truncate text-[var(--text-primary)]"
+          data-lpart="item-title" className="flux-title truncate text-[var(--text-primary)]"
         >
           {target.name}
         </p>
@@ -317,15 +317,15 @@ function Pane({
         className="flex shrink-0 gap-4 text-[var(--text-tertiary)]"
       >
         <span>
-          <kbd className="font-mono text-[var(--text-secondary)]">␣</kbd> close
+          <kbd data-lpart="kbd" className="font-mono text-[var(--text-secondary)]">␣</kbd> close
         </span>
         <span>
-          <kbd className="font-mono text-[var(--text-secondary)]">↵</kbd> open
+          <kbd data-lpart="kbd" className="font-mono text-[var(--text-secondary)]">↵</kbd> open
         </span>
         {preview?.body.type === "markdown" &&
           preview.body.body.length <= HIGHLIGHT_CAP && (
             <span>
-              <kbd className="font-mono text-[var(--text-secondary)]">R</kbd>{" "}
+              <kbd data-lpart="kbd" className="font-mono text-[var(--text-secondary)]">R</kbd>{" "}
               {raw ? "rendered" : "raw"}
             </span>
           )}
@@ -400,7 +400,7 @@ function ClipPane({
       <header className="min-w-0">
         <p
           style={{ fontSize: "var(--text-body)" }}
-          className="flux-title truncate text-[var(--text-primary)]"
+          data-lpart="item-title" className="flux-title truncate text-[var(--text-primary)]"
         >
           {target.name}
         </p>
@@ -449,10 +449,10 @@ function ClipPane({
         className="flex shrink-0 gap-4 text-[var(--text-tertiary)]"
       >
         <span>
-          <kbd className="font-mono text-[var(--text-secondary)]">␣</kbd> close
+          <kbd data-lpart="kbd" className="font-mono text-[var(--text-secondary)]">␣</kbd> close
         </span>
         <span>
-          <kbd className="font-mono text-[var(--text-secondary)]">↵</kbd> paste
+          <kbd data-lpart="kbd" className="font-mono text-[var(--text-secondary)]">↵</kbd> paste
         </span>
       </p>
     </div>
