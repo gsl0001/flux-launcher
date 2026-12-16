@@ -991,7 +991,7 @@ export function LaunchCard({
                       letter taken off a file path, which would be a guess
                       wearing the confidence of a label. */}
                   {tile.entry && (
-                    <AppIcon name={tile.entry.name} icon={tile.entry.icon} size={glyph} />
+                    <AppIcon name={tile.entry.name} icon={tile.entry.icon} size={glyph} parts={false} />
                   )}
                 </button>
 
@@ -1206,7 +1206,7 @@ export function LaunchCard({
                   onClick={() => pin(app.path, true)}
                   className="flex items-center gap-2.5 rounded-[10px] px-2 py-1.5 text-left transition-colors hover:bg-[var(--w-hover)] focus-visible:outline-none"
                 >
-                  <AppIcon name={app.name} icon={app.icon} size={22} />
+                  <AppIcon name={app.name} icon={app.icon} size={22} parts={false} />
                   <span
                     className="min-w-0 flex-1 truncate text-[13px]"
                     style={{ color: LABEL.secondary }}
@@ -1377,7 +1377,7 @@ export function RecentCard({ expanded }: CardProps) {
                 launchApp(app.path).catch((e) => console.error("flux: widget launch failed", e));
               }}
             >
-              <AppIcon name={app.name} icon={app.icon} size={Math.round(tile * 0.56)} />
+              <AppIcon name={app.name} icon={app.icon} size={Math.round(tile * 0.56)} parts={false} />
             </RecentTile>
           ))}
         </div>
@@ -1468,7 +1468,7 @@ export function RecentCard({ expanded }: CardProps) {
                     onClick={() => open(file.path)}
                     className="flex items-center gap-2.5 py-1.5 text-left focus-visible:outline-none"
                   >
-                    <AppIcon name={file.name} icon={file.icon} size={20} />
+                    <AppIcon name={file.name} icon={file.icon} size={20} parts={false} />
                     <span className="flex min-w-0 flex-1 flex-col">
                       <span className="truncate text-[13px]" style={{ color: LABEL.primary }}>
                         {file.name}

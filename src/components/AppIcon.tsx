@@ -31,6 +31,9 @@ interface AppIconProps {
   /** A launcher part the caller's slot gives the icon, named on its root
    *  alongside the fallback's own part. */
   lpart?: string;
+  /** False in a widget card: launcher part names belong to the launcher, and a
+   *  widget must render none (theme contract). */
+  parts?: boolean;
 }
 
 /**
@@ -118,8 +121,8 @@ const CLIP_GLYPH_PATHS: Record<ClipGlyph, string[]> = {
  * Outside a Tauri window `convertFileSrc` returns a URL nothing serves, which
  * lands on the same fallback as a missing icon rather than a broken image.
  */
-export function AppIcon({ name, icon, size = 32, glyph, lpart }: AppIconProps) {
-  const part = (own?: string) => [lpart, own].filter(Boolean).join(" ") || undefined;
+export function AppIcon({ name, icon, size = 32, glyph, lpart, parts = true }: AppIconProps) {
+  const part = (own?: string) => (parts ? [lpart, own].filter(Boolean).join(" ") || undefined : undefined);
   // Keyed by src rather than a bare boolean: a tile reused for a different app
   // (React recycles these rows as the search results change) must get a fresh
   // attempt instead of inheriting the previous icon's failure.

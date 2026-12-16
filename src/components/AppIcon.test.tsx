@@ -66,4 +66,13 @@ describe("AppIcon", () => {
     expect(bare.container.querySelector("svg")).toBeNull();
     expect(bare.container.textContent).toBe("C");
   });
+
+  it("names its launcher part only where it is asked to", () => {
+    const launcher = render(<AppIcon name="Chrome" icon={null} />);
+    expect(launcher.container.querySelector('[data-lpart~="monogram"]')).not.toBeNull();
+    launcher.unmount();
+
+    const widget = render(<AppIcon name="Chrome" icon={null} lpart="result-icon" parts={false} />);
+    expect(widget.container.querySelector("[data-lpart]")).toBeNull();
+  });
 });
