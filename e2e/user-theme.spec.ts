@@ -71,4 +71,12 @@ test.describe("a user theme's plain declaration", () => {
     await inject(page, '[data-lpart~="pin-strip"] { grid-template-columns: repeat(9, 10px); }');
     expect(await computed(page, strip, "grid-template-columns")).toBe("10px 10px 10px 10px 10px 10px 10px 10px 10px");
   });
+
+  test("overrides Toybox's pane corners in the launcher", async ({ page }) => {
+    await open(page, { theme: "toybox", layout: "workbench" }, '[data-lpart~="pane"]');
+    const pane = '[data-layout="workbench"] [data-lpart~="pane"]';
+    expect(await computed(page, pane, "border-top-left-radius")).toBe("10px");
+    await inject(page, '[data-lpart~="pane"] { border-radius: 3px; }');
+    expect(await computed(page, pane, "border-top-left-radius")).toBe("3px");
+  });
 });
