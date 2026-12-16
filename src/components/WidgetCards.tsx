@@ -225,18 +225,18 @@ interface CardProps {
 }
 
 /** A card's heading. Secondary tier, never white: the content is the point. */
-function Heading({ children }: { children: string }) {
+function Heading({ children, region }: { children: string; region?: string }) {
   return (
-    <p data-part="heading" className="text-[13px] font-semibold">
+    <p data-part="heading" data-region={region} className="text-[13px] font-semibold">
       {children}
     </p>
   );
 }
 
 /** What a card says when it has nothing yet, or nothing at all. */
-function Quiet({ children }: { children: string }) {
+function Quiet({ children, region }: { children: string; region?: string }) {
   return (
-    <p data-part="quiet" className="text-[13px]">
+    <p data-part="quiet" data-region={region} className="text-[13px]">
       {children}
     </p>
   );
@@ -1232,13 +1232,13 @@ function RecentTile({
   title,
   size,
   onClick,
-  tint,
+  kind,
   children,
 }: {
   title: string;
   size: number;
   onClick: () => void;
-  tint: string;
+  kind: "app" | "folder";
   children: ReactNode;
 }) {
   return (
@@ -1248,13 +1248,10 @@ function RecentTile({
       aria-label={title}
       onClick={onClick}
       data-part="tile"
+      data-kind={kind}
       className="mx-auto flex items-center justify-center transition active:scale-95 focus-visible:outline-none"
-      style={{
-        width: size,
-        height: size,
-        borderRadius: "var(--w-tile-radius)",
-        background: tint,
-      }}
+      // Inline on purpose: computed per render (theme contract, plan 2).
+      style={{ width: size, height: size }}
     >
       {children}
     </button>
@@ -1356,8 +1353,8 @@ export function RecentCard({ expanded }: CardProps) {
   const tile = tileSize(RECENT_TILES, CARD_WIDTH - 48, TILE_GAP, 56);
 
   return (
-    <Widget card="recent" className="gap-3.5 px-6 py-5">
-      <Heading>Recent</Heading>
+    <Widget card="recent" grid className="gap-3.5 px-6 py-5">
+      <Heading region="heading">Recent</Heading>
 
       {/* The programs, then the folders, then — once the card is opened — the
           files. Widening out from what you were doing to where you were doing
@@ -1368,7 +1365,9 @@ export function RecentCard({ expanded }: CardProps) {
         <div
           data-part="tiles"
           data-kind="apps"
+          data-region="apps"
           className="grid"
+          // Inline on purpose: computed per render (theme contract, plan 2).
           style={{ gridTemplateColumns: `repeat(${RECENT_TILES}, ${tile}px)`, gap: TILE_GAP }}
         >
           {recentApps.map((app) => (
@@ -1376,7 +1375,7 @@ export function RecentCard({ expanded }: CardProps) {
               key={app.path}
               title={app.name}
               size={tile}
-              tint="var(--w-tile)"
+              kind="app"
               onClick={() => {
                 void recordLaunch(appKey(app.path)).catch(() => {});
                 launchApp(app.path).catch((e) => console.error("flux: widget launch failed", e));
@@ -1392,7 +1391,9 @@ export function RecentCard({ expanded }: CardProps) {
         <div
           data-part="tiles"
           data-kind="folders"
+          data-region="folders"
           className="grid"
+          // Inline on purpose: computed per render (theme contract, plan 2).
           style={{ gridTemplateColumns: `repeat(${RECENT_TILES}, ${tile}px)`, gap: TILE_GAP }}
         >
           {recentFolders.map((folder) => (
@@ -1405,7 +1406,7 @@ export function RecentCard({ expanded }: CardProps) {
               <RecentTile
                 title={folder}
                 size={tile}
-                tint="var(--w-panel)"
+                kind="folder"
                 onClick={() => open(folder)}
               >
                 <svg
@@ -1424,7 +1425,6 @@ export function RecentCard({ expanded }: CardProps) {
               <span
                 data-part="tile-label"
                 className="max-w-full truncate text-[10px]"
-                style={{ color: LABEL.secondary }}
               >
                 {folderOf(`${folder}/x`)}
               </span>
@@ -1436,13 +1436,13 @@ export function RecentCard({ expanded }: CardProps) {
       {/* Nothing at all is a real state on a fresh machine, and a card that is
           only a heading reads as broken. */}
       {files !== null && recentApps.length === 0 && recentFolders.length === 0 && (
-        <Quiet>Nothing opened recently.</Quiet>
+        <Quiet region="quiet">Nothing opened recently.</Quiet>
       )}
 
       {expanded && (
         // No Settings under this one. The list is long and it is the point of
         // opening the card; a link tacked under it reads as another row.
-        <More>
+        <More region="detail">
           {files === null ? (
             <Quiet>Looking…</Quiet>
           ) : files.length === 0 ? (

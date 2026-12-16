@@ -118,3 +118,18 @@
   background: var(--w-field);
   color: var(--w-text);
 }
+
+/* The recent card: its root is the grid, heading, the two tile rows, the
+   empty line and the opened file list stacking in DOM order. Tile size and
+   each row's track template stay inline; they are measured. */
+[data-card="recent"][data-part~="card"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+[data-card="recent"] [data-part~="tile"] {
+  border-radius: var(--w-tile-radius);
+  background: var(--w-tile);
+}
+[data-card="recent"] [data-part~="tile"][data-kind="folder"] { background: var(--w-panel); }
+[data-card="recent"] [data-part~="tile-label"] { color: var(--w-text-2); }
