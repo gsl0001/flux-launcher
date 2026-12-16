@@ -20,6 +20,7 @@ import type {
   WindowInfo,
 } from "../lib/commands";
 import type { Usage } from "../lib/frecency";
+import type { Preview } from "../lib/preview";
 
 export type FakeOptions = {
   /** A widget theme id, or "surface" for the launcher's own surface. */
@@ -28,6 +29,8 @@ export type FakeOptions = {
   motion?: string;
   /** Starts with the launcher hidden. */
   hidden?: boolean;
+  /** Space opens Quick Look whatever the query, for the preview shots. */
+  quicklookSpaceAlways?: boolean;
 };
 
 const PIN_NAMES = [
@@ -116,6 +119,78 @@ const SAMPLE_TRACK: NowPlaying = {
   duration_s: 215,
 };
 
+const SAMPLE_NOTES_MD = [
+  "# Project notes",
+  "",
+  "Plans for the **spring release**, kept short.",
+  "",
+  "## This week",
+  "",
+  "- Finish the design review",
+  "- Send the weekly update",
+  "- Book a meeting room",
+  "",
+  "> Ship the small things first.",
+  "",
+  "Run `npm test` before every push.",
+].join("\n");
+
+/** Quick Look's answer for a recent file: rendered Markdown for `notes.md`,
+ *  plain text for any other file, and a listing for a folder. Dated on the
+ *  review suite's frozen day, so the metadata line never changes. */
+export function samplePreview(path: string): Preview {
+  const name = path.split("\\").pop() ?? path;
+  const dot = name.lastIndexOf(".");
+  const extension = dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
+  const isDir = extension === "";
+  const modified = new Date("2026-12-14T16:30:00").getTime();
+  const text = extension === "md" ? SAMPLE_NOTES_MD : `Sample contents of ${name}.`;
+  const meta = {
+    path,
+    name,
+    extension,
+    size_bytes: isDir ? 0 : text.length,
+    created_ms: modified,
+    modified_ms: modified,
+    accessed_ms: modified,
+    read_only: false,
+    hidden: false,
+    system: false,
+    is_dir: isDir,
+    icon_data_url: null,
+    product_name: null,
+    product_version: null,
+  };
+  const slice = {
+    body: text,
+    tail: null,
+    truncated_head: false,
+    truncated_tail: false,
+    omitted_bytes: 0,
+    total_bytes: text.length,
+  };
+  if (isDir) {
+    return {
+      meta,
+      body: {
+        type: "folder",
+        entries: [
+          { name: "notes.md", is_dir: false, size_bytes: SAMPLE_NOTES_MD.length, modified_ms: modified },
+          { name: "Drafts", is_dir: true, size_bytes: null, modified_ms: modified },
+        ],
+        total: 2,
+      },
+    };
+  }
+  return {
+    meta,
+    body:
+      extension === "md"
+        ? { type: "markdown", ...slice }
+        : { type: "text", ...slice, language_hint: null },
+  };
+}
+
 /** A complete config: every page of Settings reads some field of it. Where
  *  the sample has no opinion, the value is Flux's own default (config.rs). */
 export function sampleConfig(o: FakeOptions): FluxConfig {
@@ -160,7 +235,7 @@ export function sampleConfig(o: FakeOptions): FluxConfig {
     quick_toggles_experimental: false,
     dark_mode_apps_only: false,
     sidebar: [],
-    quicklook_space_always: false,
+    quicklook_space_always: o.quicklookSpaceAlways ?? false,
     snippets_expand_enabled: false,
     snippets_exclude: [],
     snippets_exclude_is_allowlist: false,
@@ -340,6 +415,7 @@ export function installFakeBackend(o: FakeOptions): void {
         const event = String(args.event);
         (listeners[event] ??= []).push(Number(args.handler));
       }
+      if (cmd === "preview_file") return samplePreview(String(args?.path));
       if (cmd in answers) return structuredClone(answers[cmd]);
       return LIST_COMMANDS.test(cmd) ? [] : null;
     },
