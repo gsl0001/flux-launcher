@@ -32,4 +32,17 @@ describe("built-in themes", () => {
     expect(declarations.length).toBeGreaterThan(0);
     expect(declarations.filter((d) => !d.endsWith("!important"))).toEqual([]);
   });
+
+  // Only Thermal's meter fill width remains: Meter keeps that width inline
+  // because it is computed per render, so replacing it still needs !important.
+  it("keeps no widget rule in inline-overrides.css but Thermal's meter fill width", () => {
+    const overrides = read("../inline-overrides.css");
+    expect(overrides).not.toContain("keep-important: WidgetCards");
+    const widgetSelectors = overrides
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .split("}")
+      .map((block) => block.split("{")[0].trim())
+      .filter((selector) => selector.includes("[data-part"));
+    expect(widgetSelectors).toEqual(['[data-widget-theme="thermal"] [data-part="meter-fill"]']);
+  });
 });
