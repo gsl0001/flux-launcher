@@ -202,6 +202,7 @@ export function RowActions({
           {action.chord && (
             <kbd
               aria-hidden="true"
+              data-lpart="kbd"
               className="shrink-0 rounded border border-white/10 bg-black/25 px-1.5 font-mono text-xs text-[var(--text-tertiary)]"
             >
               {formatHotkey(action.chord)}

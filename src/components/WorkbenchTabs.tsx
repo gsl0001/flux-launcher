@@ -316,7 +316,7 @@ export function FilesView({ recents, loaded }: FilesViewProps) {
                 <span className="min-w-0 flex-1">
                   <span
                     style={{ fontSize: "var(--text-body)" }}
-                    className="flux-title block truncate text-[var(--text-primary)]"
+                    data-lpart="item-title" className="flux-title block truncate text-[var(--text-primary)]"
                   >
                     {item.name}
                   </span>

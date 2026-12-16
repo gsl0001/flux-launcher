@@ -2,6 +2,9 @@
  * The review page: the real app over the fake backend, configured from the
  * query string. ?theme=<widget theme>|surface, ?layout=workbench|sheet,
  * ?motion=<preset>, ?view=widget&card=<card>, ?query=<search text>, ?bg=<css>.
+ * In the launcher: ?add=1 turns on the Pinned card's add mode,
+ * ?tab=apps|workspaces|files opens that Workbench tab, and ?preview=1 (with
+ * ?query=) opens Quick Look on the highlighted row, in that order.
  */
 import { installFakeBackend } from "./fakeBackend";
 
@@ -13,26 +16,59 @@ installFakeBackend({
   layout: q.get("layout") === "sheet" ? "sheet" : "workbench",
   motion: q.get("motion") ?? "instant",
   hidden: q.has("hidden"),
+  quicklookSpaceAlways: q.has("preview"),
 });
 const bg = q.get("bg");
 if (bg) document.documentElement.style.background = bg;
 
+// The rail buttons' labels (RAIL in views/Overlay.tsx).
+const TAB_LABELS: Record<string, string> = {
+  apps: "All apps",
+  workspaces: "Workspaces",
+  files: "Files",
+};
+
+/** Resolves with what `find` returns once it returns something, or null after
+ *  15 s: parts of the app mount late, so wait for them rather than guess a delay. */
+function waitFor<T>(find: () => T | null | undefined): Promise<T | null> {
+  const started = Date.now();
+  return new Promise((resolve) => {
+    const timer = setInterval(() => {
+      const found = find();
+      if (found) {
+        clearInterval(timer);
+        resolve(found);
+      } else if (Date.now() - started > 15000) {
+        clearInterval(timer);
+        resolve(null);
+      }
+    }, 200);
+  });
+}
+
+async function afterMount(params: URLSearchParams) {
+  const input = await waitFor(() => document.querySelector<HTMLInputElement>('input[role="combobox"]'));
+  if (!input) return;
+  if (params.has("add")) {
+    const add = await waitFor(() =>
+      [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "+ Add"),
+    );
+    add?.click();
+  }
+  const tab = TAB_LABELS[params.get("tab") ?? ""];
+  if (tab) document.querySelector<HTMLButtonElement>(`button[aria-label="${tab}"]`)?.click();
+  const query = params.get("query");
+  if (!query) return;
+  input.focus();
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, query);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  if (!params.has("preview")) return;
+  await waitFor(() => document.querySelector('[role="option"]'));
+  input.dispatchEvent(new KeyboardEvent("keydown", { key: " ", code: "Space", bubbles: true }));
+}
+
 void (async () => {
   // Imported only now, so the fake is in place before the app reads it.
   await import("../main");
-  const query = q.get("query");
-  if (!query) return;
-  // The search field may mount late, so wait for it rather than guess a delay.
-  const started = Date.now();
-  const timer = setInterval(() => {
-    const input = document.querySelector<HTMLInputElement>('input[role="combobox"]');
-    if (!input) {
-      if (Date.now() - started > 15000) clearInterval(timer);
-      return;
-    }
-    clearInterval(timer);
-    input.focus();
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, query);
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-  }, 200);
+  await afterMount(q);
 })();

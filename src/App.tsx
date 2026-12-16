@@ -140,6 +140,8 @@ function SaveError({ message, onDismiss }: { message: string; onDismiss: () => v
   return (
     <div
       data-flux-surface=""
+      data-lpart="notice"
+      data-kind="failure"
       role="alert"
       // The failure notice (DESIGN.md › Notices): ember wash, ember edge, the
       // warning triangle, and a plain sentence.
@@ -585,6 +587,7 @@ function App() {
           {launcherSurface === "liquid" && config?.high_contrast !== "always" && <LiquidBackdrop shown={visible} />}
           <div
             data-flux-dim=""
+            data-lpart="dim"
             className="pointer-events-none absolute inset-0"
             style={{ backgroundColor: "rgb(var(--dim-rgb) / var(--dim))" }}
           />
@@ -658,6 +661,7 @@ function App() {
                     onUpdate={update}
                     onOpenSettings={openSettings}
                     initialQuery={view === "clipboard" ? CLIPBOARD_PREFIX : ""}
+                    themeCss={followsWidgets ? userTheme?.css : undefined}
                   />
                 )}
               </>

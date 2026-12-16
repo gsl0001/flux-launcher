@@ -56,6 +56,8 @@ function Tile({ window, shot, pending, selected, onFocus, onHover }: WindowTileP
       data-flux-surface=""
       // The grid finds the selected tile through this to move focus onto it.
       data-flux-tile={window.hwnd}
+      data-lpart="tile"
+      data-kind="window"
       // The filter input keeps DOM focus while the arrows move the selection, so
       // it points at this through `aria-activedescendant` — which needs a real id.
       id={`flux-tile-${window.hwnd}`}
@@ -155,7 +157,7 @@ function Tile({ window, shot, pending, selected, onFocus, onHover }: WindowTileP
         {/* Inter, not the grotesk: this is the one screen in Flux that shows
             twenty arbitrary window titles at once at 12px, and it is the case
             the direction singles out as readability over flavour. */}
-        <span className="flux-title min-w-0 flex-1 truncate text-xs text-[var(--text-secondary)]">
+        <span data-lpart="item-title" className="flux-title min-w-0 flex-1 truncate text-xs text-[var(--text-secondary)]">
           {window.title}
         </span>
       </div>

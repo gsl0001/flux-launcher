@@ -84,7 +84,7 @@ export function WhatsNew({
   return (
     <div className="flex h-full items-center justify-center p-6">
       <Card className="flex w-[clamp(420px,40vw,620px)] flex-col">
-        <h2 className="flux-display text-xl font-bold text-[var(--text-primary)]">
+        <h2 data-lpart="wordmark" className="flux-display text-xl font-bold text-[var(--text-primary)]">
           What's new in Flux
         </h2>
         <p className="mb-4 mt-1 text-sm text-[var(--text-secondary)]">
@@ -96,7 +96,7 @@ export function WhatsNew({
             <li key={row.what} className="flex items-baseline justify-between gap-4">
               <span className="text-sm text-[var(--text-secondary)]">{row.what}</span>
               {row.key && (
-                <kbd className="shrink-0 rounded border border-white/10 bg-black/25 px-1.5 py-0.5 font-mono text-xs text-[var(--text-tertiary)]">
+                <kbd data-lpart="kbd" className="shrink-0 rounded border border-white/10 bg-black/25 px-1.5 py-0.5 font-mono text-xs text-[var(--text-tertiary)]">
                   {formatHotkey(row.key)}
                 </kbd>
               )}

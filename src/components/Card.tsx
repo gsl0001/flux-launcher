@@ -48,11 +48,18 @@ export function Card({
   return (
     <div
       data-flux-surface=""
+      data-lpart="pane"
       className={`flux-card flux-panel flux-panel-blur rounded-2xl border ${padding === "roomy" ? "p-4" : "p-3"} ${className}`}
     >
       {title && (
-        <div className="flux-card-head mb-2 flex items-center justify-between">
-          <h2 className={tone === "quiet" ? "flux-eyebrow-quiet" : "flux-eyebrow"}>{title}</h2>
+        <div data-lpart="pane-head" className="flux-card-head mb-2 flex items-center justify-between">
+          <h2
+            data-lpart="eyebrow"
+            data-tone={tone === "quiet" ? "quiet" : undefined}
+            className={tone === "quiet" ? "flux-eyebrow-quiet" : "flux-eyebrow"}
+          >
+            {title}
+          </h2>
           {action}
         </div>
       )}

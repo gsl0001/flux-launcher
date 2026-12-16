@@ -217,7 +217,8 @@ export function WidgetWindow() {
   // Theme contract: mark regions the theme's template leaves out (see
   // regions.ts). Again whenever the card's content changes (opened, loaded),
   // and whenever the theme does, since a theme changes the template without
-  // touching the DOM.
+  // touching the DOM. And on resize: a template set inside a media query
+  // changes with the window and nothing else.
   useLayoutEffect(() => {
     const root = card.current;
     if (!root) return;
@@ -228,7 +229,11 @@ export function WidgetWindow() {
     mark();
     const watch = new MutationObserver(mark);
     watch.observe(root, { childList: true, subtree: true });
-    return () => watch.disconnect();
+    window.addEventListener("resize", mark);
+    return () => {
+      watch.disconnect();
+      window.removeEventListener("resize", mark);
+    };
   }, [theme, userTheme?.css, expanded]);
 
   // Where the user drags it is where it stays, across restarts. The write is

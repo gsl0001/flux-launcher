@@ -105,6 +105,7 @@ export function QuickLook({
           transition={reducedMotion ? { duration: 0 } : dropdown.transition}
           data-flux-surface=""
           data-flux-quicklook=""
+          data-lpart="preview-pane"
           role="dialog"
           aria-modal="false"
           aria-label={`Preview of ${targets.map((t) => t.name).join(", ")}`}
@@ -253,7 +254,7 @@ function Pane({
       <header className="min-w-0">
         <p
           style={{ fontSize: "var(--text-body)" }}
-          className="flux-title truncate text-[var(--text-primary)]"
+          data-lpart="item-title" className="flux-title truncate text-[var(--text-primary)]"
         >
           {target.name}
         </p>
@@ -317,15 +318,15 @@ function Pane({
         className="flex shrink-0 gap-4 text-[var(--text-tertiary)]"
       >
         <span>
-          <kbd className="font-mono text-[var(--text-secondary)]">␣</kbd> close
+          <kbd data-lpart="kbd" className="font-mono text-[var(--text-secondary)]">␣</kbd> close
         </span>
         <span>
-          <kbd className="font-mono text-[var(--text-secondary)]">↵</kbd> open
+          <kbd data-lpart="kbd" className="font-mono text-[var(--text-secondary)]">↵</kbd> open
         </span>
         {preview?.body.type === "markdown" &&
           preview.body.body.length <= HIGHLIGHT_CAP && (
             <span>
-              <kbd className="font-mono text-[var(--text-secondary)]">R</kbd>{" "}
+              <kbd data-lpart="kbd" className="font-mono text-[var(--text-secondary)]">R</kbd>{" "}
               {raw ? "rendered" : "raw"}
             </span>
           )}
@@ -400,7 +401,7 @@ function ClipPane({
       <header className="min-w-0">
         <p
           style={{ fontSize: "var(--text-body)" }}
-          className="flux-title truncate text-[var(--text-primary)]"
+          data-lpart="item-title" className="flux-title truncate text-[var(--text-primary)]"
         >
           {target.name}
         </p>
@@ -449,10 +450,10 @@ function ClipPane({
         className="flex shrink-0 gap-4 text-[var(--text-tertiary)]"
       >
         <span>
-          <kbd className="font-mono text-[var(--text-secondary)]">␣</kbd> close
+          <kbd data-lpart="kbd" className="font-mono text-[var(--text-secondary)]">␣</kbd> close
         </span>
         <span>
-          <kbd className="font-mono text-[var(--text-secondary)]">↵</kbd> paste
+          <kbd data-lpart="kbd" className="font-mono text-[var(--text-secondary)]">↵</kbd> paste
         </span>
       </p>
     </div>
@@ -925,6 +926,7 @@ function Markdown({
   return (
     <div className="p-3" style={{ fontSize: "var(--text-body)" }}>
       <div
+        data-lpart="preview-body"
         className="flux-markdown text-[var(--text-primary)]"
         onClick={onClick}
         onDoubleClick={toggle}
@@ -938,6 +940,7 @@ function Markdown({
           <Slice text={body.tail ?? ""} html={null} />
         ) : (
           <div
+            data-lpart="preview-body"
             className="flux-markdown text-[var(--text-primary)]"
             onClick={onClick}
             onDoubleClick={toggle}

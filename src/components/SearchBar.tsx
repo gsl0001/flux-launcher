@@ -1532,7 +1532,7 @@ export function SearchBar({
       <span aria-live="polite" role="status" className="sr-only">
         <span key={announcement.id}>{announcement.text}</span>
       </span>
-      <div className="flux-field relative">
+      <div data-lpart="field" className="flux-field relative">
       {/* Signal noir's search glyph: an octagon, the chamfer geometry every
           icon shares (DESIGN.md › Shapes). */}
       <svg
@@ -1541,6 +1541,7 @@ export function SearchBar({
         fill="none"
         stroke="currentColor"
         strokeWidth="1.5"
+        data-lpart="field-icon"
         className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-[var(--text-secondary)]"
       >
         <path d="M8.5 3.5h5l4 4v5l-4 4h-5l-4-4v-5z" />
@@ -1550,6 +1551,7 @@ export function SearchBar({
         ref={inputRef}
         type="text"
         role="combobox"
+        data-lpart="field-input"
         aria-label={
           addMode
             ? "Search for an app to pin"
@@ -1597,7 +1599,7 @@ export function SearchBar({
       >
         {spaceHint && (
           <span data-flux-space-hint="">
-            <kbd className="font-mono text-[var(--text-secondary)]">␣</kbd> preview
+            <kbd data-lpart="kbd" className="font-mono text-[var(--text-secondary)]">␣</kbd> preview
           </span>
         )}
         <span className="font-mono uppercase tracking-[0.08em]">
@@ -1610,7 +1612,7 @@ export function SearchBar({
         {/* The search field's trailing tag names what Enter will do to the
             highlighted row (DESIGN.md › Search field). */}
         {open && results[active] && !results[active].hint ? (
-          <span data-flux-enter-tag="" className="flux-tag" data-tone="hot">
+          <span data-flux-enter-tag="" data-lpart="tag" className="flux-tag" data-tone="hot">
             {`Enter · ${ENTER_VERB[results[active].kind]}`}
           </span>
         ) : (
@@ -1636,7 +1638,7 @@ export function SearchBar({
               requirement scopes it to first enable, and a sentence about
               another app's clipboard on every showing of this one is noise
               where the user came to pick something. */}
-          <span className="flux-tag" data-tone="bone">
+          <span data-lpart="tag" className="flux-tag" data-tone="bone">
             Clipboard
           </span>
         </div>
@@ -1660,6 +1662,7 @@ export function SearchBar({
             id="flux-search-results"
             role="listbox"
             aria-label="Search results"
+            data-lpart="results"
             // Opaque: this is a layer over the Pinned card, and at 95% the
             // card, the dim and the wallpaper all read through the result
             // names. `--popover` is the shared surface for anything that
@@ -1675,6 +1678,7 @@ export function SearchBar({
                 id={`flux-result-${i}`}
                 role="option"
                 aria-selected={i === active}
+                data-lpart="result-row"
                 className="group relative"
               >
                 <button
@@ -1684,6 +1688,7 @@ export function SearchBar({
                   // the search field — so the sweep is told which key does this
                   // instead of Tab. Enter, on the highlighted row.
                   data-flux-key-equivalent="Enter"
+                  data-lpart="result-main"
                   // Both lines truncate, and for two files deep in the same tree
                   // the truncated part is the only part that tells them apart.
                   title={result.title ?? result.name}
@@ -1727,19 +1732,19 @@ export function SearchBar({
                     <span
                       aria-hidden
                       data-flux-kind-tag=""
-                      className="flux-tag w-[84px] justify-center"
+                      data-lpart="tag" className="flux-tag w-[84px] justify-center"
                       data-tone={i === active ? "hot" : result.kind === "window" ? "live" : undefined}
                     >
                       {KIND_TAG[result.kind]}
                     </span>
                   )}
-                  <AppIcon name={result.name} icon={result.icon} size={28} glyph={result.glyph} />
+                  <AppIcon name={result.name} icon={result.icon} size={28} glyph={result.glyph} lpart="result-icon" />
                   <span className="min-w-0 flex-1">
                     {/* An app or file name is a long title — arbitrary text,
                         truncating, and not ours — so it keeps Inter. */}
                     <span
                       style={{ fontSize: "var(--text-body)" }}
-                      className="flux-title block truncate text-[var(--text-primary)]"
+                      data-lpart="item-title" className="flux-title block truncate text-[var(--text-primary)]"
                     >
                       {result.name}
                     </span>
@@ -1757,7 +1762,7 @@ export function SearchBar({
                       (DESIGN.md › Result rows). Ahead of the state badges so a
                       row's "Gone" still reads last. */}
                   {i === active && !result.hint && !addMode && (
-                    <span aria-hidden data-flux-row-enter="" className="flux-tag" data-tone="hot">
+                    <span aria-hidden data-flux-row-enter="" data-lpart="tag" className="flux-tag" data-tone="hot">
                       Enter
                     </span>
                   )}

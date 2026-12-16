@@ -21,7 +21,7 @@ import {
  * dismissing it takes it off the screen in the same commit — the same shape
  * `App` uses for OB-11's sheet, and for the same reason.
  */
-export function ClipboardNote() {
+export function ClipboardNote({ region }: { region?: string } = {}) {
   const [owed, setOwed] = useState(clipboardNoteOwed);
   if (!owed) return null;
 
@@ -33,6 +33,8 @@ export function ClipboardNote() {
   return (
     <div
       data-flux-surface=""
+      data-lpart="notice"
+      data-region={region}
       role="status"
       className="flux-panel flex shrink-0 items-start gap-3 rounded-xl border px-3 py-2"
     >

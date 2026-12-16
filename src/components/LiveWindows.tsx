@@ -415,11 +415,13 @@ export function LiveWindows({ windows, onRefresh, live = false }: LiveWindowsPro
                   aria-label={`Focus ${w.title}`}
                   title={`${w.title} · ${w.exe_name}`}
                   data-flux-launching={launching === w.hwnd ? "" : undefined}
+                  data-lpart="tile"
+                  data-kind="live"
                   className="flux-tile relative flex w-[148px] flex-col gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] p-1.5 text-left transition hover:border-white/20 hover:bg-white/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
                 >
                   <span data-flux-thumb="" className="relative flex h-[82px] w-full [@media(max-height:900px)]:h-[60px] items-center justify-center overflow-hidden rounded-lg bg-black/40">
                     {w.minimized && shot && (
-                      <span className="flux-tag absolute right-1 top-1 z-10">Min</span>
+                      <span data-lpart="tag" className="flux-tag absolute right-1 top-1 z-10">Min</span>
                     )}
                     {/* The lock-on: brackets close on the picture, a scan line
                         crosses it, and the tag says what is happening. */}
@@ -427,7 +429,7 @@ export function LiveWindows({ windows, onRefresh, live = false }: LiveWindowsPro
                       <>
                         <span aria-hidden="true" data-flux-lock="brackets" className="absolute z-20" />
                         <span aria-hidden="true" data-flux-lock="scan" className="absolute inset-0 z-20" />
-                        <span aria-hidden="true" className="flux-tag absolute bottom-1 left-1 z-20" data-tone="hot" data-flux-lock="tag">
+                        <span aria-hidden="true" data-lpart="tag" className="flux-tag absolute bottom-1 left-1 z-20" data-tone="hot" data-flux-lock="tag">
                           Switch
                         </span>
                       </>

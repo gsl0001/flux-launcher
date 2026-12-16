@@ -1,9 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 
 // A user theme is injected as an unlayered <style> after the built-in sheets.
-// Some built-in rules must be important to beat React inline styles; a user
-// theme's own important declaration at the same specificity has to beat them in
-// turn, or no theme based on that built-in could change those properties.
+// Its important declarations still have to beat the built-in rules that once
+// needed the flag, or no theme based on that built-in could change those
+// properties.
 
 async function open(page: Page, params: Record<string, string>, ready: string) {
   await page.goto(`/review/index.html?${new URLSearchParams(params)}`);
@@ -45,21 +45,10 @@ test.describe("a user theme's !important", () => {
     await inject(page, '[data-widget-theme] [data-part="surface"] { background-color: rgb(0, 0, 255) !important; }');
     expect(await computed(page, surface, "background-color")).toBe("rgb(0, 0, 255)");
   });
-
-  test("overrides Prism's pin strip columns in the launcher", async ({ page }) => {
-    await open(page, { theme: "prism", layout: "sheet" }, 'input[role="combobox"]');
-    // The built-in rule's own selector, so the specificity is equal by construction.
-    const strip =
-      ':root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) div:has(> div[data-flux-beat="3"][data-flux-surface]) > [data-flux-beat="1"] ul';
-    await page.locator(strip).waitFor();
-    expect(await computed(page, strip, "grid-template-columns")).not.toBe("10px 10px 10px 10px 10px 10px 10px 10px 10px");
-    await inject(page, `${strip} { grid-template-columns: repeat(9, 10px) !important; }`);
-    expect(await computed(page, strip, "grid-template-columns")).toBe("10px 10px 10px 10px 10px 10px 10px 10px 10px");
-  });
 });
 
-// The built-in widget rules live in the flux-builtin layer without !important,
-// so an unlayered user rule wins whatever its specificity.
+// The built-in rules live in the flux-builtin layer without !important, so an
+// unlayered user rule wins whatever its specificity.
 test.describe("a user theme's plain declaration", () => {
   test("overrides Aura's heading colour", async ({ page }) => {
     await open(page, { theme: "aura", view: "widget", card: "weather" }, '[data-widget-theme="aura"] [data-part="heading"]');
@@ -73,5 +62,21 @@ test.describe("a user theme's plain declaration", () => {
     const surface = '[data-widget-theme="holo"] [data-part="surface"]';
     await inject(page, '[data-part~="surface"] { background-color: rgb(0, 0, 255); }');
     expect(await computed(page, surface, "background-color")).toBe("rgb(0, 0, 255)");
+  });
+
+  test("overrides Prism's pin strip columns in the launcher", async ({ page }) => {
+    await open(page, { theme: "prism", layout: "sheet" }, '[data-lpart~="pin-strip"]');
+    const strip = '[data-layout="sheet"] [data-lpart~="pin-strip"]';
+    expect(await computed(page, strip, "grid-template-columns")).not.toBe("10px 10px 10px 10px 10px 10px 10px 10px 10px");
+    await inject(page, '[data-lpart~="pin-strip"] { grid-template-columns: repeat(9, 10px); }');
+    expect(await computed(page, strip, "grid-template-columns")).toBe("10px 10px 10px 10px 10px 10px 10px 10px 10px");
+  });
+
+  test("overrides Toybox's pane corners in the launcher", async ({ page }) => {
+    await open(page, { theme: "toybox", layout: "workbench" }, '[data-lpart~="pane"]');
+    const pane = '[data-layout="workbench"] [data-lpart~="pane"]';
+    expect(await computed(page, pane, "border-top-left-radius")).toBe("10px");
+    await inject(page, '[data-lpart~="pane"] { border-radius: 3px; }');
+    expect(await computed(page, pane, "border-top-left-radius")).toBe("3px");
   });
 });

@@ -33,11 +33,13 @@ export function SidebarGallery({
       ref={root}
       role="dialog"
       aria-label="Add a control"
+      data-lpart="dialog"
       className="absolute inset-x-0 top-0 z-40 flex max-h-[70vh] min-h-full flex-col gap-3 overflow-y-auto rounded-2xl border p-3 shadow-2xl"
-      style={{ background: "var(--popover)", borderColor: "var(--panel-border)" }}
     >
       <div className="flex items-center justify-between">
-        <h2 className="flux-eyebrow-quiet">Add a control</h2>
+        <h2 data-lpart="eyebrow" data-tone="quiet" className="flux-eyebrow-quiet">
+          Add a control
+        </h2>
         <button
           ref={closeButton}
           type="button"

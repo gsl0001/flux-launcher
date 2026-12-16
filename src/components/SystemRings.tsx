@@ -138,6 +138,7 @@ function Reading({ label, pct }: { label: string; pct: number | undefined }) {
   return (
     <span
       role="meter"
+      data-lpart="meter"
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={rounded ?? undefined}
@@ -256,6 +257,7 @@ export function Ring({
       // A meter, not an image: it reads out as a value in a range, and screen
       // readers announce the new number when it moves.
       role="meter"
+      data-lpart="meter"
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={known ? rounded : undefined}

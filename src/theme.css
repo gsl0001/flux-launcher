@@ -262,8 +262,8 @@
 
 :root[data-surface="noir"] .rounded,
 :root[data-surface="noir"] .rounded-full,
-:root[data-surface="noir"] .flux-sheet,
-:root[data-surface="noir"] .flux-card {
+:root[data-surface="noir"] [data-layout="workbench"],
+:root[data-surface="noir"] [data-lpart~="pane"] {
   border-radius: 0;
 }
 
@@ -282,7 +282,7 @@
 }
 
 /* Display: Tektur names things — headings, buttons — always uppercase. */
-.flux-display {
+[data-lpart~="wordmark"] {
   font-family: var(--font-display);
   font-stretch: 100%;
   text-transform: uppercase;
@@ -290,7 +290,7 @@
 }
 
 /* Key chips: every shortcut, wherever it is quoted. */
-:root[data-surface="noir"] kbd {
+:root[data-surface="noir"] [data-lpart~="kbd"] {
   font-family: var(--font-data);
   font-variant-numeric: tabular-nums;
   background: var(--seam);
@@ -301,7 +301,7 @@
 }
 
 /* Tags: kind, state and mode chips. `data-tone` picks the fill. */
-.flux-tag {
+[data-lpart~="tag"] {
   display: inline-flex;
   align-items: center;
   flex-shrink: 0;
@@ -315,19 +315,19 @@
   color: var(--text-secondary);
   clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 6px 100%, 0 calc(100% - 6px));
 }
-.flux-tag[data-tone="hot"] {
+[data-lpart~="tag"][data-tone="hot"] {
   background: var(--accent);
   color: var(--void);
 }
-.flux-tag[data-tone="live"] {
+[data-lpart~="tag"][data-tone="live"] {
   background: var(--nominal);
   color: var(--void);
 }
-.flux-tag[data-tone="bone"] {
+[data-lpart~="tag"][data-tone="bone"] {
   background: var(--text-primary);
   color: var(--void);
 }
-.flux-tag[data-tone="caution"] {
+[data-lpart~="tag"][data-tone="caution"] {
   background: transparent;
   color: var(--caution);
   box-shadow: inset 0 0 0 1px var(--caution);
@@ -351,12 +351,12 @@
 /* The search field: a 1px accent frame around a void interior, both cut. The
  * frame is a wrapper with 1px of padding because a border does not follow a
  * clip-path. The dropdown is a sibling of this wrapper, so it is never clipped. */
-:root[data-surface="noir"] .flux-field {
+:root[data-surface="noir"] [data-lpart~="field"] {
   padding: 1px;
   background: var(--accent);
   clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
 }
-:root[data-surface="noir"] .flux-field > input {
+:root[data-surface="noir"] [data-lpart~="field-input"] {
   border: 0;
   border-radius: 0;
   background: var(--void);
@@ -365,7 +365,7 @@
   clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
 }
 /* The input's clip-path makes it a layer that would paint over the icon. */
-:root[data-surface="noir"] .flux-field > svg {
+:root[data-surface="noir"] [data-lpart~="field-icon"] {
   z-index: 1;
 }
 
@@ -377,20 +377,20 @@
 }
 
 /* Panel header: a band with a seam rule under it (DESIGN.md › Panels). */
-:root[data-surface="noir"] .flux-card-head {
+:root[data-surface="noir"] [data-lpart~="pane-head"] {
   min-height: 24px;
   padding-bottom: 6px;
   margin-bottom: 8px;
   border-bottom: 1px solid var(--seam);
 }
 /* Every panel heading is a bone label; the quiet rank only applies elsewhere. */
-:root[data-surface="noir"] .flux-card-head .flux-eyebrow-quiet {
+:root[data-surface="noir"] [data-lpart~="pane-head"] [data-lpart~="eyebrow"]:where([data-tone="quiet"]) {
   color: var(--text-primary);
 }
 
 /* The header's right-hand hint — a count, "View all", "+ Add" — in the ghost
  * mono label voice. */
-:root[data-surface="noir"] .flux-card-head > :not(h2) {
+:root[data-surface="noir"] [data-lpart~="pane-head"] > :not([data-lpart~="eyebrow"]) {
   font-family: var(--font-data);
   font-size: 0.75rem;
   letter-spacing: 0.12em;
@@ -400,10 +400,10 @@
 
 /* Result rows (DESIGN.md › Result rows): the selected row's tint and the 12px
  * accent flag in its top-left corner. */
-:root[data-surface="noir"] [role="option"][aria-selected="true"] > button:first-child {
+:root[data-surface="noir"] [data-lpart~="result-row"][aria-selected="true"] [data-lpart~="result-main"] {
   background: var(--selected-row);
 }
-:root[data-surface="noir"] [role="option"][aria-selected="true"]::before {
+:root[data-surface="noir"] [data-lpart~="result-row"][aria-selected="true"]::before {
   content: "";
   position: absolute;
   left: 0;
@@ -417,20 +417,20 @@
 }
 
 /* Pinned and widget tiles: tile fill, 6px cut. */
-:root[data-surface="noir"] .flux-tile {
+:root[data-surface="noir"] [data-lpart~="tile"] {
   border-color: transparent;
   clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 6px 100%, 0 calc(100% - 6px));
 }
-:root[data-surface="noir"] .flux-tile[aria-selected="true"] {
+:root[data-surface="noir"] [data-lpart~="tile"][aria-selected="true"] {
   border-color: var(--accent);
 }
-:root[data-surface="noir"] .flux-tile:focus-visible {
+:root[data-surface="noir"] [data-lpart~="tile"]:focus-visible {
   clip-path: none;
 }
 
 /* A tile that holds popovers and edit badges (a sidebar module) can't be
  * clipped, so its fill and cut are a layer behind its content instead. */
-:root[data-surface="noir"] .flux-tile-frame {
+:root[data-surface="noir"] [data-lpart~="module"] {
   background: transparent;
   border-color: transparent;
 }
@@ -438,12 +438,12 @@
  * frame's transparent border and fill layer would hide it, so it is an
  * outline here, which paints over both. */
 @media (prefers-reduced-motion: reduce) {
-  :root[data-surface="noir"] .flux-tile-frame.flux-jiggle {
+  :root[data-surface="noir"] [data-lpart~="module"].flux-jiggle {
     outline: 1px dashed rgb(255 255 255 / 0.35);
     outline-offset: -1px;
   }
 }
-:root[data-surface="noir"] .flux-tile-frame::before {
+:root[data-surface="noir"] [data-lpart~="module"]::before {
   content: "";
   position: absolute;
   inset: -1px;
@@ -457,25 +457,25 @@
  * clip on the sheet, which would also cut off every menu that opens in it.
  * `z-index: 1` keeps those menus above the sheet's later siblings. */
 @media not (forced-colors: active) {
-  :root[data-surface="noir"]:not([data-high-contrast="always"]) .flux-sheet {
+  :root[data-surface="noir"]:not([data-high-contrast="always"]) [data-layout="workbench"] {
     position: relative;
     z-index: 1;
     background: transparent;
     border-color: transparent;
   }
-  :root[data-surface="noir"]:not([data-high-contrast="always"]) .flux-sheet::before,
-  :root[data-surface="noir"]:not([data-high-contrast="always"]) .flux-sheet::after {
+  :root[data-surface="noir"]:not([data-high-contrast="always"]) [data-layout="workbench"]::before,
+  :root[data-surface="noir"]:not([data-high-contrast="always"]) [data-layout="workbench"]::after {
     content: "";
     position: absolute;
     z-index: -1;
     pointer-events: none;
     clip-path: polygon(0 0, calc(100% - 24px) 0, 100% 24px, 100% 100%, 24px 100%, 0 calc(100% - 24px));
   }
-  :root[data-surface="noir"]:not([data-high-contrast="always"]) .flux-sheet::before {
+  :root[data-surface="noir"]:not([data-high-contrast="always"]) [data-layout="workbench"]::before {
     inset: -1px;
     background: var(--panel-border);
   }
-  :root[data-surface="noir"]:not([data-high-contrast="always"]) .flux-sheet::after {
+  :root[data-surface="noir"]:not([data-high-contrast="always"]) [data-layout="workbench"]::after {
     inset: 0;
     background: var(--panel-bg);
   }
@@ -489,11 +489,11 @@
 
 /* The backdrop art (NoirBackdrop.tsx) belongs to Noir alone, and never to a
  * high-contrast paint, where it would be noise behind system colours. */
-[data-flux-backdrop] {
+[data-lpart~="backdrop"][data-flux-backdrop] {
   display: none;
 }
 @media not (forced-colors: active) {
-  :root[data-surface="noir"]:not([data-high-contrast="always"]) [data-flux-backdrop] {
+  :root[data-surface="noir"]:not([data-high-contrast="always"]) [data-lpart~="backdrop"][data-flux-backdrop] {
     display: block;
   }
 }
@@ -579,7 +579,7 @@
   to { transform: translateX(100%); }
 }
 @media (prefers-reduced-motion: no-preference) {
-  :root[data-surface="noir"]:not([data-motion="instant"]) [data-flux-backdrop] {
+  :root[data-surface="noir"]:not([data-motion="instant"]) [data-lpart~="backdrop"][data-flux-backdrop] {
     animation: flux-boot 700ms ease-out both;
   }
   :root[data-surface="noir"]:not([data-motion="instant"]) [data-flux-sweep] {
@@ -595,7 +595,7 @@
   }
 
   /* The search frame: a spark runs the top edge, every few seconds. */
-  :root[data-surface="noir"]:not([data-motion="instant"]) .flux-field::after {
+  :root[data-surface="noir"]:not([data-motion="instant"]) [data-lpart~="field"]::after {
     content: "";
     position: absolute;
     top: 0;
@@ -613,7 +613,7 @@
   }
 
   /* Selection: the corner flag cuts in, the ENTER tags slide in. */
-  :root[data-surface="noir"]:not([data-motion="instant"]) [role="option"][aria-selected="true"]::before {
+  :root[data-surface="noir"]:not([data-motion="instant"]) [data-lpart~="result-row"][aria-selected="true"]::before {
     animation: flux-flag-in 140ms ease-out;
   }
   :root[data-surface="noir"]:not([data-motion="instant"]) [data-flux-row-enter],
@@ -627,12 +627,12 @@
   }
 
   /* Tiles: a tonal step under the pointer, eased. */
-  :root[data-surface="noir"]:not([data-motion="instant"]) .flux-tile,
-  :root[data-surface="noir"]:not([data-motion="instant"]) .flux-tile-frame::before {
+  :root[data-surface="noir"]:not([data-motion="instant"]) [data-lpart~="tile"],
+  :root[data-surface="noir"]:not([data-motion="instant"]) [data-lpart~="module"]::before {
     transition: background-color 120ms ease-out;
   }
 }
-:root[data-surface="noir"] .flux-tile-frame:hover::before {
+:root[data-surface="noir"] [data-lpart~="module"]:hover::before {
   background: var(--seam);
 }
 
@@ -701,7 +701,7 @@
 }
 
 /* Notices (DESIGN.md › Notices). */
-.flux-notice-failure {
+[data-lpart~="notice"][data-kind="failure"] {
   background: var(--ember-wash);
   border: 1px solid var(--warning);
   color: var(--text-primary);
@@ -768,7 +768,7 @@
  * Written as a descendant rule rather than a `flat` prop on `Card` so nothing
  * has to be threaded through three components that each build their own Card.
  */
-.flux-sheet {
+[data-layout="workbench"] {
   background: var(--panel-bg);
   border: 1px solid var(--panel-border);
   border-radius: 20px;
@@ -789,8 +789,7 @@
  */
 /* Signal noir sets both ranks as the machine's label voice: Geist Mono caps,
  * tracked wide (DESIGN.md › Typography › Label). */
-.flux-eyebrow,
-.flux-eyebrow-quiet {
+[data-lpart~="eyebrow"] {
   font-family: var(--font-data);
   font-size: 0.75rem;
   font-weight: 500;
@@ -798,11 +797,11 @@
   text-transform: uppercase;
 }
 
-.flux-eyebrow {
+[data-lpart~="eyebrow"]:where(:not([data-tone="quiet"])) {
   color: var(--text-primary);
 }
 
-.flux-eyebrow-quiet {
+[data-lpart~="eyebrow"]:where([data-tone="quiet"]) {
   color: var(--text-tertiary);
 }
 
@@ -843,7 +842,7 @@
   /* Forced colours already remove `backdrop-filter`'s effect in most engines;
      naming it keeps the panel honest where they do not. */
   [data-flux-surface],
-  .flux-sheet {
+  [data-layout="workbench"] {
     backdrop-filter: none;
     background: Canvas;
     border-color: CanvasText;
@@ -881,7 +880,7 @@
 }
 
 :root[data-high-contrast="always"] [data-flux-surface],
-:root[data-high-contrast="always"] .flux-sheet {
+:root[data-high-contrast="always"] [data-layout="workbench"] {
   backdrop-filter: none;
   background: Canvas;
   border-color: CanvasText;
@@ -937,77 +936,77 @@
  * than the rest of it. Four roles is enough to read code by: names, literals,
  * keywords, and the quiet tier for anything that is not the code itself.
  */
-.flux-markdown h1,
-.flux-markdown h2,
-.flux-markdown h3 {
+[data-lpart~="preview-body"] h1,
+[data-lpart~="preview-body"] h2,
+[data-lpart~="preview-body"] h3 {
   font-family: var(--font-title);
   font-weight: 600;
   margin: 0.8em 0 0.4em;
 }
 
-.flux-markdown h1 {
+[data-lpart~="preview-body"] h1 {
   font-size: var(--text-title);
 }
 
-.flux-markdown h2,
-.flux-markdown h3 {
+[data-lpart~="preview-body"] h2,
+[data-lpart~="preview-body"] h3 {
   font-size: var(--text-body);
   color: var(--text-secondary);
 }
 
-.flux-markdown p,
-.flux-markdown ul,
-.flux-markdown ol,
-.flux-markdown blockquote {
+[data-lpart~="preview-body"] p,
+[data-lpart~="preview-body"] ul,
+[data-lpart~="preview-body"] ol,
+[data-lpart~="preview-body"] blockquote {
   margin: 0.5em 0;
 }
 
-.flux-markdown ul,
-.flux-markdown ol {
+[data-lpart~="preview-body"] ul,
+[data-lpart~="preview-body"] ol {
   padding-left: 1.4em;
   list-style: disc;
 }
 
-.flux-markdown ol {
+[data-lpart~="preview-body"] ol {
   list-style: decimal;
 }
 
-.flux-markdown a {
+[data-lpart~="preview-body"] a {
   color: var(--accent-text);
   text-decoration: underline;
 }
 
-.flux-markdown blockquote {
+[data-lpart~="preview-body"] blockquote {
   border-left: 2px solid var(--rule);
   padding-left: 0.8em;
   color: var(--text-secondary);
 }
 
-.flux-markdown code,
-.flux-markdown pre {
+[data-lpart~="preview-body"] code,
+[data-lpart~="preview-body"] pre {
   font-family: var(--font-mono, ui-monospace, monospace);
   font-size: var(--text-label);
 }
 
-.flux-markdown pre {
+[data-lpart~="preview-body"] pre {
   overflow-x: auto;
   padding: 0.6em;
   border-radius: 8px;
   background: rgb(255 255 255 / 0.04);
 }
 
-.flux-markdown hr {
+[data-lpart~="preview-body"] hr {
   border: 0;
   border-top: 1px solid var(--rule);
   margin: 1em 0;
 }
 
-.flux-markdown table {
+[data-lpart~="preview-body"] table {
   border-collapse: collapse;
 }
 
-.flux-markdown th,
-.flux-markdown td {
+[data-lpart~="preview-body"] th,
+[data-lpart~="preview-body"] td {
   border: 1px solid var(--rule);
   padding: 0.2em 0.5em;
 }

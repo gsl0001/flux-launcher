@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { markRegions } from "./regions";
+import { launcherGrid, markRegions } from "./regions";
 
 function grid(areas: string, regions: string[]) {
   const el = document.createElement("div");
@@ -60,4 +60,11 @@ describe("markRegions", () => {
     expect(el.hasAttribute("data-templated")).toBe(false);
     expect(unplaced(el)).toEqual([]);
   });
+});
+
+it("finds the launcher's layout grid", () => {
+  document.body.innerHTML = '<div><div data-layout="sheet"><div data-region="search"></div></div></div>';
+  expect(launcherGrid(document.body)?.dataset.layout).toBe("sheet");
+  document.body.innerHTML = "<div></div>";
+  expect(launcherGrid(document.body)).toBeNull();
 });

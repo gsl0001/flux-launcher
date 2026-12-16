@@ -48,3 +48,26 @@ export const WIDGET_REGIONS: Record<WidgetCard, readonly string[]> = {
   tasks: ["header", "quiet", "tasks", "detail"],
   workspace: ["heading", "quiet", "list", "error", "detail"],
 };
+
+/** `data-layout` on the launcher's layout grid. */
+export const LAUNCHER_LAYOUTS = ["workbench", "sheet"] as const;
+export type LauncherLayout = (typeof LAUNCHER_LAYOUTS)[number];
+
+/** `data-lpart`, anywhere in the launcher. A separate attribute from the
+ *  widgets' `data-part`, so a widget rule never matches the launcher; a name
+ *  may appear in both lists (`field`, `tile`, `meter`) and mean its own thing
+ *  in each window. */
+export const LAUNCHER_PARTS = [
+  "backdrop", "backdrop-layer", "chip", "dialog", "dim", "eyebrow", "field", "field-icon", "field-input",
+  "footer", "glyph", "icon-plate", "item-title", "kbd", "meter", "module", "module-control", "monogram",
+  "notice", "pane", "pane-head", "pin-digit", "pin-strip", "preview-body", "preview-pane", "rail",
+  "rail-button", "result-icon", "result-main", "result-row", "results", "strip", "tag", "tile",
+  "wordmark",
+] as const;
+
+/** `data-region` on each direct child of a layout grid, in DOM order. The
+ *  clipboard note and the footer sit outside the Workbench's grid. */
+export const LAUNCHER_REGIONS: Record<LauncherLayout, readonly string[]> = {
+  workbench: ["nav", "main", "search", "pinned", "workspaces", "recent", "windows", "preview", "tools"],
+  sheet: ["note", "search", "preview", "pins", "recent", "status"],
+};

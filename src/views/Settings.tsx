@@ -113,6 +113,7 @@ export function Settings({ config, onUpdate, onBack, onRerunOnboarding }: Settin
             announcing itself in the same style at 2px larger left the two ranks
             indistinguishable. */}
         <h1
+          data-lpart="wordmark"
           className="flux-display shrink-0 font-bold text-[var(--text-primary)]"
           style={{ fontSize: "var(--text-title)" }}
         >

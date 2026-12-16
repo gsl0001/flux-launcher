@@ -1966,10 +1966,10 @@
   }
 }
 
-/* Rules that used to sit in inline-overrides.css as important ones, to beat
-   an inline style WidgetCards no longer sets (theme contract, plan 2). Last
-   in the layer, so by source order they win over earlier rules of equal or
-   lower specificity; a more specific rule above still beats them. */
+/* Rules that used to be unlayered important ones, to beat an inline style
+   WidgetCards no longer sets (theme contract, plan 2). Last in the layer, so
+   by source order they win over earlier rules of equal or lower specificity;
+   a more specific rule above still beats them. */
 [data-widget-theme="aura"] [data-part="heading"] {
   color: var(--w-text-2);
 }

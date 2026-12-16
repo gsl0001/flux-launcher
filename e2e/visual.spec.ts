@@ -31,13 +31,31 @@ async function open(page: Page, params: Record<string, string>, clock: "fixed" |
   await page.goto(`/review/index.html?${new URLSearchParams(params)}`);
   // The first tests hit a cold dev server; without this they can capture the
   // page before the app has mounted.
-  const mounted = params.view === "widget" ? "[data-widget-theme]" : 'input[role="combobox"]';
+  // A Workbench tab other than search has no search field once it is open.
+  const mounted =
+    params.view === "widget"
+      ? "[data-widget-theme]"
+      : params.tab
+        ? `button[aria-label="${RAIL_TABS[params.tab]}"][aria-pressed="true"]`
+        : 'input[role="combobox"]';
   await page.locator(mounted).first().waitFor({ timeout: 30_000 });
   if (clock === "paused") await pauseSoon(page);
   await page.evaluate(() => document.fonts.ready);
   // The entrance runs on the "instant" preset; this covers the first paint of
   // lazily loaded icons.
   await page.waitForTimeout(800);
+}
+
+// The Workbench tabs the review page's ?tab= opens, by their rail labels
+// (RAIL in src/views/Overlay.tsx).
+const RAIL_TABS: Record<string, string> = { apps: "All apps", workspaces: "Workspaces", files: "Files" };
+// Only a file row can be previewed, and "c" tops the list with a window: this
+// query's one result is the fake's notes.md, which previews as Markdown.
+const PREVIEW_QUERY = "notes";
+
+/** Waits for Quick Look's rendered Markdown, not its skeleton. */
+async function previewShown(page: Page) {
+  await page.locator("[data-flux-quicklook]").getByText("Ship the small things first.").waitFor();
 }
 
 for (const theme of WIDGET_THEMES) {
@@ -56,6 +74,56 @@ for (const theme of WIDGET_THEMES) {
     test("sheet", async ({ page }) => {
       await open(page, { theme, layout: "sheet" });
       await expect(page).toHaveScreenshot(`${theme}-sheet.png`);
+    });
+
+    for (const tab of Object.keys(RAIL_TABS)) {
+      test(`workbench tab ${tab}`, async ({ page }) => {
+        await open(page, { theme, layout: "workbench", tab });
+        await expect(page).toHaveScreenshot(`${theme}-workbench-${tab}.png`);
+      });
+    }
+
+    test("workbench add mode", async ({ page }) => {
+      await open(page, { theme, layout: "workbench", add: "1" });
+      await page.getByRole("button", { name: "Cancel", pressed: true }).waitFor();
+      await expect(page).toHaveScreenshot(`${theme}-workbench-add.png`);
+    });
+
+    test("workbench preview", async ({ page }) => {
+      await open(page, { theme, layout: "workbench", query: PREVIEW_QUERY, preview: "1" });
+      await previewShown(page);
+      await expect(page).toHaveScreenshot(`${theme}-workbench-preview.png`);
+    });
+
+    test("workbench preview narrow", async ({ page }) => {
+      await page.setViewportSize({ width: 1024, height: 900 });
+      await open(page, { theme, layout: "workbench", query: PREVIEW_QUERY, preview: "1" });
+      await previewShown(page);
+      await expect(page).toHaveScreenshot(`${theme}-workbench-preview-narrow.png`);
+    });
+
+    test("workbench short", async ({ page }) => {
+      await page.setViewportSize({ width: 1440, height: 680 });
+      await open(page, { theme, layout: "workbench" });
+      await expect(page).toHaveScreenshot(`${theme}-workbench-short.png`);
+    });
+
+    test("sheet with results", async ({ page }) => {
+      await open(page, { theme, layout: "sheet", query: "c" });
+      await page.locator('[role="option"]').first().waitFor();
+      await expect(page).toHaveScreenshot(`${theme}-sheet-results.png`);
+    });
+
+    test("sheet preview", async ({ page }) => {
+      await open(page, { theme, layout: "sheet", query: PREVIEW_QUERY, preview: "1" });
+      await previewShown(page);
+      await expect(page).toHaveScreenshot(`${theme}-sheet-preview.png`);
+    });
+
+    test("sheet short", async ({ page }) => {
+      await page.setViewportSize({ width: 1440, height: 680 });
+      await open(page, { theme, layout: "sheet" });
+      await expect(page).toHaveScreenshot(`${theme}-sheet-short.png`);
     });
 
     for (const card of CARDS) {

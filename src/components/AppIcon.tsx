@@ -28,6 +28,12 @@ interface AppIconProps {
    *  image at all, or a `setting` row, which carries one of the fourteen
    *  category glyphs instead of an icon (SI-11). Selects the drawn fallback. */
   glyph?: RowGlyph;
+  /** A launcher part the caller's slot gives the icon, named on its root
+   *  alongside the fallback's own part. */
+  lpart?: string;
+  /** False in a widget card: launcher part names belong to the launcher, and a
+   *  widget must render none (theme contract). */
+  parts?: boolean;
 }
 
 /**
@@ -115,7 +121,8 @@ const CLIP_GLYPH_PATHS: Record<ClipGlyph, string[]> = {
  * Outside a Tauri window `convertFileSrc` returns a URL nothing serves, which
  * lands on the same fallback as a missing icon rather than a broken image.
  */
-export function AppIcon({ name, icon, size = 32, glyph }: AppIconProps) {
+export function AppIcon({ name, icon, size = 32, glyph, lpart, parts = true }: AppIconProps) {
+  const part = (own?: string) => (parts ? [lpart, own].filter(Boolean).join(" ") || undefined : undefined);
   // Keyed by src rather than a bare boolean: a tile reused for a different app
   // (React recycles these rows as the search results change) must get a fresh
   // attempt instead of inheriting the previous icon's failure.
@@ -141,6 +148,7 @@ export function AppIcon({ name, icon, size = 32, glyph }: AppIconProps) {
         width={size}
         height={size}
         draggable={false}
+        data-lpart={part()}
         onError={() => setFailed(icon)}
         className="shrink-0 rounded-md object-contain"
         style={{ width: size, height: size }}
@@ -155,6 +163,7 @@ export function AppIcon({ name, icon, size = 32, glyph }: AppIconProps) {
         viewBox="0 0 24 24"
         width={size}
         height={size}
+        data-lpart={part()}
         className="shrink-0 text-[var(--text-secondary)]"
         fill="currentColor"
       >
@@ -173,6 +182,7 @@ export function AppIcon({ name, icon, size = 32, glyph }: AppIconProps) {
         viewBox="0 0 24 24"
         width={size}
         height={size}
+        data-lpart={part("icon-plate")}
         className="shrink-0 rounded-md border border-white/10 bg-white/5 p-1 text-[var(--text-secondary)]"
         fill="none"
         stroke="currentColor"
@@ -197,6 +207,7 @@ export function AppIcon({ name, icon, size = 32, glyph }: AppIconProps) {
         viewBox="0 0 24 24"
         width={size}
         height={size}
+        data-lpart={part("icon-plate")}
         className="shrink-0 rounded-md border border-white/10 bg-white/5 p-1 text-[var(--text-secondary)]"
         fill="none"
         stroke="currentColor"
@@ -218,6 +229,7 @@ export function AppIcon({ name, icon, size = 32, glyph }: AppIconProps) {
         viewBox="0 0 24 24"
         width={size}
         height={size}
+        data-lpart={part("icon-plate")}
         className="shrink-0 rounded-md border border-white/10 bg-white/5 p-1 text-[var(--text-secondary)]"
         fill="none"
         stroke="currentColor"
@@ -238,6 +250,7 @@ export function AppIcon({ name, icon, size = 32, glyph }: AppIconProps) {
         viewBox="0 0 24 24"
         width={size}
         height={size}
+        data-lpart={part("icon-plate")}
         className="shrink-0 rounded-md border border-white/10 bg-white/5 p-1 text-[var(--text-secondary)]"
         fill="none"
         stroke="currentColor"
@@ -255,6 +268,7 @@ export function AppIcon({ name, icon, size = 32, glyph }: AppIconProps) {
   return (
     <div
       aria-hidden="true"
+      data-lpart={part("monogram")}
       className="flex shrink-0 select-none items-center justify-center rounded-md bg-[var(--hull)] font-mono font-semibold text-[var(--text-secondary)]"
       style={{
         width: size,

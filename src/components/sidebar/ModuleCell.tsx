@@ -87,6 +87,8 @@ export function ModuleCell({
           : undefined
       }
       data-module-id={p.id}
+      data-lpart="module"
+      data-size={p.size}
       {...events}
       // In edit mode a press is about the module, never for it:
       // nothing inside runs, the edit badges excepted.

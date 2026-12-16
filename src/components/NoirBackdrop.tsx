@@ -58,7 +58,7 @@ const ART = { viewBox: "0 0 1600 1000", preserveAspectRatio: "xMidYMid slice" } 
 
 export function NoirBackdrop() {
   return (
-    <div aria-hidden="true" data-flux-backdrop="" className="pointer-events-none absolute inset-0 overflow-hidden">
+    <div aria-hidden="true" data-flux-backdrop="" data-lpart="backdrop" className="pointer-events-none absolute inset-0 overflow-hidden">
       <svg data-flux-art="" className="absolute inset-0 h-full w-full" {...ART}>
         <defs>
           <pattern id="flux-grid" width="40" height="40" patternUnits="userSpaceOnUse">

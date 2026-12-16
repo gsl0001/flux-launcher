@@ -158,6 +158,7 @@ function MediaButton({
       title={label}
       disabled={disabled}
       onClick={onClick}
+      data-lpart="module-control"
       className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[var(--text-secondary)] transition hover:bg-white/10 hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:text-[var(--text-tertiary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
     >
       <svg
