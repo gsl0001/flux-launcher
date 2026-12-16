@@ -45,6 +45,21 @@ for (const theme of WIDGET_THEMES) {
         await root.waitFor();
         await expect(root).toHaveScreenshot(`${theme}-card-${card}.png`);
       });
+
+      test(`card ${card} expanded`, async ({ page }) => {
+        // Tall enough for the longest opened card (tasks, with its add row).
+        await page.setViewportSize({ width: 900, height: 1000 });
+        await open(page, { theme, view: "widget", card });
+        const root = page.locator("[data-widget-theme]").first();
+        await root.waitFor();
+        // A click on the card body itself, not on a button inside it, is what
+        // opens a card (WidgetWindow's onClick ignores buttons and inputs).
+        await root.dispatchEvent("click");
+        // Not every card shows the same part when opened (the launch card has
+        // no `more`), so wait for the opening to settle rather than for a part.
+        await page.waitForTimeout(600);
+        await expect(root).toHaveScreenshot(`${theme}-card-${card}-expanded.png`);
+      });
     }
   });
 }
