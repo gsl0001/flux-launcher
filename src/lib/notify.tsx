@@ -241,6 +241,8 @@ export function NotifyStrip() {
         <motion.div
           key={note.id}
           data-flux-surface=""
+          data-lpart="notice"
+          data-kind="failure"
           role="alert"
           initial={dropdown.initial}
           animate={dropdown.animate}

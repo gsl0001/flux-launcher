@@ -83,6 +83,7 @@ export default function LiquidBackdrop({ shown }: { shown: boolean }) {
       ref={canvasRef}
       aria-hidden="true"
       data-flux-liquid-ground=""
+      data-lpart="backdrop"
       className="pointer-events-none absolute inset-0 h-full w-full"
     />
   );

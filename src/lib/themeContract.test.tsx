@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import type { ReactElement } from "react";
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
+import App from "../App";
 import { installFakeBackend, sampleConfig } from "../builder/fakeBackend";
 import {
   AudioCard, ClockCard, LaunchCard, RecentCard, SystemCard, TasksCard, ToolsCard, WeatherCard, WorkspaceCard,
@@ -12,7 +13,7 @@ import { appKey, type Usage } from "./frecency";
 import { widgetGrid } from "./regions";
 import {
   FLUX_WINDOWS, LAUNCHER_LAYOUTS, LAUNCHER_PARTS, LAUNCHER_REGIONS, WIDGET_CARDS, WIDGET_PARTS, WIDGET_REGIONS,
-  type WidgetCard,
+  type LauncherLayout, type WidgetCard,
 } from "./themeContract";
 
 const cards = readFileSync("src/components/WidgetCards.tsx", "utf8");
@@ -185,17 +186,19 @@ const NOT_ITEMS = '[data-part~="surface"], [data-part~="cover-wash"], style';
 
 const describeEl = (el: Element) => el.outerHTML.slice(0, 160);
 
-describe("the rendered cards", () => {
-  const realFetch = window.fetch;
+const realFetch = window.fetch;
 
-  afterEach(() => {
-    cleanup();
-    window.fetch = realFetch;
-    const w = window as unknown as Record<string, unknown>;
-    delete w.__TAURI_INTERNALS__;
-    delete w.__TAURI_EVENT_PLUGIN_INTERNALS__;
-    delete w.__fluxEmit;
-  });
+function uninstallFake() {
+  cleanup();
+  window.fetch = realFetch;
+  const w = window as unknown as Record<string, unknown>;
+  delete w.__TAURI_INTERNALS__;
+  delete w.__TAURI_EVENT_PLUGIN_INTERNALS__;
+  delete w.__fluxEmit;
+}
+
+describe("the rendered cards", () => {
+  afterEach(uninstallFake);
 
   it("covers every card", () => {
     expect([...new Set(CASES.map((c) => c.card))].sort()).toEqual([...WIDGET_CARDS].sort());
@@ -245,4 +248,26 @@ describe("the rendered cards", () => {
       }
     });
   }
+});
+
+async function renderLauncher(layout: LauncherLayout) {
+  installFakeBackend({ theme: "noir", layout });
+  const view = render(<App />);
+  await waitFor(() => expect(view.container.querySelector('input[role="combobox"]')).not.toBeNull());
+  return view;
+}
+
+const lparts = (root: ParentNode) =>
+  new Set([...root.querySelectorAll("[data-lpart]")].flatMap((el) => el.getAttribute("data-lpart")!.split(" ")));
+
+describe("the rendered launcher", () => {
+  afterEach(uninstallFake);
+
+  it.each(LAUNCHER_LAYOUTS)("%s names only contract parts", async (layout) => {
+    const view = await renderLauncher(layout);
+    for (const name of lparts(view.container)) expect(LAUNCHER_PARTS).toContain(name);
+    expect(view.container.querySelector("[data-part]")).toBeNull();
+  });
+
+  it.todo("renders every part across the two layouts");
 });

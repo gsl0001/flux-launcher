@@ -33,6 +33,7 @@ export function ClipboardNote() {
   return (
     <div
       data-flux-surface=""
+      data-lpart="notice"
       role="status"
       className="flux-panel flex shrink-0 items-start gap-3 rounded-xl border px-3 py-2"
     >

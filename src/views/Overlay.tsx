@@ -94,6 +94,7 @@ function IconRail({
       data-flux-beat={3}
       aria-label="Sections"
       data-flux-surface=""
+      data-lpart="rail"
       // The rail reads the panel tokens for the same reason `Card` does: a
       // surface setting that visibly skipped the rail would look like a bug.
       //
@@ -120,6 +121,7 @@ function IconRail({
           title={item.title}
           aria-label={item.title}
           aria-pressed={tab === item.key}
+          data-lpart="rail-button"
           onClick={() => onTabChange(item.key)}
           // Keep the focus-visible ring on every control: it is the only
           // keyboard affordance the overlay has.
@@ -138,6 +140,7 @@ function IconRail({
             strokeWidth="1.6"
             strokeLinecap="round"
             strokeLinejoin="round"
+            data-lpart="glyph"
             className="h-[18px] w-[18px]"
           >
             <path d={item.d} />
@@ -149,9 +152,10 @@ function IconRail({
         title="Switch to command sheet"
         aria-label="Switch to command sheet"
         onClick={onCompact}
+        data-lpart="rail-button"
         className="mt-1.5 flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-tertiary)] transition hover:bg-white/10 hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
       >
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className="h-[18px] w-[18px]">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" data-lpart="glyph" className="h-[18px] w-[18px]">
           <path d={SHEET_GLYPH} />
         </svg>
       </button>
@@ -160,6 +164,7 @@ function IconRail({
         title="Settings"
         aria-label="Settings"
         onClick={onOpenSettings}
+        data-lpart="rail-button"
         className="mt-1.5 flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-tertiary)] transition hover:bg-white/10 hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
       >
         <svg
@@ -169,6 +174,7 @@ function IconRail({
           strokeWidth="1.6"
           strokeLinecap="round"
           strokeLinejoin="round"
+          data-lpart="glyph"
           className="h-[18px] w-[18px]"
         >
           <path d={SETTINGS_GLYPH} />
@@ -192,14 +198,15 @@ function Footer({ version, onOpenSettings }: { version: string; onOpenSettings: 
     <motion.footer
       data-flux-beat={3}
       data-flux-surface=""
+      data-lpart="footer"
       className="short:flex-col short:items-stretch short:gap-2 mt-auto flex items-center justify-between gap-4 text-[length:var(--text-label)] text-[color:var(--text-tertiary)]"
     >
       {/* Three chips on their own panels rather than one strip of loose prose:
           the status badge at one corner, the tip in the middle where it is
           actually read, and the dismissal at the other corner. */}
-      <span className="flux-panel flux-panel-filter border flex shrink-0 items-center gap-2.5 rounded-xl px-3 py-2">
+      <span data-lpart="chip" className="flux-panel flux-panel-filter border flex shrink-0 items-center gap-2.5 rounded-xl px-3 py-2">
         <FluxMark size={20} />
-        <span className="flux-display text-[13px] font-extrabold text-[var(--text-primary)]">Flux</span>
+        <span data-lpart="wordmark" className="flux-display text-[13px] font-extrabold text-[var(--text-primary)]">Flux</span>
         <span className="h-2 w-2 rounded-full" style={{ background: "var(--nominal)" }} />
         <span className="text-[var(--text-secondary)]">Flux is active</span>
         {version && <span className="font-mono">v{version}</span>}
@@ -207,9 +214,9 @@ function Footer({ version, onOpenSettings }: { version: string; onOpenSettings: 
 
       {/* The keyboard, as key chips (DESIGN.md › Tags and key chips). No emoji
           and no accent: the one accent on this screen is the selected row. */}
-      <span className="flux-panel flux-panel-filter border flex min-w-0 items-center gap-3 rounded-xl px-4 py-2">
+      <span data-lpart="chip" className="flux-panel flux-panel-filter border flex min-w-0 items-center gap-3 rounded-xl px-4 py-2">
         <span className="truncate">
-          Press <kbd className="rounded bg-white/10 px-1.5 py-0.5">1-9</kbd> to launch pinned items
+          Press <kbd data-lpart="kbd" className="rounded bg-white/10 px-1.5 py-0.5">1-9</kbd> to launch pinned items
           instantly
         </span>
         <button
@@ -221,8 +228,8 @@ function Footer({ version, onOpenSettings }: { version: string; onOpenSettings: 
         </button>
       </span>
 
-      <span className="flux-panel flux-panel-filter border shrink-0 rounded-xl px-3 py-2">
-        Press <kbd className="rounded bg-white/10 px-1.5 py-0.5">Esc</kbd> to close
+      <span data-lpart="chip" className="flux-panel flux-panel-filter border shrink-0 rounded-xl px-3 py-2">
+        Press <kbd data-lpart="kbd" className="rounded bg-white/10 px-1.5 py-0.5">Esc</kbd> to close
       </span>
     </motion.footer>
   );
@@ -393,14 +400,15 @@ function CommandSheet({
         <motion.div
           data-flux-beat={3}
           data-flux-surface=""
+          data-lpart="strip"
           className="short:flex-col short:items-start short:gap-1 flex shrink-0 items-center justify-between gap-4 px-1 text-[length:var(--text-label)] text-[color:var(--text-tertiary)]"
         >
           <div className="flex items-center gap-4">
             <span>
-              <kbd className="font-mono text-[var(--text-secondary)]">Alt+1-9</kbd> pinned
+              <kbd data-lpart="kbd" className="font-mono text-[var(--text-secondary)]">Alt+1-9</kbd> pinned
             </span>
             <span>
-              <kbd className="font-mono text-[var(--text-secondary)]">Esc</kbd> close
+              <kbd data-lpart="kbd" className="font-mono text-[var(--text-secondary)]">Esc</kbd> close
             </span>
             <button
               type="button"

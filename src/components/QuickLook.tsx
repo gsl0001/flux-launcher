@@ -925,6 +925,7 @@ function Markdown({
   return (
     <div className="p-3" style={{ fontSize: "var(--text-body)" }}>
       <div
+        data-lpart="preview-body"
         className="flux-markdown text-[var(--text-primary)]"
         onClick={onClick}
         onDoubleClick={toggle}
@@ -938,6 +939,7 @@ function Markdown({
           <Slice text={body.tail ?? ""} html={null} />
         ) : (
           <div
+            data-lpart="preview-body"
             className="flux-markdown text-[var(--text-primary)]"
             onClick={onClick}
             onDoubleClick={toggle}
