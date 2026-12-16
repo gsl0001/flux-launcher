@@ -107,6 +107,7 @@ export function ActionTile({
       disabled={disabled}
       onClick={onClick}
       data-lpart="module-control"
+      data-tone={tone === "normal" ? undefined : tone}
       className={`flux-cut-6 flex h-full w-full items-center rounded-2xl transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0a0a0e] ${
         wide ? "flex-row justify-start gap-2.5 px-3" : "flex-col justify-center gap-1 px-1 py-2"
       } ${look}`}

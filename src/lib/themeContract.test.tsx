@@ -262,7 +262,7 @@ describe("the rendered launcher", () => {
     }
     // Parts that only exist in a state these renders don't reach are covered
     // by the state cases.
-    const stateOnly = ["dialog", "notice", "preview-body", "icon-plate", "monogram"];
+    const stateOnly = ["dialog", "notice", "preview-body", "preview-pane", "icon-plate", "monogram"];
     expect([...LAUNCHER_PARTS].filter((p) => !seen.has(p) && !stateOnly.includes(p))).toEqual([]);
   });
 });

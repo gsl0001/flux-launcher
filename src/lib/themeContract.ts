@@ -60,8 +60,8 @@ export type LauncherLayout = (typeof LAUNCHER_LAYOUTS)[number];
 export const LAUNCHER_PARTS = [
   "backdrop", "chip", "dialog", "dim", "eyebrow", "field", "field-icon", "field-input", "footer",
   "glyph", "icon-plate", "item-title", "kbd", "meter", "module", "module-control", "monogram",
-  "notice", "pane", "pane-head", "pin-digit", "preview-body", "rail", "rail-button", "result-icon",
-  "result-main", "result-row", "results", "strip", "tag", "tile", "wordmark",
+  "notice", "pane", "pane-head", "pin-digit", "preview-body", "preview-pane", "rail", "rail-button",
+  "result-icon", "result-main", "result-row", "results", "strip", "tag", "tile", "wordmark",
 ] as const;
 
 /** `data-region` on each direct child of a layout grid, in DOM order. The

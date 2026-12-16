@@ -105,6 +105,7 @@ export function QuickLook({
           transition={reducedMotion ? { duration: 0 } : dropdown.transition}
           data-flux-surface=""
           data-flux-quicklook=""
+          data-lpart="preview-pane"
           role="dialog"
           aria-modal="false"
           aria-label={`Preview of ${targets.map((t) => t.name).join(", ")}`}
