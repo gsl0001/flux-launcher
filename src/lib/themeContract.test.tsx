@@ -9,6 +9,7 @@ import {
   AudioCard, ClockCard, LaunchCard, RecentCard, SystemCard, TasksCard, ToolsCard, WeatherCard, WorkspaceCard,
 } from "../components/WidgetCards";
 import { appKey, type Usage } from "./frecency";
+import { widgetGrid } from "./regions";
 import { FLUX_WINDOWS, WIDGET_CARDS, WIDGET_PARTS, WIDGET_REGIONS, type WidgetCard } from "./themeContract";
 
 const cards = readFileSync("src/components/WidgetCards.tsx", "utf8");
@@ -23,6 +24,15 @@ function partsInSource(): Set<string> {
   for (const m of cards.matchAll(/data-part=\{[^}]*\}/g)) {
     for (const lit of m[0].matchAll(/"([a-z-]+)"/g)) found.add(lit[1]);
   }
+  return found;
+}
+
+/** Every literal region name the card source writes, directly or through the
+ *  `region` prop of Heading, Quiet and More. */
+function regionsInSource(): Set<string> {
+  const found = new Set<string>();
+  for (const m of cards.matchAll(/data-region="([a-z-]+)"/g)) found.add(m[1]);
+  for (const m of cards.matchAll(/<(?:Heading|Quiet|More)\b[^>]*?\bregion="([a-z-]+)"/g)) found.add(m[1]);
   return found;
 }
 
@@ -42,6 +52,11 @@ describe("the widget contract", () => {
 
   it("lists regions for every card and only for cards", () => {
     expect(Object.keys(WIDGET_REGIONS).sort()).toEqual([...WIDGET_CARDS].sort());
+  });
+
+  it("lists exactly the regions the cards write", () => {
+    const listed = new Set(Object.values(WIDGET_REGIONS).flat());
+    expect([...regionsInSource()].sort()).toEqual([...listed].sort());
   });
 
   it("uses lowercase, hyphenated names everywhere", () => {
@@ -135,11 +150,6 @@ CASES.push(
   },
 );
 
-/** The layout grid: the clock's face, every other card's root. */
-const gridOf = (root: Element) =>
-  root.querySelector<HTMLElement>('[data-card="clock"] [data-part~="face"]') ??
-  root.querySelector<HTMLElement>('[data-part~="card"]')!;
-
 /** Children of the grid that aren't grid items: the material behind the card,
  *  and the audio card's absolutely placed wash. */
 const NOT_ITEMS = '[data-part~="surface"], [data-part~="cover-wash"], style';
@@ -185,7 +195,7 @@ describe("the rendered cards", () => {
         }
       });
 
-      const grid = gridOf(view.container);
+      const grid = widgetGrid(view.container)!;
       for (const child of grid.children) {
         if (child.matches(NOT_ITEMS)) continue;
         const region = child.getAttribute("data-region");
