@@ -79,3 +79,24 @@
 [data-part~="calendar-day"] { color: var(--w-text-2); }
 [data-part~="calendar-day"][data-outside] { color: var(--w-text-3); }
 [data-part~="calendar-day"][data-today] { background: var(--accent); color: #ffffff; }
+
+/* The system card: its root is the grid, the regions stacking in DOM order. */
+[data-card="system"][data-part~="card"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+[data-part~="meter-label"] {
+  color: var(--w-text-2);
+  text-transform: var(--w-label-case);
+  letter-spacing: var(--w-label-tracking);
+  font-style: var(--w-label-style);
+  font-family: var(--w-font-label);
+  font-variation-settings: var(--w-font-var);
+}
+[data-part~="meter-track"] { background: var(--w-track); }
+[data-part~="meter-value"] { color: var(--w-text); }
+[data-part~="meter-fill"] { background: var(--w-live); }
+[data-part~="meter"][data-level="warn"] [data-part~="meter-fill"] { background: var(--w-warn); }
+[data-part~="meter"][data-level="alert"] [data-part~="meter-fill"] { background: var(--w-alert); }
+[data-part~="meter"][data-level="unknown"] [data-part~="meter-fill"] { background: var(--w-text-3); }

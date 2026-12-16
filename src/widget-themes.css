@@ -1114,9 +1114,7 @@
   box-shadow: 0 2px 0 #9a5a14;
 }
 [data-widget-theme="thermal"] [data-part="meter-label"] {
-  font-family: var(--w-font-num);
   font-weight: 700;
-  letter-spacing: 0.1em;
 }
 /* A trough with twenty unlit blocks in it. */
 [data-widget-theme="thermal"] [data-part="meter-track"] {
@@ -1331,7 +1329,7 @@
 [data-widget-theme="toybox"] [data-part="meter-value"] {
   font-weight: 800;
 }
-[data-widget-theme="toybox"] :is([data-part="weekday"], [data-part="date"], [data-part="meter-label"], [data-part="tile-label"]) {
+[data-widget-theme="toybox"] :is([data-part="weekday"], [data-part="date"], [data-part="tile-label"]) {
   font-family: var(--w-font-label);
   text-transform: uppercase;
   letter-spacing: 0.08em;
@@ -1550,11 +1548,14 @@
 [data-widget-theme="playroom"] [data-part="meter-value"] {
   font-weight: 600;
 }
-[data-widget-theme="playroom"] :is([data-part="weekday"], [data-part="date"], [data-part="meter-label"], [data-part="tile-label"]) {
+[data-widget-theme="playroom"] :is([data-part="weekday"], [data-part="date"], [data-part="tile-label"]) {
   font-family: var(--w-font-label);
   font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.08em;
+}
+[data-widget-theme="playroom"] [data-part="meter-label"] {
+  font-size: 11px;
 }
 [data-widget-theme="playroom"] [data-part="weekday"] {
   font-weight: 700;
@@ -1720,7 +1721,7 @@
   font-family: var(--w-font-label);
   font-weight: 700;
 }
-[data-widget-theme="prism"] :is([data-part="weekday"], [data-part="date"], [data-part="meter-label"], [data-part="tile-label"]) {
+[data-widget-theme="prism"] :is([data-part="weekday"], [data-part="date"], [data-part="tile-label"]) {
   font-family: var(--w-font-label);
   text-transform: uppercase;
   letter-spacing: 0.1em;

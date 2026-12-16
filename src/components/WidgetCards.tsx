@@ -203,15 +203,6 @@ const CAPTION = {
   fontVariationSettings: "var(--w-font-var)",
 } as const;
 
-/** Filled track colours, on the same thresholds the overlay uses so a colour
- *  means one thing in both places. */
-const meterColor = (pct: number | null) => {
-  if (pct === null) return LABEL.tertiary;
-  if (pct >= WARNING_PCT) return "var(--w-alert)";
-  if (pct >= CAUTION_PCT) return "var(--w-warn)";
-  return "var(--w-live)";
-};
-
 /**
  * How long ago, in the shortest form that is still true.
  *
@@ -263,19 +254,23 @@ function Widget({
   card,
   children,
   className = "",
+  grid = false,
   width = CARD_WIDTH,
 }: {
   /** Which card this is, for a theme file's `[data-card="…"]` selectors. */
   card: string;
   children: ReactNode;
   className?: string;
+  grid?: boolean;
   width?: number | string;
 }) {
   return (
     <div
       data-card={card}
       data-part="card"
-      className={`relative flex flex-col ${className}`}
+      // A card whose root is its layout grid (theme contract) is made a grid by
+      // widget-parts.css; the flex classes would only fight it.
+      className={`relative ${grid ? "" : "flex flex-col"} ${className}`}
       style={{ width }}
     >
       {/* The material is a layer of its own, behind the content rather than
@@ -324,9 +319,9 @@ function Row({ label, value }: { label: string; value: string }) {
  * once — after that it is furniture in the way of the thing you opened. The
  * way into Settings is still there: right-click any card.
  */
-function More({ children }: { children: ReactNode }) {
+function More({ children, region }: { children: ReactNode; region?: string }) {
   return (
-    <div data-part="more" className="flex flex-col gap-3">
+    <div data-part="more" data-region={region} className="flex flex-col gap-3">
       {/* Pulled out to the card's edges, past its padding: a rule that stops
           short of the sides reads as an underline for the row above it. */}
       <span aria-hidden="true" data-part="divider" className="-mx-6 h-px" />
@@ -565,24 +560,24 @@ function Meter({ label, pct }: { label: string; pct: number | null }) {
   return (
     <div
       data-part="meter"
+      // The fill's colour, on the same thresholds the overlay uses so a colour
+      // means one thing in both places.
       data-level={pct === null ? "unknown" : pct >= WARNING_PCT ? "alert" : pct >= CAUTION_PCT ? "warn" : "ok"}
       className="flex items-center gap-3.5"
       // The reading as a custom property too, so a theme can draw the meter
       // as something other than a bar: a ring, a gauge, a column of blocks.
       style={{ "--w-pct": `${pct ?? 0}` } as React.CSSProperties}
     >
-      <span data-part="meter-label" className="w-[34px] shrink-0 text-[14px]" style={{ color: LABEL.secondary, ...CAPTION }}>
+      <span data-part="meter-label" className="w-[34px] shrink-0 text-[14px]">
         {label}
       </span>
-      <span
-        data-part="meter-track"
-        className="relative h-1.5 min-w-0 flex-1 overflow-hidden rounded-full"
-        style={{ background: "var(--w-track)" }}
-      >
+      <span data-part="meter-track" className="relative h-1.5 min-w-0 flex-1 overflow-hidden rounded-full">
+        {/* Its colour comes from the meter's data-level, in widget-parts.css. */}
         <span
           data-part="meter-fill"
           className="absolute inset-y-0 left-0 rounded-full transition-[width]"
-          style={{ width: `${pct ?? 0}%`, background: meterColor(pct) }}
+          // Inline on purpose: computed per render (theme contract, plan 2).
+          style={{ width: `${pct ?? 0}%` }}
         />
       </span>
       {/* An unknown reading prints an em dash rather than 0: a meter that says
@@ -591,7 +586,6 @@ function Meter({ label, pct }: { label: string; pct: number | null }) {
       <span
         data-part="meter-value"
         className="w-10 shrink-0 text-right text-[15px] font-medium tabular-nums"
-        style={{ color: LABEL.primary }}
       >
         {pct === null ? "—" : `${Math.round(pct)}%`}
       </span>
@@ -638,10 +632,10 @@ export function SystemCard({ expanded }: CardProps) {
   }, []);
 
   return (
-    <Widget card="system" className="gap-4 px-6 pt-5 pb-[22px]">
+    <Widget card="system" grid className="gap-4 px-6 pt-5 pb-[22px]">
       {/* No heading. Four meters labelled CPU, GPU, RAM and SSD do not need a
           card above them saying "System". */}
-      <div data-part="meters" className="flex flex-col gap-3.5">
+      <div data-part="meters" data-region="meters" className="flex flex-col gap-3.5">
         <Meter label="CPU" pct={stats?.cpu_pct ?? null} />
         {/* GPU only when the machine publishes a counter for it. A row reading
             0% on a virtual machine would be a claim that the adapter is idle,
@@ -656,7 +650,7 @@ export function SystemCard({ expanded }: CardProps) {
           saturated depending on the wire — so this is a number and not a bar.
           A missing SSID is not an error and not offline: it is Ethernet, or a
           radio that has not answered yet, so that half simply does not appear. */}
-      <div data-part="network" className="flex items-baseline justify-between gap-3 text-[13px]">
+      <div data-part="network" data-region="network" className="flex items-baseline justify-between gap-3 text-[13px]">
         <span className="shrink-0 tabular-nums" style={{ color: LABEL.secondary }}>
           <span style={{ color: LABEL.tertiary }}>↓</span> {formatRate(stats?.net_down_bps ?? 0)}
           <span className="pl-2.5" style={{ color: LABEL.tertiary }}>
@@ -672,7 +666,7 @@ export function SystemCard({ expanded }: CardProps) {
       </div>
 
       {expanded && (
-        <More>
+        <More region="detail">
           {/* The meters answer "is it full". These answer "how much is left",
               and what the last minute looked like — which is the only reason to
               have looked twice. */}
