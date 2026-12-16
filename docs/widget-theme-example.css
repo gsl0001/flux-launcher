@@ -19,7 +19,8 @@
  *   3. Layout — parts are ordinary elements, so grid, flex `order`, `display:
  *               none`, ::before/::after and transforms all work on them.
  *
- * Some parts set colours and sizes inline; overriding those takes !important.
+ * A plain declaration overrides a part's style; only a few sizes computed for each
+ * render stay inline. Tokens are the usual way in.
  * The full list of tokens and parts is docs/widget-themes.md in the repo.
  *
  * Rules the widgets impose: no scripts, and nothing loaded from the internet
