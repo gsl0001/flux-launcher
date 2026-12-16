@@ -69,12 +69,21 @@
 }
 
 /* Clock: `$ date` over the time, with a block cursor after it. */
+/* The face is a grid: one column, stacked, with the prompt as a row of its own
+   (an unplaced ::before would land after the last row). The 6px gaps are
+   margins rather than a row-gap, so a closed card (no detail row) leaves no
+   gap behind. */
 [data-card="clock"] [data-part="face"] {
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "prompt" "time" "date" "detail";
+}
+[data-card="clock"] [data-part="face"] > :is([data-region="time"], [data-region="date"]) {
+  justify-self: start;
+  margin: 6px 0 0;
 }
 [data-card="clock"] [data-part="face"]::before {
+  grid-area: prompt;
+  justify-self: start;
   content: "$ date +%R";
   font-size: 12px;
   color: var(--w-text-3);

@@ -20,6 +20,11 @@ import "./index.css";
 const windowView = new URLSearchParams(window.location.search).get("view");
 const isWidget = windowView === "widget";
 
+// Part of the theme contract (themeContract.ts, FLUX_WINDOWS): a theme scopes a
+// rule to one window with `[data-flux-window="widget"]`. Set before the first
+// render, so no frame is drawn without it.
+document.documentElement.dataset.fluxWindow = isWidget ? "widget" : "launcher";
+
 // Two functions, not one with a ternary inside it. Vite hangs a single preload
 // list on each `() => …` it finds, so with both imports in one function a
 // widget was told to preload the launcher's chunk as well as its own.

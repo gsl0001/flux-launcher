@@ -43,16 +43,22 @@
 }
 
 /* Clock: one enormous hairline-weight time, the date tracked out below. */
+/* The face is a grid: one column, stacked. The 4px gap is a margin on the date
+   rather than a row-gap, so a closed card (no detail row) leaves no gap behind. */
 [data-card="clock"] [data-part="face"] {
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "time" "date" "detail";
+}
+[data-card="clock"] [data-part="face"] > :is([data-region="time"], [data-region="date"]) {
+  justify-self: start;
+}
+[data-card="clock"] [data-part="face"] > [data-region="date"] {
+  margin: 4px 0 0;
 }
 [data-card="clock"] [data-part="time"] {
   font-size: 104px;
   font-weight: 200;
   font-variation-settings: "wght" 200;
-  letter-spacing: -0.04em;
 }
 [data-card="clock"] [data-part="meridiem"] {
   font-size: 18px;

@@ -16,6 +16,7 @@
     "perf:promote": "node --experimental-strip-types scripts/perf-promote.mjs",
     "perf:gate": "node --experimental-strip-types scripts/perf-gate.mjs",
     "perf:fixtures": "node scripts/gen-perf-fixtures.mjs",
+    "docs:themes": "node --experimental-strip-types scripts/gen-theme-docs.mjs",
     "a11y:docs": "node scripts/gen-a11y-docs.mjs",
     "tauri": "tauri"
   },

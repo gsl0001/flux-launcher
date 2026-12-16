@@ -61,6 +61,57 @@ describe("fake backend", () => {
     expect(seen).toEqual([{ event: "x", id: 0, payload: 7 }]);
   });
 
+  it("fills the tasks, tools and workspace cards with real content", async () => {
+    installFakeBackend({ theme: "noir" });
+    const notes = (await internals().invoke("get_notes")) as {
+      tasks: Array<{ done: boolean; due_ms?: number }>;
+    };
+    expect(notes.tasks).toHaveLength(5);
+    expect(notes.tasks.filter((t) => t.done)).toHaveLength(1);
+    const frozen = new Date("2026-12-14T18:49:00").getTime();
+    expect(notes.tasks.some((t) => t.due_ms !== undefined && t.due_ms < frozen)).toBe(true);
+
+    const cfg = sampleConfig({ theme: "noir" });
+    expect(cfg.widget_tools).toHaveLength(4);
+    expect(cfg.workspaces.length).toBeGreaterThan(0);
+    for (const ws of cfg.workspaces) expect(ws.apps.length).toBeGreaterThan(0);
+  });
+
+  it("answers the weather card's Open-Meteo requests without the network", async () => {
+    installFakeBackend({ theme: "noir" });
+    const cfg = sampleConfig({ theme: "noir" });
+    expect(cfg.weather_place).not.toBe("");
+    expect(cfg.weather_connect).toBe(true);
+
+    const found = await fetch("https://geocoding-api.open-meteo.com/v1/search?count=1&name=x").then((r) => r.json());
+    expect(found.results[0].name).toBe(cfg.weather_place);
+    const data = await fetch("https://api.open-meteo.com/v1/forecast?latitude=1").then((r) => r.json());
+    expect(typeof data.current.temperature_2m).toBe("number");
+    // The forecast strip starts at the hour after `current.time`, so that hour
+    // must be in the series with hours after it.
+    const at = data.hourly.time.findIndex((t: string) => t.slice(0, 13) === data.current.time.slice(0, 13));
+    expect(at).toBeGreaterThanOrEqual(0);
+    expect(data.hourly.time.length - at).toBeGreaterThan(6);
+  });
+
+  it("plays a track with a timeline, a cover and a volume the card can print", async () => {
+    installFakeBackend({ theme: "noir" });
+    const track = (await internals().invoke("get_now_playing")) as {
+      title: string;
+      playing: boolean;
+      position_s: number;
+      duration_s: number;
+    };
+    expect(track.title).toBe("Sample Track");
+    expect(track.playing).toBe(true);
+    expect(track.position_s).toBeGreaterThan(0);
+    expect(track.position_s).toBeLessThan(track.duration_s);
+    expect(String(await internals().invoke("get_media_art"))).toMatch(/^data:image\/svg\+xml,/);
+    const audio = (await internals().invoke("get_audio_state")) as { volume: number };
+    expect(audio.volume).toBeGreaterThan(0);
+    expect(audio.volume).toBeLessThanOrEqual(1);
+  });
+
   it("makes the same icon for the same name", () => {
     expect(neutralIcon("Claude")).toBe(neutralIcon("Claude"));
     expect(neutralIcon("Claude")).not.toBe(neutralIcon("Chrome"));

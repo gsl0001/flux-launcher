@@ -142,15 +142,13 @@ const TILE_MIN = 34;
 const COLUMNS_MIN = 3;
 const COLUMNS_MAX = 15;
 
-/** The dot under a running app — the same green the meters use for "fine", so
- *  one colour keeps one meaning — and the red the card wears while things are
- *  being added and removed, which is the same red a meter turns at 85%.
+/** The red the card wears while things are being added and removed, which is
+ *  the same red a meter turns at 85%.
  *
  *  The red comes in two strengths. Solid on the hairline that draws the shape,
  *  and a third of it for the fill: at full strength the button was the loudest
  *  thing on a desktop it is supposed to sit quietly on, and the tile is a way
  *  out of a mode rather than a warning about one. */
-const RUNNING_DOT = "var(--w-live)";
 const ALERT = "var(--w-alert)";
 const ALERT_SOFT = "var(--w-alert-soft)";
 /** How often the strip asks which apps are up. Enumerating every window and
@@ -181,25 +179,6 @@ const LABEL = {
  *  glance and everything it opens to show. */
 const HAIRLINE = "var(--w-line)";
 
-/** The surface every card draws for itself: a fill, a corner and an edge, each
- *  of them the theme's answer rather than this file's — see the theme blocks in
- *  `widget-themes.css`.
- *
- *  The edge is an inset shadow and not a border, because this layer is sized to
- *  the card and the window is sized to the card: a border would add two pixels
- *  the window was never told about, and an outer shadow would be cut off at the
- *  window edge rather than falling off. `none` is what most of the themes ask
- *  for, and the ones that do not are drawing a bezel or a lip, not a box.
- *
- *  And no `backdrop-filter`, though the design asks for one — the reason, and
- *  the measurements behind it, are on `--w-blur` where the value is set. */
-const MATERIAL = {
-  background: "var(--w-bg)",
-  borderRadius: "var(--w-radius)",
-  backdropFilter: "var(--w-blur)",
-  boxShadow: "var(--w-ring)",
-} as const;
-
 /**
  * The name of a reading, as opposed to a reading.
  *
@@ -221,15 +200,6 @@ const CAPTION = {
   fontFamily: "var(--w-font-label)",
   fontVariationSettings: "var(--w-font-var)",
 } as const;
-
-/** Filled track colours, on the same thresholds the overlay uses so a colour
- *  means one thing in both places. */
-const meterColor = (pct: number | null) => {
-  if (pct === null) return LABEL.tertiary;
-  if (pct >= WARNING_PCT) return "var(--w-alert)";
-  if (pct >= CAUTION_PCT) return "var(--w-warn)";
-  return "var(--w-live)";
-};
 
 /**
  * How long ago, in the shortest form that is still true.
@@ -253,18 +223,18 @@ interface CardProps {
 }
 
 /** A card's heading. Secondary tier, never white: the content is the point. */
-function Heading({ children }: { children: string }) {
+function Heading({ children, region }: { children: string; region?: string }) {
   return (
-    <p data-part="heading" className="text-[13px] font-semibold" style={{ color: LABEL.secondary, ...CAPTION }}>
+    <p data-part="heading" data-region={region} className="text-[13px] font-semibold">
       {children}
     </p>
   );
 }
 
 /** What a card says when it has nothing yet, or nothing at all. */
-function Quiet({ children }: { children: string }) {
+function Quiet({ children, region }: { children: string; region?: string }) {
   return (
-    <p data-part="quiet" className="text-[13px]" style={{ color: LABEL.tertiary }}>
+    <p data-part="quiet" data-region={region} className="text-[13px]">
       {children}
     </p>
   );
@@ -282,7 +252,7 @@ function Widget({
   card,
   children,
   className = "",
-  width = CARD_WIDTH,
+  width,
 }: {
   /** Which card this is, for a theme file's `[data-card="…"]` selectors. */
   card: string;
@@ -294,8 +264,11 @@ function Widget({
     <div
       data-card={card}
       data-part="card"
-      className={`relative flex flex-col ${className}`}
-      style={{ borderRadius: "var(--w-radius)", width }}
+      className={`relative ${className}`}
+      // Only the launch strip passes a width: it measures its own tiles. Every
+      // other card is as wide as --w-card-width says (theme contract), which a
+      // theme may change, so it must not be inline.
+      style={width === undefined ? undefined : { width }}
     >
       {/* The material is a layer of its own, behind the content rather than
           around it, and it is the only thing carrying the backdrop blur.
@@ -312,7 +285,7 @@ function Widget({
           This layer has no children and never changes, so the compositor can
           keep its result and only redo it when the window moves or the
           wallpaper does. */}
-      <span aria-hidden="true" data-part="surface" className="absolute inset-0 -z-10" style={MATERIAL} />
+      <span aria-hidden="true" data-part="surface" className="absolute inset-0 -z-10" />
       {children}
     </div>
   );
@@ -323,10 +296,10 @@ function Widget({
 function Row({ label, value }: { label: string; value: string }) {
   return (
     <div data-part="row" className="flex items-baseline justify-between gap-3">
-      <span data-part="row-label" className="text-[13px]" style={{ color: LABEL.secondary, ...CAPTION }}>
+      <span data-part="row-label" className="text-[13px]">
         {label}
       </span>
-      <span data-part="row-value" className="text-[13px] font-medium tabular-nums" style={{ color: LABEL.primary }}>
+      <span data-part="row-value" className="text-[13px] font-medium tabular-nums">
         {value}
       </span>
     </div>
@@ -343,12 +316,12 @@ function Row({ label, value }: { label: string; value: string }) {
  * once — after that it is furniture in the way of the thing you opened. The
  * way into Settings is still there: right-click any card.
  */
-function More({ children }: { children: ReactNode }) {
+function More({ children, region }: { children: ReactNode; region?: string }) {
   return (
-    <div data-part="more" className="flex flex-col gap-3">
+    <div data-part="more" data-region={region} className="flex flex-col gap-3">
       {/* Pulled out to the card's edges, past its padding: a rule that stops
           short of the sides reads as an underline for the row above it. */}
-      <span aria-hidden="true" data-part="divider" className="-mx-6 h-px" style={{ background: HAIRLINE }} />
+      <span aria-hidden="true" data-part="divider" className="-mx-6 h-px" />
       {children}
     </div>
   );
@@ -378,24 +351,26 @@ export function ClockCard({ expanded }: CardProps) {
   );
 
   return (
-    <Widget card="clock" className="gap-0.5 px-6 pt-[22px] pb-6">
-      {/* `items-end`, so the date column sits on the time's baseline rather
-          than floating at the cap height of a number four times its size. */}
-      <div data-part="face" className="flex items-end justify-between gap-3">
+    <Widget card="clock" className="px-6 pt-[22px] pb-6">
+      {/* The face is the clock's layout grid (theme contract): time and date
+          on one row, the opened month on the next. Its template is in
+          widget-parts.css. */}
+      <div data-part="face">
         {/* `tabular-nums` so the digits do not shuffle sideways every minute —
-            the one thing a wall clock must never do. */}
+            the one thing a wall clock must never do.
+
+            The meridiem stays inside the time region rather than being a region
+            of its own: it inherits the time's numeral face and text effects,
+            and themes paint across the time's whole box (Prism's gradient is
+            sized to it). */}
         <p
           data-part="time"
+          data-region="time"
           className="flex items-baseline gap-1.5 text-[56px] leading-none font-semibold tabular-nums"
-          style={{ color: LABEL.primary, letterSpacing: "var(--w-num-tracking)" }}
         >
           {clock}
           {meridiem && (
-            <span
-              data-part="meridiem"
-              className="text-[15px] font-medium tracking-normal"
-              style={{ color: LABEL.tertiary }}
-            >
+            <span data-part="meridiem" className="text-[15px] font-medium tracking-normal">
               {meridiem}
             </span>
           )}
@@ -405,20 +380,20 @@ export function ClockCard({ expanded }: CardProps) {
             boxes' bottoms, and the descent a 56px line reserves below its
             baseline is a shade deeper than a 15px line's, which left the date
             sitting just under the digits it is meant to sit beside. */}
-        <div data-part="date" className="flex flex-col items-end gap-0.5 pb-[2px]">
+        <div data-part="date" data-region="date" className="flex flex-col items-end gap-0.5 pb-[2px]">
           {/* The accent names today — here, and again on the grid below. One
               fact wearing the colour twice, rather than two facts competing for
               it. */}
-          <span data-part="weekday" className="text-[15px] font-semibold" style={{ color: "var(--accent)" }}>
+          <span data-part="weekday" className="text-[15px] font-semibold">
             {now.toLocaleDateString([], { weekday: "long" })}
           </span>
-          <span data-part="day" className="text-[15px]" style={{ color: LABEL.secondary }}>
+          <span data-part="day" className="text-[15px]">
             {now.toLocaleDateString([], { day: "numeric", month: "long" })}
           </span>
         </div>
-      </div>
 
-      {expanded && <ClockDetail now={now} />}
+        {expanded && <ClockDetail now={now} />}
+      </div>
     </Widget>
   );
 }
@@ -515,7 +490,7 @@ function ClockDetail({ now }: { now: Date }) {
   const days = monthGrid(month);
 
   return (
-    <div className="mt-3.5">
+    <div data-region="detail" className="mt-4">
       <More>
         {/* Six rows always — see `monthGrid` — so paging does not resize the
             window under the pointer. */}
@@ -546,11 +521,6 @@ function ClockDetail({ now }: { now: Date }) {
                   data-today={today || undefined}
                   data-outside={!inMonth || undefined}
                   className="mx-auto flex h-[28px] w-[28px] items-center justify-center rounded-full text-[13px] font-medium tabular-nums"
-                  style={
-                    today
-                      ? { background: "var(--accent)", color: "#ffffff" }
-                      : { color: inMonth ? LABEL.secondary : LABEL.tertiary }
-                  }
                 >
                   {day.getDate()}
                 </span>
@@ -587,24 +557,23 @@ function Meter({ label, pct }: { label: string; pct: number | null }) {
   return (
     <div
       data-part="meter"
+      // The fill's colour, on the same thresholds the overlay uses so a colour
+      // means one thing in both places.
       data-level={pct === null ? "unknown" : pct >= WARNING_PCT ? "alert" : pct >= CAUTION_PCT ? "warn" : "ok"}
       className="flex items-center gap-3.5"
       // The reading as a custom property too, so a theme can draw the meter
       // as something other than a bar: a ring, a gauge, a column of blocks.
       style={{ "--w-pct": `${pct ?? 0}` } as React.CSSProperties}
     >
-      <span data-part="meter-label" className="w-[34px] shrink-0 text-[14px]" style={{ color: LABEL.secondary, ...CAPTION }}>
+      <span data-part="meter-label" className="w-[34px] shrink-0 text-[14px]">
         {label}
       </span>
-      <span
-        data-part="meter-track"
-        className="relative h-1.5 min-w-0 flex-1 overflow-hidden rounded-full"
-        style={{ background: "var(--w-track)" }}
-      >
+      <span data-part="meter-track" className="relative h-1.5 min-w-0 flex-1 overflow-hidden rounded-full">
+        {/* Its width and colour come from the meter's --w-pct and data-level,
+            in widget-parts.css. */}
         <span
           data-part="meter-fill"
           className="absolute inset-y-0 left-0 rounded-full transition-[width]"
-          style={{ width: `${pct ?? 0}%`, background: meterColor(pct) }}
         />
       </span>
       {/* An unknown reading prints an em dash rather than 0: a meter that says
@@ -613,7 +582,6 @@ function Meter({ label, pct }: { label: string; pct: number | null }) {
       <span
         data-part="meter-value"
         className="w-10 shrink-0 text-right text-[15px] font-medium tabular-nums"
-        style={{ color: LABEL.primary }}
       >
         {pct === null ? "—" : `${Math.round(pct)}%`}
       </span>
@@ -663,7 +631,7 @@ export function SystemCard({ expanded }: CardProps) {
     <Widget card="system" className="gap-4 px-6 pt-5 pb-[22px]">
       {/* No heading. Four meters labelled CPU, GPU, RAM and SSD do not need a
           card above them saying "System". */}
-      <div data-part="meters" className="flex flex-col gap-3.5">
+      <div data-part="meters" data-region="meters" className="flex flex-col gap-3.5">
         <Meter label="CPU" pct={stats?.cpu_pct ?? null} />
         {/* GPU only when the machine publishes a counter for it. A row reading
             0% on a virtual machine would be a claim that the adapter is idle,
@@ -678,7 +646,7 @@ export function SystemCard({ expanded }: CardProps) {
           saturated depending on the wire — so this is a number and not a bar.
           A missing SSID is not an error and not offline: it is Ethernet, or a
           radio that has not answered yet, so that half simply does not appear. */}
-      <div data-part="network" className="flex items-baseline justify-between gap-3 text-[13px]">
+      <div data-part="network" data-region="network" className="flex items-baseline justify-between gap-3 text-[13px]">
         <span className="shrink-0 tabular-nums" style={{ color: LABEL.secondary }}>
           <span style={{ color: LABEL.tertiary }}>↓</span> {formatRate(stats?.net_down_bps ?? 0)}
           <span className="pl-2.5" style={{ color: LABEL.tertiary }}>
@@ -694,7 +662,7 @@ export function SystemCard({ expanded }: CardProps) {
       </div>
 
       {expanded && (
-        <More>
+        <More region="detail">
           {/* The meters answer "is it full". These answer "how much is left",
               and what the last minute looked like — which is the only reason to
               have looked twice. */}
@@ -971,8 +939,10 @@ export function LaunchCard({
           downwards first and only then start a second column. */}
       <div
         data-part="tiles"
+        data-region="tiles"
         data-vertical={vertical || undefined}
         className="grid"
+        // Inline on purpose: computed per render (theme contract, plan 2).
         style={
           vertical
             ? {
@@ -1013,12 +983,8 @@ export function LaunchCard({
                   className={`flex items-center justify-center transition focus-visible:outline-none ${
                     adding ? "cursor-default" : "active:scale-95"
                   }`}
-                  style={{
-                    width: size,
-                    height: size,
-                    borderRadius: radius,
-                    background: "var(--w-tile)",
-                  }}
+                  // Inline on purpose: computed per render (theme contract, plan 2).
+                  style={{ width: size, height: size }}
                 >
                   {/* An unresolved pin — the index is still loading, or the app
                       has been uninstalled — draws an empty tile rather than a
@@ -1071,8 +1037,8 @@ export function LaunchCard({
                 <span
                   aria-hidden="true"
                   data-part="running-dot"
+                  data-state={live ? "live" : undefined}
                   className="absolute -bottom-2 left-1/2 h-[5px] w-[5px] -translate-x-1/2 rounded-full transition-colors"
-                  style={{ background: live ? RUNNING_DOT : "transparent" }}
                 />
               </span>
             </div>
@@ -1132,7 +1098,8 @@ export function LaunchCard({
         // Held to the card's own width whatever the strip is doing: a vertical
         // strip is about ninety pixels across, and a search field that had to
         // fit inside that would be a search field for one word.
-        <div className="flex flex-col gap-2" style={{ width: panel }}>
+        // Inline on purpose: computed per render (theme contract, plan 2).
+        <div data-region="panel" className="flex flex-col gap-2" style={{ width: panel }}>
           {/* A widget window is built unfocused, so whether this takes a
                 caret before the card has been clicked is the OS's call; every
                 app installed is still reachable by scrolling if it does not. */}
@@ -1148,7 +1115,6 @@ export function LaunchCard({
             // a text field is the one exception to.
             data-part="field"
             className="w-full select-text rounded-[12px] px-3 py-2 text-[13px] outline-none placeholder:text-[var(--w-text-3)]"
-            style={{ background: "var(--w-field)", color: LABEL.primary }}
           />
 
           <div className="flex items-center justify-between gap-2">
@@ -1262,13 +1228,13 @@ function RecentTile({
   title,
   size,
   onClick,
-  tint,
+  kind,
   children,
 }: {
   title: string;
   size: number;
   onClick: () => void;
-  tint: string;
+  kind: "app" | "folder";
   children: ReactNode;
 }) {
   return (
@@ -1278,13 +1244,10 @@ function RecentTile({
       aria-label={title}
       onClick={onClick}
       data-part="tile"
+      data-kind={kind}
       className="mx-auto flex items-center justify-center transition active:scale-95 focus-visible:outline-none"
-      style={{
-        width: size,
-        height: size,
-        borderRadius: "var(--w-tile-radius)",
-        background: tint,
-      }}
+      // Inline on purpose: computed per render (theme contract, plan 2).
+      style={{ width: size, height: size }}
     >
       {children}
     </button>
@@ -1387,7 +1350,7 @@ export function RecentCard({ expanded }: CardProps) {
 
   return (
     <Widget card="recent" className="gap-3.5 px-6 py-5">
-      <Heading>Recent</Heading>
+      <Heading region="heading">Recent</Heading>
 
       {/* The programs, then the folders, then — once the card is opened — the
           files. Widening out from what you were doing to where you were doing
@@ -1398,7 +1361,9 @@ export function RecentCard({ expanded }: CardProps) {
         <div
           data-part="tiles"
           data-kind="apps"
+          data-region="apps"
           className="grid"
+          // Inline on purpose: computed per render (theme contract, plan 2).
           style={{ gridTemplateColumns: `repeat(${RECENT_TILES}, ${tile}px)`, gap: TILE_GAP }}
         >
           {recentApps.map((app) => (
@@ -1406,7 +1371,7 @@ export function RecentCard({ expanded }: CardProps) {
               key={app.path}
               title={app.name}
               size={tile}
-              tint="var(--w-tile)"
+              kind="app"
               onClick={() => {
                 void recordLaunch(appKey(app.path)).catch(() => {});
                 launchApp(app.path).catch((e) => console.error("flux: widget launch failed", e));
@@ -1422,7 +1387,9 @@ export function RecentCard({ expanded }: CardProps) {
         <div
           data-part="tiles"
           data-kind="folders"
+          data-region="folders"
           className="grid"
+          // Inline on purpose: computed per render (theme contract, plan 2).
           style={{ gridTemplateColumns: `repeat(${RECENT_TILES}, ${tile}px)`, gap: TILE_GAP }}
         >
           {recentFolders.map((folder) => (
@@ -1435,7 +1402,7 @@ export function RecentCard({ expanded }: CardProps) {
               <RecentTile
                 title={folder}
                 size={tile}
-                tint="var(--w-panel)"
+                kind="folder"
                 onClick={() => open(folder)}
               >
                 <svg
@@ -1454,7 +1421,6 @@ export function RecentCard({ expanded }: CardProps) {
               <span
                 data-part="tile-label"
                 className="max-w-full truncate text-[10px]"
-                style={{ color: LABEL.secondary }}
               >
                 {folderOf(`${folder}/x`)}
               </span>
@@ -1466,13 +1432,13 @@ export function RecentCard({ expanded }: CardProps) {
       {/* Nothing at all is a real state on a fresh machine, and a card that is
           only a heading reads as broken. */}
       {files !== null && recentApps.length === 0 && recentFolders.length === 0 && (
-        <Quiet>Nothing opened recently.</Quiet>
+        <Quiet region="quiet">Nothing opened recently.</Quiet>
       )}
 
       {expanded && (
         // No Settings under this one. The list is long and it is the point of
         // opening the card; a link tacked under it reads as another row.
-        <More>
+        <More region="detail">
           {files === null ? (
             <Quiet>Looking…</Quiet>
           ) : files.length === 0 ? (
@@ -1690,11 +1656,13 @@ function SkyIcon({ state, size }: { state: Sky; size: number }) {
     <span
       data-part="sky-icon"
       className="relative flex shrink-0 items-center justify-center"
+      // Inline on purpose: computed per render (theme contract, plan 2).
       style={{ width: size, height: size }}
     >
       <span
         aria-hidden="true"
         className="pointer-events-none absolute rounded-full"
+        // Inline on purpose: computed per render (theme contract, plan 2).
         style={{
           width: size * 1.9,
           height: size * 1.9,
@@ -1710,6 +1678,7 @@ function SkyIcon({ state, size }: { state: Sky; size: number }) {
       strokeLinecap="round"
       strokeLinejoin="round"
       className="relative"
+      // Inline on purpose: computed per render (theme contract, plan 2).
       style={{ width: size, height: size, ...wander }}
       data-sky-motion={state.motion ?? "still"}
     >
@@ -1870,12 +1839,13 @@ export function WeatherCard({
   if (place.trim() && !connected) {
     return (
       <Widget card="weather" className="gap-2 px-6 py-5">
-        <Heading>Weather</Heading>
-        <Quiet>
+        <Heading region="heading">Weather</Heading>
+        <Quiet region="quiet">
           {`To show the weather, Flux asks Open-Meteo where ${place.trim()} is and what the weather there is. Like any web request, that also shows Open-Meteo your IP address. Flux sends nothing else, and you can disconnect in Settings.`}
         </Quiet>
         <button
           type="button"
+          data-region="connect"
           // The card's own click expands it; this one only connects.
           onClick={(e) => {
             e.stopPropagation();
@@ -1886,7 +1856,7 @@ export function WeatherCard({
         >
           Connect
         </button>
-        {connectError && <Quiet>{connectError}</Quiet>}
+        {connectError && <Quiet region="error">{connectError}</Quiet>}
       </Widget>
     );
   }
@@ -1894,16 +1864,21 @@ export function WeatherCard({
   if (!place.trim()) {
     return (
       <Widget card="weather" className="gap-2 px-6 py-5">
-        <Heading>Weather</Heading>
-        <Quiet>Set a location in Settings.</Quiet>
-        {/* PR-8's third kind of network request, disclosed where it is turned
-            on rather than only on the Privacy page. Until a place is set this
-            card makes no request at all, which is what the sentence says. */}
-        <Quiet>
-          After you set one and press Connect, Flux asks Open-Meteo where that place is and what the
-          weather there is. It is the only thing this card sends anywhere, and clearing the place
-          stops it.
-        </Quiet>
+        <Heading region="heading">Weather</Heading>
+        {/* One region for both lines: two items with the same region name
+            would share one cell under a theme's template. The gap matches the
+            card's own. */}
+        <div data-region="quiet" className="flex flex-col gap-2">
+          <Quiet>Set a location in Settings.</Quiet>
+          {/* PR-8's third kind of network request, disclosed where it is turned
+              on rather than only on the Privacy page. Until a place is set this
+              card makes no request at all, which is what the sentence says. */}
+          <Quiet>
+            After you set one and press Connect, Flux asks Open-Meteo where that place is and what
+            the weather there is. It is the only thing this card sends anywhere, and clearing the
+            place stops it.
+          </Quiet>
+        </div>
       </Widget>
     );
   }
@@ -1914,23 +1889,19 @@ export function WeatherCard({
     <Widget card="weather" className="gap-2 px-6 py-5">
       {!weather ? (
         <>
-          <Heading>Weather</Heading>
-          <Quiet>{error ?? "Checking the sky…"}</Quiet>
+          <Heading region="heading">Weather</Heading>
+          <Quiet region="quiet">{error ?? "Checking the sky…"}</Quiet>
         </>
       ) : (
         <>
-          <div data-part="now" className="flex items-center gap-4">
+          <div data-part="now" data-region="now" className="flex items-center gap-4">
             <SkyIcon state={state} size={40} />
 
             <div className="flex min-w-0 flex-1 flex-col gap-px">
-              <p
-                data-part="temp"
-                className="text-[30px] font-semibold tabular-nums"
-                style={{ color: LABEL.primary, letterSpacing: "var(--w-num-tracking)" }}
-              >
+              <p data-part="temp" className="text-[30px] font-semibold tabular-nums">
                 {Math.round(weather.tempC)}°
               </p>
-              <p data-part="condition" className="truncate text-[14px]" style={{ color: LABEL.secondary }}>
+              <p data-part="condition" className="truncate text-[14px]">
                 {state.text} · {weather.place}
               </p>
             </div>
@@ -1938,7 +1909,6 @@ export function WeatherCard({
             <div
               data-part="high-low"
               className="flex shrink-0 flex-col items-end gap-[3px] text-[14px] tabular-nums"
-              style={{ color: LABEL.secondary }}
             >
               <span>H {Math.round(weather.highC)}°</span>
               <span>L {Math.round(weather.lowC)}°</span>
@@ -1946,7 +1916,7 @@ export function WeatherCard({
           </div>
 
           {expanded && (
-            <div className="mt-2">
+            <div data-region="detail" className="mt-2">
               <More>
                 {weather.hours.length > 0 && (
                   <div data-part="forecast" className="flex justify-between gap-1">
@@ -2052,7 +2022,6 @@ function Transport({
   disabled?: boolean;
   onClick: () => void;
 }) {
-  const size = lead ? 34 : 30;
   return (
     <button
       type="button"
@@ -2062,15 +2031,6 @@ function Transport({
       onClick={onClick}
       data-part={lead ? "transport-lead" : "transport"}
       className="flex shrink-0 items-center justify-center rounded-full transition active:scale-95 hover:bg-[var(--w-hover)] disabled:hover:bg-transparent focus-visible:outline-none"
-      style={{
-        width: size,
-        height: size,
-        // Dimmed rather than hidden at the ends of what the session allows: a
-        // control that vanishes takes its neighbours with it, and the row moves
-        // under the pointer that was about to press it.
-        color: disabled ? LABEL.tertiary : LABEL.primary,
-        background: lead ? "var(--w-field)" : "transparent",
-      }}
     >
       <svg
         aria-hidden="true"
@@ -2114,15 +2074,10 @@ function Record({ art, playing, size }: { art: string | null; playing: boolean; 
   return (
     <span
       data-part="record"
+      data-state={art ? "art" : undefined}
       className="relative shrink-0 overflow-hidden rounded-full"
-      style={{
-        width: size,
-        height: size,
-        background: art ? "#0b0b0d" : "var(--w-tile)",
-        // The rim: a record is not a flat circle, and one inset ring is the
-        // whole of the illusion at this size.
-        boxShadow: "inset 0 0 0 1px rgb(0 0 0 / 0.5), inset 0 2px 6px rgb(0 0 0 / 0.35)",
-      }}
+      // Inline on purpose: computed per render (theme contract, plan 2).
+      style={{ width: size, height: size }}
     >
       {/* No cover, no record. The grooves and the centre label are what make a
           disc read as one, and laid over a placeholder glyph they only hide it —
@@ -2189,20 +2144,11 @@ function Record({ art, playing, size }: { art: string | null; playing: boolean; 
 
 /** A hairline that fills left to right. The card's one shape for "how far
  *  through something are we", used by the track position and by the volume. */
-function Line({
-  fraction,
-  colour,
-  glide = false,
-}: {
-  fraction: number;
-  colour: string;
-  glide?: boolean;
-}) {
+function Line({ fraction, glide = false }: { fraction: number; glide?: boolean }) {
   return (
     <span
       data-part="line-track"
       className="relative h-[3px] min-w-0 flex-1 overflow-hidden rounded-full"
-      style={{ background: "var(--w-track)" }}
     >
       {/* Full width and scaled down, rather than a width that animates.
           Animating `width` re-runs layout on every frame, and this particular
@@ -2213,9 +2159,9 @@ function Line({
       <span
         data-part="line-fill"
         className="absolute inset-0 origin-left rounded-full"
+        // Inline on purpose: computed per render (theme contract, plan 2).
         style={{
           transform: `scaleX(${Math.max(0, Math.min(1, fraction))})`,
-          background: colour,
           // The poll lands every three seconds; a bar that jumped every three
           // seconds would read as broken. Gliding over exactly the poll
           // interval makes it continuous without anything having to tick.
@@ -2410,15 +2356,12 @@ export function AudioCard({ expanded }: CardProps) {
           aria-hidden="true"
           data-part="cover-wash"
           className="pointer-events-none absolute inset-0 -z-10"
-          style={{
-            borderRadius: "var(--w-radius)",
-            background: wash,
-            transition: "background 600ms ease",
-          }}
+          // Inline on purpose: computed per render (theme contract, plan 2).
+          style={{ background: wash }}
         />
       )}
 
-      <div data-part="now-playing" className="flex items-center gap-3.5">
+      <div data-part="now-playing" data-region="now-playing" className="flex items-center gap-3.5">
         <Record art={art} playing={media?.playing ?? false} size={58} />
 
         <span className="flex min-w-0 flex-1 flex-col">
@@ -2427,7 +2370,6 @@ export function AudioCard({ expanded }: CardProps) {
               <span
                 data-part="title"
                 className="truncate text-[16px] font-semibold"
-                style={{ color: LABEL.primary, letterSpacing: "var(--w-num-tracking)" }}
                 title={media.title}
               >
                 {media.title}
@@ -2449,7 +2391,7 @@ export function AudioCard({ expanded }: CardProps) {
                     className="shrink-0 rounded-[3px] object-contain"
                   />
                 )}
-                <span data-part="artist" className="truncate text-[13px]" style={{ color: LABEL.secondary }}>
+                <span data-part="artist" className="truncate text-[13px]">
                   {media.artist || (logo ? "" : exeName(media.source))}
                 </span>
               </span>
@@ -2463,7 +2405,7 @@ export function AudioCard({ expanded }: CardProps) {
       {/* Only when the session says how long the thing is. A live stream has no
           length, and a bar that could never fill is worse than no bar. */}
       {media && timed && (
-        <div data-part="progress" className="flex items-center gap-2.5">
+        <div data-part="progress" data-region="progress" className="flex items-center gap-2.5">
           <span
             className="w-[34px] shrink-0 text-[11px] tabular-nums"
             style={{ color: LABEL.tertiary }}
@@ -2472,7 +2414,6 @@ export function AudioCard({ expanded }: CardProps) {
           </span>
           <Line
             fraction={media.position_s / media.duration_s}
-            colour={RUNNING_DOT}
             glide={media.playing}
           />
           <span
@@ -2484,7 +2425,7 @@ export function AudioCard({ expanded }: CardProps) {
         </div>
       )}
 
-      <div data-part="controls" className="flex items-center gap-3">
+      <div data-part="controls" data-region="controls" className="flex items-center gap-3">
         {media && (
           <span data-part="transports" className="-ml-1.5 flex shrink-0 items-center gap-0.5">
             <Transport
@@ -2555,7 +2496,7 @@ export function AudioCard({ expanded }: CardProps) {
       </div>
 
       {expanded && (
-        <More>
+        <More region="detail">
           <div className="flex flex-col gap-2.5">
             <div className="flex items-baseline justify-between gap-3">
               <span className="text-[13px]" style={{ color: LABEL.secondary, ...CAPTION }}>
@@ -2748,19 +2689,11 @@ function ToolTile({
     >
       <span
         data-part="tile"
-        className={`flex items-center justify-center transition-colors ${
-          dashed ? "border border-dashed" : ""
-        }`}
-        style={{
-          width: TOOL_TILE,
-          height: TOOL_TILE,
-          borderRadius: "var(--w-tile-radius)",
-          // A wash of the tool's own colour, faint enough that six in a row
-          // still read as one card, with the glyph at full strength.
-          background: dashed ? "transparent" : `linear-gradient(160deg, ${tint}2e, ${tint}14)`,
-          borderColor: dashed ? "var(--w-edge)" : undefined,
-          color: tint,
-        }}
+        data-state={dashed ? "dashed" : spin ? "done" : undefined}
+        className="flex items-center justify-center transition-colors"
+        // Inline on purpose: computed per render (theme contract, plan 2). The
+        // tint is the tool's own colour; widget-parts.css reads it.
+        style={{ "--w-tint": tint, width: TOOL_TILE, height: TOOL_TILE } as React.CSSProperties}
       >
         <svg
           aria-hidden="true"
@@ -2773,6 +2706,7 @@ function ToolTile({
           strokeLinecap="round"
           strokeLinejoin="round"
           className="transition-transform duration-200"
+          // Inline on purpose: computed per render (theme contract, plan 2).
           style={{ transform: spin ? "rotate(45deg)" : "none" }}
         >
           <path d={d} />
@@ -2781,7 +2715,6 @@ function ToolTile({
       <span
         data-part="tile-label"
         className="w-full truncate text-center text-[11px] leading-none"
-        style={{ color: LABEL.secondary }}
       >
         {label}
       </span>
@@ -2852,9 +2785,10 @@ export function ToolsCard({ tools, expanded }: CardProps & { tools: string[] }) 
           back. Closed and empty is the only state that says so in words, and
           opening it is what offers the way out. */}
       {present.length === 0 && !expanded && !adding ? (
-        <Quiet>No tools on this card. Open it to add some.</Quiet>
+        <Quiet region="quiet">No tools on this card. Open it to add some.</Quiet>
       ) : (
         <div
+          data-region="tools"
           className="grid"
           style={{
             gridTemplateColumns: `repeat(${TOOLS_ACROSS}, minmax(0, 1fr))`,
@@ -2913,13 +2847,13 @@ export function ToolsCard({ tools, expanded }: CardProps & { tools: string[] }) 
           like a tile that worked silently, and every one of these is supposed to
           put something on screen. */}
       {failed && (
-        <p className="text-[12px]" style={{ color: ALERT }}>
+        <p data-region="error" className="text-[12px]">
           {failed} could not be opened.
         </p>
       )}
 
       {adding && (
-        <More>
+        <More region="detail">
           {free.length === 0 ? (
             <Quiet>Everything is already on the card.</Quiet>
           ) : (
@@ -3186,12 +3120,12 @@ export function TasksCard({ expanded }: CardProps) {
 
   return (
     <Widget card="tasks" className="gap-2 px-6 pt-5 pb-[18px]">
-      <div className="flex items-baseline justify-between gap-3">
+      <div data-region="header" className="flex items-baseline justify-between gap-3">
         <Heading>To-do</Heading>
         {/* The count earns its place only when something is late. "4 open" is a
             number you can see by looking at the list underneath it. */}
         {overdue > 0 && (
-          <span data-part="overdue" className="text-[12px] font-medium tabular-nums" style={{ color: ALERT }}>
+          <span data-part="overdue" className="text-[12px] font-medium tabular-nums">
             {overdue} overdue
           </span>
         )}
@@ -3200,13 +3134,13 @@ export function TasksCard({ expanded }: CardProps) {
       {unreadable ? (
         // Named rather than silent: a card that says "nothing to do" when it
         // means "I could not read your list" is a card that lies.
-        <Quiet>Could not read your list.</Quiet>
+        <Quiet region="quiet">Could not read your list.</Quiet>
       ) : store === null ? (
-        <Quiet>Looking…</Quiet>
+        <Quiet region="quiet">Looking…</Quiet>
       ) : open.length === 0 && done.length === 0 ? (
-        <Quiet>Nothing to do.</Quiet>
+        <Quiet region="quiet">Nothing to do.</Quiet>
       ) : (
-        <div data-part="tasks" className="flex flex-col">
+        <div data-part="tasks" data-region="tasks" className="flex flex-col">
           {shown.map((task) => (
             <TaskRow
               key={task.id}
@@ -3229,7 +3163,7 @@ export function TasksCard({ expanded }: CardProps) {
               line at the foot; opened, the finished items are listed under it. */}
           {done.length > 0 && (
             <div className="flex items-center gap-2.5 pt-2">
-              <Line fraction={done.length / tasks.length} colour={RUNNING_DOT} />
+              <Line fraction={done.length / tasks.length} />
               <span className="shrink-0 text-[11px] tabular-nums" style={{ color: LABEL.tertiary }}>
                 {done.length} of {tasks.length} done
               </span>
@@ -3239,7 +3173,7 @@ export function TasksCard({ expanded }: CardProps) {
       )}
 
       {expanded && store !== null && (
-        <More>
+        <More region="detail">
           <div className="flex flex-col gap-2.5">
             <div className="flex items-center gap-2">
               <input
@@ -3427,12 +3361,11 @@ function Check({
       aria-label={label}
       onClick={onClick}
       data-part="check"
+      // A tag outranks lateness on the border; the time beside the line still
+      // turns red.
+      data-state={tint ? "tagged" : late ? "late" : undefined}
       className="flex h-[16px] w-[16px] shrink-0 items-center justify-center rounded-[5px] border transition-colors focus-visible:outline-none"
-      style={{
-        borderColor: done ? "transparent" : (tint ?? (late ? ALERT : "var(--w-edge)")),
-        borderWidth: tint || late ? 1.5 : 1,
-        background: done ? RUNNING_DOT : "transparent",
-      }}
+      style={tint ? ({ "--w-tag": tint } as React.CSSProperties) : undefined}
     >
       {done && (
         <svg
@@ -3499,11 +3432,8 @@ function TaskRow({
 
       <span
         data-part="task-text"
+        data-state={task.done ? "done" : undefined}
         className="min-w-0 flex-1 truncate text-[14px]"
-        style={{
-          color: task.done ? LABEL.tertiary : LABEL.primary,
-          textDecoration: task.done ? "line-through" : "none",
-        }}
         title={task.text}
       >
         {task.text}
@@ -3514,8 +3444,8 @@ function TaskRow({
       {task.due_ms !== undefined && !task.done && (
         <span
           data-part="task-due"
+          data-state={late ? "late" : state === "today" ? "today" : undefined}
           className="shrink-0 text-[12px] tabular-nums"
-          style={{ color: late ? ALERT : state === "today" ? LABEL.secondary : LABEL.tertiary }}
         >
           {formatDue(task.due_ms, now)}
         </span>
@@ -3670,8 +3600,8 @@ export function WorkspaceCard({
   if (workspaces.length === 0) {
     return (
       <Widget card="workspace" className="gap-2 px-6 py-5">
-        <Heading>Workspaces</Heading>
-        <Quiet>Group some apps in Settings and they will appear here.</Quiet>
+        <Heading region="heading">Workspaces</Heading>
+        <Quiet region="quiet">Group some apps in Settings and they will appear here.</Quiet>
 
       </Widget>
     );
@@ -3679,9 +3609,9 @@ export function WorkspaceCard({
 
   return (
     <Widget card="workspace" className="gap-3 px-6 pt-5 pb-[18px]">
-      <Heading>Workspaces</Heading>
+      <Heading region="heading">Workspaces</Heading>
 
-      <div className="flex flex-col gap-1">
+      <div data-region="list" className="flex flex-col gap-1">
         {workspaces.map((workspace) => {
           const { up, count } = stateOf(workspace);
           const all = workspace.apps.length > 0 && count === workspace.apps.length;
@@ -3703,20 +3633,15 @@ export function WorkspaceCard({
             >
               <span
                 data-part="tile"
+                data-state={all ? "all" : undefined}
                 className="flex shrink-0 items-center justify-center"
-                style={{
-                  width: 38,
-                  height: 38,
-                  borderRadius: "var(--w-tile-radius)",
-                  background: "var(--w-tile)",
-                  color: all ? RUNNING_DOT : LABEL.secondary,
-                }}
+                style={{ width: 38, height: 38 }}
               >
                 <WorkspaceIcon name={workspace.icon} className="h-[19px] w-[19px]" />
               </span>
 
               <span className="flex min-w-0 flex-1 flex-col gap-[5px]">
-                <span data-part="workspace-name" className="truncate text-[14px]" style={{ color: LABEL.primary }}>
+                <span data-part="workspace-name" className="truncate text-[14px]">
                   {workspace.name}
                 </span>
                 {/* One pip per app. A picture of the group's state, rather than
@@ -3727,8 +3652,8 @@ export function WorkspaceCard({
                       key={index}
                       data-part="pip"
                       data-up={isUp || undefined}
+                      data-state={isUp ? "up" : undefined}
                       className="h-[3px] w-[14px] rounded-full"
-                      style={{ background: isUp ? RUNNING_DOT : "var(--w-track)" }}
                     />
                   ))}
                 </span>
@@ -3736,7 +3661,7 @@ export function WorkspaceCard({
 
               <span
                 className="shrink-0 text-[12px] tabular-nums"
-                style={{ color: all ? RUNNING_DOT : LABEL.tertiary }}
+                style={{ color: all ? "var(--w-live)" : LABEL.tertiary }}
               >
                 {busy === workspace.name ? "opening…" : all ? "open" : `${short} to go`}
               </span>
@@ -3746,13 +3671,13 @@ export function WorkspaceCard({
       </div>
 
       {failed && (
-        <p className="text-[12px]" style={{ color: ALERT }}>
+        <p data-region="error" className="text-[12px]">
           Could not open {failed}.
         </p>
       )}
 
       {expanded && (
-        <More>
+        <More region="detail">
           <div className="flex flex-col gap-2.5">
             {workspaces.map((workspace) => (
               <Row

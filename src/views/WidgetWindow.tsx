@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { currentMonitor, getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
 import { PhysicalPosition, PhysicalSize } from "@tauri-apps/api/dpi";
@@ -15,6 +15,7 @@ import {
   WorkspaceCard,
 } from "../components/WidgetCards";
 import { startsADrag } from "../lib/dragRegion";
+import { markRegions, widgetGrid } from "../lib/regions";
 import { USER_THEME_PREFIX, resolveWidgetTheme } from "../lib/widgetTheme";
 import { useUserTheme } from "../lib/useUserTheme";
 import {
@@ -212,6 +213,23 @@ export function WidgetWindow() {
   useEffect(() => {
     void fit();
   }, [fit, config, scale]);
+
+  // Theme contract: mark regions the theme's template leaves out (see
+  // regions.ts). Again whenever the card's content changes (opened, loaded),
+  // and whenever the theme does, since a theme changes the template without
+  // touching the DOM.
+  useLayoutEffect(() => {
+    const root = card.current;
+    if (!root) return;
+    const mark = () => {
+      const grid = widgetGrid(root);
+      if (grid) markRegions(grid);
+    };
+    mark();
+    const watch = new MutationObserver(mark);
+    watch.observe(root, { childList: true, subtree: true });
+    return () => watch.disconnect();
+  }, [theme, userTheme?.css, expanded]);
 
   // Where the user drags it is where it stays, across restarts. The write is
   // debounced to the moment the card stops moving, and it goes through a

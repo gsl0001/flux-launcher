@@ -32,4 +32,10 @@ describe("built-in themes", () => {
     expect(declarations.length).toBeGreaterThan(0);
     expect(declarations.filter((d) => !d.endsWith("!important"))).toEqual([]);
   });
+
+  it("keeps no widget rule in inline-overrides.css", () => {
+    const overrides = read("../inline-overrides.css");
+    expect(overrides).not.toContain("keep-important: WidgetCards");
+    expect(overrides).not.toContain("[data-part");
+  });
 });

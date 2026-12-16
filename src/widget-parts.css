@@ -1,0 +1,269 @@
+/* src/widget-parts.css — layer flux-app.
+ *
+ * Flux's own styling of widget parts, which used to be inline styles in
+ * WidgetCards.tsx. An inline style beats every stylesheet, so a theme could
+ * only change these with !important. Here, in flux-app, the built-in themes
+ * (flux-builtin) and a user's theme (unlayered) override them with a plain
+ * declaration. Keyed on the part names in src/lib/themeContract.ts, matched
+ * with ~= because a part attribute may list more than one name. */
+
+/* The surface every card draws for itself: a fill, a corner and an edge, each
+ * of them the theme's answer rather than this file's.
+ *
+ * The edge is an inset shadow and not a border, because this layer is sized to
+ * the card and the window is sized to the card: a border would add two pixels
+ * the window was never told about, and an outer shadow would be cut off at the
+ * window edge rather than falling off. `none` is what most of the themes ask
+ * for, and the ones that do not are drawing a bezel or a lip, not a box.
+ *
+ * And no backdrop blur in practice, though the design asks for one — the
+ * reason, and the measurements behind it, are on `--w-blur` where the value is
+ * set in widget-themes.css. */
+[data-part~="surface"] {
+  background: var(--w-bg);
+  border-radius: var(--w-radius);
+  backdrop-filter: var(--w-blur);
+  box-shadow: var(--w-ring);
+}
+
+/* A card's width, as a property a theme can set (theme contract): 360px is
+   the column every card was drawn to. The tile maths inside the launch,
+   recent and tools cards still assumes 360px, so a narrower card keeps its
+   tile sizes. A theme that narrows a card restyles the tiles too. */
+[data-part~="card"] {
+  border-radius: var(--w-radius);
+  width: var(--w-card-width, 360px);
+}
+
+/* Every card's root is its layout grid, except the clock's, whose grid is its
+   face. Flow, not a template (theme contract, plan 2): regions stack in DOM
+   order as the old flex column stacked them, and a theme that wants a layout
+   sets grid-template-areas itself. */
+[data-part~="card"]:not([data-card="clock"]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+[data-card="clock"][data-part~="card"] {
+  display: flex;
+  flex-direction: column;
+}
+
+/* The name of a reading, as opposed to a reading: a card's heading and a row's
+ * label. The one piece of text a theme restyles wholesale, so the label voice
+ * is a set of tokens rather than fixed values. */
+[data-part~="heading"],
+[data-part~="row-label"] {
+  color: var(--w-text-2);
+  text-transform: var(--w-label-case);
+  letter-spacing: var(--w-label-tracking);
+  font-style: var(--w-label-style);
+  font-family: var(--w-font-label);
+  font-variation-settings: var(--w-font-var);
+}
+
+[data-part~="quiet"] {
+  color: var(--w-text-3);
+}
+
+[data-part~="row-value"] {
+  color: var(--w-text);
+}
+
+[data-part~="divider"] {
+  background: var(--w-line);
+}
+
+/* The clock's face is a grid with its own template, the one layout Flux ships
+   (theme contract, plan 2). The time (with its meridiem inside it) and the
+   date both sit on the face's bottom edge, the date at the far end, and the
+   opened month spans the next row. The gap is a margin rather than
+   column-gap, so it only applies between the two. The regions take their
+   areas from the [data-templated] bindings at the end of this file. */
+[data-card="clock"] [data-part~="face"] {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    "time . date"
+    "detail detail detail";
+}
+[data-card="clock"] [data-part~="face"] > [data-region="time"] { align-self: end; }
+[data-card="clock"] [data-part~="face"] > [data-region="date"] { align-self: end; margin-left: 12px; }
+
+[data-part~="time"] { color: var(--w-text); letter-spacing: var(--w-num-tracking); }
+[data-part~="meridiem"] { color: var(--w-text-3); }
+[data-part~="weekday"] { color: var(--accent); }
+[data-part~="day"] { color: var(--w-text-2); }
+
+[data-part~="calendar-day"] { color: var(--w-text-2); }
+[data-part~="calendar-day"][data-outside] { color: var(--w-text-3); }
+[data-part~="calendar-day"][data-today] { background: var(--accent); color: #ffffff; }
+
+/* The system card: the meters, the network line and the opened detail. */
+[data-part~="meter-label"] {
+  color: var(--w-text-2);
+  text-transform: var(--w-label-case);
+  letter-spacing: var(--w-label-tracking);
+  font-style: var(--w-label-style);
+  font-family: var(--w-font-label);
+  font-variation-settings: var(--w-font-var);
+}
+[data-part~="meter-track"] { background: var(--w-track); }
+[data-part~="meter-value"] { color: var(--w-text); }
+/* --w-pct is set inline on the meter, unitless, 0 for an unknown reading. */
+[data-part~="meter-fill"] { width: calc(var(--w-pct) * 1%); background: var(--w-live); }
+[data-part~="meter"][data-level="warn"] [data-part~="meter-fill"] { background: var(--w-warn); }
+[data-part~="meter"][data-level="alert"] [data-part~="meter-fill"] { background: var(--w-alert); }
+[data-part~="meter"][data-level="unknown"] [data-part~="meter-fill"] { background: var(--w-text-3); }
+
+/* The launch card: the strip and the adding panel. A tile's size stays
+   inline; it is measured. */
+[data-card="launch"] [data-part~="tile"] {
+  border-radius: var(--w-tile-radius);
+  background: var(--w-tile);
+}
+[data-part~="running-dot"] { background: transparent; }
+[data-part~="running-dot"][data-state="live"] { background: var(--w-live); }
+[data-card="launch"] [data-part~="field"] {
+  background: var(--w-field);
+  color: var(--w-text);
+}
+
+/* The recent card: heading, the two tile rows, the empty line and the opened
+   file list. Tile size and each row's track template stay inline; they are
+   measured. */
+[data-card="recent"] [data-part~="tile"] {
+  border-radius: var(--w-tile-radius);
+  background: var(--w-tile);
+}
+[data-card="recent"] [data-part~="tile"][data-kind="folder"] { background: var(--w-panel); }
+:is([data-card="recent"], [data-card="tools"]) [data-part~="tile-label"] { color: var(--w-text-2); }
+
+/* The weather card: connect, no place and loading stack heading and quiet
+   lines (and the Connect button); a reading stacks now and the opened detail.
+   The button keeps its own width, as flex's self-start kept it. The sky icon's
+   size and tint stay inline; they are per condition. */
+[data-card="weather"] > [data-region="connect"] { justify-self: start; }
+
+[data-part~="temp"] { color: var(--w-text); letter-spacing: var(--w-num-tracking); }
+[data-part~="condition"],
+[data-part~="high-low"] { color: var(--w-text-2); }
+
+/* The audio card: now playing, the position line, the controls and the opened
+   detail. The cover wash is an absolute layer behind them, not a grid item;
+   its gradient stays inline, it is sampled from the cover. So does the
+   record's size. */
+[data-part~="cover-wash"] {
+  border-radius: var(--w-radius);
+  transition: background 600ms ease;
+}
+
+[data-part~="title"] { color: var(--w-text); letter-spacing: var(--w-num-tracking); }
+[data-part~="artist"] { color: var(--w-text-2); }
+
+/* The disc is the artwork, so it is near-black under a cover and the plain
+   tile without one. The rim is one inset ring: a record is not a flat circle,
+   and at this size that ring is the whole of the illusion. */
+[data-part~="record"] {
+  background: var(--w-tile);
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.5), inset 0 2px 6px rgb(0 0 0 / 0.35);
+}
+[data-part~="record"][data-state="art"] { background: #0b0b0d; }
+
+/* The play/pause leads on a filled disc; previous and next sit bare beside it.
+   Dimmed rather than hidden at the ends of what the session allows: a control
+   that vanishes takes its neighbours with it, and the row moves under the
+   pointer that was about to press it. */
+[data-part~="transport"],
+[data-part~="transport-lead"] { color: var(--w-text); }
+[data-part~="transport"] { width: 30px; height: 30px; background: transparent; }
+[data-part~="transport-lead"] { width: 34px; height: 34px; background: var(--w-field); }
+:is([data-part~="transport"], [data-part~="transport-lead"]):disabled { color: var(--w-text-3); }
+
+/* A hairline that fills left to right: the audio card's track position and
+   the tasks card's progress. */
+[data-part~="line-track"] { background: var(--w-track); }
+[data-part~="line-fill"] { background: var(--w-live); }
+
+/* The tools card: the tool grid (or the empty line), the failure line and the
+   adding panel. A tile's size and the tool grids' tracks stay inline; they are
+   measured. Each tile sets --w-tint to its tool's colour: a wash of it, faint
+   enough that six in a row still read as one card, with the glyph at full
+   strength. */
+[data-card="tools"] [data-part~="tile"] {
+  border-radius: var(--w-tile-radius);
+  background: linear-gradient(
+    160deg,
+    color-mix(in srgb, var(--w-tint) 18%, transparent),
+    color-mix(in srgb, var(--w-tint) 8%, transparent)
+  );
+  color: var(--w-tint);
+}
+/* The plus, on an opened card. */
+[data-card="tools"] [data-part~="tile"][data-state="dashed"] {
+  background: transparent;
+  border: 1px dashed var(--w-edge);
+}
+/* Done, in the adding mode: the glyph alone, as it has always drawn. */
+[data-card="tools"] [data-part~="tile"][data-state="done"] { background: transparent; }
+
+/* The tasks card: the header row, the list (or the quiet line) and the opened
+   detail. A tagged check sets --w-tag to its tag's colour, and its border
+   carries it. */
+[data-part~="overdue"] { color: var(--w-alert); }
+
+[data-part~="check"] {
+  border-color: var(--w-edge);
+  border-width: 1px;
+  background: transparent;
+}
+[data-part~="check"][data-state="late"] { border-color: var(--w-alert); border-width: 1.5px; }
+[data-part~="check"][data-state="tagged"] { border-color: var(--w-tag); border-width: 1.5px; }
+[data-part~="check"][aria-checked="true"] { border-color: transparent; background: var(--w-live); }
+
+[data-part~="task-text"] { color: var(--w-text); }
+[data-part~="task-text"][data-state="done"] { color: var(--w-text-3); text-decoration: line-through; }
+
+[data-part~="task-due"] { color: var(--w-text-3); }
+[data-part~="task-due"][data-state="today"] { color: var(--w-text-2); }
+[data-part~="task-due"][data-state="late"] { color: var(--w-alert); }
+
+/* The workspace card: the list of groups, the failure line and the opened
+   detail. A tile's size stays inline. The running green marks a group that is
+   fully up on its tile, and an app that is up on its pip. */
+[data-card="workspace"] [data-part~="tile"] {
+  border-radius: var(--w-tile-radius);
+  background: var(--w-tile);
+  color: var(--w-text-2);
+}
+[data-card="workspace"] [data-part~="tile"][data-state="all"] { color: var(--w-live); }
+[data-part~="workspace-name"] { color: var(--w-text); }
+[data-part~="pip"] { background: var(--w-track); }
+[data-part~="pip"][data-state="up"] { background: var(--w-live); }
+
+/* The failure line under the tools and workspace cards. */
+[data-region="error"] { color: var(--w-alert); }
+
+/* Region names bind to template areas only on a grid that has a template
+   (markRegions sets data-templated). On a flow grid a named area that the
+   template doesn't define would stack every region in one implicit cell. */
+[data-templated] > [data-region="apps"] { grid-area: apps; }
+[data-templated] > [data-region="connect"] { grid-area: connect; }
+[data-templated] > [data-region="controls"] { grid-area: controls; }
+[data-templated] > [data-region="date"] { grid-area: date; }
+[data-templated] > [data-region="detail"] { grid-area: detail; }
+[data-templated] > [data-region="error"] { grid-area: error; }
+[data-templated] > [data-region="folders"] { grid-area: folders; }
+[data-templated] > [data-region="header"] { grid-area: header; }
+[data-templated] > [data-region="heading"] { grid-area: heading; }
+[data-templated] > [data-region="list"] { grid-area: list; }
+[data-templated] > [data-region="meters"] { grid-area: meters; }
+[data-templated] > [data-region="network"] { grid-area: network; }
+[data-templated] > [data-region="now"] { grid-area: now; }
+[data-templated] > [data-region="now-playing"] { grid-area: now-playing; }
+[data-templated] > [data-region="panel"] { grid-area: panel; }
+[data-templated] > [data-region="progress"] { grid-area: progress; }
+[data-templated] > [data-region="quiet"] { grid-area: quiet; }
+[data-templated] > [data-region="tasks"] { grid-area: tasks; }
+[data-templated] > [data-region="tiles"] { grid-area: tiles; }
+[data-templated] > [data-region="time"] { grid-area: time; }
+[data-templated] > [data-region="tools"] { grid-area: tools; }

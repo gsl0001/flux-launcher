@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { WIDGET_REGIONS } from "./themeContract";
 
 const index = readFileSync(resolve(__dirname, "../index.css"), "utf8");
 const withoutComments = index.replace(/\/\*[\s\S]*?\*\//g, "");
@@ -19,6 +20,7 @@ describe("cascade layers", () => {
     expect(withoutComments).toContain('@import "./guard.css" layer(flux-guard);');
     expect(withoutComments).toContain('@import "./theme.css" layer(flux-app);');
     expect(withoutComments).toContain('@import "./app.css" layer(flux-app);');
+    expect(withoutComments).toContain('@import "./widget-parts.css" layer(flux-app);');
     expect(withoutComments).toContain('@import "./launcher-themes.css" layer(flux-builtin);');
     expect(withoutComments).toContain('@import "./widget-themes.css" layer(flux-builtin);');
   });
@@ -47,5 +49,12 @@ describe("cascade layers", () => {
     const declarations = guard.split("\n").filter((l) => /^\s*[\w-]+\s*:[^{]*;\s*$/.test(l));
     expect(declarations.length).toBeGreaterThan(0);
     expect(declarations.filter((l) => !l.includes("!important"))).toEqual([]);
+  });
+
+  it("binds every contract region to its area on a templated grid", () => {
+    const parts = readFileSync(resolve(__dirname, "../widget-parts.css"), "utf8");
+    for (const name of new Set(Object.values(WIDGET_REGIONS).flat())) {
+      expect(parts).toContain(`[data-templated] > [data-region="${name}"] { grid-area: ${name}; }`);
+    }
   });
 });

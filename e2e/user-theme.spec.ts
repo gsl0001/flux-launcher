@@ -57,3 +57,21 @@ test.describe("a user theme's !important", () => {
     expect(await computed(page, strip, "grid-template-columns")).toBe("10px 10px 10px 10px 10px 10px 10px 10px 10px");
   });
 });
+
+// The built-in widget rules live in the flux-builtin layer without !important,
+// so an unlayered user rule wins whatever its specificity.
+test.describe("a user theme's plain declaration", () => {
+  test("overrides Aura's heading colour", async ({ page }) => {
+    await open(page, { theme: "aura", view: "widget", card: "weather" }, '[data-widget-theme="aura"] [data-part="heading"]');
+    const heading = '[data-widget-theme="aura"] [data-part="heading"]';
+    await inject(page, '[data-part~="heading"] { color: rgb(255, 0, 0); }');
+    expect(await computed(page, heading, "color")).toBe("rgb(255, 0, 0)");
+  });
+
+  test("overrides Holo's surface fill", async ({ page }) => {
+    await open(page, { theme: "holo", view: "widget", card: "system" }, '[data-widget-theme="holo"] [data-part="surface"]');
+    const surface = '[data-widget-theme="holo"] [data-part="surface"]';
+    await inject(page, '[data-part~="surface"] { background-color: rgb(0, 0, 255); }');
+    expect(await computed(page, surface, "background-color")).toBe("rgb(0, 0, 255)");
+  });
+});
