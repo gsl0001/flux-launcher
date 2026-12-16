@@ -568,12 +568,11 @@ function Meter({ label, pct }: { label: string; pct: number | null }) {
         {label}
       </span>
       <span data-part="meter-track" className="relative h-1.5 min-w-0 flex-1 overflow-hidden rounded-full">
-        {/* Its colour comes from the meter's data-level, in widget-parts.css. */}
+        {/* Its width and colour come from the meter's --w-pct and data-level,
+            in widget-parts.css. */}
         <span
           data-part="meter-fill"
           className="absolute inset-y-0 left-0 rounded-full transition-[width]"
-          // Inline on purpose: computed per render (theme contract, plan 2).
-          style={{ width: `${pct ?? 0}%` }}
         />
       </span>
       {/* An unknown reading prints an em dash rather than 0: a meter that says

@@ -2092,6 +2092,7 @@
     var(--w-track);
 }
 [data-widget-theme="thermal"] [data-part="meter-fill"] {
+  width: calc(var(--th-w) * 1%);
   background: var(--th-meter);
   background-size: calc(10000% / var(--th-w)) 100%;
 }

@@ -104,7 +104,8 @@
 }
 [data-part~="meter-track"] { background: var(--w-track); }
 [data-part~="meter-value"] { color: var(--w-text); }
-[data-part~="meter-fill"] { background: var(--w-live); }
+/* --w-pct is set inline on the meter, unitless, 0 for an unknown reading. */
+[data-part~="meter-fill"] { width: calc(var(--w-pct) * 1%); background: var(--w-live); }
 [data-part~="meter"][data-level="warn"] [data-part~="meter-fill"] { background: var(--w-warn); }
 [data-part~="meter"][data-level="alert"] [data-part~="meter-fill"] { background: var(--w-alert); }
 [data-part~="meter"][data-level="unknown"] [data-part~="meter-fill"] { background: var(--w-text-3); }

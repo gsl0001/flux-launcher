@@ -1,10 +1,8 @@
 /* The built-in fixes that have to beat a React inline style, which only an
-   important declaration can do. Only the launcher's rules and Thermal's meter
-   fill width remain: the widget rules moved to widget-themes.css as plain
-   declarations once WidgetCards stopped setting token styles inline (theme
-   contract, plan 2), and plan 3 removes the launcher rules. Thermal's stays
-   because the fill width is computed per render and stays inline. They are
-   unlayered on purpose: an important
+   important declaration can do. Only the launcher's rules remain: the widget
+   rules moved to widget-themes.css as plain declarations once WidgetCards
+   stopped setting token styles inline (theme contract, plan 2), and plan 3
+   removes the launcher rules. They are unlayered on purpose: an important
    declaration in a cascade layer beats every unlayered important one, so if
    these lived with the rest of the built-in themes in flux-builtin, a user
    theme (injected unlayered) could never override them. Unlayered, they meet a
@@ -19,11 +17,4 @@
 }
 :root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) div:has(> div[data-flux-beat="3"][data-flux-surface]) > [data-flux-beat="1"] ul {
   grid-template-columns: none !important; /* keep-important: PinStrip sets gridTemplateColumns inline */
-}
-/* From widget-themes.css. */
-/* Thermal's meter fills in whole five-percent blocks, so it rounds the width
- * up. Meter's fill width stays inline (computed per render, theme contract
- * decision 5), so only an important declaration can replace it. */
-[data-widget-theme="thermal"] [data-part="meter-fill"] {
-  width: calc(var(--th-w) * 1%) !important; /* keep-important: Meter sets the fill width inline, computed per render */
 }
