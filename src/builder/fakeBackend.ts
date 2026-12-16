@@ -10,6 +10,7 @@ import type {
   AudioDevices,
   AudioState,
   FluxConfig,
+  Notes,
   RecentFile,
   Stats,
   ToggleGroup,
@@ -39,6 +40,15 @@ const PIN_NAMES = [
   "Visual Studio Code",
   "Antigravity",
 ];
+
+const pinPath = (name: string) => `C:\\P\\${name}.lnk`;
+
+/** Shortcuts whose app has a window open in `list_windows`, so the running
+ *  dots and the workspace pips have something to show. */
+const RUNNING_TARGETS: Record<string, string> = {
+  Claude: "C:\\x\\claude.exe",
+  "File Explorer": "C:\\x\\explorer.exe",
+};
 
 /** A rounded square in a colour picked from the name, with its first letter. */
 export function neutralIcon(name: string): string {
@@ -73,14 +83,18 @@ export function sampleConfig(o: FakeOptions): FluxConfig {
     widget_scale: {},
     widget_cards: [],
     widget_theme: followsWidgets ? o.theme : "noir",
-    widget_tools: [],
+    widget_tools: ["calculator", "terminal", "snipping", "task_manager"],
     launch_vertical: false,
     launch_columns: 8,
     weather_place: "",
     weather_connect: false,
     opacity: 0.7,
-    pins: PIN_NAMES.map((n) => `C:\\P\\${n}.lnk`),
-    workspaces: [{ name: "Code", icon: "code", apps: [] }],
+    pins: PIN_NAMES.map(pinPath),
+    workspaces: [
+      { name: "Code", icon: "code", apps: ["Visual Studio Code", "Git CMD", "Claude"].map(pinPath) },
+      { name: "Research", icon: "work", apps: ["Claude", "File Explorer"].map(pinPath) },
+      { name: "Web", icon: "web", apps: ["Google Chrome", "ChatGPT"].map(pinPath) },
+    ],
     commands: [],
     clipboard_enabled: false,
     clipboard_budget_bytes: 1024 * 1024 * 1024,
@@ -111,9 +125,23 @@ export function sampleConfig(o: FakeOptions): FluxConfig {
 function sampleAnswers(o: FakeOptions): Record<string, unknown> {
   const now = Date.now();
   const apps = PIN_NAMES.map((name) => {
-    const path = `C:\\P\\${name}.lnk`;
-    return { name, path, target: path, icon: neutralIcon(name), kind: "win32" } satisfies AppEntry;
+    const path = pinPath(name);
+    const target = RUNNING_TARGETS[name] ?? path;
+    return { name, path, target, icon: neutralIcon(name), kind: "win32" } satisfies AppEntry;
   });
+  // Local wall-clock times, read against the review suite's frozen date of
+  // 2026-12-14 18:49: one line overdue, one due in two days.
+  const at = (local: string) => new Date(local).getTime();
+  const notes: Notes = {
+    tasks: [
+      { id: "t1", text: "Send the weekly update", done: false, due_ms: at("2026-12-14T09:00:00"), tag: "red" },
+      { id: "t2", text: "Review the design draft", done: false, due_ms: at("2026-12-16T10:00:00") },
+      { id: "t3", text: "Book a meeting room", done: false, tag: "blue" },
+      { id: "t4", text: "Renew library books", done: false },
+      { id: "t5", text: "Water the plants", done: true },
+    ],
+    note: "Bring the charger and the spare notebook.",
+  };
   const recents = (
     [
       ["Q3 report.docx", "C:\\Users\\me\\Documents\\Q3 report.docx", "file", 12],
@@ -195,6 +223,7 @@ function sampleAnswers(o: FakeOptions): Record<string, unknown> {
       net_up_bps: 0,
     } satisfies Stats,
     get_usage: {} satisfies Usage,
+    get_notes: notes,
     get_audio_state: { volume: 40, muted: false, mic_muted: false } satisfies AudioState,
     list_audio_devices: { endpoints: [], switching_available: false } satisfies AudioDevices,
     list_widget_themes: [] satisfies UserTheme[],
