@@ -1545,7 +1545,6 @@
 [data-widget-theme="playroom"] [data-part="meridiem"] {
   font-family: var(--w-font-label);
   font-weight: 700;
-  color: #351e28;
   text-shadow: none;
 }
 [data-widget-theme="playroom"] [data-part="meter-value"] {

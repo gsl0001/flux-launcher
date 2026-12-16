@@ -359,24 +359,26 @@ export function ClockCard({ expanded }: CardProps) {
   );
 
   return (
-    <Widget card="clock" className="gap-0.5 px-6 pt-[22px] pb-6">
-      {/* `items-end`, so the date column sits on the time's baseline rather
-          than floating at the cap height of a number four times its size. */}
-      <div data-part="face" className="flex items-end justify-between gap-3">
+    <Widget card="clock" className="px-6 pt-[22px] pb-6">
+      {/* The face is the clock's layout grid (theme contract): time and date
+          on one row, the opened month on the next. Its template is in
+          widget-parts.css. */}
+      <div data-part="face">
         {/* `tabular-nums` so the digits do not shuffle sideways every minute —
-            the one thing a wall clock must never do. */}
+            the one thing a wall clock must never do.
+
+            The meridiem stays inside the time region rather than being a region
+            of its own: it inherits the time's numeral face and text effects,
+            and themes paint across the time's whole box (Prism's gradient is
+            sized to it). */}
         <p
           data-part="time"
+          data-region="time"
           className="flex items-baseline gap-1.5 text-[56px] leading-none font-semibold tabular-nums"
-          style={{ color: LABEL.primary, letterSpacing: "var(--w-num-tracking)" }}
         >
           {clock}
           {meridiem && (
-            <span
-              data-part="meridiem"
-              className="text-[15px] font-medium tracking-normal"
-              style={{ color: LABEL.tertiary }}
-            >
+            <span data-part="meridiem" className="text-[15px] font-medium tracking-normal">
               {meridiem}
             </span>
           )}
@@ -386,20 +388,20 @@ export function ClockCard({ expanded }: CardProps) {
             boxes' bottoms, and the descent a 56px line reserves below its
             baseline is a shade deeper than a 15px line's, which left the date
             sitting just under the digits it is meant to sit beside. */}
-        <div data-part="date" className="flex flex-col items-end gap-0.5 pb-[2px]">
+        <div data-part="date" data-region="date" className="flex flex-col items-end gap-0.5 pb-[2px]">
           {/* The accent names today — here, and again on the grid below. One
               fact wearing the colour twice, rather than two facts competing for
               it. */}
-          <span data-part="weekday" className="text-[15px] font-semibold" style={{ color: "var(--accent)" }}>
+          <span data-part="weekday" className="text-[15px] font-semibold">
             {now.toLocaleDateString([], { weekday: "long" })}
           </span>
-          <span data-part="day" className="text-[15px]" style={{ color: LABEL.secondary }}>
+          <span data-part="day" className="text-[15px]">
             {now.toLocaleDateString([], { day: "numeric", month: "long" })}
           </span>
         </div>
-      </div>
 
-      {expanded && <ClockDetail now={now} />}
+        {expanded && <ClockDetail now={now} />}
+      </div>
     </Widget>
   );
 }
@@ -496,7 +498,7 @@ function ClockDetail({ now }: { now: Date }) {
   const days = monthGrid(month);
 
   return (
-    <div className="mt-3.5">
+    <div data-region="detail" className="mt-4">
       <More>
         {/* Six rows always — see `monthGrid` — so paging does not resize the
             window under the pointer. */}
@@ -527,11 +529,6 @@ function ClockDetail({ now }: { now: Date }) {
                   data-today={today || undefined}
                   data-outside={!inMonth || undefined}
                   className="mx-auto flex h-[28px] w-[28px] items-center justify-center rounded-full text-[13px] font-medium tabular-nums"
-                  style={
-                    today
-                      ? { background: "var(--accent)", color: "#ffffff" }
-                      : { color: inMonth ? LABEL.secondary : LABEL.tertiary }
-                  }
                 >
                   {day.getDate()}
                 </span>

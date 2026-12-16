@@ -38,7 +38,7 @@ export const WIDGET_PARTS = [
  * no `detail`) is simply absent.
  */
 export const WIDGET_REGIONS: Record<WidgetCard, readonly string[]> = {
-  clock: ["time", "meridiem", "date", "detail"],
+  clock: ["time", "date", "detail"],
   system: ["meters", "network", "detail"],
   launch: ["tiles", "panel"],
   recent: ["heading", "apps", "folders", "quiet", "detail"],

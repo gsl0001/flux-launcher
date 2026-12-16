@@ -54,3 +54,28 @@
 [data-part~="divider"] {
   background: var(--w-line);
 }
+
+/* The clock's face is a grid with its own template, the one layout Flux ships
+   (theme contract, plan 2). The time (with its meridiem inside it) and the
+   date both sit on the face's bottom edge, the date at the far end, and the
+   opened month spans the next row. The gap is a margin rather than
+   column-gap, so it only applies between the two. */
+[data-card="clock"] [data-part~="face"] {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    "time . date"
+    "detail detail detail";
+}
+[data-card="clock"] [data-part~="face"] > [data-region="time"] { grid-area: time; align-self: end; }
+[data-card="clock"] [data-part~="face"] > [data-region="date"] { grid-area: date; align-self: end; margin-left: 12px; }
+[data-card="clock"] [data-part~="face"] > [data-region="detail"] { grid-area: detail; }
+
+[data-part~="time"] { color: var(--w-text); letter-spacing: var(--w-num-tracking); }
+[data-part~="meridiem"] { color: var(--w-text-3); }
+[data-part~="weekday"] { color: var(--accent); }
+[data-part~="day"] { color: var(--w-text-2); }
+
+[data-part~="calendar-day"] { color: var(--w-text-2); }
+[data-part~="calendar-day"][data-outside] { color: var(--w-text-3); }
+[data-part~="calendar-day"][data-today] { background: var(--accent); color: #ffffff; }
