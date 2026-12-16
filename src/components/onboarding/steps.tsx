@@ -39,7 +39,7 @@ export function Welcome() {
       <FluxMark size={80} />
       {/* h2, not h1: the wizard is a card inside the overlay window, not a
           document, so it starts the heading tree below the top level. */}
-      <h2 className="flux-display text-2xl font-bold text-[var(--text-primary)]">
+      <h2 data-lpart="wordmark" className="flux-display text-2xl font-bold text-[var(--text-primary)]">
         Launch. Switch. Control.
       </h2>
       {/* No count in the copy. It used to promise "Four questions" directly
@@ -58,7 +58,7 @@ export function Welcome() {
 function Step({ title, lead, children }: { title: string; lead: string; children: ReactNode }) {
   return (
     <div className="py-2">
-      <h2 className="flux-display text-xl font-bold text-[var(--text-primary)]">{title}</h2>
+      <h2 data-lpart="wordmark" className="flux-display text-xl font-bold text-[var(--text-primary)]">{title}</h2>
       <p className="mb-5 mt-1 text-sm text-[var(--text-secondary)]">{lead}</p>
       {children}
     </div>
@@ -102,11 +102,11 @@ export function AppearanceStep({
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,15rem)] lg:items-start">
         <div className="flex min-w-0 flex-col gap-5">
           <div>
-            <h3 className="flux-eyebrow mb-2">Accent</h3>
+            <h3 data-lpart="eyebrow" className="flux-eyebrow mb-2">Accent</h3>
             <AccentSwatches value={accent} onChange={onAccent} />
           </div>
           <div>
-            <h3 className="flux-eyebrow mb-2">Motion</h3>
+            <h3 data-lpart="eyebrow" className="flux-eyebrow mb-2">Motion</h3>
             <MotionPicker value={motion} onChange={onMotion} />
           </div>
         </div>

@@ -32,16 +32,16 @@
 
 /* Noir's tiles. More specific than the sheet rule below, so a tile that is
  * also a `data-flux-surface` (a window tile) is not flattened by it. */
-:root[data-surface="noir"] .flux-tile {
+:root[data-surface="noir"] [data-lpart~="tile"] {
   background: var(--tile);
 }
-:root[data-surface="noir"] .flux-tile:hover:not(:disabled) {
+:root[data-surface="noir"] [data-lpart~="tile"]:hover:not(:disabled) {
   background: var(--seam);
 }
 
 /* The sheet's cards sit flat on the sheet: no fill, edge or frost of their
  * own. */
-.flux-sheet [data-flux-surface] {
+[data-layout="workbench"] [data-flux-surface] {
   background: transparent;
   border-color: transparent;
   backdrop-filter: none;
@@ -103,17 +103,18 @@
   --radius-2xl: calc(var(--w-radius) * 0.7);
   --radius-3xl: calc(var(--w-radius) * 0.9);
 }
-:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) .flux-sheet {
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) [data-layout="workbench"] {
   border-radius: var(--w-radius);
 }
 /* Panel headings in the theme's second ink, as the widget cards set theirs:
- * its third is for hints, and too faint for a heading on several themes. */
-:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) .flux-eyebrow-quiet {
+ * its third is for hints, and too faint for a heading on several themes. The
+ * tone is in `:where()` so a theme's own eyebrow rule still outranks this. */
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) [data-lpart~="eyebrow"]:where([data-tone="quiet"]) {
   color: var(--text-secondary);
 }
 /* The search field's dark tint is a literal too, and a grey band on a light
  * theme. */
-:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) [role="combobox"] {
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) [data-lpart~="field-input"] {
   background-color: var(--w-field);
   border-color: var(--w-line);
 }
@@ -122,7 +123,7 @@
 
 /* Labels speak in the theme's label voice: its case, tracking and slant, and
  * the dotted themes' variable axes. */
-:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) :is(.flux-eyebrow, .flux-eyebrow-quiet) {
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) [data-lpart~="eyebrow"] {
   text-transform: var(--w-label-case);
   letter-spacing: var(--w-label-tracking);
   font-style: var(--w-label-style);
@@ -142,45 +143,44 @@
 }
 
 /* A pinned slot's number keeps clear of the corner however round it is. */
-:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) [data-flux-pin-digit] {
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) [data-lpart~="pin-digit"] {
   left: max(6px, calc(var(--w-radius) * 0.22));
   top: max(4px, calc(var(--w-radius) * 0.15));
 }
 
 /* Panel headers: a band with the theme's hairline under it. */
-:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) .flux-card-head {
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) [data-lpart~="pane-head"] {
   padding-bottom: 6px;
   margin-bottom: 8px;
   border-bottom: 1px solid var(--w-line);
 }
 
 /* The sheet draws the theme's own edge, as the widget card does. */
-:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) .flux-sheet {
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) [data-layout="workbench"] {
   box-shadow: var(--w-ring);
 }
 
 /* Tiles — pinned slots, window cards, the column's modules — are the theme's
  * tile: its fill, its edge, its corner. */
-:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) :is(.flux-tile, .flux-tile-frame) {
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) :is([data-lpart~="tile"], [data-lpart~="module"]) {
   background: var(--w-tile);
   /* Pinned slots draw no border of their own; give every tile one to colour. */
   border: 1px solid var(--w-line);
   border-radius: calc(var(--w-radius) * 0.55);
 }
-:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) .flux-tile:hover:not(:disabled) {
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) [data-lpart~="tile"]:hover:not(:disabled) {
   border-color: var(--w-edge);
 }
 
 /* The column's cells and the control drawn inside them share one corner, so a
  * pressed toggle's ring sits on the cell's edge; and a pressed cell drops its
  * own edge, or the two read as a double outline. */
-:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) .flux-tile-frame > div,
-:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) .flux-tile-frame > div > button,
-:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) .flux-tile-frame > div > div,
-:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) .flux-tile-frame > div > div > button {
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) [data-lpart~="module"] > :not([data-edit-control]),
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) [data-lpart~="module"] > :not([data-edit-control]) > *,
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) [data-lpart~="module"]:not([data-size="large"]) button[data-lpart~="module-control"] {
   border-radius: inherit;
 }
-:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) .flux-tile-frame:has([aria-pressed="true"]) {
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) [data-lpart~="module"]:has([aria-pressed="true"]) {
   border-color: transparent;
   box-shadow: none;
 }
@@ -188,22 +188,22 @@
 /* A gauge's reading takes the theme's numeral face, which is wider than the
  * mono the ring was sized for; set it a step smaller and tighter so it stays
  * inside the arc. */
-:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) [data-flux-ring-value] {
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) [data-lpart~="meter"] [data-flux-ring-value] {
   font-size: 10.5px;
   letter-spacing: -0.04em;
 }
 
 /* The search field: the theme's field, edge and corner. */
-:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) [role="combobox"] {
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) [data-lpart~="field-input"] {
   border-radius: calc(var(--w-radius) * 0.6);
   box-shadow: var(--w-ring);
 }
 
 /* The chosen result: the theme's hover wash and a mark-coloured bar. */
-:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) [role="option"][aria-selected="true"] > button:first-child {
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) [data-lpart~="result-row"][aria-selected="true"] [data-lpart~="result-main"] {
   background: var(--w-hover);
 }
-:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) [role="option"][aria-selected="true"]::before {
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) [data-lpart~="result-row"][aria-selected="true"]::before {
   content: "";
   position: absolute;
   left: 0;
@@ -216,8 +216,9 @@
   z-index: 1;
 }
 
-/* Key chips in the theme's field and face. */
-:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) kbd {
+/* Key chips in the theme's field and face. In `:where()`, so every theme's own
+ * key chip rule outranks this one. */
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) :where([data-lpart~="kbd"]) {
   font-family: var(--font-data);
   font-variation-settings: var(--w-font-var);
   background: var(--w-field);
@@ -229,79 +230,79 @@
 /* ── Slate: the platform's own widget ────────────────────────────────────── */
 /* Soft and round with no edge at all: pill field, pill selection, tiles that
  * are rounded squares with the gradient lift of an app icon. */
-:root[data-launcher-theme="widgets"][data-widget-theme="slate"]:not([data-high-contrast="always"]) [role="combobox"] {
+:root[data-launcher-theme="widgets"][data-widget-theme="slate"]:not([data-high-contrast="always"]) [data-lpart~="field-input"] {
   border-radius: 999px;
   border-color: transparent;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="slate"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] > button:first-child {
+:root[data-launcher-theme="widgets"][data-widget-theme="slate"]:not([data-high-contrast="always"]) [data-lpart~="result-row"][aria-selected="true"] [data-lpart~="result-main"] {
   border-radius: 14px;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="slate"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"]::before {
+:root[data-launcher-theme="widgets"][data-widget-theme="slate"]:not([data-high-contrast="always"]) [data-lpart~="result-row"][aria-selected="true"]::before {
   display: none;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="slate"]:not([data-high-contrast="always"]) :is(.flux-tile, .flux-tile-frame) {
+:root[data-launcher-theme="widgets"][data-widget-theme="slate"]:not([data-high-contrast="always"]) :is([data-lpart~="tile"], [data-lpart~="module"]) {
   border-color: transparent;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="slate"]:not([data-high-contrast="always"]) .flux-sheet {
+:root[data-launcher-theme="widgets"][data-widget-theme="slate"]:not([data-high-contrast="always"]) [data-layout="workbench"] {
   border-color: transparent;
 }
 
 /* ── Glass: a pane, lit from above ───────────────────────────────────────── */
 /* The sheet frosts what is behind it; every pane on it — tiles, the field,
  * the chosen row — catches light along its top lip. */
-:root[data-launcher-theme="widgets"][data-widget-theme="glass"]:not([data-high-contrast="always"]) .flux-sheet {
+:root[data-launcher-theme="widgets"][data-widget-theme="glass"]:not([data-high-contrast="always"]) [data-layout="workbench"] {
   backdrop-filter: blur(32px) saturate(1.4);
   border-color: rgb(255 255 255 / 0.1);
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="glass"]:not([data-high-contrast="always"]) :is(.flux-tile, .flux-tile-frame, [role="combobox"]) {
+:root[data-launcher-theme="widgets"][data-widget-theme="glass"]:not([data-high-contrast="always"]) :is([data-lpart~="tile"], [data-lpart~="module"], [data-lpart~="field-input"]) {
   background: rgb(255 255 255 / 0.07);
   border-color: rgb(255 255 255 / 0.08);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.32);
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="glass"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] > button:first-child {
+:root[data-launcher-theme="widgets"][data-widget-theme="glass"]:not([data-high-contrast="always"]) [data-lpart~="result-row"][aria-selected="true"] [data-lpart~="result-main"] {
   background: rgb(255 255 255 / 0.12);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.35);
   border-radius: 14px;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="glass"]:not([data-high-contrast="always"]) [data-flux-dim] {
+:root[data-launcher-theme="widgets"][data-widget-theme="glass"]:not([data-high-contrast="always"]) [data-lpart~="dim"] {
   background-image: radial-gradient(120% 70% at 50% -10%, rgb(255 255 255 / 0.1), transparent 60%);
 }
 
 /* ── Carbon: a monospaced readout in a square bezel ──────────────────────── */
 /* Square everything, a double bezel on every tile, phosphor scanlines across
  * the sheet and the screen, and the chosen row lit as a readout bar. */
-:root[data-launcher-theme="widgets"][data-widget-theme="carbon"]:not([data-high-contrast="always"]) .flux-sheet {
+:root[data-launcher-theme="widgets"][data-widget-theme="carbon"]:not([data-high-contrast="always"]) [data-layout="workbench"] {
   background-image: repeating-linear-gradient(0deg, transparent 0 2px, rgb(122 235 190 / 0.025) 2px 3px);
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="carbon"]:not([data-high-contrast="always"]) :is(.flux-tile, .flux-tile-frame) {
+:root[data-launcher-theme="widgets"][data-widget-theme="carbon"]:not([data-high-contrast="always"]) :is([data-lpart~="tile"], [data-lpart~="module"]) {
   border-radius: 2px;
   box-shadow: inset 0 0 0 1px var(--w-edge), inset 0 0 0 3px rgb(0 0 0 / 0.55);
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="carbon"]:not([data-high-contrast="always"]) [role="combobox"] {
+:root[data-launcher-theme="widgets"][data-widget-theme="carbon"]:not([data-high-contrast="always"]) [data-lpart~="field-input"] {
   border-radius: 2px;
   box-shadow: inset 0 0 0 1px var(--w-edge), inset 0 0 0 3px rgb(0 0 0 / 0.55);
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="carbon"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"]::before {
+:root[data-launcher-theme="widgets"][data-widget-theme="carbon"]:not([data-high-contrast="always"]) [data-lpart~="result-row"][aria-selected="true"]::before {
   width: 6px;
   border-radius: 0;
   top: 0;
   bottom: 0;
   background: var(--w-live);
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="carbon"]:not([data-high-contrast="always"]) [data-flux-dim] {
+:root[data-launcher-theme="widgets"][data-widget-theme="carbon"]:not([data-high-contrast="always"]) [data-lpart~="dim"] {
   background-image: repeating-linear-gradient(0deg, transparent 0 3px, rgb(0 0 0 / 0.18) 3px 4px);
 }
 
 /* ── Paper: serif and italic, ruled in ink ───────────────────────────────── */
 /* A ruled sheet with a margin line; the field is a line you write on, the
  * tiles are boxes drawn in ink, and the chosen row is underlined. */
-:root[data-launcher-theme="widgets"][data-widget-theme="paper"]:not([data-high-contrast="always"]) .flux-sheet {
+:root[data-launcher-theme="widgets"][data-widget-theme="paper"]:not([data-high-contrast="always"]) [data-layout="workbench"] {
   background-image:
     linear-gradient(90deg, transparent 54px, rgb(192 38 26 / 0.28) 54px 55px, transparent 55px),
     repeating-linear-gradient(180deg, transparent 0 31px, rgb(22 22 26 / 0.05) 31px 32px);
   box-shadow: 0 1px 0 rgb(22 22 26 / 0.06), inset 0 0 0 1px rgb(22 22 26 / 0.18);
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="paper"]:not([data-high-contrast="always"]) [role="combobox"] {
+:root[data-launcher-theme="widgets"][data-widget-theme="paper"]:not([data-high-contrast="always"]) [data-lpart~="field-input"] {
   background-color: transparent;
   border-width: 0 0 2px;
   border-color: var(--w-text);
@@ -309,58 +310,58 @@
   box-shadow: none;
   font-style: italic;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="paper"]:not([data-high-contrast="always"]) :is(.flux-tile, .flux-tile-frame) {
+:root[data-launcher-theme="widgets"][data-widget-theme="paper"]:not([data-high-contrast="always"]) :is([data-lpart~="tile"], [data-lpart~="module"]) {
   background: transparent;
   border-color: rgb(22 22 26 / 0.45);
   border-radius: 2px;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="paper"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] > button:first-child {
+:root[data-launcher-theme="widgets"][data-widget-theme="paper"]:not([data-high-contrast="always"]) [data-lpart~="result-row"][aria-selected="true"] [data-lpart~="result-main"] {
   background: transparent;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="paper"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] .flux-title {
+:root[data-launcher-theme="widgets"][data-widget-theme="paper"]:not([data-high-contrast="always"]) [data-lpart~="result-row"][aria-selected="true"] [data-lpart~="item-title"] {
   text-decoration: underline 2px var(--w-text);
   text-underline-offset: 4px;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="paper"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"]::before {
+:root[data-launcher-theme="widgets"][data-widget-theme="paper"]:not([data-high-contrast="always"]) [data-lpart~="result-row"][aria-selected="true"]::before {
   border-radius: 0;
   background: rgb(192 38 26 / 0.8);
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="paper"]:not([data-high-contrast="always"]) .flux-card-head {
+:root[data-launcher-theme="widgets"][data-widget-theme="paper"]:not([data-high-contrast="always"]) [data-lpart~="pane-head"] {
   border-bottom: 1.5px solid var(--w-text);
 }
 
 /* ── Everforest: geometric sans, deeply rounded ──────────────────────────── */
 /* Pebbles: deep corners, soft green-tinted fills, a pill field, and the chosen
  * row as a moss-washed pill. */
-:root[data-launcher-theme="widgets"][data-widget-theme="everforest"]:not([data-high-contrast="always"]) :is(.flux-tile, .flux-tile-frame) {
+:root[data-launcher-theme="widgets"][data-widget-theme="everforest"]:not([data-high-contrast="always"]) :is([data-lpart~="tile"], [data-lpart~="module"]) {
   border-color: transparent;
   border-radius: 20px;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="everforest"]:not([data-high-contrast="always"]) [role="combobox"] {
+:root[data-launcher-theme="widgets"][data-widget-theme="everforest"]:not([data-high-contrast="always"]) [data-lpart~="field-input"] {
   border-radius: 999px;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="everforest"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] > button:first-child {
+:root[data-launcher-theme="widgets"][data-widget-theme="everforest"]:not([data-high-contrast="always"]) [data-lpart~="result-row"][aria-selected="true"] [data-lpart~="result-main"] {
   background: color-mix(in srgb, var(--w-live) 16%, transparent);
   border-radius: 999px;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="everforest"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"]::before {
+:root[data-launcher-theme="widgets"][data-widget-theme="everforest"]:not([data-high-contrast="always"]) [data-lpart~="result-row"][aria-selected="true"]::before {
   display: none;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="everforest"]:not([data-high-contrast="always"]) [data-flux-dim] {
+:root[data-launcher-theme="widgets"][data-widget-theme="everforest"]:not([data-high-contrast="always"]) [data-lpart~="dim"] {
   background-image: radial-gradient(90% 60% at 20% 110%, rgb(131 192 146 / 0.12), transparent 60%);
 }
 
 /* ── Kanagawa: a sand frame, numbers in mono ─────────────────────────────── */
 /* The sheet sits in a double sand frame; tiles are framed in sand; and the
  * great wave's scales — seigaiha — wash faintly across the screen. */
-:root[data-launcher-theme="widgets"][data-widget-theme="kanagawa"]:not([data-high-contrast="always"]) .flux-sheet {
+:root[data-launcher-theme="widgets"][data-widget-theme="kanagawa"]:not([data-high-contrast="always"]) [data-layout="workbench"] {
   border: 2px solid var(--w-edge);
   box-shadow: inset 0 0 0 4px var(--w-bg), inset 0 0 0 5px var(--w-line);
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="kanagawa"]:not([data-high-contrast="always"]) :is(.flux-tile, .flux-tile-frame) {
+:root[data-launcher-theme="widgets"][data-widget-theme="kanagawa"]:not([data-high-contrast="always"]) :is([data-lpart~="tile"], [data-lpart~="module"]) {
   border-color: var(--w-edge);
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="kanagawa"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"]::before {
+:root[data-launcher-theme="widgets"][data-widget-theme="kanagawa"]:not([data-high-contrast="always"]) [data-lpart~="result-row"][aria-selected="true"]::before {
   width: 2px;
   background: var(--w-edge);
 }
@@ -368,19 +369,19 @@
 /* ── Dawn: warm and open, an embossed lip ────────────────────────────────── */
 /* Everything is pressed into warm paper: tiles and the field raised with a
  * light top lip and a soft lower shade; the chosen row sits pressed in. */
-:root[data-launcher-theme="widgets"][data-widget-theme="dawn"]:not([data-high-contrast="always"]) :is(.flux-tile, .flux-tile-frame) {
+:root[data-launcher-theme="widgets"][data-widget-theme="dawn"]:not([data-high-contrast="always"]) :is([data-lpart~="tile"], [data-lpart~="module"]) {
   border-color: transparent;
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.85), inset 0 -1px 0 rgb(70 66 97 / 0.12), 0 1px 2px rgb(70 66 97 / 0.08);
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="dawn"]:not([data-high-contrast="always"]) [role="combobox"] {
+:root[data-launcher-theme="widgets"][data-widget-theme="dawn"]:not([data-high-contrast="always"]) [data-lpart~="field-input"] {
   border-color: transparent;
   box-shadow: inset 0 1px 2px rgb(70 66 97 / 0.14), inset 0 -1px 0 rgb(255 255 255 / 0.8);
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="dawn"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] > button:first-child {
+:root[data-launcher-theme="widgets"][data-widget-theme="dawn"]:not([data-high-contrast="always"]) [data-lpart~="result-row"][aria-selected="true"] [data-lpart~="result-main"] {
   border-radius: 12px;
   box-shadow: inset 0 1px 2px rgb(70 66 97 / 0.14);
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="dawn"]:not([data-high-contrast="always"]) [data-flux-dim] {
+:root[data-launcher-theme="widgets"][data-widget-theme="dawn"]:not([data-high-contrast="always"]) [data-lpart~="dim"] {
   background-image: radial-gradient(100% 70% at 80% -10%, rgb(255 200 150 / 0.12), transparent 60%);
 }
 
@@ -396,37 +397,37 @@
   font-family: var(--font-data);
   font-variation-settings: normal;
 }
-:root[data-launcher-theme="widgets"]:is([data-widget-theme="matrix"], [data-widget-theme="halftone"]):not([data-high-contrast="always"]) :is(.flux-eyebrow, .flux-eyebrow-quiet, .flux-display) {
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="matrix"], [data-widget-theme="halftone"]):not([data-high-contrast="always"]) :is([data-lpart~="eyebrow"], [data-lpart~="wordmark"]) {
   font-family: var(--w-font-label);
 }
 
 /* ── Matrix: dotted amber on a lit board ─────────────────────────────────── */
 /* A lit board: the sheet is a dot grid, its text glows, tiles are outlined
  * cells, and the chosen row is lit solid amber with its text cut out. */
-:root[data-launcher-theme="widgets"][data-widget-theme="matrix"]:not([data-high-contrast="always"]) .flux-sheet {
+:root[data-launcher-theme="widgets"][data-widget-theme="matrix"]:not([data-high-contrast="always"]) [data-layout="workbench"] {
   background-image: radial-gradient(circle at 1px 1px, rgb(255 179 64 / 0.07) 1px, transparent 1.4px);
   background-size: 6px 6px;
   text-shadow: 0 0 6px rgb(255 179 64 / 0.35);
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="matrix"]:not([data-high-contrast="always"]) :is(.flux-tile, .flux-tile-frame, [role="combobox"]) {
+:root[data-launcher-theme="widgets"][data-widget-theme="matrix"]:not([data-high-contrast="always"]) :is([data-lpart~="tile"], [data-lpart~="module"], [data-lpart~="field-input"]) {
   background: rgb(255 179 64 / 0.05);
   border-color: rgb(255 179 64 / 0.3);
   border-radius: 3px;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="matrix"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] {
+:root[data-launcher-theme="widgets"][data-widget-theme="matrix"]:not([data-high-contrast="always"]) [data-lpart~="result-row"][aria-selected="true"] {
   --text-primary: rgb(from var(--w-bg) r g b / 1);
   --text-secondary: rgb(from var(--w-bg) r g b / 0.75);
   --text-tertiary: rgb(from var(--w-bg) r g b / 0.6);
   text-shadow: none;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="matrix"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] > button:first-child {
+:root[data-launcher-theme="widgets"][data-widget-theme="matrix"]:not([data-high-contrast="always"]) [data-lpart~="result-row"][aria-selected="true"] [data-lpart~="result-main"] {
   background: var(--w-text);
   border-radius: 3px;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="matrix"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"]::before {
+:root[data-launcher-theme="widgets"][data-widget-theme="matrix"]:not([data-high-contrast="always"]) [data-lpart~="result-row"][aria-selected="true"]::before {
   display: none;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="matrix"]:not([data-high-contrast="always"]) [data-flux-dim] {
+:root[data-launcher-theme="widgets"][data-widget-theme="matrix"]:not([data-high-contrast="always"]) [data-lpart~="dim"] {
   background-image: radial-gradient(circle at 2px 2px, rgb(255 179 64 / 0.05) 1.2px, transparent 1.8px);
   background-size: 10px 10px;
 }
@@ -434,23 +435,23 @@
 /* ── Halftone: the same dots, printed in ink ─────────────────────────────── */
 /* Newsprint: a halftone screen across the sheet, tiles in hard ink rules, and
  * the chosen row shaded with a denser screen rather than a wash. */
-:root[data-launcher-theme="widgets"][data-widget-theme="halftone"]:not([data-high-contrast="always"]) .flux-sheet {
+:root[data-launcher-theme="widgets"][data-widget-theme="halftone"]:not([data-high-contrast="always"]) [data-layout="workbench"] {
   background-image: radial-gradient(circle at 2px 2px, rgb(26 26 28 / 0.06) 1px, transparent 1.4px);
   background-size: 5px 5px;
   box-shadow: inset 0 0 0 1.5px rgb(26 26 28 / 0.7);
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="halftone"]:not([data-high-contrast="always"]) :is(.flux-tile, .flux-tile-frame, [role="combobox"]) {
+:root[data-launcher-theme="widgets"][data-widget-theme="halftone"]:not([data-high-contrast="always"]) :is([data-lpart~="tile"], [data-lpart~="module"], [data-lpart~="field-input"]) {
   background: transparent;
   border: 1.5px solid rgb(26 26 28 / 0.75);
   border-radius: 2px;
   box-shadow: none;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="halftone"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] > button:first-child {
+:root[data-launcher-theme="widgets"][data-widget-theme="halftone"]:not([data-high-contrast="always"]) [data-lpart~="result-row"][aria-selected="true"] [data-lpart~="result-main"] {
   background-color: transparent;
   background-image: radial-gradient(circle at 1.5px 1.5px, rgb(26 26 28 / 0.22) 1.1px, transparent 1.5px);
   background-size: 3px 3px;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="halftone"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"]::before {
+:root[data-launcher-theme="widgets"][data-widget-theme="halftone"]:not([data-high-contrast="always"]) [data-lpart~="result-row"][aria-selected="true"]::before {
   width: 4px;
   border-radius: 0;
   top: 0;
@@ -477,7 +478,7 @@
     inset 0 0 0 1px rgb(255 255 255 / 0.45),
     inset 0 0 8px 1px rgb(255 255 255 / 0.22);
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="aura"]:not([data-high-contrast="always"]) :is(.flux-card, .flux-sheet) {
+:root[data-launcher-theme="widgets"][data-widget-theme="aura"]:not([data-high-contrast="always"]) :is([data-lpart~="pane"], [data-layout="workbench"]) {
   border-radius: 30px;
   box-shadow: var(--aura-rim);
   /* Every colour carries a little alpha, as the widget panes do, so the
@@ -490,10 +491,10 @@
     color-mix(in srgb, rgb(61 84 112 / 0.56) 78%, var(--aura-mute));
 }
 /* Not on the cards, which keep the panel's own hairline. */
-:root[data-launcher-theme="widgets"][data-widget-theme="aura"]:not([data-high-contrast="always"]) .flux-sheet {
+:root[data-launcher-theme="widgets"][data-widget-theme="aura"]:not([data-high-contrast="always"]) [data-layout="workbench"] {
   border-color: transparent;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="aura"]:not([data-high-contrast="always"]) .flux-card:has([role="combobox"]) {
+:root[data-launcher-theme="widgets"][data-widget-theme="aura"]:not([data-high-contrast="always"]) [data-lpart~="pane"]:has([data-lpart~="field-input"]) {
   background:
     linear-gradient(175deg, rgb(255 255 255 / 0.22), rgb(255 255 255 / 0.09) 60%, rgb(255 255 255 / 0.13)),
     radial-gradient(70% 120% at 15% 0%, color-mix(in srgb, rgb(255 111 216 / 0.58) 78%, var(--aura-mute)), transparent 78%),
@@ -503,7 +504,7 @@
 }
 /* The workbench sheet holds the panes, so it steps back: dark frosted glass
  * with a quiet rim, or the coloured panes on it would merge into one slab. */
-:root[data-launcher-theme="widgets"][data-widget-theme="aura"]:not([data-high-contrast="always"]) .flux-sheet {
+:root[data-launcher-theme="widgets"][data-widget-theme="aura"]:not([data-high-contrast="always"]) [data-layout="workbench"] {
   background:
     radial-gradient(60% 50% at 15% 0%, rgb(255 111 216 / 0.14), transparent 70%),
     radial-gradient(60% 50% at 90% 100%, rgb(63 192 204 / 0.12), transparent 70%),
@@ -514,23 +515,23 @@
   border-radius: 36px;
 }
 /* Words on colour hold with a shadow under them, as on the cards. */
-:root[data-launcher-theme="widgets"][data-widget-theme="aura"]:not([data-high-contrast="always"]) :is(.flux-card, .flux-sheet) {
+:root[data-launcher-theme="widgets"][data-widget-theme="aura"]:not([data-high-contrast="always"]) :is([data-lpart~="pane"], [data-layout="workbench"]) {
   text-shadow: 0 1px 3px rgb(20 10 40 / 0.3);
 }
 
 /* The field: a frosted pill sunk into the pane. */
-:root[data-launcher-theme="widgets"][data-widget-theme="aura"]:not([data-high-contrast="always"]) [role="combobox"] {
+:root[data-launcher-theme="widgets"][data-widget-theme="aura"]:not([data-high-contrast="always"]) [data-lpart~="field-input"] {
   border-radius: 999px;
   border-color: transparent;
   background-color: rgb(255 255 255 / 0.18);
   box-shadow: var(--aura-chip-rim);
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="aura"]:not([data-high-contrast="always"]) [role="combobox"]::placeholder {
+:root[data-launcher-theme="widgets"][data-widget-theme="aura"]:not([data-high-contrast="always"]) [data-lpart~="field-input"]::placeholder {
   color: rgb(255 255 255 / 0.7);
 }
 
 /* The results float as their own pane of indigo glass. */
-:root[data-launcher-theme="widgets"][data-widget-theme="aura"]:not([data-high-contrast="always"]) [role="listbox"] {
+:root[data-launcher-theme="widgets"][data-widget-theme="aura"]:not([data-high-contrast="always"]) [data-lpart~="results"] {
   border-color: transparent;
   border-radius: 26px;
   padding: 6px;
@@ -541,19 +542,19 @@
     radial-gradient(70% 90% at 100% 100%, color-mix(in srgb, rgb(63 184 200 / 0.7) 78%, var(--aura-mute)), transparent 78%),
     color-mix(in srgb, rgb(52 54 138 / 0.7) 78%, var(--aura-mute));
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="aura"]:not([data-high-contrast="always"]) [role="option"] > button:first-child {
+:root[data-launcher-theme="widgets"][data-widget-theme="aura"]:not([data-high-contrast="always"]) [data-lpart~="result-row"] [data-lpart~="result-main"] {
   border-radius: 999px;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="aura"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] > button:first-child {
+:root[data-launcher-theme="widgets"][data-widget-theme="aura"]:not([data-high-contrast="always"]) [data-lpart~="result-row"][aria-selected="true"] [data-lpart~="result-main"] {
   background: rgb(255 255 255 / 0.22);
   box-shadow: var(--aura-chip-rim);
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="aura"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"]::before {
+:root[data-launcher-theme="widgets"][data-widget-theme="aura"]:not([data-high-contrast="always"]) [data-lpart~="result-row"][aria-selected="true"]::before {
   display: none;
 }
 
 /* Tiles: frosted chips the icon sits on. */
-:root[data-launcher-theme="widgets"][data-widget-theme="aura"]:not([data-high-contrast="always"]) :is(.flux-tile, .flux-tile-frame) {
+:root[data-launcher-theme="widgets"][data-widget-theme="aura"]:not([data-high-contrast="always"]) :is([data-lpart~="tile"], [data-lpart~="module"]) {
   border-color: transparent;
   border-radius: 18px;
   background: rgb(255 255 255 / 0.16);
@@ -562,7 +563,7 @@
 
 /* Kind tags and key chips: small frosted pills in the text face, not solid
  * white blocks in mono capitals. */
-:root[data-launcher-theme="widgets"][data-widget-theme="aura"]:not([data-high-contrast="always"]) .flux-tag {
+:root[data-launcher-theme="widgets"][data-widget-theme="aura"]:not([data-high-contrast="always"]) [data-lpart~="tag"] {
   background: rgb(255 255 255 / 0.16);
   color: #fff;
   border-color: transparent;
@@ -572,7 +573,7 @@
   letter-spacing: 0.06em;
   clip-path: none;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="aura"]:not([data-high-contrast="always"]) kbd {
+:root[data-launcher-theme="widgets"][data-widget-theme="aura"]:not([data-high-contrast="always"]) [data-lpart~="kbd"] {
   font-family: var(--w-font);
   background: rgb(255 255 255 / 0.16);
   color: #fff;
@@ -583,7 +584,7 @@
 }
 
 /* The screen behind: the wallpaper, washed with the same two glows. */
-:root[data-launcher-theme="widgets"][data-widget-theme="aura"]:not([data-high-contrast="always"]) [data-flux-dim] {
+:root[data-launcher-theme="widgets"][data-widget-theme="aura"]:not([data-high-contrast="always"]) [data-lpart~="dim"] {
   background-image:
     radial-gradient(50% 45% at 30% 30%, rgb(255 111 216 / 0.16), transparent 70%),
     radial-gradient(50% 45% at 70% 75%, rgb(63 192 204 / 0.14), transparent 70%);
@@ -611,24 +612,24 @@
 /* Panels wear the frame on a layer behind their content, because a clip on
  * the panel itself would also cut off the results list hanging below the
  * search panel. The lists and the sheet clip directly. */
-:root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) .flux-card {
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) [data-lpart~="pane"] {
   position: relative;
   isolation: isolate;
   box-shadow: none;
   background: transparent;
 }
-:root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) .flux-card:has([role="combobox"]) {
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) [data-lpart~="pane"]:has([data-lpart~="field-input"]) {
   z-index: 30;
 }
-:root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) .flux-card::before {
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) [data-lpart~="pane"]::before {
   content: "";
   position: absolute;
   inset: -1px;
   z-index: -1;
   pointer-events: none;
 }
-:root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) .flux-card::before,
-:root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) :is(.flux-sheet, [role="listbox"]) {
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) [data-lpart~="pane"]::before,
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) :is([data-layout="workbench"], [data-lpart~="results"]) {
   border-color: transparent;
   border-radius: 0;
   clip-path: var(--hud-cut);
@@ -644,13 +645,13 @@
     repeating-linear-gradient(180deg, var(--hud-tick) 0 2px, transparent 2px 6px) calc(var(--hud-w) + 4px) 70% / 2px 20px no-repeat,
     var(--hud-hull);
 }
-:root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) .flux-sheet {
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) [data-layout="workbench"] {
   background-color: var(--hud-sheet);
 }
-:root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) [role="listbox"] {
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) [data-lpart~="results"] {
   padding: 6px;
 }
-:root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) [role="combobox"] {
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) [data-lpart~="field-input"] {
   border-radius: 0;
   border-color: var(--w-edge);
   box-shadow: inset 0 0 12px rgb(0 0 0 / 0.35);
@@ -664,27 +665,27 @@
   background-repeat: no-repeat;
   background-origin: border-box;
 }
-:root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) [role="option"] > button:first-child {
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) [data-lpart~="result-row"] [data-lpart~="result-main"] {
   border-radius: 0;
 }
-:root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) [role="option"][aria-selected="true"] > button:first-child {
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) [data-lpart~="result-row"][aria-selected="true"] [data-lpart~="result-main"] {
   background:
     linear-gradient(to top right, transparent calc(50% - 0.5px), var(--w-edge) calc(50% - 0.5px) calc(50% + 0.5px), transparent calc(50% + 0.5px)) 100% 0 / 8px 8px no-repeat,
     var(--w-hover);
   box-shadow: inset 0 0 0 1px var(--w-edge);
   clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%);
 }
-:root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) [role="option"][aria-selected="true"]::before {
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) [data-lpart~="result-row"][aria-selected="true"]::before {
   border-radius: 0;
   width: 3px;
   background: var(--hud-accent);
 }
-:root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) :is(.flux-tile, .flux-tile-frame) {
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) :is([data-lpart~="tile"], [data-lpart~="module"]) {
   border-radius: 2px;
   border-color: var(--w-edge);
   background: var(--w-tile);
 }
-:root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) .flux-tag {
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) [data-lpart~="tag"] {
   background: transparent;
   color: var(--w-mark);
   border: 1px solid var(--w-mark);
@@ -692,16 +693,16 @@
   letter-spacing: 0.12em;
   clip-path: none;
 }
-:root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) kbd {
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) [data-lpart~="kbd"] {
   border-radius: 0;
   border-color: var(--w-edge);
   color: var(--w-text-2);
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="holo"]:not([data-high-contrast="always"]) :is(.flux-display, [data-flux-ring-value]) {
+:root[data-launcher-theme="widgets"][data-widget-theme="holo"]:not([data-high-contrast="always"]) :is([data-lpart~="wordmark"], [data-lpart~="meter"] [data-flux-ring-value]) {
   text-shadow: 0 0 10px rgb(63 224 255 / 0.45);
 }
 /* The screen behind: a faint plotting grid in the wire colour. */
-:root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) [data-flux-dim] {
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) [data-lpart~="dim"] {
   background-image:
     repeating-linear-gradient(0deg, transparent 0 47px, color-mix(in srgb, var(--hud-wire) 9%, transparent) 47px 48px),
     repeating-linear-gradient(90deg, transparent 0 47px, color-mix(in srgb, var(--hud-wire) 9%, transparent) 47px 48px);
@@ -717,27 +718,27 @@
 :root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) body {
   font-weight: 600;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) :is(.flux-card, .flux-sheet, [role="listbox"]) {
+:root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) :is([data-lpart~="pane"], [data-layout="workbench"], [data-lpart~="results"]) {
   border-radius: 0;
   box-shadow: inset 0 0 0 1.5px rgb(241 239 232 / 0.85);
   background: rgb(13 13 14 / 0.97);
 }
 /* Not on the cards, which keep the panel's own hairline. */
-:root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) :is(.flux-sheet, [role="listbox"]) {
+:root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) :is([data-layout="workbench"], [data-lpart~="results"]) {
   border-color: transparent;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) [role="listbox"] {
+:root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) [data-lpart~="results"] {
   padding: 6px;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) :is(.flux-eyebrow, .flux-eyebrow-quiet) {
+:root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) [data-lpart~="eyebrow"] {
   font-weight: 800;
   font-size: 15px;
   color: var(--w-text);
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) .flux-card-head {
+:root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) [data-lpart~="pane-head"] {
   border-bottom: 2px solid var(--w-text);
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) [role="combobox"] {
+:root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) [data-lpart~="field-input"] {
   border-radius: 0;
   border-color: transparent;
   box-shadow: none;
@@ -746,37 +747,37 @@
   font-weight: 700;
   text-transform: uppercase;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) [role="combobox"]::placeholder {
+:root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) [data-lpart~="field-input"]::placeholder {
   color: rgb(17 17 17 / 0.5);
 }
 /* The glass, the count and the hint sit on the bone field, so they are inked
  * the other way round. */
-:root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) .flux-field > :not(input) {
+:root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) [data-lpart~="field"] > :not([data-lpart~="field-input"]) {
   color: rgb(17 17 17 / 0.62);
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) .flux-field :is(.flux-tag, kbd) {
+:root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) [data-lpart~="field"] :is([data-lpart~="tag"], [data-lpart~="kbd"]) {
   background: #111;
   color: #ecebe6;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) [role="option"] > button:first-child {
+:root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) [data-lpart~="result-row"] [data-lpart~="result-main"] {
   border-radius: 0;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] > button:first-child {
+:root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) [data-lpart~="result-row"][aria-selected="true"] [data-lpart~="result-main"] {
   background: #e0301e;
 }
 /* The result's letter chip is a faint wash, which disappears into the red. */
-:root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] [class*="bg-[var(--hull)]"] {
+:root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) [data-lpart~="result-row"][aria-selected="true"] [data-lpart~="monogram"] {
   background: #111;
   color: #ecebe6;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"]::before {
+:root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) [data-lpart~="result-row"][aria-selected="true"]::before {
   display: none;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) :is(.flux-tile, .flux-tile-frame) {
+:root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) :is([data-lpart~="tile"], [data-lpart~="module"]) {
   border-radius: 0;
   border: 1.5px solid rgb(241 239 232 / 0.55);
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) :is(.flux-tag, kbd) {
+:root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) :is([data-lpart~="tag"], [data-lpart~="kbd"]) {
   background: #ecebe6;
   color: #111;
   border-color: transparent;
@@ -794,7 +795,7 @@
   --font-data: var(--w-font);
   font-stretch: 82%;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="tokyo"]:not([data-high-contrast="always"]) :is(.flux-card, .flux-sheet, [role="listbox"]) {
+:root[data-launcher-theme="widgets"][data-widget-theme="tokyo"]:not([data-high-contrast="always"]) :is([data-lpart~="pane"], [data-layout="workbench"], [data-lpart~="results"]) {
   border-radius: 2px;
   box-shadow: none;
   background:
@@ -805,15 +806,15 @@
     rgb(21 21 21 / 0.96);
 }
 /* Not on the cards, which keep the panel's own hairline. */
-:root[data-launcher-theme="widgets"][data-widget-theme="tokyo"]:not([data-high-contrast="always"]) :is(.flux-sheet, [role="listbox"]) {
+:root[data-launcher-theme="widgets"][data-widget-theme="tokyo"]:not([data-high-contrast="always"]) :is([data-layout="workbench"], [data-lpart~="results"]) {
   border-color: rgb(236 235 228 / 0.16);
 }
 /* The list is all rows edge to edge, so crop marks there would land on one. */
-:root[data-launcher-theme="widgets"][data-widget-theme="tokyo"]:not([data-high-contrast="always"]) [role="listbox"] {
+:root[data-launcher-theme="widgets"][data-widget-theme="tokyo"]:not([data-high-contrast="always"]) [data-lpart~="results"] {
   padding: 6px;
   background: rgb(21 21 21 / 0.96);
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="tokyo"]:not([data-high-contrast="always"]) .flux-card-head :is(.flux-eyebrow, .flux-eyebrow-quiet)::before {
+:root[data-launcher-theme="widgets"][data-widget-theme="tokyo"]:not([data-high-contrast="always"]) [data-lpart~="pane-head"] [data-lpart~="eyebrow"]::before {
   content: "";
   display: inline-block;
   width: 7px;
@@ -822,31 +823,31 @@
   vertical-align: 1px;
   background: var(--w-mark);
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="tokyo"]:not([data-high-contrast="always"]) :is(.flux-eyebrow, .flux-eyebrow-quiet) {
+:root[data-launcher-theme="widgets"][data-widget-theme="tokyo"]:not([data-high-contrast="always"]) [data-lpart~="eyebrow"] {
   font-weight: 700;
   color: var(--w-text);
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="tokyo"]:not([data-high-contrast="always"]) [role="combobox"] {
+:root[data-launcher-theme="widgets"][data-widget-theme="tokyo"]:not([data-high-contrast="always"]) [data-lpart~="field-input"] {
   border-radius: 0;
   border-color: rgb(236 235 228 / 0.3);
   box-shadow: none;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="tokyo"]:not([data-high-contrast="always"]) [role="option"] > button:first-child {
+:root[data-launcher-theme="widgets"][data-widget-theme="tokyo"]:not([data-high-contrast="always"]) [data-lpart~="result-row"] [data-lpart~="result-main"] {
   border-radius: 0;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="tokyo"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] > button:first-child {
+:root[data-launcher-theme="widgets"][data-widget-theme="tokyo"]:not([data-high-contrast="always"]) [data-lpart~="result-row"][aria-selected="true"] [data-lpart~="result-main"] {
   background: rgb(255 90 31 / 0.14);
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="tokyo"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"]::before {
+:root[data-launcher-theme="widgets"][data-widget-theme="tokyo"]:not([data-high-contrast="always"]) [data-lpart~="result-row"][aria-selected="true"]::before {
   border-radius: 0;
   top: 0;
   bottom: 0;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="tokyo"]:not([data-high-contrast="always"]) :is(.flux-tile, .flux-tile-frame) {
+:root[data-launcher-theme="widgets"][data-widget-theme="tokyo"]:not([data-high-contrast="always"]) :is([data-lpart~="tile"], [data-lpart~="module"]) {
   border-radius: 3px;
   box-shadow: 0 2px 0 rgb(0 0 0 / 0.25);
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="tokyo"]:not([data-high-contrast="always"]) .flux-tag {
+:root[data-launcher-theme="widgets"][data-widget-theme="tokyo"]:not([data-high-contrast="always"]) [data-lpart~="tag"] {
   background: var(--w-mark);
   color: #151515;
   border-color: transparent;
@@ -855,7 +856,7 @@
   font-weight: 700;
   clip-path: none;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="tokyo"]:not([data-high-contrast="always"]) kbd {
+:root[data-launcher-theme="widgets"][data-widget-theme="tokyo"]:not([data-high-contrast="always"]) [data-lpart~="kbd"] {
   font-family: var(--w-font);
   border-radius: 0;
   background: rgb(232 228 214 / 0.92);
@@ -866,7 +867,7 @@
 /* ── Caelestia: a quiet desktop shell ─────────────────────────────────────── */
 /* Soft charcoal panes with deep corners and almost no edge; the field and the
  * chosen row are rounded wells, tags lavender pills, keys set in mono. */
-:root[data-launcher-theme="widgets"][data-widget-theme="caelestia"]:not([data-high-contrast="always"]) :is(.flux-card, [role="listbox"]) {
+:root[data-launcher-theme="widgets"][data-widget-theme="caelestia"]:not([data-high-contrast="always"]) :is([data-lpart~="pane"], [data-lpart~="results"]) {
   border-radius: 22px;
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.06);
   background:
@@ -874,42 +875,42 @@
     rgb(30 30 37 / 0.96);
 }
 /* Not on the cards, which keep the panel's own hairline. */
-:root[data-launcher-theme="widgets"][data-widget-theme="caelestia"]:not([data-high-contrast="always"]) [role="listbox"] {
+:root[data-launcher-theme="widgets"][data-widget-theme="caelestia"]:not([data-high-contrast="always"]) [data-lpart~="results"] {
   border-color: transparent;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="caelestia"]:not([data-high-contrast="always"]) .flux-sheet {
+:root[data-launcher-theme="widgets"][data-widget-theme="caelestia"]:not([data-high-contrast="always"]) [data-layout="workbench"] {
   border-color: transparent;
   border-radius: 28px;
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.05);
   background: rgb(20 20 26 / 0.9);
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="caelestia"]:not([data-high-contrast="always"]) [role="listbox"] {
+:root[data-launcher-theme="widgets"][data-widget-theme="caelestia"]:not([data-high-contrast="always"]) [data-lpart~="results"] {
   padding: 6px;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="caelestia"]:not([data-high-contrast="always"]) .flux-card-head {
+:root[data-launcher-theme="widgets"][data-widget-theme="caelestia"]:not([data-high-contrast="always"]) [data-lpart~="pane-head"] {
   border-bottom-color: transparent;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="caelestia"]:not([data-high-contrast="always"]) [role="combobox"] {
+:root[data-launcher-theme="widgets"][data-widget-theme="caelestia"]:not([data-high-contrast="always"]) [data-lpart~="field-input"] {
   border-radius: 14px;
   border-color: transparent;
   box-shadow: none;
   background-color: rgb(255 255 255 / 0.05);
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="caelestia"]:not([data-high-contrast="always"]) [role="option"] > button:first-child {
+:root[data-launcher-theme="widgets"][data-widget-theme="caelestia"]:not([data-high-contrast="always"]) [data-lpart~="result-row"] [data-lpart~="result-main"] {
   border-radius: 12px;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="caelestia"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] > button:first-child {
+:root[data-launcher-theme="widgets"][data-widget-theme="caelestia"]:not([data-high-contrast="always"]) [data-lpart~="result-row"][aria-selected="true"] [data-lpart~="result-main"] {
   background: rgb(180 190 254 / 0.12);
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="caelestia"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"]::before {
+:root[data-launcher-theme="widgets"][data-widget-theme="caelestia"]:not([data-high-contrast="always"]) [data-lpart~="result-row"][aria-selected="true"]::before {
   display: none;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="caelestia"]:not([data-high-contrast="always"]) :is(.flux-tile, .flux-tile-frame) {
+:root[data-launcher-theme="widgets"][data-widget-theme="caelestia"]:not([data-high-contrast="always"]) :is([data-lpart~="tile"], [data-lpart~="module"]) {
   border-color: transparent;
   border-radius: 14px;
   background: #2b2b35;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="caelestia"]:not([data-high-contrast="always"]) .flux-tag {
+:root[data-launcher-theme="widgets"][data-widget-theme="caelestia"]:not([data-high-contrast="always"]) [data-lpart~="tag"] {
   background: rgb(180 190 254 / 0.16);
   color: #b4befe;
   border-color: transparent;
@@ -917,12 +918,12 @@
   font-family: var(--w-font-num);
   clip-path: none;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="caelestia"]:not([data-high-contrast="always"]) kbd {
+:root[data-launcher-theme="widgets"][data-widget-theme="caelestia"]:not([data-high-contrast="always"]) [data-lpart~="kbd"] {
   border-color: transparent;
   border-radius: 6px;
   background: rgb(255 255 255 / 0.07);
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="caelestia"]:not([data-high-contrast="always"]) [data-flux-dim] {
+:root[data-launcher-theme="widgets"][data-widget-theme="caelestia"]:not([data-high-contrast="always"]) [data-lpart~="dim"] {
   background-image:
     radial-gradient(50% 45% at 25% 30%, rgb(180 190 254 / 0.1), transparent 70%),
     radial-gradient(50% 45% at 75% 75%, rgb(243 139 168 / 0.07), transparent 70%);
@@ -937,7 +938,7 @@
 :root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) {
   --font-data: var(--w-font-num);
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) :is(.flux-card, .flux-sheet) {
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) :is([data-lpart~="pane"], [data-layout="workbench"]) {
   border-radius: 14px;
   box-shadow:
     inset 0 2px 0 #2f2858,
@@ -957,17 +958,17 @@
     #08061a;
 }
 /* Not on the cards, which keep the panel's own hairline. */
-:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) .flux-sheet {
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) [data-layout="workbench"] {
   border-color: transparent;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) [role="listbox"] {
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) [data-lpart~="results"] {
   border-color: transparent;
   border-radius: 10px;
   padding: 8px;
   box-shadow: inset 0 4px 0 #03020a;
   background: #06041a;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) .flux-card-head :is(.flux-eyebrow, .flux-eyebrow-quiet)::before {
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) [data-lpart~="pane-head"] [data-lpart~="eyebrow"]::before {
   content: "";
   display: inline-block;
   width: 8px;
@@ -976,15 +977,15 @@
   vertical-align: 1px;
   background: var(--w-mark);
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) :is(.flux-eyebrow, .flux-eyebrow-quiet) {
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) [data-lpart~="eyebrow"] {
   font-family: var(--w-font-label);
   font-weight: 700;
   color: var(--w-text);
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) .flux-card-head {
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) [data-lpart~="pane-head"] {
   border-bottom: 1px solid #2a2350;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) [role="combobox"] {
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) [data-lpart~="field-input"] {
   border-radius: 8px;
   border-color: var(--w-mark);
   border-width: 2px;
@@ -996,64 +997,64 @@
   color: #fff8e6;
   caret-color: var(--w-mark);
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) .flux-field > :not(input) {
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) [data-lpart~="field"] > :not([data-lpart~="field-input"]) {
   color: var(--w-mark);
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) [role="option"] > button:first-child {
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) [data-lpart~="result-row"] [data-lpart~="result-main"] {
   border-radius: 8px;
   transition: transform 120ms ease;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) [role="option"]:not([aria-selected="true"]) > button:first-child:hover {
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) [data-lpart~="result-row"]:not([aria-selected="true"]) [data-lpart~="result-main"]:hover {
   background: #1a1536;
 }
 /* The chosen row: a solid slab lifted out of the well. */
-:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] > button:first-child {
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) [data-lpart~="result-row"][aria-selected="true"] [data-lpart~="result-main"] {
   transform: translateY(-3px);
   background: #ff7a3a;
   box-shadow: inset 0 2px 0 #ffa06a, 0 5px 0 #a3286f;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) :where([role="option"][aria-selected="true"] > button:first-child, [role="option"][aria-selected="true"] > button:first-child *) {
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) :where([data-lpart~="result-row"][aria-selected="true"] [data-lpart~="result-main"], [data-lpart~="result-row"][aria-selected="true"] [data-lpart~="result-main"] *) {
   color: #1a0f08;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"]::before {
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) [data-lpart~="result-row"][aria-selected="true"]::before {
   display: none;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) [role="option"] [class*="bg-[var(--hull)]"] {
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) [data-lpart~="result-row"] [data-lpart~="monogram"] {
   background: #3a1f8f;
   color: #f4eee8;
   box-shadow: 0 3px 0 #120c38;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] [class*="bg-[var(--hull)]"] {
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) [data-lpart~="result-row"][aria-selected="true"] [data-lpart~="monogram"] {
   background: #fff8e6;
   color: #1a0f08;
   box-shadow: 0 3px 0 #d6337f;
 }
 /* Keycaps; the one under the pointer heats up, the pressed one goes down. */
-:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) :is(.flux-tile, .flux-tile-frame) {
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) :is([data-lpart~="tile"], [data-lpart~="module"]) {
   border-color: transparent;
   border-radius: 9px;
   background: #2a2350;
   box-shadow: inset 0 2px 0 #3a3366, 0 5px 0 #0b0819;
   transition: transform 120ms ease;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) .flux-tile:hover:not(:disabled) {
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) [data-lpart~="tile"]:hover:not(:disabled) {
   transform: translateY(-1px);
   border-color: transparent;
   box-shadow: inset 0 2px 0 #3a3366, inset 0 -6px 0 #ff7a3a, 0 6px 0 #0b0819;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) .flux-tile:active:not(:disabled) {
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) [data-lpart~="tile"]:active:not(:disabled) {
   transform: translateY(4px);
   box-shadow: inset 0 2px 0 #3a3366, 0 1px 0 #0b0819;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) .flux-tile-frame:has([aria-pressed="true"]) {
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) [data-lpart~="module"]:has([aria-pressed="true"]) {
   transform: translateY(4px);
   background: #ff7a3a;
   box-shadow: inset 0 2px 0 #ffa06a, 0 1px 0 #a3286f;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) :where(.flux-tile-frame:has([aria-pressed="true"]), .flux-tile-frame:has([aria-pressed="true"]) *) {
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) :where([data-lpart~="module"]:has([aria-pressed="true"]), [data-lpart~="module"]:has([aria-pressed="true"]) *) {
   color: #1a0f08;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) .flux-tag {
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) [data-lpart~="tag"] {
   background: var(--w-mark);
   color: #1a0f08;
   border-color: transparent;
@@ -1064,12 +1065,12 @@
   letter-spacing: 0.16em;
   clip-path: none;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) [role="option"][aria-selected="true"] .flux-tag {
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) [data-lpart~="result-row"][aria-selected="true"] [data-lpart~="tag"] {
   background: #1a0f08;
   color: #ffd27a;
   box-shadow: 0 2px 0 #a3286f;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) kbd {
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) [data-lpart~="kbd"] {
   font-family: var(--w-font-num);
   font-weight: 700;
   border-color: transparent;
@@ -1078,7 +1079,7 @@
   background: #f4eee8;
   box-shadow: 0 3px 0 #9c8460;
 }
-:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) [data-flux-dim] {
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) [data-lpart~="dim"] {
   background-image: none;
 }
 

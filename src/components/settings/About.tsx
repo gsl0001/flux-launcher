@@ -17,7 +17,7 @@ interface AboutProps {
  *  no border, because a bordered chip in a row of prose reads as a button. */
 function Chord({ label }: { label: string }) {
   return (
-    <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs text-[var(--text-primary)]">
+    <kbd data-lpart="kbd" className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs text-[var(--text-primary)]">
       {label}
     </kbd>
   );
@@ -45,7 +45,7 @@ export function KeysHelp() {
       <div className="flex flex-col gap-5">
         {KEYS.sections.map((section) => (
           <section key={section.id}>
-            <h3 className="flux-eyebrow-quiet mb-2">{section.title}</h3>
+            <h3 data-lpart="eyebrow" data-tone="quiet" className="flux-eyebrow-quiet mb-2">{section.title}</h3>
             <dl className="flex flex-col gap-1.5">
               {section.keys.map((key) => (
                 <div key={`${key.chord}-${key.effect}`} className="flex items-baseline gap-3">
@@ -60,7 +60,7 @@ export function KeysHelp() {
         ))}
 
         <section>
-          <h3 className="flux-eyebrow-quiet mb-2">{KEYS.enter.title}</h3>
+          <h3 data-lpart="eyebrow" data-tone="quiet" className="flux-eyebrow-quiet mb-2">{KEYS.enter.title}</h3>
           {/* A real table: this is a grid of four related facts per row, and a
               list of definitions would lose the column headings that say which
               modifier each cell is about. It scrolls inside itself rather than
@@ -100,7 +100,7 @@ export function KeysHelp() {
         </section>
 
         <section>
-          <h3 className="flux-eyebrow-quiet mb-2">{KEYS.escape.title}</h3>
+          <h3 data-lpart="eyebrow" data-tone="quiet" className="flux-eyebrow-quiet mb-2">{KEYS.escape.title}</h3>
           <ol className="flex list-decimal flex-col gap-1 pl-5 text-xs text-[var(--text-secondary)]">
             {KEYS.escape.layers.map((layer) => (
               <li key={layer}>{layer}</li>
@@ -140,11 +140,11 @@ export function About({ update }: AboutProps) {
       <Card title="About Flux">
         <dl className="flex flex-col gap-3 text-sm">
           <div className="flex items-baseline gap-3">
-            <dt className="flux-eyebrow-quiet w-24 shrink-0">Version</dt>
+            <dt data-lpart="eyebrow" data-tone="quiet" className="flux-eyebrow-quiet w-24 shrink-0">Version</dt>
             <dd className="font-mono text-[var(--text-primary)]">{version || "unavailable"}</dd>
           </div>
           <div className="flex items-baseline gap-3">
-            <dt className="flux-eyebrow-quiet w-24 shrink-0">Settings</dt>
+            <dt data-lpart="eyebrow" data-tone="quiet" className="flux-eyebrow-quiet w-24 shrink-0">Settings</dt>
             {/* `break-all`: a Windows path has no spaces to wrap at, and letting
                 it overflow would push the whole pane sideways.
 

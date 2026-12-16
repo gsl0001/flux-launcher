@@ -18,6 +18,15 @@ const PROPS = ["display", "visibility", "opacity", "color", "background-color", 
   "box-shadow", "outline-color", "outline-style", "backdrop-filter", "filter", "clip-path",
   "font-family", "font-size", "font-weight", "letter-spacing", "text-transform", "animation-name"];
 const CONCURRENCY = 4;
+// The review page's Quick Look states, as e2e/visual.spec.ts drives them: this
+// query's one result is the fake's notes.md, which previews as Markdown once
+// the renderer has loaded, and as plain text until then.
+const PREVIEW_QUERY = "notes";
+const PREVIEW_SHOWN = '[data-flux-quicklook] .flux-markdown :text("Ship the small things first.")';
+// The rail buttons' labels (RAIL in src/views/Overlay.tsx).
+const RAIL_TABS = { apps: "All apps", workspaces: "Workspaces", files: "Files" };
+const SHORT = { width: 1440, height: 680 };
+const NARROW = { width: 1024, height: 900 };
 
 const [refURL, testURL, filter] = process.argv.slice(2);
 if (!refURL || !testURL) {
@@ -34,6 +43,16 @@ function scenarios() {
       out.push({ name: `${theme} workbench results${tag}`, q: { theme, layout: "workbench", query: "c" }, hc, waitFor: '[role="option"]' });
       out.push({ name: `${theme} sheet${tag}`, q: { theme, layout: "sheet" }, hc });
       out.push({ name: `${theme} sheet hover-tile${tag}`, q: { theme, layout: "sheet" }, hc, hover: ".flux-tile" });
+      for (const tab of ["apps", "workspaces", "files"])
+        // A Workbench tab other than search has no search field once it is open.
+        out.push({ name: `${theme} workbench tab ${tab}${tag}`, q: { theme, layout: "workbench", tab }, hc, tab: RAIL_TABS[tab] });
+      out.push({ name: `${theme} workbench add${tag}`, q: { theme, layout: "workbench", add: "1" }, hc, waitFor: 'button[aria-pressed="true"]:has-text("Cancel")' });
+      for (const layout of ["workbench", "sheet"]) {
+        out.push({ name: `${theme} ${layout} preview${tag}`, q: { theme, layout, query: PREVIEW_QUERY, preview: "1" }, hc, waitFor: PREVIEW_SHOWN });
+        out.push({ name: `${theme} ${layout} short${tag}`, q: { theme, layout }, hc, viewport: SHORT });
+      }
+      out.push({ name: `${theme} workbench preview narrow${tag}`, q: { theme, layout: "workbench", query: PREVIEW_QUERY, preview: "1" }, hc, waitFor: PREVIEW_SHOWN, viewport: NARROW });
+      out.push({ name: `${theme} sheet results${tag}`, q: { theme, layout: "sheet", query: "c" }, hc, waitFor: '[role="option"]' });
     }
     for (const theme of THEMES)
       for (const card of CARDS)
@@ -66,7 +85,7 @@ function collect(props) {
 }
 
 async function snapshot(browser, base, s) {
-  const context = await browser.newContext({ viewport: s.widget ? { width: 900, height: 600 } : { width: 1280, height: 800 } });
+  const context = await browser.newContext({ viewport: s.viewport ?? (s.widget ? { width: 900, height: 600 } : { width: 1280, height: 800 }) });
   try {
     const page = await context.newPage();
     page.setDefaultTimeout(30_000);
@@ -84,7 +103,14 @@ async function snapshot(browser, base, s) {
       new MutationObserver(hold).observe(document, { childList: true, subtree: true, attributeFilter: ["data-high-contrast"] });
     }, s.hc);
     await page.goto(`${base}/review/index.html?${new URLSearchParams(s.q)}`);
-    await page.locator(s.widget ? "[data-widget-theme]" : 'input[role="combobox"]').first().waitFor({ timeout: 30_000 });
+    await page.locator(s.widget ? "[data-widget-theme]" : "[data-layout]").first().waitFor({ timeout: 30_000 });
+    if (s.tab) {
+      // The review page clicks the tab once the search field is up, and under
+      // load that can be before the rail has mounted: click it again if so.
+      const pressed = page.locator(`button[aria-label="${s.tab}"][aria-pressed="true"]`);
+      await pressed.waitFor({ timeout: 5_000 }).catch(() => page.locator(`button[aria-label="${s.tab}"]`).click());
+      await pressed.waitFor({ timeout: 10_000 });
+    } else if (!s.widget) await page.locator('input[role="combobox"]').first().waitFor({ timeout: 30_000 });
     if (s.waitFor) await page.locator(s.waitFor).first().waitFor({ timeout: 10_000 });
     await page.evaluate(() => document.fonts.ready);
     await page.waitForTimeout(700);
