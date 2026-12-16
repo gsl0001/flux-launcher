@@ -132,7 +132,7 @@
   background: var(--w-tile);
 }
 [data-card="recent"] [data-part~="tile"][data-kind="folder"] { background: var(--w-panel); }
-[data-card="recent"] [data-part~="tile-label"] { color: var(--w-text-2); }
+:is([data-card="recent"], [data-card="tools"]) [data-part~="tile-label"] { color: var(--w-text-2); }
 
 /* The weather card: its root is the grid. Connect, no place and loading stack
    heading and quiet lines (and the Connect button); a reading stacks now and
@@ -187,3 +187,30 @@
    the tasks card's progress. */
 [data-part~="line-track"] { background: var(--w-track); }
 [data-part~="line-fill"] { background: var(--w-live); }
+
+/* The tools card: its root is the grid, the tool grid (or the empty line),
+   the failure line and the adding panel stacking in DOM order. A tile's size
+   and the tool grids' tracks stay inline; they are measured. Each tile sets
+   --w-tint to its tool's colour: a wash of it, faint enough that six in a row
+   still read as one card, with the glyph at full strength. */
+[data-card="tools"][data-part~="card"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+[data-card="tools"] [data-part~="tile"] {
+  border-radius: var(--w-tile-radius);
+  background: linear-gradient(
+    160deg,
+    color-mix(in srgb, var(--w-tint) 18%, transparent),
+    color-mix(in srgb, var(--w-tint) 8%, transparent)
+  );
+  color: var(--w-tint);
+}
+/* The plus, on an opened card. */
+[data-card="tools"] [data-part~="tile"][data-state="dashed"] {
+  background: transparent;
+  border: 1px dashed var(--w-edge);
+}
+/* Done, in the adding mode: the glyph alone, as it has always drawn. */
+[data-card="tools"] [data-part~="tile"][data-state="done"] { background: transparent; }

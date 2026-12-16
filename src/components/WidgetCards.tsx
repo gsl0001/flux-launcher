@@ -2688,19 +2688,11 @@ function ToolTile({
     >
       <span
         data-part="tile"
-        className={`flex items-center justify-center transition-colors ${
-          dashed ? "border border-dashed" : ""
-        }`}
-        style={{
-          width: TOOL_TILE,
-          height: TOOL_TILE,
-          borderRadius: "var(--w-tile-radius)",
-          // A wash of the tool's own colour, faint enough that six in a row
-          // still read as one card, with the glyph at full strength.
-          background: dashed ? "transparent" : `linear-gradient(160deg, ${tint}2e, ${tint}14)`,
-          borderColor: dashed ? "var(--w-edge)" : undefined,
-          color: tint,
-        }}
+        data-state={dashed ? "dashed" : spin ? "done" : undefined}
+        className="flex items-center justify-center transition-colors"
+        // Inline on purpose: computed per render (theme contract, plan 2). The
+        // tint is the tool's own colour; widget-parts.css reads it.
+        style={{ "--w-tint": tint, width: TOOL_TILE, height: TOOL_TILE } as React.CSSProperties}
       >
         <svg
           aria-hidden="true"
@@ -2713,6 +2705,7 @@ function ToolTile({
           strokeLinecap="round"
           strokeLinejoin="round"
           className="transition-transform duration-200"
+          // Inline on purpose: computed per render (theme contract, plan 2).
           style={{ transform: spin ? "rotate(45deg)" : "none" }}
         >
           <path d={d} />
@@ -2721,7 +2714,6 @@ function ToolTile({
       <span
         data-part="tile-label"
         className="w-full truncate text-center text-[11px] leading-none"
-        style={{ color: LABEL.secondary }}
       >
         {label}
       </span>
@@ -2786,15 +2778,16 @@ export function ToolsCard({ tools, expanded }: CardProps & { tools: string[] }) 
   };
 
   return (
-    <Widget card="tools" className="gap-3 px-6 pt-5 pb-[18px]">
+    <Widget card="tools" grid className="gap-3 px-6 pt-5 pb-[18px]">
       {/* The plus outlives an empty card on purpose: taking the last tool off
           a card that then hid its own add button would be a card with no way
           back. Closed and empty is the only state that says so in words, and
           opening it is what offers the way out. */}
       {present.length === 0 && !expanded && !adding ? (
-        <Quiet>No tools on this card. Open it to add some.</Quiet>
+        <Quiet region="quiet">No tools on this card. Open it to add some.</Quiet>
       ) : (
         <div
+          data-region="tools"
           className="grid"
           style={{
             gridTemplateColumns: `repeat(${TOOLS_ACROSS}, minmax(0, 1fr))`,
@@ -2853,13 +2846,13 @@ export function ToolsCard({ tools, expanded }: CardProps & { tools: string[] }) 
           like a tile that worked silently, and every one of these is supposed to
           put something on screen. */}
       {failed && (
-        <p className="text-[12px]" style={{ color: ALERT }}>
+        <p data-region="error" className="text-[12px]" style={{ color: ALERT }}>
           {failed} could not be opened.
         </p>
       )}
 
       {adding && (
-        <More>
+        <More region="detail">
           {free.length === 0 ? (
             <Quiet>Everything is already on the card.</Quiet>
           ) : (
