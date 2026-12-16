@@ -250,10 +250,18 @@ describe("the rendered cards", () => {
   }
 });
 
-async function renderLauncher(layout: LauncherLayout) {
+async function renderLauncher(layout: LauncherLayout, query?: string) {
   installFakeBackend({ theme: "noir", layout });
   const view = render(<App />);
-  await waitFor(() => expect(view.container.querySelector('input[role="combobox"]')).not.toBeNull());
+  const input = await waitFor(() => {
+    const found = view.container.querySelector<HTMLInputElement>('input[role="combobox"]');
+    expect(found).not.toBeNull();
+    return found!;
+  });
+  if (query) {
+    fireEvent.change(input, { target: { value: query } });
+    await waitFor(() => expect(view.container.querySelector('[role="option"]')).not.toBeNull());
+  }
   return view;
 }
 
@@ -269,5 +277,18 @@ describe("the rendered launcher", () => {
     expect(view.container.querySelector("[data-part]")).toBeNull();
   });
 
-  it.todo("renders every part across the two layouts");
+  it("renders every part across the two layouts", async () => {
+    const seen = new Set<string>();
+    for (const layout of LAUNCHER_LAYOUTS) {
+      for (const query of [undefined, "notes"]) {
+        const view = await renderLauncher(layout, query);
+        for (const n of lparts(view.container)) seen.add(n);
+        uninstallFake();
+      }
+    }
+    // Parts that only exist in a state these renders don't reach are covered
+    // by the state cases.
+    const stateOnly = ["dialog", "notice", "preview-body", "icon-plate", "monogram"];
+    expect([...LAUNCHER_PARTS].filter((p) => !seen.has(p) && !stateOnly.includes(p))).toEqual([]);
+  });
 });

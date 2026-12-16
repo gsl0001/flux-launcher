@@ -31,8 +31,12 @@ interface WorkspaceIconProps {
   className?: string;
 }
 
-/** Decorative by design: every caller renders the workspace name beside it. */
-export function WorkspaceIcon({ name, className = "h-[18px] w-[18px] shrink-0" }: WorkspaceIconProps) {
+const GLYPH = "h-[18px] w-[18px] shrink-0";
+
+/** Decorative by design: every caller renders the workspace name beside it.
+ *  Only the default size is the launcher's `glyph`: the widget's workspace card
+ *  passes its own size, and a widget never carries a launcher part. */
+export function WorkspaceIcon({ name, className = GLYPH }: WorkspaceIconProps) {
   return (
     <svg
       viewBox="0 0 24 24"
@@ -42,6 +46,7 @@ export function WorkspaceIcon({ name, className = "h-[18px] w-[18px] shrink-0" }
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
+      data-lpart={className === GLYPH ? "glyph" : undefined}
       className={className}
     >
       <path d={WORKSPACE_ICONS[name] ?? FALLBACK_ICON} />

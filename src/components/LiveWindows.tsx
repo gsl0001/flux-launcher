@@ -415,6 +415,8 @@ export function LiveWindows({ windows, onRefresh, live = false }: LiveWindowsPro
                   aria-label={`Focus ${w.title}`}
                   title={`${w.title} · ${w.exe_name}`}
                   data-flux-launching={launching === w.hwnd ? "" : undefined}
+                  data-lpart="tile"
+                  data-kind="live"
                   className="flux-tile relative flex w-[148px] flex-col gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] p-1.5 text-left transition hover:border-white/20 hover:bg-white/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
                 >
                   <span data-flux-thumb="" className="relative flex h-[82px] w-full [@media(max-height:900px)]:h-[60px] items-center justify-center overflow-hidden rounded-lg bg-black/40">

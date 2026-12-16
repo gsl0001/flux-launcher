@@ -106,6 +106,7 @@ export function ActionTile({
       aria-describedby={describedBy}
       disabled={disabled}
       onClick={onClick}
+      data-lpart="module-control"
       className={`flux-cut-6 flex h-full w-full items-center rounded-2xl transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0a0a0e] ${
         wide ? "flex-row justify-start gap-2.5 px-3" : "flex-col justify-center gap-1 px-1 py-2"
       } ${look}`}
@@ -118,6 +119,7 @@ export function ActionTile({
         strokeLinecap="round"
         strokeLinejoin="round"
         aria-hidden="true"
+        data-lpart="glyph"
         className="h-[18px] w-[18px] shrink-0"
       >
         <path d={d} />
@@ -230,6 +232,7 @@ export function VolumePopover({
           step={1}
           value={level}
           aria-label="Volume"
+          data-lpart="module-control"
           onChange={(e) => onChange(Number(e.target.value))}
           className="h-1 flex-1 cursor-pointer appearance-none rounded-full bg-white/15 accent-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--popover)]"
         />

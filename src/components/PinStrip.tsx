@@ -116,6 +116,8 @@ export function PinStrip({
               onClick={() => void launch(path, name)}
               aria-label={digit ? `Launch ${name} (Alt+${digit})` : `Launch ${name}`}
               title={name}
+              data-lpart="tile"
+              data-kind="pin"
               // A tile: tile fill and a 6px cut under Signal noir; slot number
               // top-left, 24px icon, fog caption (DESIGN.md › Panels › Tiles inside).
               className="flux-tile relative flex h-16 w-full flex-col items-center justify-center gap-1 rounded-lg bg-white/5 px-1 pt-2 transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] disabled:opacity-40"
@@ -135,6 +137,7 @@ export function PinStrip({
                   // chips. Nothing smaller." — and this is exactly a pin digit.
                   style={{ fontSize: "var(--text-badge)" }}
                   data-flux-pin-digit=""
+                  data-lpart="pin-digit"
                   className="absolute left-1.5 top-1 font-mono leading-none text-[var(--text-tertiary)]"
                 >
                   {digit}

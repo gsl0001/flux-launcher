@@ -56,6 +56,8 @@ function Tile({ window, shot, pending, selected, onFocus, onHover }: WindowTileP
       data-flux-surface=""
       // The grid finds the selected tile through this to move focus onto it.
       data-flux-tile={window.hwnd}
+      data-lpart="tile"
+      data-kind="window"
       // The filter input keeps DOM focus while the arrows move the selection, so
       // it points at this through `aria-activedescendant` — which needs a real id.
       id={`flux-tile-${window.hwnd}`}
