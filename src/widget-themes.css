@@ -1382,7 +1382,6 @@
   box-shadow: 0 1px 1px rgb(0 0 0 / 0.3);
 }
 [data-widget-theme="toybox"] [data-part="check"] {
-  background: linear-gradient(180deg, #ffffff, #ececec);
   box-shadow: inset 0 1px 0 #fff, 0 1.5px 0 rgb(0 0 0 / 0.35), 0 3px 4px -1px rgb(0 0 0 / 0.25);
 }
 /* The icons are moulded like the numerals: a thick black ink line, extruded a

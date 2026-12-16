@@ -3118,13 +3118,13 @@ export function TasksCard({ expanded }: CardProps) {
   const overdue = open.filter((t) => dueState(t.due_ms, now) === "overdue").length;
 
   return (
-    <Widget card="tasks" className="gap-2 px-6 pt-5 pb-[18px]">
-      <div className="flex items-baseline justify-between gap-3">
+    <Widget card="tasks" grid className="gap-2 px-6 pt-5 pb-[18px]">
+      <div data-region="header" className="flex items-baseline justify-between gap-3">
         <Heading>To-do</Heading>
         {/* The count earns its place only when something is late. "4 open" is a
             number you can see by looking at the list underneath it. */}
         {overdue > 0 && (
-          <span data-part="overdue" className="text-[12px] font-medium tabular-nums" style={{ color: ALERT }}>
+          <span data-part="overdue" className="text-[12px] font-medium tabular-nums">
             {overdue} overdue
           </span>
         )}
@@ -3133,13 +3133,13 @@ export function TasksCard({ expanded }: CardProps) {
       {unreadable ? (
         // Named rather than silent: a card that says "nothing to do" when it
         // means "I could not read your list" is a card that lies.
-        <Quiet>Could not read your list.</Quiet>
+        <Quiet region="quiet">Could not read your list.</Quiet>
       ) : store === null ? (
-        <Quiet>Looking…</Quiet>
+        <Quiet region="quiet">Looking…</Quiet>
       ) : open.length === 0 && done.length === 0 ? (
-        <Quiet>Nothing to do.</Quiet>
+        <Quiet region="quiet">Nothing to do.</Quiet>
       ) : (
-        <div data-part="tasks" className="flex flex-col">
+        <div data-part="tasks" data-region="tasks" className="flex flex-col">
           {shown.map((task) => (
             <TaskRow
               key={task.id}
@@ -3172,7 +3172,7 @@ export function TasksCard({ expanded }: CardProps) {
       )}
 
       {expanded && store !== null && (
-        <More>
+        <More region="detail">
           <div className="flex flex-col gap-2.5">
             <div className="flex items-center gap-2">
               <input
@@ -3360,12 +3360,11 @@ function Check({
       aria-label={label}
       onClick={onClick}
       data-part="check"
+      // A tag outranks lateness on the border; the time beside the line still
+      // turns red.
+      data-state={tint ? "tagged" : late ? "late" : undefined}
       className="flex h-[16px] w-[16px] shrink-0 items-center justify-center rounded-[5px] border transition-colors focus-visible:outline-none"
-      style={{
-        borderColor: done ? "transparent" : (tint ?? (late ? ALERT : "var(--w-edge)")),
-        borderWidth: tint || late ? 1.5 : 1,
-        background: done ? RUNNING_DOT : "transparent",
-      }}
+      style={tint ? ({ "--w-tag": tint } as React.CSSProperties) : undefined}
     >
       {done && (
         <svg
@@ -3432,11 +3431,8 @@ function TaskRow({
 
       <span
         data-part="task-text"
+        data-state={task.done ? "done" : undefined}
         className="min-w-0 flex-1 truncate text-[14px]"
-        style={{
-          color: task.done ? LABEL.tertiary : LABEL.primary,
-          textDecoration: task.done ? "line-through" : "none",
-        }}
         title={task.text}
       >
         {task.text}
@@ -3447,8 +3443,8 @@ function TaskRow({
       {task.due_ms !== undefined && !task.done && (
         <span
           data-part="task-due"
+          data-state={late ? "late" : state === "today" ? "today" : undefined}
           className="shrink-0 text-[12px] tabular-nums"
-          style={{ color: late ? ALERT : state === "today" ? LABEL.secondary : LABEL.tertiary }}
         >
           {formatDue(task.due_ms, now)}
         </span>

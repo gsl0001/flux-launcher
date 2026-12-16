@@ -45,6 +45,6 @@ export const WIDGET_REGIONS: Record<WidgetCard, readonly string[]> = {
   weather: ["heading", "quiet", "connect", "now", "detail"],
   audio: ["now-playing", "progress", "controls", "detail"],
   tools: ["quiet", "tools", "error", "detail"],
-  tasks: ["header", "quiet", "tasks", "more-count", "detail"],
+  tasks: ["header", "quiet", "tasks", "detail"],
   workspace: ["heading", "quiet", "list", "error", "detail"],
 };
