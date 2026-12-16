@@ -61,6 +61,22 @@ describe("fake backend", () => {
     expect(seen).toEqual([{ event: "x", id: 0, payload: 7 }]);
   });
 
+  it("fills the tasks, tools and workspace cards with real content", async () => {
+    installFakeBackend({ theme: "noir" });
+    const notes = (await internals().invoke("get_notes")) as {
+      tasks: Array<{ done: boolean; due_ms?: number }>;
+    };
+    expect(notes.tasks).toHaveLength(5);
+    expect(notes.tasks.filter((t) => t.done)).toHaveLength(1);
+    const frozen = new Date("2026-12-14T18:49:00").getTime();
+    expect(notes.tasks.some((t) => t.due_ms !== undefined && t.due_ms < frozen)).toBe(true);
+
+    const cfg = sampleConfig({ theme: "noir" });
+    expect(cfg.widget_tools).toHaveLength(4);
+    expect(cfg.workspaces.length).toBeGreaterThan(0);
+    for (const ws of cfg.workspaces) expect(ws.apps.length).toBeGreaterThan(0);
+  });
+
   it("makes the same icon for the same name", () => {
     expect(neutralIcon("Claude")).toBe(neutralIcon("Claude"));
     expect(neutralIcon("Claude")).not.toBe(neutralIcon("Chrome"));

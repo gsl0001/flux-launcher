@@ -9,7 +9,7 @@ const FIXED = new Date("2026-12-14T18:49:00");
 /** Stops the page's timers a moment from now. The page clock keeps running
  *  while the time is read, so a target it has already passed is tried again. */
 async function pauseSoon(page: Page) {
-  for (;;) {
+  for (let attempt = 0; attempt < 5; attempt++) {
     const now = await page.evaluate(() => Date.now());
     try {
       return await page.clock.pauseAt(now + 100);
@@ -17,6 +17,7 @@ async function pauseSoon(page: Page) {
       if (!String(e).includes("to the past")) throw e;
     }
   }
+  throw new Error("pauseSoon: the page clock outran pauseAt five times; the page is too slow to pause");
 }
 
 /** `paused` stops the page's timers as soon as the app has mounted, for a card
@@ -24,6 +25,8 @@ async function pauseSoon(page: Page) {
  *  (Paused before loading, the page never mounts.) */
 async function open(page: Page, params: Record<string, string>, clock: "fixed" | "paused" = "fixed") {
   if (clock === "fixed") await page.clock.setFixedTime(FIXED);
+  // Page time runs a few ms past FIXED before the pause: harmless, the system
+  // card shows no time of day.
   else await page.clock.install({ time: FIXED });
   await page.goto(`/review/index.html?${new URLSearchParams(params)}`);
   // The first tests hit a cold dev server; without this they can capture the
