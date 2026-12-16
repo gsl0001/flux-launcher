@@ -181,25 +181,6 @@ const LABEL = {
  *  glance and everything it opens to show. */
 const HAIRLINE = "var(--w-line)";
 
-/** The surface every card draws for itself: a fill, a corner and an edge, each
- *  of them the theme's answer rather than this file's — see the theme blocks in
- *  `widget-themes.css`.
- *
- *  The edge is an inset shadow and not a border, because this layer is sized to
- *  the card and the window is sized to the card: a border would add two pixels
- *  the window was never told about, and an outer shadow would be cut off at the
- *  window edge rather than falling off. `none` is what most of the themes ask
- *  for, and the ones that do not are drawing a bezel or a lip, not a box.
- *
- *  And no `backdrop-filter`, though the design asks for one — the reason, and
- *  the measurements behind it, are on `--w-blur` where the value is set. */
-const MATERIAL = {
-  background: "var(--w-bg)",
-  borderRadius: "var(--w-radius)",
-  backdropFilter: "var(--w-blur)",
-  boxShadow: "var(--w-ring)",
-} as const;
-
 /**
  * The name of a reading, as opposed to a reading.
  *
@@ -255,7 +236,7 @@ interface CardProps {
 /** A card's heading. Secondary tier, never white: the content is the point. */
 function Heading({ children }: { children: string }) {
   return (
-    <p data-part="heading" className="text-[13px] font-semibold" style={{ color: LABEL.secondary, ...CAPTION }}>
+    <p data-part="heading" className="text-[13px] font-semibold">
       {children}
     </p>
   );
@@ -264,7 +245,7 @@ function Heading({ children }: { children: string }) {
 /** What a card says when it has nothing yet, or nothing at all. */
 function Quiet({ children }: { children: string }) {
   return (
-    <p data-part="quiet" className="text-[13px]" style={{ color: LABEL.tertiary }}>
+    <p data-part="quiet" className="text-[13px]">
       {children}
     </p>
   );
@@ -295,7 +276,7 @@ function Widget({
       data-card={card}
       data-part="card"
       className={`relative flex flex-col ${className}`}
-      style={{ borderRadius: "var(--w-radius)", width }}
+      style={{ width }}
     >
       {/* The material is a layer of its own, behind the content rather than
           around it, and it is the only thing carrying the backdrop blur.
@@ -312,7 +293,7 @@ function Widget({
           This layer has no children and never changes, so the compositor can
           keep its result and only redo it when the window moves or the
           wallpaper does. */}
-      <span aria-hidden="true" data-part="surface" className="absolute inset-0 -z-10" style={MATERIAL} />
+      <span aria-hidden="true" data-part="surface" className="absolute inset-0 -z-10" />
       {children}
     </div>
   );
@@ -323,10 +304,10 @@ function Widget({
 function Row({ label, value }: { label: string; value: string }) {
   return (
     <div data-part="row" className="flex items-baseline justify-between gap-3">
-      <span data-part="row-label" className="text-[13px]" style={{ color: LABEL.secondary, ...CAPTION }}>
+      <span data-part="row-label" className="text-[13px]">
         {label}
       </span>
-      <span data-part="row-value" className="text-[13px] font-medium tabular-nums" style={{ color: LABEL.primary }}>
+      <span data-part="row-value" className="text-[13px] font-medium tabular-nums">
         {value}
       </span>
     </div>
@@ -348,7 +329,7 @@ function More({ children }: { children: ReactNode }) {
     <div data-part="more" className="flex flex-col gap-3">
       {/* Pulled out to the card's edges, past its padding: a rule that stops
           short of the sides reads as an underline for the row above it. */}
-      <span aria-hidden="true" data-part="divider" className="-mx-6 h-px" style={{ background: HAIRLINE }} />
+      <span aria-hidden="true" data-part="divider" className="-mx-6 h-px" />
       {children}
     </div>
   );

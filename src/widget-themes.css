@@ -539,11 +539,10 @@
 [data-widget-theme="aura"] [data-part="card"] {
   text-shadow: 0 1px 3px rgb(20 10 40 / 0.3);
 }
-/* Headings whisper: small, regular weight, a little open. */
+/* Headings whisper: small and regular weight. Their tracking is --w-label-tracking. */
 [data-widget-theme="aura"] [data-part="heading"] {
   font-size: 12px;
   font-weight: 400;
-  letter-spacing: 0.02em;
 }
 /* The two hero readouts, and only those, in round dots of light. */
 [data-widget-theme="aura"] :is([data-part="time"], [data-part="temp"]) {
@@ -1198,7 +1197,6 @@
 [data-widget-theme="liquid"] [data-part="heading"] {
   font-size: 13px;
   font-weight: 600;
-  letter-spacing: -0.005em;
 }
 [data-widget-theme="liquid"] :is([data-part="time"], [data-part="temp"]) {
   font-weight: 600;

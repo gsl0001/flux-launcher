@@ -19,6 +19,7 @@ describe("cascade layers", () => {
     expect(withoutComments).toContain('@import "./guard.css" layer(flux-guard);');
     expect(withoutComments).toContain('@import "./theme.css" layer(flux-app);');
     expect(withoutComments).toContain('@import "./app.css" layer(flux-app);');
+    expect(withoutComments).toContain('@import "./widget-parts.css" layer(flux-app);');
     expect(withoutComments).toContain('@import "./launcher-themes.css" layer(flux-builtin);');
     expect(withoutComments).toContain('@import "./widget-themes.css" layer(flux-builtin);');
   });

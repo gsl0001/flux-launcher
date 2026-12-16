@@ -1,0 +1,56 @@
+/* src/widget-parts.css — layer flux-app.
+ *
+ * Flux's own styling of widget parts, which used to be inline styles in
+ * WidgetCards.tsx. An inline style beats every stylesheet, so a theme could
+ * only change these with !important. Here, in flux-app, the built-in themes
+ * (flux-builtin) and a user's theme (unlayered) override them with a plain
+ * declaration. Keyed on the part names in src/lib/themeContract.ts, matched
+ * with ~= because a part attribute may list more than one name. */
+
+/* The surface every card draws for itself: a fill, a corner and an edge, each
+ * of them the theme's answer rather than this file's.
+ *
+ * The edge is an inset shadow and not a border, because this layer is sized to
+ * the card and the window is sized to the card: a border would add two pixels
+ * the window was never told about, and an outer shadow would be cut off at the
+ * window edge rather than falling off. `none` is what most of the themes ask
+ * for, and the ones that do not are drawing a bezel or a lip, not a box.
+ *
+ * And no backdrop blur in practice, though the design asks for one — the
+ * reason, and the measurements behind it, are on `--w-blur` where the value is
+ * set in widget-themes.css. */
+[data-part~="surface"] {
+  background: var(--w-bg);
+  border-radius: var(--w-radius);
+  backdrop-filter: var(--w-blur);
+  box-shadow: var(--w-ring);
+}
+
+[data-part~="card"] {
+  border-radius: var(--w-radius);
+}
+
+/* The name of a reading, as opposed to a reading: a card's heading and a row's
+ * label. The one piece of text a theme restyles wholesale, so the label voice
+ * is a set of tokens rather than fixed values. */
+[data-part~="heading"],
+[data-part~="row-label"] {
+  color: var(--w-text-2);
+  text-transform: var(--w-label-case);
+  letter-spacing: var(--w-label-tracking);
+  font-style: var(--w-label-style);
+  font-family: var(--w-font-label);
+  font-variation-settings: var(--w-font-var);
+}
+
+[data-part~="quiet"] {
+  color: var(--w-text-3);
+}
+
+[data-part~="row-value"] {
+  color: var(--w-text);
+}
+
+[data-part~="divider"] {
+  background: var(--w-line);
+}
