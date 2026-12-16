@@ -58,8 +58,8 @@ export type LauncherLayout = (typeof LAUNCHER_LAYOUTS)[number];
  *  may appear in both lists (`field`, `tile`, `meter`) and mean its own thing
  *  in each window. */
 export const LAUNCHER_PARTS = [
-  "backdrop", "chip", "dialog", "dim", "eyebrow", "field", "field-icon", "field-input", "footer",
-  "glyph", "icon-plate", "item-title", "kbd", "meter", "module", "module-control", "monogram",
+  "backdrop", "backdrop-layer", "chip", "dialog", "dim", "eyebrow", "field", "field-icon", "field-input",
+  "footer", "glyph", "icon-plate", "item-title", "kbd", "meter", "module", "module-control", "monogram",
   "notice", "pane", "pane-head", "pin-digit", "pin-strip", "preview-body", "preview-pane", "rail",
   "rail-button", "result-icon", "result-main", "result-row", "results", "strip", "tag", "tile",
   "wordmark",

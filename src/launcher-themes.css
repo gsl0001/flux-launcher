@@ -1924,7 +1924,7 @@
 [data-lpart~="backdrop"][data-flux-themebg] {
   display: none;
 }
-[data-lpart~="backdrop"][data-flux-themebg] > span {
+[data-lpart~="backdrop"][data-flux-themebg] > [data-lpart~="backdrop-layer"] {
   position: absolute;
   display: none;
   will-change: transform, opacity;
@@ -1936,7 +1936,7 @@
 }
 
 /* A soft round light, the building block of several themes. */
-:root[data-launcher-theme="widgets"]:is([data-widget-theme="slate"], [data-widget-theme="glass"], [data-widget-theme="everforest"]) [data-lpart~="backdrop"][data-flux-themebg] > span:is([data-layer="a"], [data-layer="b"]) {
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="slate"], [data-widget-theme="glass"], [data-widget-theme="everforest"]) [data-lpart~="backdrop"][data-flux-themebg] > [data-lpart~="backdrop-layer"]:is([data-layer="a"], [data-layer="b"]) {
   display: block;
   width: 60vmax;
   height: 60vmax;

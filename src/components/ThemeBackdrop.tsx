@@ -12,9 +12,9 @@
 export function ThemeBackdrop() {
   return (
     <div aria-hidden="true" data-flux-themebg="" data-lpart="backdrop" className="pointer-events-none absolute inset-0 overflow-hidden">
-      <span data-layer="a" />
-      <span data-layer="b" />
-      <span data-layer="c" />
+      <span data-lpart="backdrop-layer" data-layer="a" />
+      <span data-lpart="backdrop-layer" data-layer="b" />
+      <span data-lpart="backdrop-layer" data-layer="c" />
     </div>
   );
 }
