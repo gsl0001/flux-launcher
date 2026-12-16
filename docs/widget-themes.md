@@ -75,7 +75,7 @@ grid, flex `order`, transforms and `@keyframes` all work.
 | `system` | `meters`, `network`, `detail` |
 | `launch` | `tiles`, `panel` |
 | `recent` | `heading`, `apps`, `folders`, `quiet`, `detail` |
-| `weather` | `heading`, `quiet`, `connect`, `now`, `detail` |
+| `weather` | `heading`, `quiet`, `connect`, `error`, `now`, `detail` |
 | `audio` | `now-playing`, `progress`, `controls`, `detail` |
 | `tools` | `quiet`, `tools`, `error`, `detail` |
 | `tasks` | `header`, `quiet`, `tasks`, `detail` |

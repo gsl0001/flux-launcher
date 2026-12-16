@@ -135,6 +135,12 @@ CASES.push(
     loaded: ['[data-region="connect"]'],
   },
   {
+    card: "weather",
+    name: "weather, no place,",
+    element: () => <WeatherCard place="" connected={false} expanded={false} />,
+    loaded: ['[data-region="quiet"]'],
+  },
+  {
     card: "launch",
     name: "launch, adding,",
     element: () => <LaunchCard pins={config.pins} columns={config.launch_columns} vertical={false} expanded />,
@@ -196,11 +202,15 @@ describe("the rendered cards", () => {
       });
 
       const grid = widgetGrid(view.container)!;
+      const seen = new Set<string>();
       for (const child of grid.children) {
         if (child.matches(NOT_ITEMS)) continue;
         const region = child.getAttribute("data-region");
         expect(region, `${c.name}: a direct child of the grid with no region: ${describeEl(child)}`).not.toBeNull();
         expect(WIDGET_REGIONS[c.card], `${c.name}: region "${region}" isn't in the contract`).toContain(region);
+        // Two items with one region name would share one cell under a template.
+        expect(seen.has(region!), `${c.name}: region "${region}" appears twice`).toBe(false);
+        seen.add(region!);
       }
       for (const el of view.container.querySelectorAll("[data-part]")) {
         for (const name of el.getAttribute("data-part")!.split(" ")) {

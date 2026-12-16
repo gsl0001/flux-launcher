@@ -42,7 +42,7 @@ export const WIDGET_REGIONS: Record<WidgetCard, readonly string[]> = {
   system: ["meters", "network", "detail"],
   launch: ["tiles", "panel"],
   recent: ["heading", "apps", "folders", "quiet", "detail"],
-  weather: ["heading", "quiet", "connect", "now", "detail"],
+  weather: ["heading", "quiet", "connect", "error", "now", "detail"],
   audio: ["now-playing", "progress", "controls", "detail"],
   tools: ["quiet", "tools", "error", "detail"],
   tasks: ["header", "quiet", "tasks", "detail"],

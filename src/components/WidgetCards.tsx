@@ -1856,7 +1856,7 @@ export function WeatherCard({
         >
           Connect
         </button>
-        {connectError && <Quiet region="quiet">{connectError}</Quiet>}
+        {connectError && <Quiet region="error">{connectError}</Quiet>}
       </Widget>
     );
   }
@@ -1865,15 +1865,20 @@ export function WeatherCard({
     return (
       <Widget card="weather" className="gap-2 px-6 py-5">
         <Heading region="heading">Weather</Heading>
-        <Quiet region="quiet">Set a location in Settings.</Quiet>
-        {/* PR-8's third kind of network request, disclosed where it is turned
-            on rather than only on the Privacy page. Until a place is set this
-            card makes no request at all, which is what the sentence says. */}
-        <Quiet region="quiet">
-          After you set one and press Connect, Flux asks Open-Meteo where that place is and what the
-          weather there is. It is the only thing this card sends anywhere, and clearing the place
-          stops it.
-        </Quiet>
+        {/* One region for both lines: two items with the same region name
+            would share one cell under a theme's template. The gap matches the
+            card's own. */}
+        <div data-region="quiet" className="flex flex-col gap-2">
+          <Quiet>Set a location in Settings.</Quiet>
+          {/* PR-8's third kind of network request, disclosed where it is turned
+              on rather than only on the Privacy page. Until a place is set this
+              card makes no request at all, which is what the sentence says. */}
+          <Quiet>
+            After you set one and press Connect, Flux asks Open-Meteo where that place is and what
+            the weather there is. It is the only thing this card sends anywhere, and clearing the
+            place stops it.
+          </Quiet>
+        </div>
       </Widget>
     );
   }
