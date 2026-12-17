@@ -19,6 +19,7 @@ import { markRegions, widgetGrid } from "../lib/regions";
 import { USER_THEME_PREFIX } from "../lib/widgetTheme";
 import { themePaint } from "../lib/themePaint";
 import { useThemeStatus } from "../lib/themeStatus";
+import { useThemeWatchdog } from "../lib/themeWatchdog";
 import { useUserTheme } from "../lib/useUserTheme";
 import {
   WIDGETS_CHANGED_EVENT,
@@ -158,6 +159,7 @@ export function WidgetWindow() {
   const themeFile = useUserTheme(config?.widget_theme);
   const themeStatus = useThemeStatus();
   const paint = themePaint(config?.widget_theme, themeFile, config?.high_contrast, themeStatus);
+  useThemeWatchdog(paint, true);
   const theme = paint.base;
 
   // The window is sized to the card rather than to a guess in Rust: how tall a
