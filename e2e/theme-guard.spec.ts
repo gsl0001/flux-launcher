@@ -273,3 +273,38 @@ for (const [attr, value] of [["data-motion", "instant"], ["data-flux-shown", "fa
     expect(after.filter((s) => s === "running")).toEqual([]);
   });
 }
+
+// The runtime check: a theme that hides the search field by a route the guard
+// layer cannot pin is turned off on first show, and safe mode opens.
+type Call = { cmd: string; args?: Record<string, unknown> };
+const calls = (page: Page) => page.evaluate(() => (window as unknown as { __fluxCalls: Call[] }).__fluxCalls);
+
+async function openUserTheme(page: Page, usercss: string) {
+  await open(page, { usercss }, SEARCH_INPUT);
+  // The check waits for running animations (up to 2 s), then looks once.
+  await page.waitForTimeout(3_500);
+  return calls(page);
+}
+
+const HIDING_THEMES = {
+  // Plain `opacity` on the region loses to the entrance animation's inline style.
+  "opacity on the region": '[data-region="search"] { opacity: 0 !important; }',
+  "opacity on the input": '[data-lpart~="field-input"] { opacity: 0; }',
+  "transform on the region": '[data-region="search"] { transform: translateX(-9999px); }',
+  "transparent text token": "[data-widget-theme], :root { --text-primary: transparent; }",
+};
+
+for (const [name, css] of Object.entries(HIDING_THEMES)) {
+  test(`a theme that hides the search field is turned off: ${name}`, async ({ page }) => {
+    const recorded = await openUserTheme(page, css);
+    const off = recorded.filter((c) => c.cmd === "disable_theme");
+    expect(off).toHaveLength(1);
+    expect(off[0].args).toMatchObject({ theme: { id: "user:review", reason: "search-hidden" } });
+    expect(recorded.filter((c) => c.cmd === "set_safe_mode").map((c) => c.args)).toEqual([{ on: true }]);
+  });
+}
+
+test("a harmless theme is left on", async ({ page }) => {
+  const recorded = await openUserTheme(page, ":root { --accent: #f0a; }");
+  expect(recorded.filter((c) => c.cmd === "disable_theme" || c.cmd === "set_safe_mode")).toEqual([]);
+});

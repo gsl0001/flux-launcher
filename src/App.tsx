@@ -16,7 +16,8 @@ import NoirBackdrop from "./components/NoirBackdrop";
 import ThemeBackdrop from "./components/ThemeBackdrop";
 import LiquidBackdrop from "./components/LiquidBackdrop";
 import { themePaint } from "./lib/themePaint";
-import { setSafeMode, useThemeStatus } from "./lib/themeStatus";
+import { disableTheme, setSafeMode, themeHash, useThemeStatus } from "./lib/themeStatus";
+import { searchUsable, settled } from "./lib/themeCheck";
 import { useThemeWatchdog } from "./lib/themeWatchdog";
 import { useUserTheme } from "./lib/useUserTheme";
 import {
@@ -531,6 +532,32 @@ function App() {
   const themeStatus = useThemeStatus();
   const paint = themePaint(config?.widget_theme, themeFile, config?.high_contrast, themeStatus);
   useThemeWatchdog(paint, visible);
+  // Once per theme apply or reload: a theme that hides the search field is turned off.
+  const checkedTheme = useRef<string | null>(null);
+  useEffect(() => {
+    if (!visible || paint.css === null || !paint.user?.id) return;
+    const id = paint.user.id;
+    const hash = themeHash(paint.css);
+    const key = `${id}:${hash}`;
+    if (checkedTheme.current === key) return;
+    checkedTheme.current = key;
+    let live = true;
+    let checked = false;
+    void settled().then(() => {
+      if (!live) return;
+      checked = true;
+      const input = document.querySelector<HTMLElement>('[data-region="search"] input[role="combobox"]');
+      if (input && !searchUsable(input)) {
+        void disableTheme({ id, hash, reason: "search-hidden" })
+          .then(() => setSafeMode(true))
+          .catch(() => {});
+      }
+    });
+    return () => {
+      live = false;
+      if (!checked && checkedTheme.current === key) checkedTheme.current = null;
+    };
+  }, [visible, paint.css, paint.user?.id]);
   // Safe mode lasts until the launcher is next put away.
   const wasVisible = useRef(visible);
   const inSafeMode = themeStatus.safe_mode;

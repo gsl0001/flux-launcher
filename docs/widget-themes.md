@@ -437,12 +437,14 @@ Flux also turns a theme off by itself in two cases. Settings then names the
 theme and says why, and Flux paints the theme's base without its rules:
 
 - **It hid the search field.** After the launcher's entrance animation Flux
-  checks that the search field is visible, inside the window and the topmost
-  thing at its centre. If not, the theme is turned off and Flux opens in safe
-  mode.
+  checks that the search field is visible, that the text typed in it is not
+  transparent (a theme that sets `--text-primary: transparent` is caught here),
+  and that it is inside the window and the topmost thing at its centre. The
+  check runs once each time the theme is applied or reloaded. If it fails, the
+  theme is turned off and Flux opens in safe mode.
 - **It kept the processor busy.** If long tasks fill more than half of each of
   two consecutive 10 second windows in a window, the theme is turned off.
 
 Neither changes the config. To clear one, edit and save the theme file (a
 changed file is checked afresh), or pick another theme. Restarting Flux also
-clears it, and the check runs again on the next show.
+clears it, and the check runs again.
