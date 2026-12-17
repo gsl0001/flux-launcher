@@ -20,6 +20,7 @@ import type {
   WindowInfo,
 } from "../lib/commands";
 import type { Usage } from "../lib/frecency";
+import { NO_THEME_STATUS, type ThemeStatus } from "../lib/themeStatus";
 import type { Preview } from "../lib/preview";
 
 export type FakeOptions = {
@@ -34,6 +35,8 @@ export type FakeOptions = {
   /** What `list_widget_themes` answers; `theme` can then be `user:<stem>`. */
   userThemes?: UserTheme[];
   highContrast?: "auto" | "always";
+  /** What `theme_status` answers; safe mode off and nothing disabled by default. */
+  themeStatus?: ThemeStatus;
 };
 
 const PIN_NAMES = [
@@ -360,6 +363,7 @@ function sampleAnswers(o: FakeOptions): Record<string, unknown> {
     get_media_art: SAMPLE_COVER,
     list_audio_devices: { endpoints: [], switching_available: false } satisfies AudioDevices,
     list_widget_themes: (o.userThemes ?? []) satisfies UserTheme[],
+    theme_status: o.themeStatus ?? NO_THEME_STATUS,
     "plugin:window|is_visible": !o.hidden,
     "plugin:window|available_monitors": [],
     "plugin:app|version": "0.2.4",

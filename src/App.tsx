@@ -16,6 +16,7 @@ import NoirBackdrop from "./components/NoirBackdrop";
 import ThemeBackdrop from "./components/ThemeBackdrop";
 import LiquidBackdrop from "./components/LiquidBackdrop";
 import { themePaint } from "./lib/themePaint";
+import { useThemeStatus } from "./lib/themeStatus";
 import { useUserTheme } from "./lib/useUserTheme";
 import {
   applyHighContrast,
@@ -526,7 +527,8 @@ function App() {
   // treatment, whose tokens the bridge then overrides.
   const followsWidgets = !!config?.launcher_follows_widgets;
   const themeFile = useUserTheme(config?.widget_theme, followsWidgets);
-  const paint = themePaint(config?.widget_theme, themeFile, config?.high_contrast);
+  const themeStatus = useThemeStatus();
+  const paint = themePaint(config?.widget_theme, themeFile, config?.high_contrast, themeStatus);
   const widgetBase = paint.base;
   // Noir and Liquid have their own launcher materials.
   const launcherSurface = followsWidgets

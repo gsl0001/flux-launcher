@@ -18,6 +18,7 @@ import { startsADrag } from "../lib/dragRegion";
 import { markRegions, widgetGrid } from "../lib/regions";
 import { USER_THEME_PREFIX } from "../lib/widgetTheme";
 import { themePaint } from "../lib/themePaint";
+import { useThemeStatus } from "../lib/themeStatus";
 import { useUserTheme } from "../lib/useUserTheme";
 import {
   WIDGETS_CHANGED_EVENT,
@@ -155,7 +156,8 @@ export function WidgetWindow() {
   // A theme file, when one is picked (shared with the launcher, which can
   // wear the same theme).
   const themeFile = useUserTheme(config?.widget_theme);
-  const paint = themePaint(config?.widget_theme, themeFile, config?.high_contrast);
+  const themeStatus = useThemeStatus();
+  const paint = themePaint(config?.widget_theme, themeFile, config?.high_contrast, themeStatus);
   const theme = paint.base;
 
   // The window is sized to the card rather than to a guess in Rust: how tall a

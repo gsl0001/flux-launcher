@@ -18,6 +18,7 @@ mod shellverbs;
 mod snippets;
 mod startup;
 mod stats;
+mod theme_guard;
 mod themes;
 mod thumbs;
 mod toggles;
@@ -1277,6 +1278,9 @@ pub fn run() {
             packaged::get_app_logo,
             widgets::set_widget_theme,
             themes::list_widget_themes,
+            theme_guard::theme_status,
+            theme_guard::disable_theme,
+            theme_guard::set_safe_mode,
             themes::open_themes_folder,
             widgets::sync_widgets,
             widgets::open_widget_settings,
