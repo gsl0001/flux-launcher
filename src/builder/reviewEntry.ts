@@ -6,24 +6,32 @@
  * In the launcher: ?add=1 turns on the Pinned card's add mode,
  * ?tab=apps|workspaces|files opens that Workbench tab, and ?preview=1 (with
  * ?query=) opens Quick Look on the highlighted row, in that order.
+ * ?builder=1 is the theme builder's launcher frame: the theme is "user:builder"
+ * (an empty file until the shell posts one), `window.isTauri` and the window and
+ * wallpaper stand-ins are on, and the page listens for the shell's messages.
  */
+import { builderTheme, listenForTheme } from "./bridge";
 import { installFakeBackend } from "./fakeBackend";
 
 const q = new URLSearchParams(location.search);
 // A fresh browser profile has never dismissed the one-time card.
 localStorage.setItem("flux.whatsNew.v1", "1");
 const usercss = q.get("usercss");
+const builder = q.has("builder");
 installFakeBackend({
-  theme: usercss !== null ? "user:review" : (q.get("theme") ?? "noir"),
-  userThemes:
-    usercss !== null
+  theme: builder ? "user:builder" : usercss !== null ? "user:review" : (q.get("theme") ?? "noir"),
+  userThemes: builder
+    ? [builderTheme("")]
+    : usercss !== null
       ? [{ id: "user:review", name: "review", hint: "Your theme", base: "slate", css: usercss, format: 1, refused: null }]
       : undefined,
   layout: q.get("layout") === "sheet" ? "sheet" : "workbench",
   motion: q.get("motion") ?? "instant",
   hidden: q.has("hidden"),
   quicklookSpaceAlways: q.has("preview"),
+  asTauri: builder,
 });
+if (builder) listenForTheme();
 const bg = q.get("bg");
 if (bg) document.documentElement.style.background = bg;
 

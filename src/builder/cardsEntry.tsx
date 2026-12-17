@@ -2,9 +2,11 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 
 import "../index.css";
+import { builderTheme, listenForTheme } from "./bridge";
 import { installFakeBackend } from "./fakeBackend";
 
-installFakeBackend({ theme: "user:builder", userThemes: [], asTauri: true });
+installFakeBackend({ theme: "user:builder", userThemes: [builderTheme("")], asTauri: true });
+listenForTheme();
 document.documentElement.dataset.fluxWindow = "widget";
 
 void import("./CardBoard").then(({ CardBoard }) =>

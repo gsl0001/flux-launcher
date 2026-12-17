@@ -19,6 +19,7 @@ import { useThemeStatus } from "../lib/themeStatus";
 import { useUserTheme } from "../lib/useUserTheme";
 import { parseShape, type WidgetShape } from "../lib/widgetShape";
 import { USER_THEME_PREFIX } from "../lib/widgetTheme";
+import { BOARD_MESSAGE } from "./bridge";
 import { COLOR_TOKENS, type ColorToken } from "./state";
 
 /**
@@ -30,10 +31,8 @@ import { COLOR_TOKENS, type ColorToken } from "./state";
  * the two to the same attributes.
  */
 
-export const BOARD_MESSAGE = "flux-builder:board" as const;
-
 export type BoardMessage = {
-  type: typeof BOARD_MESSAGE;
+  type: "flux-builder:board";
   /** `document.documentElement.scrollHeight`. */
   height: number;
   /** Each card's drawn size, rounded. */
