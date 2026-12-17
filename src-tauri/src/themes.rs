@@ -15,6 +15,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
+use cssparser::{Parser, ParserInput, Token};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
@@ -68,6 +69,9 @@ pub const REFUSED_TOO_LARGE: &str = "too-large";
 pub const REFUSED_NOT_UTF8: &str = "not-utf8";
 pub const REFUSED_FORMAT_NEWER: &str = "format-newer";
 pub const REFUSED_FORMAT_UNREADABLE: &str = "format-unreadable";
+pub const REFUSED_URL: &str = "url-not-image-data";
+pub const REFUSED_IMPORT: &str = "import";
+pub const REFUSED_FONT_FACE_URL: &str = "font-face-url";
 
 const EXAMPLE_NAME: &str = "example.css";
 const EXAMPLE: &str = include_str!("../../docs/widget-theme-example.css");
@@ -167,10 +171,114 @@ fn parse(stem: &str, css: String) -> UserTheme {
             }
         }
     }
+    if theme.refused.is_none() {
+        theme.refused = scan_urls(&theme.css);
+    }
     if theme.refused.is_some() {
         theme.css.clear();
     }
     theme
+}
+
+#[derive(Clone, Copy, Default)]
+struct Scope {
+    /// Inside `@font-face { … }`: any URL at all is refused.
+    font_face: bool,
+    /// Inside `url(`, `src(`, `image-set(` or `-webkit-image-set(`: a string is a URL.
+    strings_are_urls: bool,
+}
+
+/// The first reason the stylesheet's URLs make it unusable, or `None`. The
+/// tokenizer decodes escapes and skips comments, so `u\72l(` is a `url(` and a
+/// commented-out `@import` is nothing.
+fn scan_urls(css: &str) -> Option<&'static str> {
+    let mut input = ParserInput::new(css);
+    let mut parser = Parser::new(&mut input);
+    scan(&mut parser, Scope::default())
+}
+
+fn check_url(url: &str, scope: Scope) -> Option<&'static str> {
+    if scope.font_face {
+        return Some(REFUSED_FONT_FACE_URL);
+    }
+    let lower = url.trim().to_ascii_lowercase();
+    (!lower.starts_with("data:image/")).then_some(REFUSED_URL)
+}
+
+fn scan(parser: &mut Parser<'_, '_>, scope: Scope) -> Option<&'static str> {
+    let mut font_face_next = false;
+    loop {
+        let token = match parser.next_including_whitespace_and_comments() {
+            Ok(t) => t.clone(),
+            Err(_) => return None,
+        };
+        let found = match token {
+            Token::UnquotedUrl(ref u) => check_url(u, scope),
+            Token::BadUrl(_) => Some(if scope.font_face {
+                REFUSED_FONT_FACE_URL
+            } else {
+                REFUSED_URL
+            }),
+            Token::QuotedString(ref s) if scope.strings_are_urls => check_url(s, scope),
+            Token::AtKeyword(ref name) if name.eq_ignore_ascii_case("import") => {
+                Some(REFUSED_IMPORT)
+            }
+            Token::AtKeyword(ref name) => {
+                font_face_next = name.eq_ignore_ascii_case("font-face");
+                None
+            }
+            Token::Function(ref name) => {
+                let n = name.to_ascii_lowercase();
+                let inner = Scope {
+                    strings_are_urls: matches!(
+                        n.as_str(),
+                        "url" | "src" | "image-set" | "-webkit-image-set"
+                    ),
+                    ..scope
+                };
+                nested(parser, inner)
+            }
+            Token::CurlyBracketBlock => {
+                let inner = Scope {
+                    font_face: scope.font_face || font_face_next,
+                    ..scope
+                };
+                font_face_next = false;
+                nested(parser, inner)
+            }
+            Token::ParenthesisBlock | Token::SquareBracketBlock => nested(parser, scope),
+            Token::Semicolon => {
+                font_face_next = false;
+                None
+            }
+            _ => None,
+        };
+        if found.is_some() {
+            return found;
+        }
+    }
+}
+
+fn nested(parser: &mut Parser<'_, '_>, scope: Scope) -> Option<&'static str> {
+    parser
+        .parse_nested_block(|p| {
+            let found = scan(p, scope);
+            // `parse_nested_block` fails unless the block is fully consumed.
+            while p.next_including_whitespace_and_comments().is_ok() {}
+            Ok::<_, cssparser::ParseError<'_, ()>>(found)
+        })
+        .unwrap_or(None)
+}
+
+/// A file's verdict from its raw bytes: size, then UTF-8, then the text itself.
+fn check_bytes(stem: &str, bytes: Vec<u8>) -> UserTheme {
+    if bytes.len() as u64 > MAX_BYTES {
+        return refused(stem, REFUSED_TOO_LARGE);
+    }
+    match String::from_utf8(bytes) {
+        Ok(css) => parse(stem, css),
+        Err(_) => refused(stem, REFUSED_NOT_UTF8),
+    }
 }
 
 fn read_dir(dir: &Path) -> Vec<UserTheme> {
@@ -194,10 +302,7 @@ fn read_dir(dir: &Path) -> Vec<UserTheme> {
                 return Some(refused(&stem, REFUSED_TOO_LARGE));
             }
             match std::fs::read(&path) {
-                Ok(bytes) => match String::from_utf8(bytes) {
-                    Ok(css) => Some(parse(&stem, css)),
-                    Err(_) => Some(refused(&stem, REFUSED_NOT_UTF8)),
-                },
+                Ok(bytes) => Some(check_bytes(&stem, bytes)),
                 Err(e) => {
                     tracing::warn!("flux: could not read widget theme {stem}: {e}");
                     None
@@ -274,6 +379,37 @@ pub fn watch(app: AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[derive(serde::Deserialize)]
+    struct Case {
+        refused: Option<String>,
+        format: u32,
+    }
+
+    #[test]
+    fn every_shared_fixture_gets_its_expected_verdict() {
+        let dir =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/lib/__fixtures__/theme-import");
+        let cases: std::collections::BTreeMap<String, Case> =
+            serde_json::from_str(&std::fs::read_to_string(dir.join("cases.json")).unwrap())
+                .unwrap();
+        assert!(cases.len() >= 27);
+        for (file, case) in cases {
+            let bytes = std::fs::read(dir.join(&file)).unwrap();
+            let stem = file.trim_end_matches(".css");
+            let t = check_bytes(stem, bytes);
+            assert_eq!(t.refused.map(str::to_string), case.refused, "{file}");
+            assert_eq!(t.format, case.format, "{file}");
+        }
+    }
+
+    #[test]
+    fn the_size_limit_is_inclusive() {
+        let ok = check_bytes("x", vec![b' '; MAX_BYTES as usize]);
+        assert_eq!(ok.refused, None);
+        let big = check_bytes("x", vec![b' '; MAX_BYTES as usize + 1]);
+        assert_eq!(big.refused, Some(REFUSED_TOO_LARGE));
+    }
 
     #[test]
     fn a_bare_stylesheet_is_named_after_its_file() {
