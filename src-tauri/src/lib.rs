@@ -19,6 +19,7 @@ mod snippets;
 mod startup;
 mod stats;
 mod theme_guard;
+mod theme_import;
 mod themes;
 mod thumbs;
 mod toggles;
