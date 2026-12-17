@@ -42,7 +42,22 @@ struct Shape {
     rect: [f64; 4],
 }
 
-static SHAPES: Mutex<Option<HashMap<String, Shape>>> = Mutex::new(None);
+#[derive(Default)]
+struct State {
+    /// What each page last sent.
+    shapes: HashMap<String, Shape>,
+    /// What each window was last given, so a resize that changes nothing (every
+    /// one, for a plain card) skips `SetWindowRgn` and the repaint it forces.
+    applied: HashMap<String, Option<Region>>,
+}
+
+static STATE: Mutex<Option<State>> = Mutex::new(None);
+
+/// The state, whatever a panic elsewhere left in it: a shape is a value to
+/// overwrite, never a half-done change.
+fn state() -> std::sync::MutexGuard<'static, Option<State>> {
+    STATE.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 /// The region for one card, or `None` for a plain rectangular window.
 pub fn region_for(shape: &str, radius: f64, rect: [f64; 4], window: (i32, i32)) -> Option<Region> {
@@ -78,13 +93,11 @@ pub fn region_for(shape: &str, radius: f64, rect: [f64; 4], window: (i32, i32)) 
 /// Applies the remembered shape to `window`, or removes the region.
 pub fn apply(window: &WebviewWindow) {
     use windows::Win32::Graphics::Gdi::{
-        CreateEllipticRgn, CreateRoundRectRgn, SetWindowRgn, HRGN,
+        CreateEllipticRgn, CreateRoundRectRgn, DeleteObject, SetWindowRgn, HRGN,
     };
 
-    let shape = SHAPES
-        .lock()
-        .ok()
-        .and_then(|s| s.as_ref()?.get(window.label()).cloned());
+    let label = window.label().to_string();
+    let shape = state().as_ref().and_then(|s| s.shapes.get(&label).cloned());
     let Ok(hwnd) = window.hwnd() else { return };
     // Tauri links its own copy of the `windows` crate, so its HWND is a
     // different type from ours.
@@ -94,6 +107,15 @@ pub fn apply(window: &WebviewWindow) {
         .map(|s| (s.width as i32, s.height as i32))
         .unwrap_or((0, 0));
     let region = shape.and_then(|s| region_for(&s.shape, s.radius, s.rect, size));
+    {
+        let mut guard = state();
+        let applied = &mut guard.get_or_insert_with(State::default).applied;
+        // A window never given one has no region, which is what `None` asks for.
+        if applied.get(&label).copied().unwrap_or(None) == region {
+            return;
+        }
+        applied.insert(label.clone(), region);
+    }
     unsafe {
         let hrgn = match region {
             None => HRGN::default(),
@@ -112,20 +134,35 @@ pub fn apply(window: &WebviewWindow) {
                 bottom,
             }) => CreateRoundRectRgn(left, top, right, bottom, diameter, diameter),
         };
-        // The system owns the region from here, including on failure of the
-        // call; a null region removes any region the window had.
-        if SetWindowRgn(hwnd, Some(hrgn), true) == 0 {
-            tracing::warn!("flux: could not shape the {} widget", window.label());
+        if region.is_some() && hrgn.is_invalid() {
+            tracing::warn!("flux: could not make the {label} widget's region");
+            forget_applied(&label);
+            return;
         }
+        // On success the system owns the region; on failure it is still ours.
+        // A null region removes any region the window had.
+        if SetWindowRgn(hwnd, Some(hrgn), true) == 0 {
+            tracing::warn!("flux: could not shape the {label} widget");
+            if !hrgn.is_invalid() {
+                let _ = DeleteObject(hrgn.into());
+            }
+            forget_applied(&label);
+        }
+    }
+}
+
+/// So the next resize tries again rather than trusting a call that failed.
+fn forget_applied(label: &str) {
+    if let Some(s) = state().as_mut() {
+        s.applied.remove(label);
     }
 }
 
 /// Forgets a window's shape when it closes.
 pub fn forget(label: &str) {
-    if let Ok(mut s) = SHAPES.lock() {
-        if let Some(map) = s.as_mut() {
-            map.remove(label);
-        }
+    if let Some(s) = state().as_mut() {
+        s.shapes.remove(label);
+        s.applied.remove(label);
     }
 }
 
@@ -139,16 +176,14 @@ pub fn set_widget_shape(
     radius: f64,
     rect: [f64; 4],
 ) {
-    if let Ok(mut s) = SHAPES.lock() {
-        s.get_or_insert_with(HashMap::new).insert(
-            window.label().to_string(),
-            Shape {
-                shape,
-                radius,
-                rect,
-            },
-        );
-    }
+    state().get_or_insert_with(State::default).shapes.insert(
+        window.label().to_string(),
+        Shape {
+            shape,
+            radius,
+            rect,
+        },
+    );
     let label = window.label().to_string();
     let handle = app.clone();
     if let Err(e) = app.run_on_main_thread(move || {

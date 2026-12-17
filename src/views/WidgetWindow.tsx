@@ -21,7 +21,14 @@ import { themePaint } from "../lib/themePaint";
 import { useThemeStatus } from "../lib/themeStatus";
 import { useThemeWatchdog } from "../lib/themeWatchdog";
 import { useUserTheme } from "../lib/useUserTheme";
-import { GRIP, clampRadius, gripSpots, parseShape, type WidgetShape } from "../lib/widgetShape";
+import {
+  GRIP,
+  clampRadius,
+  gripSpots,
+  parseShape,
+  readRadius,
+  type WidgetShape,
+} from "../lib/widgetShape";
 import {
   WIDGETS_CHANGED_EVENT,
   getConfig,
@@ -217,9 +224,9 @@ export function WidgetWindow() {
       if (!cardEl) return;
       const style = getComputedStyle(cardEl);
       const kind = parseShape(style.getPropertyValue("--w-shape"));
-      const radius = parseFloat(style.borderTopLeftRadius) || 0;
       const cardWidth = cardEl.offsetWidth;
       const cardHeight = cardEl.offsetHeight;
+      const radius = readRadius(style.borderTopLeftRadius, cardWidth, cardHeight);
       const drawnBox = cardEl.getBoundingClientRect();
       // The card is drawn under the wrapper's scale transform. Measured rather
       // than read from state, so `fit` keeps no dependencies.
@@ -231,11 +238,26 @@ export function WidgetWindow() {
         drawnBox.width * dpr,
         drawnBox.height * dpr,
       ];
-      const key = JSON.stringify([kind, physicalRadius, physicalRect, radius, cardWidth, cardHeight]);
+      setShape((prev) =>
+        prev.shape === kind &&
+        prev.radius === radius &&
+        prev.width === cardWidth &&
+        prev.height === cardHeight
+          ? prev
+          : { shape: kind, radius, width: cardWidth, height: cardHeight },
+      );
+      // A rect has no region, so its size never needs to cross the bridge: a
+      // scale drag would otherwise send one call per frame.
+      const key = kind === "rect" ? "rect" : JSON.stringify([kind, physicalRadius, physicalRect]);
       if (key === sentShape.current) return;
-      setShape({ shape: kind, radius, width: cardWidth, height: cardHeight });
-      await setWidgetShape(kind, physicalRadius, physicalRect);
+      // Claimed before the await, so a second fit in flight does not send it too.
       sentShape.current = key;
+      try {
+        await setWidgetShape(kind, physicalRadius, physicalRect);
+      } catch (e) {
+        sentShape.current = "";
+        throw e;
+      }
     } catch (e) {
       console.error("flux: widget resize failed", e);
     }
@@ -254,9 +276,11 @@ export function WidgetWindow() {
   // A transform leaves the layout box alone, so the observer above never sees a
   // resize gesture. Scale asks for its own fit. So does the theme: a switch, a
   // file reload or high contrast can change the card's shape and not its size.
+  // And the shape itself: the radius a fit reads under `data-shape="circle"` is
+  // the 50% Flux draws, so leaving a circle needs one more read once it is gone.
   useEffect(() => {
     void fit();
-  }, [fit, config, scale, theme, paint.css]);
+  }, [fit, config, scale, theme, paint.css, shape.shape]);
 
   // A move to a monitor with another scale changes the physical size of
   // everything `fit` sent. The query matches one ratio, so it is re-armed with

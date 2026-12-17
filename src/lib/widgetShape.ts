@@ -25,6 +25,18 @@ export function clampRadius(radius: number, width: number, height: number): numb
   return Math.min(radius, width / 2, height / 2);
 }
 
+/**
+ * A computed `border-top-left-radius` in CSS pixels. The region's corners are
+ * circular, so an elliptical radius (`10px 20px`) is read by its first value,
+ * and a percentage is taken of the card's smaller side.
+ */
+export function readRadius(value: string, width: number, height: number): number {
+  const first = value.trim().split(/\s+/)[0] ?? "";
+  const n = parseFloat(first);
+  if (!Number.isFinite(n) || n < 0) return 0;
+  return first.endsWith("%") ? (n / 100) * Math.min(width, height) : n;
+}
+
 export interface GripBox {
   left: number;
   top: number;

@@ -1,5 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { GRIP, gripSpots, inShape, parseShape, clampRadius } from "./widgetShape";
+import { GRIP, gripSpots, inShape, parseShape, clampRadius, readRadius } from "./widgetShape";
+
+describe("readRadius", () => {
+  it.each([
+    ["16px", 16],
+    ["0px", 0],
+    ["10px 20px", 10],
+    ["50%", 50],
+    ["25% 10%", 25],
+    ["", 0],
+    ["auto", 0],
+    ["-4px", 0],
+  ])("reads %j on a 200x100 card as %d", (value, expected) => {
+    expect(readRadius(value, 200, 100)).toBe(expected);
+  });
+});
 
 describe("parseShape", () => {
   it("reads the three shapes and treats anything else as rect", () => {

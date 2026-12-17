@@ -194,7 +194,7 @@ pub(crate) fn owner_of(window: &tauri::WebviewWindow) -> Option<isize> {
     match window.hwnd() {
         Ok(h) => Some(h.0 as isize),
         Err(e) => {
-            tracing::warn!("flux: no window handle for the save dialog: {e}");
+            tracing::warn!("flux: no window handle to own a file dialog: {e}");
             None
         }
     }

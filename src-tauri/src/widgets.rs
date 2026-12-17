@@ -397,13 +397,17 @@ fn open_card(
     // they open — the launch strip grows when the app index lands — so the
     // stack cannot be laid out once and left.
     let handle = app.clone();
-    let shaped = window.clone();
+    // The label, not the window: a window kept inside its own handler is a
+    // cycle that outlives it.
+    let label = window.label().to_string();
     window.on_window_event(move |event| match event {
         WindowEvent::Resized(_) => {
-            crate::widget_shape::apply(&shaped);
+            if let Some(w) = handle.get_webview_window(&label) {
+                crate::widget_shape::apply(&w);
+            }
             reflow(&handle);
         }
-        WindowEvent::Destroyed => crate::widget_shape::forget(shaped.label()),
+        WindowEvent::Destroyed => crate::widget_shape::forget(&label),
         _ => {}
     });
 

@@ -16,9 +16,9 @@ use crate::themes::{self, ID_PREFIX, THEMES_CHANGED_EVENT};
 const SLUG_MAX: usize = 48;
 
 /// Device names Windows reserves in every folder, whatever the extension.
-const RESERVED: [&str; 22] = [
-    "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
-    "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
+const RESERVED: [&str; 24] = [
+    "con", "prn", "aux", "nul", "com0", "com1", "com2", "com3", "com4", "com5", "com6", "com7",
+    "com8", "com9", "lpt0", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
 ];
 
 /// A file stem made from a theme's display name: lowercase `a-z`, `0-9` and
@@ -77,6 +77,16 @@ pub(crate) fn write_unique(dir: &Path, stem: &str, bytes: &[u8]) -> Result<Strin
     Err("the themes folder already has 999 themes with this name".into())
 }
 
+/// Whether `path` itself (not what it points at) is a junction, symlink or
+/// other reparse point.
+fn is_reparse_point(path: &Path) -> Result<bool, String> {
+    use std::os::windows::fs::MetadataExt;
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+    let meta = std::fs::symlink_metadata(path)
+        .map_err(|e| format!("could not read the themes folder: {e}"))?;
+    Ok(meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0)
+}
+
 /// What an import did. Tagged so the page can switch on `status`.
 // The enum shares its name with a variant because the wire status is "imported".
 #[allow(clippy::enum_variant_names)]
@@ -115,14 +125,12 @@ pub(crate) fn import_from(source: &Path, dir: &Path) -> Result<Imported, String>
             std::fs::create_dir_all(dir)
                 .map_err(|e| format!("could not create the themes folder: {e}"))?;
             // The slug can only name a file directly inside `dir`, but the
-            // folder itself is checked too: a junction swapped in for it would
-            // otherwise take the write somewhere else.
-            let canonical = dir.canonicalize().map_err(|e| e.to_string())?;
-            let probe = canonical.join(format!("{}.css", slug(&verdict.name)));
-            if probe.parent() != Some(canonical.as_path()) {
-                return Err("the theme name does not make a file name".into());
+            // folder itself could be a junction or a link swapped in to take
+            // the write somewhere else.
+            if is_reparse_point(dir)? {
+                return Err("the themes folder is a link, so nothing was written".into());
             }
-            let file_stem = write_unique(&canonical, &slug(&verdict.name), &bytes)?;
+            let file_stem = write_unique(dir, &slug(&verdict.name), &bytes)?;
             return Ok(Imported::Imported {
                 id: format!("{ID_PREFIX}{file_stem}"),
                 name: verdict.name,
@@ -156,13 +164,19 @@ pub fn import_theme(app: AppHandle, window: tauri::WebviewWindow) -> Result<Impo
     };
     let dir = themes::themes_dir().ok_or("no local data folder")?;
     let out = import_from(&source, &dir)?;
-    if let Imported::Imported { id, .. } = &out {
-        let path = crate::config::config_path(&app)?;
+    if let Imported::Imported { id, file, .. } = &out {
+        // The copy is already in the folder, so a failure here must say so:
+        // the theme is in the picker even though it was not switched on.
+        let picked = |e: String| {
+            format!("{file} was copied to the themes folder, but could not be picked: {e}")
+        };
+        let path = crate::config::config_path(&app).map_err(picked)?;
         crate::config::update(&path, |cfg| {
             cfg.widget_theme = id.clone();
             cfg.launcher_follows_widgets = true;
             true
-        })?;
+        })
+        .map_err(picked)?;
         if let Err(e) = app.emit(THEMES_CHANGED_EVENT, ()) {
             tracing::warn!("flux: could not announce the imported theme: {e}");
         }
@@ -196,7 +210,9 @@ mod tests {
 
     #[test]
     fn reserved_device_names_get_a_suffix() {
-        for name in ["CON", "prn", "Aux", "NUL", "COM1", "com9", "LPT1", "lpt9"] {
+        for name in [
+            "CON", "prn", "Aux", "NUL", "COM0", "COM1", "com9", "LPT0", "LPT1", "lpt9",
+        ] {
             let s = slug(name);
             assert_eq!(s, format!("{}-theme", name.to_ascii_lowercase()), "{name}");
         }
@@ -222,9 +238,7 @@ mod tests {
 
     #[test]
     fn a_second_import_with_the_same_name_gets_a_number() {
-        let dir = std::env::temp_dir().join(format!("flux-import-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = temp("numbered");
         let a = write_unique(&dir, "ember", b"one").unwrap();
         let b = write_unique(&dir, "ember", b"two").unwrap();
         let c = write_unique(&dir, "ember", b"three").unwrap();
@@ -233,14 +247,50 @@ mod tests {
         assert_eq!(c, "ember-3");
         assert_eq!(std::fs::read(dir.join("ember.css")).unwrap(), b"one");
         assert_eq!(std::fs::read(dir.join("ember-2.css")).unwrap(), b"two");
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    fn temp(name: &str) -> std::path::PathBuf {
+    /// A fresh folder, removed again when the test ends.
+    struct Temp(std::path::PathBuf);
+
+    impl std::ops::Deref for Temp {
+        type Target = Path;
+        fn deref(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for Temp {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn temp(name: &str) -> Temp {
         let dir = std::env::temp_dir().join(format!("flux-import-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        dir
+        Temp(dir)
+    }
+
+    #[test]
+    fn a_themes_folder_that_is_a_junction_is_not_written_through() {
+        let src = temp("src-junction");
+        let target = temp("target-junction");
+        let parent = temp("parent-junction");
+        let link = parent.join("themes");
+        let made = std::process::Command::new("cmd")
+            .args(["/c", "mklink", "/J"])
+            .arg(&link)
+            .arg(&*target)
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{made:?}");
+        std::fs::write(src.join("a.css"), b"/* name: A */").unwrap();
+        let out = import_from(&src.join("a.css"), &link);
+        // The link only, before the folders go: never through it.
+        std::fs::remove_dir(&link).unwrap();
+        assert!(out.unwrap_err().contains("link"));
+        assert_eq!(std::fs::read_dir(&*target).unwrap().count(), 0);
     }
 
     #[test]
@@ -291,7 +341,7 @@ mod tests {
                 reason: crate::themes::REFUSED_URL.into()
             }
         );
-        assert_eq!(std::fs::read_dir(&dest).unwrap().count(), 0);
+        assert_eq!(std::fs::read_dir(&*dest).unwrap().count(), 0);
     }
 
     #[test]
@@ -314,7 +364,8 @@ mod tests {
     #[test]
     fn the_destination_folder_is_created_when_missing() {
         let src = temp("src-mk");
-        let dest = temp("dest-mk").join("themes");
+        let parent = temp("dest-mk");
+        let dest = parent.join("themes");
         std::fs::write(src.join("a.css"), b"/* name: A */").unwrap();
         assert!(matches!(
             import_from(&src.join("a.css"), &dest).unwrap(),

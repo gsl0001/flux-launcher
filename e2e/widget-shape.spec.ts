@@ -87,6 +87,44 @@ test("a rounded theme sends its radius and keeps the grips inside the corners", 
   await expectGripsInside(page, "rounded");
 });
 
+/** Rewrites the user theme's CSS and announces it, as saving the file does. */
+const swapCss = (page: Page, css: string) =>
+  page.evaluate((next) => {
+    const w = window as unknown as {
+      __fluxUserThemes: Array<{ css: string }>;
+      __fluxEmit: (e: string, p: unknown) => void;
+    };
+    w.__fluxUserThemes[0].css = next;
+    w.__fluxEmit("flux:themes-changed", null);
+  }, css);
+
+test("leaving a circle for rounded sends the theme's radius, not the circle's", async ({ page }) => {
+  await open(page, { usercss: '[data-card="clock"] { --w-shape: circle; --w-card-width: 200px; }' });
+  await expect.poll(async () => (await lastShape(page))?.shape).toBe("circle");
+
+  await swapCss(page, '[data-card="clock"] { --w-shape: rounded; --w-radius: 24px; --w-card-width: 200px; }');
+  await expect(page.locator(WRAPPER).first()).toHaveAttribute("data-shape", "rounded");
+  await expect.poll(async () => (await lastShape(page))?.radius).toBe(24);
+  await expectGripsInside(page, "rounded");
+});
+
+test.describe("at 2x", () => {
+  test.use({ deviceScaleFactor: 2 });
+
+  test("sends the card's rect and radius in physical pixels", async ({ page }) => {
+    await open(page, {
+      usercss: '[data-card="clock"] { --w-shape: rounded; --w-radius: 20px; --w-card-width: 200px; }',
+    });
+    await expect.poll(async () => (await lastShape(page))?.radius).toBe(40);
+    const box = await page.locator(CARD).evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return [r.left, r.top, r.width, r.height];
+    });
+    const rect = (await lastShape(page))!.rect!;
+    rect.forEach((v, i) => expect(v).toBeCloseTo(box[i] * 2, 3));
+  });
+});
+
 test("a card with no theme sends rect", async ({ page }) => {
   await open(page, { theme: "slate" });
   await expect(page.locator(WRAPPER).first()).toHaveAttribute("data-shape", "rect");

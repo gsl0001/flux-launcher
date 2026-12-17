@@ -110,7 +110,7 @@ the widget windows.
 
 **Card width:** set `--w-card-width` on a card (default `360px`), on every card except `launch`, whose width follows its tiles.
 
-**Card shape:** set `--w-shape` on a card to `rect` (default), `rounded` or `circle`. `rounded` uses the card's corner radius (`--w-radius`); `circle` draws the card as a circle, or an ellipse when it is not square. The window's click area follows the shape, so clicks outside it reach the desktop, and the move and resize grips move inside it.
+**Card shape:** set `--w-shape` on a card to `rect` (default), `rounded` or `circle`. `rounded` uses the card's corner radius (`--w-radius`); `circle` draws the card as a circle, or an ellipse when it is not square. The window's click area follows the shape, so clicks outside it reach the desktop, and the move and resize grips move inside it. The click area's corners are circular: an elliptical radius such as `10px 20px` is read by its first value, and a percentage is taken of the card's shorter side.
 
 <!-- contract:end -->
 
