@@ -458,3 +458,45 @@ pre.fb-code {
   opacity: 0.5;
   cursor: default;
 }
+
+.fb-toolbar {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.fb-file {
+  position: relative;
+}
+
+.fb-file:has(input:focus-visible) {
+  outline: 2px solid var(--fb-accent);
+  outline-offset: 2px;
+}
+
+.fb-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.fb-notice {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--fb-ok);
+  font-weight: 600;
+}
+
+.fb-notice a {
+  color: var(--fb-accent);
+}
+
+.fb-notice-bad {
+  color: var(--fb-bad);
+}

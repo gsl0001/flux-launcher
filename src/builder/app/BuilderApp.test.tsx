@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { CSS_MESSAGE } from "../bridge";
+import { DEFAULT_STATE } from "../state";
+import { composeFile } from "../themeFile";
 import { BuilderApp } from "./BuilderApp";
 
 afterEach(() => {
@@ -76,5 +78,51 @@ describe("BuilderApp", () => {
       );
     });
     expect(frame.style.height).toBe("1234px");
+  });
+
+  it("opens a theme file, restoring the controls and the custom CSS", async () => {
+    render(<BuilderApp />);
+    const text = composeFile({ ...DEFAULT_STATE, name: "Ember", base: "carbon" }, ".k{color:red}");
+    fireEvent.change(screen.getByLabelText("Open a theme file…"), { target: { files: [new File([text], "ember.css")] } });
+    await waitFor(() => expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Ember"));
+    expect((screen.getByLabelText("Base theme") as HTMLSelectElement).value).toBe("carbon");
+    expect((screen.getByLabelText("Your CSS") as HTMLTextAreaElement).value).toBe(".k{color:red}");
+  });
+
+  it("still opens a file Flux would refuse, so it can be fixed", async () => {
+    render(<BuilderApp />);
+    const text = composeFile(DEFAULT_STATE, ".k{background:url(https://a.test/b.png)}");
+    fireEvent.change(screen.getByLabelText("Open a theme file…"), { target: { files: [new File([text], "bad.css")] } });
+    await waitFor(() => expect((screen.getByLabelText("Your CSS") as HTMLTextAreaElement).value).toContain("url("));
+    expect(screen.getByRole("status").textContent).toMatch(/refuse/);
+  });
+
+  describe("download", () => {
+    it("shows the reason and saves nothing for a file Flux would refuse", () => {
+      const create = vi.fn(() => "blob:x");
+      Object.assign(URL, { createObjectURL: create, revokeObjectURL: vi.fn() });
+      render(<BuilderApp />);
+      fireEvent.change(screen.getByLabelText("Your CSS"), {
+        target: { value: ".x{background:url(https://a.test/b.png)}" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Download" }));
+      expect(screen.getByRole("alert").textContent).toMatch(/outside the file/);
+      expect(create).not.toHaveBeenCalled();
+    });
+
+    it("saves an accepted file and says where to import it", () => {
+      const create = vi.fn(() => "blob:x");
+      Object.assign(URL, { createObjectURL: create, revokeObjectURL: vi.fn() });
+      const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+      render(<BuilderApp />);
+      fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Warm Ember" } });
+      fireEvent.click(screen.getByRole("button", { name: "Download" }));
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(click).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.getByText(/Saved warm-ember\.css/).textContent).toMatch(/Settings → Appearance → Import theme/);
+      expect(screen.getByRole("link", { name: /theme docs/i }).getAttribute("href")).toMatch(/widget-themes\.md$/);
+      click.mockRestore();
+    });
   });
 });
