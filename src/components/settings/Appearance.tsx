@@ -13,6 +13,7 @@ import { themePaint } from "../../lib/themePaint";
 import { useThemeStatus, type DisabledTheme } from "../../lib/themeStatus";
 import {
   THEMES_CHANGED_EVENT,
+  importTheme,
   listWidgetThemes,
   openThemesFolder,
   type FluxConfig,
@@ -100,6 +101,8 @@ function useUnreadableRules(css: string | null): boolean {
   return unreadable;
 }
 
+const fileOf = (t: UserTheme) => `${t.id.slice(USER_THEME_PREFIX.length)}.css`;
+
 interface SectionProps {
   config: FluxConfig;
   update: UseConfig["update"];
@@ -130,6 +133,27 @@ export function Appearance({ config, update }: SectionProps) {
       stop?.();
     };
   }, []);
+  // Rust writes `widget_theme` and `launcher_follows_widgets` and announces the
+  // change, which `useConfig` already hears, so the page only reports the result.
+  const [importNote, setImportNote] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
+  const runImport = () => {
+    setImporting(true);
+    importTheme()
+      .then((r) => {
+        if (r.status === "imported") {
+          setImportNote(
+            `Imported ${r.name} as ${r.file}. It is now your widget theme, and "Launcher matches widget theme" is on. A theme can change any text Flux shows, so import only themes you trust.`,
+          );
+        } else if (r.status === "refused") {
+          setImportNote(`${r.name} was not imported: ${THEME_REFUSAL_TEXT[r.reason]}`);
+        } else {
+          setImportNote(null);
+        }
+      })
+      .catch((e) => setImportNote(`Import failed: ${String(e)}`))
+      .finally(() => setImporting(false));
+  };
   const themeStatus = useThemeStatus();
   const picked = config.widget_theme;
   const pickedFile = userThemes?.find((t) => t.id === picked);
@@ -206,7 +230,11 @@ export function Appearance({ config, update }: SectionProps) {
               <OptionButton
                 key={theme.id}
                 label={theme.name}
-                hint={theme.refused ? THEME_REFUSAL_TEXT[theme.refused] : theme.hint}
+                hint={
+                  theme.refused
+                    ? `Custom · ${fileOf(theme)} — ${THEME_REFUSAL_TEXT[theme.refused]}`
+                    : `Custom · ${fileOf(theme)} — ${theme.hint}`
+                }
                 disabled={theme.refused !== null}
                 active={paint.user?.id === theme.id}
                 onClick={() => void update({ widget_theme: theme.id })}
@@ -228,10 +256,24 @@ export function Appearance({ config, update }: SectionProps) {
             >
               Open themes folder
             </button>
+            <button
+              type="button"
+              disabled={importing}
+              onClick={runImport}
+              className="rounded-md border border-[var(--border)] px-3 py-1.5 text-xs text-[var(--text-secondary)] transition-colors hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] disabled:opacity-60"
+            >
+              Import theme…
+            </button>
             <p className="text-xs text-[var(--text-tertiary)]">
-              Each <code>.css</code> file there is a theme. Saving one redraws the widgets.
+              Each <code>.css</code> file there is a theme. Saving one redraws the widgets. A theme
+              can change any text Flux shows, so import only themes you trust.
             </p>
           </div>
+          {importNote && (
+            <p role="status" className="mt-3 text-xs text-[var(--text-secondary)]">
+              {importNote}
+            </p>
+          )}
         </Card>
 
         <Card title="Surface">

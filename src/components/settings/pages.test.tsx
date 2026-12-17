@@ -1644,7 +1644,7 @@ describe("Appearance", () => {
     it("lists a refused file greyed out with its reason", async () => {
       answers.list_widget_themes = [theme({ id: "user:big", name: "Big", refused: "too-large", css: "" })];
       render(<Appearance config={config()} update={vi.fn(async () => true)} />);
-      const button = (await screen.findByRole("button", { name: /^Big — Over 256 KB/ })) as HTMLButtonElement;
+      const button = (await screen.findByRole("button", { name: /^Big — Custom · big\.css — Over 256 KB/ })) as HTMLButtonElement;
       expect(button.disabled).toBe(true);
     });
 
