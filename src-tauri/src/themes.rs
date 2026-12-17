@@ -332,6 +332,36 @@ pub fn list_widget_themes() -> Vec<UserTheme> {
     themes_dir().map(|d| read_dir(&d)).unwrap_or_default()
 }
 
+/// Where Windows really keeps the themes folder for a packaged Flux: writes
+/// under `%LOCALAPPDATA%` from an MSIX package land in the package's
+/// `LocalCache\Local`. Flux itself never needs this, because its own reads are
+/// redirected the same way; Explorer, outside the package, does.
+fn redirected_themes_dir(local_app_data: &Path, family: &str) -> PathBuf {
+    local_app_data
+        .join("Packages")
+        .join(family)
+        .join("LocalCache")
+        .join("Local")
+        .join("Flux")
+        .join("themes")
+}
+
+/// The folder to show in Explorer.
+fn folder_to_open(dir: &Path) -> PathBuf {
+    if crate::startup::is_packaged() {
+        if let (Some(local), Some(family)) = (
+            dirs::data_local_dir(),
+            crate::startup::package_family_name(),
+        ) {
+            let real = redirected_themes_dir(&local, &family);
+            if real.is_dir() {
+                return real;
+            }
+        }
+    }
+    dir.to_path_buf()
+}
+
 /// Opens the folder in Explorer, creating it — with an example to copy — the
 /// first time, so there is never an empty folder and no idea what goes in it.
 #[tauri::command(async)]
@@ -345,7 +375,7 @@ pub fn open_themes_folder() -> Result<(), String> {
     if read_dir(&dir).is_empty() && !example.exists() {
         std::fs::write(example, EXAMPLE).map_err(|e| e.to_string())?;
     }
-    crate::apps::open(&dir.to_string_lossy())
+    crate::apps::open(&folder_to_open(&dir).to_string_lossy())
 }
 
 /// Every file's name, size and write time, or `None` while the folder does not
@@ -392,6 +422,17 @@ pub fn watch(app: AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_packaged_folder_is_under_the_package_local_cache() {
+        let local = std::path::Path::new(r"C:\Users\u\AppData\Local");
+        assert_eq!(
+            redirected_themes_dir(local, "Flux_abc123"),
+            std::path::PathBuf::from(
+                r"C:\Users\u\AppData\Local\Packages\Flux_abc123\LocalCache\Local\Flux\themes"
+            ),
+        );
+    }
 
     #[derive(serde::Deserialize)]
     struct Case {

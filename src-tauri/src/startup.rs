@@ -19,12 +19,34 @@ use windows::Win32::Storage::Packaging::Appx::GetCurrentPackageFullName;
 const TASK_ID: &str = "FluxStartup";
 
 /// True when this process runs from an MSIX package.
-fn is_packaged() -> bool {
+pub(crate) fn is_packaged() -> bool {
     let mut len = 0u32;
     // With no buffer this answers "too small" for a packaged process and
     // "no package" for everything else; only the second is a no.
     let status = unsafe { GetCurrentPackageFullName(&mut len, None) };
     status != APPMODEL_ERROR_NO_PACKAGE
+}
+
+/// The package family name, when this process runs from an MSIX package.
+pub(crate) fn package_family_name() -> Option<String> {
+    use windows::Win32::Storage::Packaging::Appx::GetCurrentPackageFamilyName;
+    let mut len = 0u32;
+    unsafe {
+        let _ = GetCurrentPackageFamilyName(&mut len, None);
+    }
+    if len == 0 {
+        return None;
+    }
+    let mut buf = vec![0u16; len as usize];
+    let status = unsafe {
+        GetCurrentPackageFamilyName(&mut len, Some(windows::core::PWSTR(buf.as_mut_ptr())))
+    };
+    if status.is_err() {
+        return None;
+    }
+    Some(String::from_utf16_lossy(
+        &buf[..len.saturating_sub(1) as usize],
+    ))
 }
 
 fn task() -> Result<StartupTask, String> {
