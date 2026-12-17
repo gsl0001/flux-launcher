@@ -23,6 +23,7 @@ import type {
 import type { Usage } from "../lib/frecency";
 import { NO_THEME_STATUS, type ThemeStatus } from "../lib/themeStatus";
 import type { Preview } from "../lib/preview";
+import { wallpaperCrop } from "./sampleWallpaper";
 
 export type FakeOptions = {
   /** A widget theme id, or "surface" for the launcher's own surface. */
@@ -40,6 +41,10 @@ export type FakeOptions = {
   highContrast?: "auto" | "always";
   /** What `theme_status` answers; safe mode off and nothing disabled by default. */
   themeStatus?: ThemeStatus;
+  /** Builder frames only: `window.isTauri`, the Liquid wallpaper and the
+   *  window plugin's sizes, so Liquid previews as it does in Flux. Off for the
+   *  review page, whose baselines were captured without them. */
+  asTauri?: boolean;
 };
 
 const PIN_NAMES = [
@@ -412,7 +417,8 @@ export function installFakeBackend(o: FakeOptions): void {
   w.__fluxUserThemes = answers.list_widget_themes;
   w.__fluxEmit = (event: string, payload: unknown) =>
     (listeners[event] ?? []).forEach((h) => callbacks.get(h)?.({ event, id: 0, payload }));
-  w.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
+  if (o.asTauri) w.isTauri = true;
+  w.__TAURI_EVENT_PLUGIN_INTERNALS__ ={ unregisterListener: () => {} };
   w.__TAURI_INTERNALS__ = {
     metadata: {
       currentWindow: { label: "main" },
@@ -435,6 +441,14 @@ export function installFakeBackend(o: FakeOptions): void {
         (listeners[event] ??= []).push(Number(args.handler));
       }
       if (cmd === "preview_file") return samplePreview(String(args?.path));
+      if (o.asTauri) {
+        if (cmd === "wallpaper_backdrop") return wallpaperCrop(args as Parameters<typeof wallpaperCrop>[0]);
+        const dpr = window.devicePixelRatio;
+        if (cmd === "plugin:window|inner_size" || cmd === "plugin:window|outer_size")
+          return { width: Math.round(window.innerWidth * dpr), height: Math.round(window.innerHeight * dpr) };
+        if (cmd === "plugin:window|inner_position" || cmd === "plugin:window|outer_position") return { x: 0, y: 0 };
+        if (cmd === "plugin:window|scale_factor") return dpr;
+      }
       if (cmd in answers) return structuredClone(answers[cmd]);
       return LIST_COMMANDS.test(cmd) ? [] : null;
     },
