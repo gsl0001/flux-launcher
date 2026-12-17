@@ -1303,6 +1303,7 @@ pub fn run() {
             theme_guard::set_safe_mode,
             theme_guard::clear_disabled_theme,
             themes::open_themes_folder,
+            theme_import::import_theme,
             widgets::sync_widgets,
             widgets::open_widget_settings,
             wallpaper::wallpaper_backdrop,

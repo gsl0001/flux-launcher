@@ -10,6 +10,7 @@ import type {
   AudioDevices,
   AudioState,
   FluxConfig,
+  ImportedTheme,
   NowPlaying,
   Notes,
   RecentFile,
@@ -34,6 +35,8 @@ export type FakeOptions = {
   quicklookSpaceAlways?: boolean;
   /** What `list_widget_themes` answers; `theme` can then be `user:<stem>`. */
   userThemes?: UserTheme[];
+  /** What `import_theme` answers; cancelled by default. */
+  importResult?: ImportedTheme;
   highContrast?: "auto" | "always";
   /** What `theme_status` answers; safe mode off and nothing disabled by default. */
   themeStatus?: ThemeStatus;
@@ -364,6 +367,7 @@ function sampleAnswers(o: FakeOptions): Record<string, unknown> {
     get_media_art: SAMPLE_COVER,
     list_audio_devices: { endpoints: [], switching_available: false } satisfies AudioDevices,
     list_widget_themes: (o.userThemes ?? []) satisfies UserTheme[],
+    import_theme: (o.importResult ?? { status: "cancelled" }) satisfies ImportedTheme,
     theme_status: o.themeStatus ?? NO_THEME_STATUS,
     "plugin:window|is_visible": !o.hidden,
     "plugin:window|available_monitors": [],

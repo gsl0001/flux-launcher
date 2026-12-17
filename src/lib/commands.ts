@@ -713,6 +713,15 @@ export const THEMES_CHANGED_EVENT = "flux:themes-changed";
 /** Opens the themes folder in Explorer, seeding an example the first time. */
 export const openThemesFolder = () => invoke<void>("open_themes_folder");
 
+/** What `import_theme` did; see `Imported` in `theme_import.rs`. */
+export type ImportedTheme =
+  | { status: "cancelled" }
+  | { status: "refused"; name: string; reason: ThemeRefusal }
+  | { status: "imported"; id: string; name: string; file: string };
+
+/** Shows the picker and imports the chosen theme; Rust never takes a path from the page. */
+export const importTheme = () => invoke<ImportedTheme>("import_theme");
+
 /** Broadcast by Rust whenever something a widget draws from has changed on
  *  disk. Must match `WIDGETS_CHANGED_EVENT` in `widgets.rs`. */
 export const WIDGETS_CHANGED_EVENT = "flux:widgets-changed";

@@ -29,7 +29,7 @@ pub const ID_PREFIX: &str = "user:";
 
 /// A theme bigger than this is not a stylesheet, it is something else with a
 /// `.css` extension, and every widget window would have to parse it.
-const MAX_BYTES: u64 = 256 * 1024;
+pub(crate) const MAX_BYTES: u64 = 256 * 1024;
 
 /// The built-in themes, in `WIDGET_THEMES` order (`widgetTheme.ts`); a Vitest
 /// test reads this list and checks the two agree.
@@ -121,7 +121,7 @@ fn resolve_base(value: &str) -> String {
 /// Its header still names it and picks its base, read from `head` (the file's
 /// first bytes, decoded leniently), so a refused pick paints the base it asked
 /// for rather than Slate.
-fn refused(stem: &str, head: &[u8], reason: &'static str) -> UserTheme {
+pub(crate) fn refused(stem: &str, head: &[u8], reason: &'static str) -> UserTheme {
     let header = parse(stem, String::from_utf8_lossy(head).into_owned());
     UserTheme {
         css: String::new(),
@@ -131,9 +131,9 @@ fn refused(stem: &str, head: &[u8], reason: &'static str) -> UserTheme {
 }
 
 /// Enough of an oversized file to read its header without loading the rest.
-const HEAD_BYTES: u64 = 4096;
+pub(crate) const HEAD_BYTES: u64 = 4096;
 
-fn read_head(path: &Path) -> Vec<u8> {
+pub(crate) fn read_head(path: &Path) -> Vec<u8> {
     use std::io::Read;
     let mut head = Vec::new();
     if let Ok(file) = std::fs::File::open(path) {
@@ -283,7 +283,7 @@ fn nested(parser: &mut Parser<'_, '_>, scope: Scope) -> Option<&'static str> {
 }
 
 /// A file's verdict from its raw bytes: size, then UTF-8, then the text itself.
-fn check_bytes(stem: &str, bytes: Vec<u8>) -> UserTheme {
+pub(crate) fn check_bytes(stem: &str, bytes: Vec<u8>) -> UserTheme {
     if bytes.len() as u64 > MAX_BYTES {
         let head = &bytes[..bytes.len().min(HEAD_BYTES as usize)];
         return refused(stem, head, REFUSED_TOO_LARGE);
