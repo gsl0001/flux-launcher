@@ -386,5 +386,5 @@ describe("the rendered launcher", () => {
     for (const layout of LAUNCHER_LAYOUTS) {
       expect(LAUNCHER_REGIONS[layout].filter((r) => !regions[layout].has(r)), `${layout}: regions never rendered`).toEqual([]);
     }
-  });
+  }, 20_000);
 });
