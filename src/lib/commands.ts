@@ -676,7 +676,14 @@ export const setLaunchColumns = (columns: number) =>
 export const setWidgetTheme = (theme: string) => invoke<void>("set_widget_theme", { theme });
 
 /** Why a theme file is not used — the `REFUSED_*` codes in `themes.rs`. */
-export type ThemeRefusal = "too-large" | "not-utf8" | "format-newer" | "format-unreadable";
+export type ThemeRefusal =
+  | "too-large"
+  | "not-utf8"
+  | "format-newer"
+  | "format-unreadable"
+  | "url-not-image-data"
+  | "import"
+  | "font-face-url";
 
 /** A theme file from `%LocalAppData%\Flux\themes\` — see `themes.rs`. */
 export interface UserTheme {
