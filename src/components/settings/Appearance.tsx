@@ -5,9 +5,11 @@ import {
   WIDGET_THEMES,
   WIDGET_THEME_HINTS,
   WIDGET_THEME_LABELS,
+  THEME_REFUSAL_TEXT,
+  USER_THEME_PREFIX,
   isUserTheme,
-  resolveWidgetTheme,
 } from "../../lib/widgetTheme";
+import { themePaint } from "../../lib/themePaint";
 import {
   THEMES_CHANGED_EVENT,
   listWidgetThemes,
@@ -75,11 +77,10 @@ export function Appearance({ config, update }: SectionProps) {
   const accent = resolveAccent(config.accent);
   const surface = resolveSurface(config.surface);
   const motionName = resolveMotionName(config.motion);
-  const widgetTheme = resolveWidgetTheme(config.widget_theme);
 
   // The theme files, re-listed whenever the folder changes — `themes::watch`
-  // announces that on its own event.
-  const [userThemes, setUserThemes] = useState<UserTheme[]>([]);
+  // announces that on its own event. Null until the first read lands.
+  const [userThemes, setUserThemes] = useState<UserTheme[] | null>(null);
   useEffect(() => {
     let live = true;
     const read = () =>
@@ -97,10 +98,22 @@ export function Appearance({ config, update }: SectionProps) {
       stop?.();
     };
   }, []);
-  // A picked file that is gone paints Slate, so Slate is what is lit — the
-  // page must not disagree with the desktop.
-  const userPicked =
-    isUserTheme(config.widget_theme) && userThemes.some((t) => t.id === config.widget_theme);
+  const picked = config.widget_theme;
+  const pickedFile = userThemes?.find((t) => t.id === picked);
+  const paint = themePaint(
+    picked,
+    !isUserTheme(picked)
+      ? { status: "none" }
+      : userThemes === null
+        ? { status: "loading" }
+        : pickedFile
+          ? { status: "ready", theme: pickedFile }
+          : { status: "missing" },
+    config.high_contrast,
+  );
+  // A theme file in use lights its own button; otherwise the built-in that is
+  // actually painted is what is lit, so the page never disagrees with the desktop.
+  const litBuiltin = paint.user ? null : paint.base;
   const highContrast = resolveHighContrast(config.high_contrast);
 
   // The floor for the treatment that is on, and the value actually painted.
@@ -131,20 +144,28 @@ export function Appearance({ config, update }: SectionProps) {
                 key={id}
                 label={WIDGET_THEME_LABELS[id]}
                 hint={WIDGET_THEME_HINTS[id]}
-                active={!userPicked && widgetTheme === id}
+                active={litBuiltin === id}
                 onClick={() => void update({ widget_theme: id })}
               />
             ))}
-            {userThemes.map((theme) => (
+            {(userThemes ?? []).map((theme) => (
               <OptionButton
                 key={theme.id}
                 label={theme.name}
-                hint={theme.hint}
-                active={config.widget_theme === theme.id}
+                hint={theme.refused ? THEME_REFUSAL_TEXT[theme.refused] : theme.hint}
+                disabled={theme.refused !== null}
+                active={paint.user?.id === theme.id}
                 onClick={() => void update({ widget_theme: theme.id })}
               />
             ))}
           </div>
+          {isUserTheme(picked) && userThemes !== null && !paint.user && (
+            <p role="status" className="mt-3 text-xs text-[var(--text-secondary)]">
+              {pickedFile?.refused
+                ? `${pickedFile.name} is not in use: ${THEME_REFUSAL_TEXT[pickedFile.refused]} Flux is painting ${WIDGET_THEME_LABELS[paint.base]} instead.`
+                : `${picked!.slice(USER_THEME_PREFIX.length)}.css is no longer in the themes folder. Flux is painting Slate instead.`}
+            </p>
+          )}
           <div className="mt-3 flex items-center gap-3">
             <button
               type="button"

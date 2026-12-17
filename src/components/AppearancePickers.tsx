@@ -25,11 +25,13 @@ export function OptionButton({
   hint,
   active,
   onClick,
+  disabled,
 }: {
   label: string;
   hint: string;
   active: boolean;
   onClick: () => void;
+  disabled?: boolean;
 }) {
   return (
     <button
@@ -37,10 +39,13 @@ export function OptionButton({
       aria-pressed={active}
       aria-label={`${label} — ${hint}`}
       onClick={onClick}
+      disabled={disabled}
       className={`flex flex-col items-start gap-0.5 rounded-xl border px-3 py-2 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0a0a0e] ${
-        active
-          ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text-primary)]"
-          : "border-white/10 bg-white/5 text-[var(--text-secondary)] hover:border-white/25 hover:text-[var(--text-primary)]"
+        disabled
+          ? "border-white/5 bg-white/[0.02] text-[var(--text-tertiary)] opacity-60 cursor-not-allowed"
+          : active
+            ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text-primary)]"
+            : "border-white/10 bg-white/5 text-[var(--text-secondary)] hover:border-white/25 hover:text-[var(--text-primary)]"
       }`}
     >
       <span className="text-sm">{label}</span>

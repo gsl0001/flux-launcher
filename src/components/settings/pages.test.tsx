@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import Clipboard from "./Clipboard";
@@ -18,7 +18,7 @@ import {
 import Windows from "./Windows";
 import { SECTIONS } from "../../views/Settings";
 import { unreachableClickables } from "../../lib/a11y/sweep";
-import type { FluxConfig, Snippet } from "../../lib/commands";
+import type { FluxConfig, Snippet, UserTheme } from "../../lib/commands";
 import { PERF_FIELDS, perfField } from "../../lib/perf/report";
 
 /** A field label is prose, so it is matched literally rather than as a pattern. */
@@ -1606,6 +1606,52 @@ describe("Appearance", () => {
     expect(
       screen.getByRole("button", { name: /Follow Windows/ }).getAttribute("aria-pressed"),
     ).toBe("true");
+  });
+
+  describe("theme files", () => {
+    afterEach(() => {
+      delete answers.list_widget_themes;
+    });
+
+    /** The surface picker also has a Noir, so lookups stay inside this group. */
+    const widgetThemes = () => within(screen.getByRole("group", { name: "Widget theme" }));
+
+    const theme = (over: Partial<UserTheme>): UserTheme => ({
+      id: "user:neon",
+      name: "Neon",
+      hint: "Pink glow",
+      base: "carbon",
+      css: ".a{}",
+      format: 2,
+      refused: null,
+      ...over,
+    });
+
+    it("lists a refused file greyed out with its reason", async () => {
+      answers.list_widget_themes = [theme({ id: "user:big", name: "Big", refused: "too-large", css: "" })];
+      render(<Appearance config={config()} update={vi.fn(async () => true)} />);
+      const button = (await screen.findByRole("button", { name: /^Big — Over 256 KB/ })) as HTMLButtonElement;
+      expect(button.disabled).toBe(true);
+    });
+
+    it("says why a refused pick is not in use and lights its base", async () => {
+      answers.list_widget_themes = [theme({ refused: "format-newer", css: "" })];
+      render(<Appearance config={config({ widget_theme: "user:neon" })} update={vi.fn(async () => true)} />);
+      expect((await screen.findByRole("status")).textContent).toBe(
+        "Neon is not in use: Made for a newer Flux. Flux is painting Carbon instead.",
+      );
+      expect(widgetThemes().getByRole("button", { name: /^Carbon — / }).getAttribute("aria-pressed")).toBe("true");
+    });
+
+    it("says a missing pick is missing and lights Slate", async () => {
+      answers.list_widget_themes = [];
+      render(<Appearance config={config({ widget_theme: "user:gone" })} update={vi.fn(async () => true)} />);
+      expect((await screen.findByRole("status")).textContent).toBe(
+        "gone.css is no longer in the themes folder. Flux is painting Slate instead.",
+      );
+      expect(widgetThemes().getByRole("button", { name: /^Slate — / }).getAttribute("aria-pressed")).toBe("true");
+      expect(widgetThemes().getByRole("button", { name: /^Noir — / }).getAttribute("aria-pressed")).toBe("false");
+    });
   });
 });
 
