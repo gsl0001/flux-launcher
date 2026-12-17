@@ -280,7 +280,7 @@ mod tests {
         let dest = temp("dest-bad");
         std::fs::write(
             src.join("bad.css"),
-            b"/* name: Bad */ a { background: url(https://x.test/a.png) }",
+            b"/* name: Bad */ a { background: url(a.png) }",
         )
         .unwrap();
         let out = import_from(&src.join("bad.css"), &dest).unwrap();
