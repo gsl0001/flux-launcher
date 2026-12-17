@@ -170,6 +170,9 @@ pub struct FluxConfig {
     /// The combo that moves the default output to the next device — section
     /// 05's KB-1 row for this action.
     pub audio_cycle_hotkey: String,
+    /// Opens Flux with the theme turned off. Unbound by default: it is a way
+    /// out of a broken theme, not a feature everyone wants a key for.
+    pub safe_mode_hotkey: String,
 
     // Quick toggles — section 04, QT-1 and QT-2 -----------------------------
     /// Which toggles the card draws, in the order it draws them. An unknown id
@@ -364,6 +367,7 @@ impl Default for FluxConfig {
             audio_keep_comms_device: false,
             audio_favourites: Vec::new(),
             audio_cycle_hotkey: "Ctrl+Alt+O".into(),
+            safe_mode_hotkey: String::new(),
             // The three that are documented APIs and that everybody wants; the
             // power-plan picker is drawn from the machine's own schemes rather
             // than being named here.

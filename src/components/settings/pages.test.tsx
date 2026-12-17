@@ -73,6 +73,7 @@ const config = (over: Partial<FluxConfig> = {}): FluxConfig =>
     hotkey: "Ctrl+Space",
     clipboard_hotkey: "Ctrl+Alt+V",
     audio_cycle_hotkey: "Ctrl+Alt+O",
+    safe_mode_hotkey: "",
     accent: "amber",
     surface: "glass",
     layout: "workbench",
@@ -266,7 +267,7 @@ describe("General", () => {
   it("shows one row per shortcut Flux actually registers", async () => {
     render(<General config={config()} update={vi.fn(async () => true)} apps={[]} />);
 
-    for (const label of ["launcher shortcut", "clipboard shortcut", "audio-cycle shortcut"]) {
+    for (const label of ["launcher shortcut", "clipboard shortcut", "audio-cycle shortcut", "safe-mode shortcut"]) {
       expect(
         await screen.findByRole("button", { name: new RegExp(`Change the ${label}`) }),
       ).toBeTruthy();
@@ -288,6 +289,18 @@ describe("General", () => {
         name: /Change the audio-cycle shortcut, currently Ctrl . Shift . O/,
       }),
     ).toBeTruthy();
+  });
+
+  /** The safe-mode row ships unbound and has no fallback to offer. */
+  it("offers no fallback for the safe-mode shortcut", async () => {
+    answers.named_hotkey_status = {
+      clipboard: { state: 'registered' },
+      audio_cycle: { state: 'registered' },
+      safe_mode: { state: 'taken', reason: 'Another app already owns this shortcut.' },
+    };
+    render(<General config={config({ safe_mode_hotkey: "Ctrl+Alt+S" })} update={vi.fn(async () => true)} apps={[]} />);
+    expect(await screen.findByText(/The safe-mode shortcut is not registered/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /instead/ })).toBeNull();
   });
 
   /** KB-3: an unbound shortcut says so and offers the KB-1 fallback. */

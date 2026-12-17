@@ -248,6 +248,13 @@ export const SHORTCUT_ROWS = [
     hint: "Moves sound to the next output device",
     fallback: "Ctrl+Shift+O",
   },
+  {
+    slot: HOTKEY_SLOT.safeMode,
+    field: "safe_mode_hotkey",
+    label: "safe-mode shortcut",
+    hint: "Opens Flux with the theme turned off",
+    fallback: "",
+  },
 ] as const satisfies ReadonlyArray<{
   slot: HotkeySlot | undefined;
   field: keyof FluxConfig;
@@ -288,7 +295,10 @@ export function ShortcutRow({
   /** Nothing to offer an alternative to while the row is bound, and nothing to
    *  repair on a row the user switched off themselves. */
   const failed =
-    status !== undefined && status.state !== "registered" && status.state !== "unbound";
+    fallback !== "" &&
+    status !== undefined &&
+    status.state !== "registered" &&
+    status.state !== "unbound";
 
   /**
    * KB-3's one-click alternative: rebinds live, with no restart.

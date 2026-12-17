@@ -16,7 +16,7 @@ import NoirBackdrop from "./components/NoirBackdrop";
 import ThemeBackdrop from "./components/ThemeBackdrop";
 import LiquidBackdrop from "./components/LiquidBackdrop";
 import { themePaint } from "./lib/themePaint";
-import { useThemeStatus } from "./lib/themeStatus";
+import { setSafeMode, useThemeStatus } from "./lib/themeStatus";
 import { useThemeWatchdog } from "./lib/themeWatchdog";
 import { useUserTheme } from "./lib/useUserTheme";
 import {
@@ -531,6 +531,13 @@ function App() {
   const themeStatus = useThemeStatus();
   const paint = themePaint(config?.widget_theme, themeFile, config?.high_contrast, themeStatus);
   useThemeWatchdog(paint, visible);
+  // Safe mode lasts until the launcher is next put away.
+  const wasVisible = useRef(visible);
+  const inSafeMode = themeStatus.safe_mode;
+  useEffect(() => {
+    if (wasVisible.current && !visible && inSafeMode) void setSafeMode(false).catch(() => {});
+    wasVisible.current = visible;
+  }, [visible, inSafeMode]);
   const widgetBase = paint.base;
   // Noir and Liquid have their own launcher materials.
   const launcherSurface = followsWidgets

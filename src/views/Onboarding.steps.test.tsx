@@ -29,6 +29,7 @@ const config = (over: Partial<FluxConfig> = {}): FluxConfig =>
     hotkey: "Ctrl+Space",
     clipboard_hotkey: "Ctrl+Alt+V",
     audio_cycle_hotkey: "Ctrl+Alt+O",
+    safe_mode_hotkey: "",
     accent: "amber",
     surface: "glass",
     layout: "workbench",

@@ -237,6 +237,7 @@ export function sampleConfig(o: FakeOptions): FluxConfig {
     audio_keep_comms_device: false,
     audio_favourites: [],
     audio_cycle_hotkey: "Ctrl+Alt+O",
+    safe_mode_hotkey: "",
     quick_toggles: ["wifi", "bluetooth", "dark_mode"],
     quick_toggles_experimental: false,
     dark_mode_apps_only: false,
@@ -399,6 +400,8 @@ export function installFakeBackend(o: FakeOptions): void {
     return realFetch(input, init);
   };
 
+  const calls: Array<{ cmd: string; args?: Record<string, unknown> }> = [];
+  w.__fluxCalls = calls;
   w.__fluxEmit = (event: string, payload: unknown) =>
     (listeners[event] ?? []).forEach((h) => callbacks.get(h)?.({ event, id: 0, payload }));
   w.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
@@ -418,6 +421,7 @@ export function installFakeBackend(o: FakeOptions): void {
     runCallback: (id: number, data: unknown) => callbacks.get(id)?.(data),
     convertFileSrc: (p: string) => p,
     invoke: async (cmd: string, args?: Record<string, unknown>) => {
+      calls.push({ cmd, args });
       if (cmd === "plugin:event|listen" && args) {
         const event = String(args.event);
         (listeners[event] ??= []).push(Number(args.handler));

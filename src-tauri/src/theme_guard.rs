@@ -66,9 +66,18 @@ pub fn disable_theme(app: AppHandle, theme: DisabledTheme) {
     update(&app, |s| apply_disable(s, theme));
 }
 
+pub fn set_safe(app: &AppHandle, on: bool) {
+    update(app, |s| apply_safe(s, on));
+}
+
 #[tauri::command]
 pub fn set_safe_mode(app: AppHandle, on: bool) {
-    update(&app, |s| apply_safe(s, on));
+    set_safe(&app, on);
+}
+
+/// True when a launch (or a second launch handing over) asked for safe mode.
+pub fn wants_safe_mode(args: &[String]) -> bool {
+    args.iter().any(|a| a == "--safe-mode")
 }
 
 #[cfg(test)]
@@ -81,6 +90,18 @@ mod tests {
             hash: hash.into(),
             reason: "search-hidden".into(),
         }
+    }
+
+    #[test]
+    fn only_the_exact_flag_asks_for_safe_mode() {
+        let args = |v: &[&str]| v.iter().map(|a| a.to_string()).collect::<Vec<_>>();
+        assert!(wants_safe_mode(&args(&["flux.exe", "--safe-mode"])));
+        assert!(!wants_safe_mode(&args(&["flux.exe"])));
+        assert!(!wants_safe_mode(&args(&[
+            "flux.exe",
+            "--safe-mode=1",
+            "safe-mode"
+        ])));
     }
 
     #[test]
