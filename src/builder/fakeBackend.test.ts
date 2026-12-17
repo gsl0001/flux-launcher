@@ -117,3 +117,29 @@ describe("fake backend", () => {
     expect(neutralIcon("Claude")).not.toBe(neutralIcon("Chrome"));
   });
 });
+
+describe("asTauri", () => {
+  afterEach(() => {
+    delete (window as unknown as Record<string, unknown>).isTauri;
+  });
+
+  it("is off by default, so the review page is unchanged", async () => {
+    installFakeBackend({ theme: "noir" });
+    expect((window as unknown as Record<string, unknown>).isTauri).toBeUndefined();
+    expect(await internals().invoke("wallpaper_backdrop", { x: 0, y: 0, width: 8, height: 8, knownRevision: null })).toBeNull();
+  });
+
+  it("answers the wallpaper and the window's real size", async () => {
+    installFakeBackend({ theme: "liquid", asTauri: true });
+    expect((window as unknown as Record<string, unknown>).isTauri).toBe(true);
+    const buf = (await internals().invoke("wallpaper_backdrop", { x: 0, y: 0, width: 8, height: 4, knownRevision: null })) as ArrayBuffer;
+    expect(new DataView(buf).getUint32(4, true)).toBe(8);
+    const size = await internals().invoke("plugin:window|inner_size", { label: "main" });
+    expect(size).toEqual({
+      width: Math.round(window.innerWidth * window.devicePixelRatio),
+      height: Math.round(window.innerHeight * window.devicePixelRatio),
+    });
+    expect(await internals().invoke("plugin:window|inner_position", { label: "main" })).toEqual({ x: 0, y: 0 });
+    expect(await internals().invoke("plugin:window|scale_factor", { label: "main" })).toBe(window.devicePixelRatio);
+  });
+});

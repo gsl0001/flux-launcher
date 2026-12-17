@@ -5,9 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && tsc -p tsconfig.e2e.json && vite build",
+    "build": "tsc && tsc -p tsconfig.e2e.json && tsc -p tsconfig.builder.json && vite build",
     "preview": "vite preview",
     "test": "vitest run",
+    "build:builder": "vite build --config vite.builder.config.ts",
     "visual:baseline": "playwright test --update-snapshots",
     "visual:check": "playwright test",
     "style:diff": "node e2e/style-diff.mjs",

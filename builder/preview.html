@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Flux theme builder — launcher</title>
+    <style>
+      /* In a layer of its own, declared before the app's, so the app's own
+         rules win wherever the two disagree. */
+      @layer review {
+        html,
+        body {
+          margin: 0;
+          height: 100%;
+        }
+        #root {
+          height: 100%;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/builder/reviewEntry.ts"></script>
+  </body>
+</html>
