@@ -1,0 +1,110 @@
+{
+  "bom.css": {
+    "refused": null,
+    "format": 2
+  },
+  "crlf.css": {
+    "refused": null,
+    "format": 2
+  },
+  "data-image-quoted.css": {
+    "refused": null,
+    "format": 1
+  },
+  "data-image.css": {
+    "refused": null,
+    "format": 1
+  },
+  "font-face-data.css": {
+    "refused": "font-face-url",
+    "format": 1
+  },
+  "font-face-local.css": {
+    "refused": null,
+    "format": 1
+  },
+  "format-1.css": {
+    "refused": null,
+    "format": 1
+  },
+  "format-2.0.css": {
+    "refused": "format-unreadable",
+    "format": 1
+  },
+  "format-2.css": {
+    "refused": null,
+    "format": 2
+  },
+  "format-3.css": {
+    "refused": "format-newer",
+    "format": 1
+  },
+  "format-two.css": {
+    "refused": "format-unreadable",
+    "format": 1
+  },
+  "headerless.css": {
+    "refused": null,
+    "format": 1
+  },
+  "image-set-webkit.css": {
+    "refused": "url-not-image-data",
+    "format": 1
+  },
+  "image-set.css": {
+    "refused": "url-not-image-data",
+    "format": 1
+  },
+  "import-escaped.css": {
+    "refused": "import",
+    "format": 1
+  },
+  "import-in-comment.css": {
+    "refused": null,
+    "format": 1
+  },
+  "import-url.css": {
+    "refused": "import",
+    "format": 1
+  },
+  "import.css": {
+    "refused": "import",
+    "format": 1
+  },
+  "not-utf8.css": {
+    "refused": "not-utf8",
+    "format": 1
+  },
+  "src.css": {
+    "refused": "url-not-image-data",
+    "format": 1
+  },
+  "url-custom-prop.css": {
+    "refused": "url-not-image-data",
+    "format": 1
+  },
+  "url-data-other.css": {
+    "refused": "url-not-image-data",
+    "format": 1
+  },
+  "url-escaped.css": {
+    "refused": "url-not-image-data",
+    "format": 1
+  },
+  "url-plain.css": {
+    "refused": "url-not-image-data",
+    "format": 1
+  },
+  "url-quoted.css": {
+    "refused": "url-not-image-data",
+    "format": 1
+  },
+  "url-spaced.css": {
+    "refused": "url-not-image-data",
+    "format": 1
+  },
+  "url-upper.css": {
+    "refused": "url-not-image-data",
+    "format": 1
+  }
+}
