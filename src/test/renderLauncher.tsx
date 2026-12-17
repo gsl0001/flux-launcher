@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { expect } from "vitest";
 import App from "../App";
-import { installFakeBackend } from "../builder/fakeBackend";
+import { installFakeBackend, type FakeOptions } from "../builder/fakeBackend";
 import { WHATS_NEW_KEY } from "../components/onboarding/WhatsNew";
 import { RefreshProvider } from "../lib/RefreshProvider";
 import type { LauncherLayout } from "../lib/themeContract";
@@ -49,11 +49,11 @@ function ensureStorage() {
  *  up; with a query, once its first result is. `shown` puts it inside the
  *  provider `LauncherRoot` supplies, so what polls only while the launcher is
  *  up (the sidebar's toggles) polls. */
-export async function renderLauncher(layout: LauncherLayout, query?: string, shown = false) {
+export async function renderLauncher(layout: LauncherLayout, query?: string, shown = false, fake: Partial<FakeOptions> = {}) {
   ensureStorage();
   // What's New is a one-time card over the launcher; these renders are after it.
   window.localStorage.setItem(WHATS_NEW_KEY, "1");
-  installFakeBackend({ theme: "noir", layout });
+  installFakeBackend({ theme: "noir", layout, ...fake });
   const view = render(shown ? <RefreshProvider><App /></RefreshProvider> : <App />);
   const input = await waitFor(() => {
     const found = view.container.querySelector<HTMLInputElement>('input[role="combobox"]');

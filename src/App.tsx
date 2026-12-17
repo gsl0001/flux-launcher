@@ -15,8 +15,8 @@ import Card from "./components/Card";
 import NoirBackdrop from "./components/NoirBackdrop";
 import ThemeBackdrop from "./components/ThemeBackdrop";
 import LiquidBackdrop from "./components/LiquidBackdrop";
+import { themePaint } from "./lib/themePaint";
 import { useUserTheme } from "./lib/useUserTheme";
-import { resolveWidgetTheme } from "./lib/widgetTheme";
 import {
   applyHighContrast,
   resolveAccent,
@@ -525,8 +525,9 @@ function App() {
   // whole component layer; every other theme sits on the neutral `solid`
   // treatment, whose tokens the bridge then overrides.
   const followsWidgets = !!config?.launcher_follows_widgets;
-  const userTheme = useUserTheme(config?.widget_theme, followsWidgets);
-  const widgetBase = resolveWidgetTheme(userTheme?.base ?? config?.widget_theme);
+  const themeFile = useUserTheme(config?.widget_theme, followsWidgets);
+  const paint = themePaint(config?.widget_theme, themeFile, config?.high_contrast);
+  const widgetBase = paint.base;
   // Noir and Liquid have their own launcher materials.
   const launcherSurface = followsWidgets
     ? widgetBase === "noir" || widgetBase === "liquid"
@@ -542,7 +543,7 @@ function App() {
     // Geist Mono for the widgets' Tektur readouts in the paths and tags. A
     // theme *file* built on Noir is different: its own token block targets
     // `[data-widget-theme]` and has to reach the launcher through the bridge.
-    if (followsWidgets && (widgetBase !== "noir" || userTheme !== null)) {
+    if (followsWidgets && (widgetBase !== "noir" || paint.user !== null)) {
       root.dataset.launcherTheme = "widgets";
       root.dataset.widgetTheme = widgetBase;
     } else {
@@ -553,7 +554,7 @@ function App() {
     // stylesheet's `@media (forced-colors: active)` doing the work, which needs
     // nothing from here and cannot lag a change by a frame.
     applyHighContrast(root, config?.high_contrast);
-  }, [config?.accent, launcherSurface, config?.high_contrast, followsWidgets, widgetBase, userTheme]);
+  }, [config?.accent, launcherSurface, config?.high_contrast, followsWidgets, widgetBase, paint.user]);
 
   // Dim strength is the user's overlay opacity; until the config loads, the
   // stylesheet default holds. Resolved rather than read raw, because ST-13's
@@ -595,8 +596,9 @@ function App() {
           <ThemeBackdrop />
           {/* A theme file's token block targets `[data-widget-theme]`, which
               <html> carries while the launcher follows the widgets; its card
-              rules match nothing here. */}
-          {followsWidgets && userTheme && <style>{userTheme.css}</style>}
+              rules match nothing here. A refused file, or high contrast
+              "always", injects nothing. */}
+          {followsWidgets && paint.css !== null && <style>{paint.css}</style>}
           <Entrance showKey={entranceKey} shown={visible}>
             {!config ? (
               // No config at all: either still loading, or a load that failed
@@ -661,7 +663,7 @@ function App() {
                     onUpdate={update}
                     onOpenSettings={openSettings}
                     initialQuery={view === "clipboard" ? CLIPBOARD_PREFIX : ""}
-                    themeCss={followsWidgets ? userTheme?.css : undefined}
+                    themeCss={followsWidgets ? (paint.css ?? undefined) : undefined}
                   />
                 )}
               </>

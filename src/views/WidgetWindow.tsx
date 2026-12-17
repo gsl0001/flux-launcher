@@ -16,7 +16,8 @@ import {
 } from "../components/WidgetCards";
 import { startsADrag } from "../lib/dragRegion";
 import { markRegions, widgetGrid } from "../lib/regions";
-import { USER_THEME_PREFIX, resolveWidgetTheme } from "../lib/widgetTheme";
+import { USER_THEME_PREFIX } from "../lib/widgetTheme";
+import { themePaint } from "../lib/themePaint";
 import { useUserTheme } from "../lib/useUserTheme";
 import {
   WIDGETS_CHANGED_EVENT,
@@ -153,8 +154,9 @@ export function WidgetWindow() {
 
   // A theme file, when one is picked (shared with the launcher, which can
   // wear the same theme).
-  const userTheme = useUserTheme(config?.widget_theme);
-  const theme = resolveWidgetTheme(userTheme?.base ?? config?.widget_theme);
+  const themeFile = useUserTheme(config?.widget_theme);
+  const paint = themePaint(config?.widget_theme, themeFile, config?.high_contrast);
+  const theme = paint.base;
 
   // The window is sized to the card rather than to a guess in Rust: how tall a
   // card is depends on what it has to show, and Rust would have to duplicate
@@ -234,7 +236,7 @@ export function WidgetWindow() {
       watch.disconnect();
       window.removeEventListener("resize", mark);
     };
-  }, [theme, userTheme?.css, expanded]);
+  }, [theme, paint.css, expanded]);
 
   // Where the user drags it is where it stays, across restarts. The write is
   // debounced to the moment the card stops moving, and it goes through a
@@ -532,7 +534,7 @@ export function WidgetWindow() {
       // A theme file sits on top of its `base`, so it only has to say what it
       // changes; its own stylesheet is the `<style>` below.
       data-widget-theme={theme}
-      data-user-theme={userTheme?.id.slice(USER_THEME_PREFIX.length)}
+      data-user-theme={paint.user?.id.slice(USER_THEME_PREFIX.length)}
       className="group relative flex cursor-pointer flex-col"
       // A transform rather than a width: one number carries the whole card,
       // including the things a width alone would leave at their old size — the
@@ -543,7 +545,7 @@ export function WidgetWindow() {
       // end. Shrinking to fit is what lets `fit` below measure the difference.
       style={{ width: "max-content", transform: `scale(${scale})`, transformOrigin: "0 0" }}
     >
-      {userTheme && <style>{userTheme.css}</style>}
+      {paint.css !== null && <style>{paint.css}</style>}
       {CARD === "clock" && <ClockCard expanded={expanded} />}
       {CARD === "weather" && (
         <WeatherCard
