@@ -549,9 +549,15 @@ function App() {
     let checked = false;
     void settled().then(() => {
       if (!live) return;
-      checked = true;
       const input = document.querySelector<HTMLElement>('[data-region="search"] input[role="combobox"]');
-      if (input && !searchUsable(input)) {
+      // No search field on screen (Settings is showing): not checked yet, so the
+      // next view that has one runs it.
+      if (!input) {
+        if (checkedTheme.current === key) checkedTheme.current = null;
+        return;
+      }
+      checked = true;
+      if (!searchUsable(input)) {
         void disableTheme({ id, hash, reason: "search-hidden" })
           .then(() => setSafeMode(true))
           .catch(() => {});
@@ -561,7 +567,7 @@ function App() {
       live = false;
       if (!checked && checkedTheme.current === key) checkedTheme.current = null;
     };
-  }, [visible, followsWidgets, paint.css, paint.user?.id]);
+  }, [visible, view, followsWidgets, paint.css, paint.user?.id]);
   // Picking another theme forgets the one turned off, so it gets a fresh check
   // if it is picked again.
   const pickedTheme = config?.widget_theme;
