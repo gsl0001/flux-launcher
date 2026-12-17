@@ -7,6 +7,7 @@ import type { PerfReport } from "./perf";
 
 import type { CustomCommand } from "./customCommands";
 import type { Usage } from "./frecency";
+import type { WidgetShape } from "./widgetShape";
 
 export type { CustomCommand } from "./customCommands";
 
@@ -663,6 +664,14 @@ export const setWidgetPosition = (card: string, x: number, y: number) =>
 export const setWidgetScale = (card: string, scale: number) =>
   invoke<void>("set_widget_scale", { card, scale });
 
+/** Gives this widget's window the card's click area. Physical pixels, relative
+ *  to the window; `rect` is `[x, y, width, height]`. See `widget_shape.rs`. */
+export const setWidgetShape = (
+  shape: WidgetShape,
+  radius: number,
+  rect: [number, number, number, number],
+) => invoke<void>("set_widget_shape", { shape, radius, rect });
+
 /** Pins an app or unpins one, touching only that entry. The whole-config write
  *  `setConfig` does would post back a pin list the widget read when its window
  *  opened, undoing anything Settings changed in between. */
@@ -712,6 +721,15 @@ export const THEMES_CHANGED_EVENT = "flux:themes-changed";
 
 /** Opens the themes folder in Explorer, seeding an example the first time. */
 export const openThemesFolder = () => invoke<void>("open_themes_folder");
+
+/** What `import_theme` did; see `Imported` in `theme_import.rs`. */
+export type ImportedTheme =
+  | { status: "cancelled" }
+  | { status: "refused"; name: string; reason: ThemeRefusal }
+  | { status: "imported"; id: string; name: string; file: string };
+
+/** Shows the picker and imports the chosen theme; Rust never takes a path from the page. */
+export const importTheme = () => invoke<ImportedTheme>("import_theme");
 
 /** Broadcast by Rust whenever something a widget draws from has changed on
  *  disk. Must match `WIDGETS_CHANGED_EVENT` in `widgets.rs`. */

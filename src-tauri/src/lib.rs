@@ -19,11 +19,13 @@ mod snippets;
 mod startup;
 mod stats;
 mod theme_guard;
+mod theme_import;
 mod themes;
 mod thumbs;
 mod toggles;
 mod usage;
 mod wallpaper;
+mod widget_shape;
 mod widgets;
 mod window_focus;
 mod window_store;
@@ -1296,12 +1298,14 @@ pub fn run() {
             widgets::set_weather_connect,
             packaged::get_app_logo,
             widgets::set_widget_theme,
+            widget_shape::set_widget_shape,
             themes::list_widget_themes,
             theme_guard::theme_status,
             theme_guard::disable_theme,
             theme_guard::set_safe_mode,
             theme_guard::clear_disabled_theme,
             themes::open_themes_folder,
+            theme_import::import_theme,
             widgets::sync_widgets,
             widgets::open_widget_settings,
             wallpaper::wallpaper_backdrop,

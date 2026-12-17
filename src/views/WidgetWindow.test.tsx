@@ -360,6 +360,35 @@ describe("a theme file", () => {
     expect(card.body().querySelector("style")).toBeNull();
   });
 
+  describe("that shapes the card", () => {
+    const shapeCalls = () => tauri.calls.filter((c) => c.cmd === "set_widget_shape");
+
+    beforeEach(() => {
+      CONFIG.widget_theme = "user:neon";
+    });
+
+    // Before the circle: a card from the circle test can still be finishing a
+    // fit after it unmounts, and its call would land in this one's list.
+    it("sends rect when the theme says nothing about the shape", async () => {
+      const card = await open();
+
+      await waitFor(() => expect(card.body().querySelector("style")).not.toBeNull());
+      await waitFor(() => expect(shapeCalls().length).toBeGreaterThan(0));
+      expect(shapeCalls().every((c) => c.args.shape === "rect")).toBe(true);
+      expect(card.body().getAttribute("data-shape")).toBe("rect");
+    });
+
+    it("sends a circle and marks the wrapper when the theme asks for one", async () => {
+      USER_THEMES[0] = { ...USER_THEMES[0], css: '[data-card="clock"] { --w-shape: circle; }' };
+      const card = await open();
+
+      await waitFor(() =>
+        expect(shapeCalls().slice(-1)[0]?.args).toMatchObject({ shape: "circle" }),
+      );
+      await waitFor(() => expect(card.body().getAttribute("data-shape")).toBe("circle"));
+    });
+  });
+
   it("is not injected under high contrast 'always'", async () => {
     CONFIG.widget_theme = "user:neon";
     CONFIG.high_contrast = "always";

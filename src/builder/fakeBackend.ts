@@ -10,6 +10,7 @@ import type {
   AudioDevices,
   AudioState,
   FluxConfig,
+  ImportedTheme,
   NowPlaying,
   Notes,
   RecentFile,
@@ -34,6 +35,8 @@ export type FakeOptions = {
   quicklookSpaceAlways?: boolean;
   /** What `list_widget_themes` answers; `theme` can then be `user:<stem>`. */
   userThemes?: UserTheme[];
+  /** What `import_theme` answers; cancelled by default. */
+  importResult?: ImportedTheme;
   highContrast?: "auto" | "always";
   /** What `theme_status` answers; safe mode off and nothing disabled by default. */
   themeStatus?: ThemeStatus;
@@ -266,6 +269,7 @@ function sampleAnswers(o: FakeOptions): Record<string, unknown> {
   // Local wall-clock times, read against the review suite's frozen date of
   // 2026-12-14 18:49: one line overdue, one due in two days.
   const at = (local: string) => new Date(local).getTime();
+  const userThemes: UserTheme[] = o.userThemes ?? [];
   const notes: Notes = {
     tasks: [
       { id: "t1", text: "Send the weekly update", done: false, due_ms: at("2026-12-14T09:00:00"), tag: "red" },
@@ -363,7 +367,9 @@ function sampleAnswers(o: FakeOptions): Record<string, unknown> {
     get_now_playing: SAMPLE_TRACK,
     get_media_art: SAMPLE_COVER,
     list_audio_devices: { endpoints: [], switching_available: false } satisfies AudioDevices,
-    list_widget_themes: (o.userThemes ?? []) satisfies UserTheme[],
+    list_widget_themes: userThemes,
+    import_theme: (o.importResult ?? { status: "cancelled" }) satisfies ImportedTheme,
+    set_widget_shape: undefined,
     theme_status: o.themeStatus ?? NO_THEME_STATUS,
     "plugin:window|is_visible": !o.hidden,
     "plugin:window|available_monitors": [],
@@ -402,6 +408,8 @@ export function installFakeBackend(o: FakeOptions): void {
 
   const calls: Array<{ cmd: string; args?: Record<string, unknown> }> = [];
   w.__fluxCalls = calls;
+  // Edited in place by a test, then `flux:themes-changed`, as a saved theme file.
+  w.__fluxUserThemes = answers.list_widget_themes;
   w.__fluxEmit = (event: string, payload: unknown) =>
     (listeners[event] ?? []).forEach((h) => callbacks.get(h)?.({ event, id: 0, payload }));
   w.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };

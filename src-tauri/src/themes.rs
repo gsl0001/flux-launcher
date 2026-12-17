@@ -29,7 +29,7 @@ pub const ID_PREFIX: &str = "user:";
 
 /// A theme bigger than this is not a stylesheet, it is something else with a
 /// `.css` extension, and every widget window would have to parse it.
-const MAX_BYTES: u64 = 256 * 1024;
+pub(crate) const MAX_BYTES: u64 = 256 * 1024;
 
 /// The built-in themes, in `WIDGET_THEMES` order (`widgetTheme.ts`); a Vitest
 /// test reads this list and checks the two agree.
@@ -121,7 +121,7 @@ fn resolve_base(value: &str) -> String {
 /// Its header still names it and picks its base, read from `head` (the file's
 /// first bytes, decoded leniently), so a refused pick paints the base it asked
 /// for rather than Slate.
-fn refused(stem: &str, head: &[u8], reason: &'static str) -> UserTheme {
+pub(crate) fn refused(stem: &str, head: &[u8], reason: &'static str) -> UserTheme {
     let header = parse(stem, String::from_utf8_lossy(head).into_owned());
     UserTheme {
         css: String::new(),
@@ -131,9 +131,9 @@ fn refused(stem: &str, head: &[u8], reason: &'static str) -> UserTheme {
 }
 
 /// Enough of an oversized file to read its header without loading the rest.
-const HEAD_BYTES: u64 = 4096;
+pub(crate) const HEAD_BYTES: u64 = 4096;
 
-fn read_head(path: &Path) -> Vec<u8> {
+pub(crate) fn read_head(path: &Path) -> Vec<u8> {
     use std::io::Read;
     let mut head = Vec::new();
     if let Ok(file) = std::fs::File::open(path) {
@@ -283,7 +283,7 @@ fn nested(parser: &mut Parser<'_, '_>, scope: Scope) -> Option<&'static str> {
 }
 
 /// A file's verdict from its raw bytes: size, then UTF-8, then the text itself.
-fn check_bytes(stem: &str, bytes: Vec<u8>) -> UserTheme {
+pub(crate) fn check_bytes(stem: &str, bytes: Vec<u8>) -> UserTheme {
     if bytes.len() as u64 > MAX_BYTES {
         let head = &bytes[..bytes.len().min(HEAD_BYTES as usize)];
         return refused(stem, head, REFUSED_TOO_LARGE);
@@ -332,6 +332,36 @@ pub fn list_widget_themes() -> Vec<UserTheme> {
     themes_dir().map(|d| read_dir(&d)).unwrap_or_default()
 }
 
+/// Where Windows really keeps the themes folder for a packaged Flux: writes
+/// under `%LOCALAPPDATA%` from an MSIX package land in the package's
+/// `LocalCache\Local`. Flux itself never needs this, because its own reads are
+/// redirected the same way; Explorer, outside the package, does.
+fn redirected_themes_dir(local_app_data: &Path, family: &str) -> PathBuf {
+    local_app_data
+        .join("Packages")
+        .join(family)
+        .join("LocalCache")
+        .join("Local")
+        .join("Flux")
+        .join("themes")
+}
+
+/// The folder to show in Explorer.
+fn folder_to_open(dir: &Path) -> PathBuf {
+    if crate::startup::is_packaged() {
+        if let (Some(local), Some(family)) = (
+            dirs::data_local_dir(),
+            crate::startup::package_family_name(),
+        ) {
+            let real = redirected_themes_dir(&local, &family);
+            if real.is_dir() {
+                return real;
+            }
+        }
+    }
+    dir.to_path_buf()
+}
+
 /// Opens the folder in Explorer, creating it — with an example to copy — the
 /// first time, so there is never an empty folder and no idea what goes in it.
 #[tauri::command(async)]
@@ -345,7 +375,7 @@ pub fn open_themes_folder() -> Result<(), String> {
     if read_dir(&dir).is_empty() && !example.exists() {
         std::fs::write(example, EXAMPLE).map_err(|e| e.to_string())?;
     }
-    crate::apps::open(&dir.to_string_lossy())
+    crate::apps::open(&folder_to_open(&dir).to_string_lossy())
 }
 
 /// Every file's name, size and write time, or `None` while the folder does not
@@ -392,6 +422,17 @@ pub fn watch(app: AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_packaged_folder_is_under_the_package_local_cache() {
+        let local = std::path::Path::new(r"C:\Users\u\AppData\Local");
+        assert_eq!(
+            redirected_themes_dir(local, "Flux_abc123"),
+            std::path::PathBuf::from(
+                r"C:\Users\u\AppData\Local\Packages\Flux_abc123\LocalCache\Local\Flux\themes"
+            ),
+        );
+    }
 
     #[derive(serde::Deserialize)]
     struct Case {

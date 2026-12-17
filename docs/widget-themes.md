@@ -110,6 +110,8 @@ the widget windows.
 
 **Card width:** set `--w-card-width` on a card (default `360px`), on every card except `launch`, whose width follows its tiles.
 
+**Card shape:** set `--w-shape` on a card to `rect` (default), `rounded` or `circle`. `rounded` uses the card's corner radius (`--w-radius`); `circle` draws the card as a circle, or an ellipse when it is not square. The window's click area follows the shape, so clicks outside it reach the desktop, and the move and resize grips move inside it. The click area's corners are circular: an elliptical radius such as `10px 20px` is read by its first value, and a percentage is taken of the card's shorter side.
+
 <!-- contract:end -->
 
 A part is any element a theme can restyle. A region is a part-sized block that
@@ -380,6 +382,20 @@ Look in a column of its own when it is open.
 Quick Look over another tab needs one more rule of the same shape, with `main`
 where the centre regions are.
 
+## Importing a theme
+
+In Settings, Appearance, choose "Import theme…" and pick a `.css` file. Flux
+checks it with the same rules as a file placed in the themes folder, then
+copies it into that folder under a name made from its `name:` line: lowercase
+letters, digits and dashes, at most 48 characters, with `-2`, `-3` added when
+the name is taken. Nothing is overwritten. The imported theme becomes the
+widget theme and turns on "Launcher matches widget theme". Custom themes show
+"Custom" and their file name in the picker.
+
+Use Import rather than copying files into the folder by hand: the Store build
+keeps the folder somewhere else, and "Open themes folder" always opens the real
+one.
+
 ## Limits
 
 - **No scripts, and nothing from the internet.** Flux's content security
@@ -407,7 +423,8 @@ where the centre regions are.
   card already shows, but it cannot add a reading the card does not have.
 - **The window follows the card.** Each widget window is sized to its card's
   box, so a shadow or glow drawn outside the card is clipped at the window
-  edge. Draw edges inset.
+  edge. Draw edges inset. On a `rounded` or `circle` card, anything outside the
+  shape is outside the window too.
 - **Flux's own controls stay usable.** A rule that hides or recolours the
   search field, paints text over Flux's own surfaces, lays an invisible layer
   over the results, or changes what the confirm dialog shows and where it sits
@@ -428,7 +445,8 @@ launcher unusable can be fixed or replaced. There are three ways in:
 
 In safe mode the launcher, Settings and the widget windows paint Flux's own
 look, Slate when a theme file is picked, and inject none of the file's rules.
-Built-in themes are unaffected. Nothing is written to `flux.config.json`, so
+Built-in themes are unaffected. Safe mode also resets every card to `rect`.
+Nothing is written to `flux.config.json`, so
 your picked theme is still picked. Safe mode ends when the launcher is next
 hidden, and the theme comes back on the next time you open it. Settings shows
 "Safe mode: themes are off until the launcher is next hidden." while it is on.

@@ -22,7 +22,10 @@ use windows::Win32::System::Com::{
     COINIT_APARTMENTTHREADED,
 };
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
-use windows::Win32::UI::Shell::{FileSaveDialog, IFileSaveDialog, SIGDN_FILESYSPATH};
+use windows::Win32::UI::Shell::{
+    FileOpenDialog, FileSaveDialog, IFileOpenDialog, IFileSaveDialog, FILEOPENDIALOGOPTIONS,
+    FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST, SIGDN_FILESYSPATH,
+};
 
 /// A NUL-terminated UTF-16 buffer, kept alive for as long as the `PCWSTR` into
 /// it is used — which is why these are bound to locals at the call site rather
@@ -121,14 +124,77 @@ pub fn save_file(
     })
 }
 
+/// The options an open dialog runs with: an existing, real file, never a
+/// virtual shell item that has no path to read.
+fn open_options(current: FILEOPENDIALOGOPTIONS) -> FILEOPENDIALOGOPTIONS {
+    current | FOS_FILEMUSTEXIST | FOS_PATHMUSTEXIST | FOS_FORCEFILESYSTEM
+}
+
+/// Shows an open-file dialog and returns the file the user chose. The twin of
+/// `save_file`, with the same contract: `Ok(None)` is a cancel, `Err` is the
+/// dialog failing.
+pub fn open_file(
+    owner: Option<isize>,
+    title: &str,
+    ok_label: &str,
+    filter_label: &str,
+    filter_pattern: &str,
+) -> Result<Option<PathBuf>, String> {
+    let init = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+    let owned = init.is_ok();
+    if !owned && init != windows::Win32::Foundation::RPC_E_CHANGED_MODE {
+        tracing::warn!("flux: COM would not start for the open dialog: {init:?}");
+        return Err(format!("the open dialog could not be started ({init:?})"));
+    }
+
+    let chosen = (|| -> windows::core::Result<Option<PathBuf>> {
+        let dialog: IFileOpenDialog =
+            unsafe { CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)? };
+        let title_w = wide(title);
+        let ok_w = wide(ok_label);
+        let label_w = wide(filter_label);
+        let pattern_w = wide(filter_pattern);
+        let filters = [COMDLG_FILTERSPEC {
+            pszName: PCWSTR(label_w.as_ptr()),
+            pszSpec: PCWSTR(pattern_w.as_ptr()),
+        }];
+        unsafe {
+            dialog.SetOptions(open_options(dialog.GetOptions()?))?;
+            dialog.SetTitle(PCWSTR(title_w.as_ptr()))?;
+            dialog.SetOkButtonLabel(PCWSTR(ok_w.as_ptr()))?;
+            dialog.SetFileTypes(&filters)?;
+            let owner = owner.map(|h| HWND(h as *mut core::ffi::c_void));
+            if let Err(e) = dialog.Show(owner) {
+                if e.code() == ERROR_CANCELLED.to_hresult() {
+                    return Ok(None);
+                }
+                return Err(e);
+            }
+            let item = dialog.GetResult()?;
+            let path = item.GetDisplayName(SIGDN_FILESYSPATH)?;
+            let chosen = path.to_string().map(PathBuf::from).ok();
+            windows::Win32::System::Com::CoTaskMemFree(Some(path.0 as *const _));
+            Ok(chosen)
+        }
+    })();
+
+    if owned {
+        unsafe { CoUninitialize() };
+    }
+    chosen.map_err(|e| {
+        tracing::warn!("flux: the open dialog failed: {e}");
+        format!("the open dialog failed ({})", e.code())
+    })
+}
+
 /// The window handle a dialog is made modal to, or `None` when it cannot be
 /// read — in which case Windows parents it to the desktop, which is worse but
 /// still a dialog.
-fn owner_of(window: &tauri::WebviewWindow) -> Option<isize> {
+pub(crate) fn owner_of(window: &tauri::WebviewWindow) -> Option<isize> {
     match window.hwnd() {
         Ok(h) => Some(h.0 as isize),
         Err(e) => {
-            tracing::warn!("flux: no window handle for the save dialog: {e}");
+            tracing::warn!("flux: no window handle to own a file dialog: {e}");
             None
         }
     }
@@ -274,6 +340,16 @@ mod tests {
         let w = wide("flux.zip");
         assert_eq!(w.len(), "flux.zip".len() + 1);
         assert_eq!(*w.last().unwrap(), 0);
+    }
+
+    #[test]
+    fn the_open_dialog_options_require_an_existing_file_system_file() {
+        use windows::Win32::UI::Shell::FOS_ALLOWMULTISELECT;
+        let opts = open_options(FILEOPENDIALOGOPTIONS(0));
+        assert!(opts.contains(FOS_FILEMUSTEXIST));
+        assert!(opts.contains(FOS_FORCEFILESYSTEM));
+        assert!(opts.contains(FOS_PATHMUSTEXIST));
+        assert!(!opts.contains(FOS_ALLOWMULTISELECT));
     }
 
     #[test]
