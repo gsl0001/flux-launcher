@@ -31,6 +31,9 @@ export type FakeOptions = {
   hidden?: boolean;
   /** Space opens Quick Look whatever the query, for the preview shots. */
   quicklookSpaceAlways?: boolean;
+  /** What `list_widget_themes` answers; `theme` can then be `user:<stem>`. */
+  userThemes?: UserTheme[];
+  highContrast?: "auto" | "always";
 };
 
 const PIN_NAMES = [
@@ -239,7 +242,7 @@ export function sampleConfig(o: FakeOptions): FluxConfig {
     snippets_expand_enabled: false,
     snippets_exclude: [],
     snippets_exclude_is_allowlist: false,
-    high_contrast: "auto",
+    high_contrast: o.highContrast ?? "auto",
     clipboard_store_images: true,
     clipboard_store_files: true,
     clipboard_max_items: 10_000,
@@ -356,7 +359,7 @@ function sampleAnswers(o: FakeOptions): Record<string, unknown> {
     get_now_playing: SAMPLE_TRACK,
     get_media_art: SAMPLE_COVER,
     list_audio_devices: { endpoints: [], switching_available: false } satisfies AudioDevices,
-    list_widget_themes: [] satisfies UserTheme[],
+    list_widget_themes: (o.userThemes ?? []) satisfies UserTheme[],
     "plugin:window|is_visible": !o.hidden,
     "plugin:window|available_monitors": [],
     "plugin:app|version": "0.2.4",

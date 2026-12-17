@@ -15,20 +15,45 @@ any of them into the themes folder to use it.
 
 ```css
 /*
- * name: Neon
- * hint: Pink glow, mono numbers
+ * name: Ember
+ * hint: Warm slate, orange keys
  * base: carbon
+ * format: 2
  */
 ```
 
-Every line is optional. `name` defaults to the file name, and `hint` is the
-small line under the name in Settings. `base` is the built-in theme painted
-underneath, and defaults to `slate`: `slate`, `glass`, `carbon`, `paper`,
-`everforest`, `kanagawa`, `dawn`, `matrix`, `halftone`, `aura`, `holo`,
-`gunmetal`, `poster`, `tokyo`, `caelestia`, `liquid`, `thermal`, `toybox`,
-`playroom`, `prism`. The header must be the first thing in the file.
+Every line is optional, and the header must be the first thing in the file. A
+file with no header is a format 1 theme named after its file.
 
-A theme on `base: liquid` keeps Liquid's tinted glass card and lit rim.
+- `name` defaults to the file name, and `hint` is the small line under the
+  name in Settings.
+- `base` is the built-in theme painted underneath, so a theme only writes what
+  differs: `noir`, `slate`, `glass`, `carbon`, `paper`, `everforest`,
+  `kanagawa`, `dawn`, `matrix`, `halftone`, `aura`, `holo`, `gunmetal`,
+  `poster`, `tokyo`, `caelestia`, `liquid`, `thermal`, `toybox`, `playroom`,
+  `prism`. A missing or unknown base means `slate`.
+- `format` is a whole number. Missing means 1, and 1 and 2 are read. Format 2
+  is the format that knows the launcher's parts and layouts (below). A format 1
+  file still works; in the launcher only its tokens apply, because its card
+  rules cannot match the launcher's `data-lpart` hooks. A `format` of 3 or more
+  is refused as made for a newer Flux, and anything else (`2.0`, `two`) is
+  refused as unreadable.
+
+A theme on `base: liquid` keeps Liquid's tinted glass card and lit rim, and one
+on `base: noir` keeps Noir's cut corners; both can be overridden like any other
+rule. Liquid's backdrop and the dim behind the launcher stay: a theme can
+restyle them through their parts, not remove them.
+
+**Where a theme applies.** Flux injects only the picked theme, as its own
+stylesheet, so its rules apply only while it is picked and need no prefix.
+Widget windows always wear it. The launcher wears it only while Settings →
+Appearance → **Launcher matches widget theme** is on. With high contrast set to
+**Always**, neither window loads the theme's stylesheet; its base still paints.
+
+**Refused files.** A file Flux cannot use is listed greyed out in Settings with
+the reason, and never loaded: over 256 KB, not saved as UTF-8, or a `format` it
+does not read. If it is the one picked, its base paints instead. A picked file
+that is deleted paints Slate, and Settings says so.
 
 ## What a theme can reach
 
@@ -36,7 +61,9 @@ The stylesheet is injected into every widget window after the built-in styles,
 so it wins any tie. It is plain CSS, so selectors, `::before`/`::after`,
 grid, flex `order`, transforms and `@keyframes` all work.
 
-**Tokens.** Set these on `[data-widget-theme]`:
+**Tokens.** Set these on `[data-widget-theme]`, which both windows carry. Not
+on `:root`: the defaults on `[data-widget-theme]` win over a `:root` rule in
+the widget windows.
 
 | Token | What it paints |
 | --- | --- |
@@ -359,7 +386,8 @@ where the centre regions are.
   security policy blocks `@import`, and any `url()` to a website, so a theme
   cannot load fonts or images from the web. Fonts installed on Windows work by
   name, and images work as `data:` URIs.
-- **Up to 256 KB per file.** Anything larger is skipped.
+- **Up to 256 KB per file.** A larger file, or one not saved as UTF-8, is
+  listed in Settings as refused.
 - **No `backdrop-filter`.** Blurring the wallpaper behind several always-on
   windows stops the app responding within a minute (see `--w-blur` in
   `src/index.css`). Long-running animations cost CPU on every card for as long

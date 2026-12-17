@@ -11,6 +11,8 @@ import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/re
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { UserTheme } from "../lib/commands";
+
 /** Shared with the module mocks below, which `vi.mock` hoists above the imports. */
 const tauri = vi.hoisted(() => ({
   /** Every command that crossed the bridge, in order. */
@@ -64,16 +66,19 @@ const CONFIG = {
   weather_connect: false,
   launch_columns: 5,
   launch_vertical: false,
+  high_contrast: "auto",
 };
 
 /** What the themes folder holds, for the theme-file tests. */
-const USER_THEMES = [
+const USER_THEMES: UserTheme[] = [
   {
     id: "user:neon",
     name: "Neon",
     hint: "",
     base: "carbon",
     css: '[data-part="time"] { color: rgb(1, 2, 3); }',
+    format: 1,
+    refused: null,
   },
 ];
 
@@ -309,8 +314,12 @@ describe("remembering where a card was dragged to", () => {
 });
 
 describe("a theme file", () => {
+  const ORIGINAL_THEME = { ...USER_THEMES[0] };
+
   afterEach(() => {
     CONFIG.widget_theme = "slate";
+    CONFIG.high_contrast = "auto";
+    USER_THEMES[0] = { ...ORIGINAL_THEME };
   });
 
   it("is injected on top of its base", async () => {
@@ -331,7 +340,31 @@ describe("a theme file", () => {
     await waitFor(() =>
       expect(tauri.calls.some((c) => c.cmd === "list_widget_themes")).toBe(true),
     );
-    expect(card.body().getAttribute("data-widget-theme")).toBe("noir");
+    expect(card.body().getAttribute("data-widget-theme")).toBe("slate");
+    expect(card.body().querySelector("style")).toBeNull();
+  });
+
+  it("is not injected when refused, and its base still paints", async () => {
+    USER_THEMES[0] = { ...USER_THEMES[0], refused: "format-unreadable", css: "" };
+    CONFIG.widget_theme = "user:neon";
+    const card = await open();
+    await waitFor(() => expect(card.body().getAttribute("data-widget-theme")).toBe("carbon"));
+    expect(card.body().querySelector("style")).toBeNull();
+    expect(card.body().hasAttribute("data-user-theme")).toBe(false);
+  });
+
+  it("paints Slate when the picked file is missing", async () => {
+    CONFIG.widget_theme = "user:gone";
+    const card = await open();
+    await waitFor(() => expect(card.body().getAttribute("data-widget-theme")).toBe("slate"));
+    expect(card.body().querySelector("style")).toBeNull();
+  });
+
+  it("is not injected under high contrast 'always'", async () => {
+    CONFIG.widget_theme = "user:neon";
+    CONFIG.high_contrast = "always";
+    const card = await open();
+    await waitFor(() => expect(card.body().getAttribute("data-widget-theme")).toBe("carbon"));
     expect(card.body().querySelector("style")).toBeNull();
   });
 });
