@@ -80,6 +80,8 @@ const sections = [
     "",
     "**Card width:** set `--w-card-width` on a card (default `360px`), on every card except `launch`, whose width follows its tiles.",
     "",
+    "**Card shape:** set `--w-shape` on a card to `rect` (default), `rounded` or `circle`. `rounded` uses the card's corner radius (`--w-radius`); `circle` draws the card as a circle, or an ellipse when it is not square. The window's click area follows the shape, so clicks outside it reach the desktop, and the move and resize grips move inside it.",
+    "",
   ]),
   section("launcher-layouts", [
     "",
