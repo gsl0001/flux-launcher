@@ -24,3 +24,19 @@ describe("validateTheme", () => {
     expect(validateTheme("x", new Uint8Array(262145).fill(32)).refused).toBe("too-large");
   });
 });
+
+describe("a refused file", () => {
+  const encode = (text: string) => new TextEncoder().encode(text);
+
+  it("keeps the name and base its header gives when it is too large", () => {
+    const head = encode("/*\n * name: Big Paper\n * base: paper\n */\n");
+    const bytes = new Uint8Array(262145).fill(32);
+    bytes.set(head);
+    expect(validateTheme("big", bytes)).toMatchObject({ name: "Big Paper", base: "paper", css: "", refused: "too-large" });
+  });
+
+  it("keeps them when it is not UTF-8", () => {
+    const bytes = Uint8Array.from([...encode("/* name: Latin\n * base: carbon */\n.a{content:\""), 0xe9, ...encode("\"}")]);
+    expect(validateTheme("latin", bytes)).toMatchObject({ name: "Latin", base: "carbon", css: "", refused: "not-utf8" });
+  });
+});

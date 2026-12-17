@@ -59,16 +59,14 @@ function parseFormat(value: string): { format: number } | { refused: ThemeRefusa
   return { format: n };
 }
 
-function refusedTheme(stem: string, reason: ThemeRefusal): UserTheme {
-  return {
-    id: `user:${stem}`,
-    name: stem,
-    hint: "Your theme",
-    base: "slate",
-    css: "",
-    format: 1,
-    refused: reason,
-  };
+/** Must match `HEAD_BYTES` in `themes.rs`: enough of an oversized file to read its header. */
+const HEAD_BYTES = 4096;
+
+/** A refused file still takes its name and base from its header, read
+ *  leniently, as `refused` does in `themes.rs`. */
+function refusedTheme(stem: string, head: Uint8Array, reason: ThemeRefusal): UserTheme {
+  const header = parseText(stem, new TextDecoder("utf-8", { ignoreBOM: true }).decode(head));
+  return { ...header, css: "", refused: reason };
 }
 
 interface Scope {
@@ -186,13 +184,18 @@ function scanUrls(css: string): ThemeRefusal | null {
  * is the file name without `.css`.
  */
 export function validateTheme(stem: string, bytes: Uint8Array): UserTheme {
-  if (bytes.length > MAX_BYTES) return refusedTheme(stem, "too-large");
+  if (bytes.length > MAX_BYTES) return refusedTheme(stem, bytes.subarray(0, HEAD_BYTES), "too-large");
   let text: string;
   try {
     text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
   } catch {
-    return refusedTheme(stem, "not-utf8");
+    return refusedTheme(stem, bytes, "not-utf8");
   }
+  return parseText(stem, text);
+}
+
+/** `parse` in `themes.rs`: the header, then the URL scan. */
+function parseText(stem: string, text: string): UserTheme {
   // Notepad and PowerShell 5 save a BOM; it would hide the header.
   const css = text.startsWith("﻿") ? text.slice(1) : text;
   const theme: UserTheme = {
