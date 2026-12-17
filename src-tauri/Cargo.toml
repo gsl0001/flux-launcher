@@ -113,6 +113,10 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter", "registry"]
 # transitive dependency. Default features are off deliberately — they pull
 # bzip2, zstd, lzma and AES, none of which a diagnostics bundle needs.
 zip = { version = "9.0.5", default-features = false, features = ["deflate-flate2"] }
+# The theme validator in `themes.rs`: it tokenizes a theme file the way a browser
+# does, so `u\72l(` and comment tricks are seen as the `url()` they are. Already
+# in the tree through `tauri-utils`, so this adds no second copy.
+cssparser = "0.36"
 
 # PA-62's profile half of reproducibility, so the shipped build and the
 # `reproducible` job agree without either passing a flag the other does not.
