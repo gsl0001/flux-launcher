@@ -273,3 +273,128 @@ pre.fb-code {
     max-height: none;
   }
 }
+
+.fb-fieldset {
+  margin: 0 0 16px;
+  padding: 0 0 16px;
+  border: 0;
+  border-bottom: 1px solid var(--fb-line);
+  min-width: 0;
+}
+
+.fb-fieldset:last-child {
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.fb-fieldset legend {
+  padding: 0;
+  margin-bottom: 8px;
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.fb-field {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  align-items: center;
+  gap: 4px 8px;
+  margin-bottom: 8px;
+}
+
+.fb-field > label {
+  color: var(--fb-text-2);
+  font-size: 13px;
+  text-transform: capitalize;
+}
+
+.flux-builder input[type="text"],
+.flux-builder select {
+  width: 100%;
+  min-width: 0;
+  padding: 5px 8px;
+  border: 1px solid var(--fb-line);
+  border-radius: 6px;
+  background: var(--fb-bg);
+  color: var(--fb-text);
+  font: inherit;
+}
+
+.fb-inline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.fb-inline input[type="range"] {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--fb-accent);
+}
+
+.fb-inline .fb-value {
+  min-width: 3.5em;
+  font-variant-numeric: tabular-nums;
+}
+
+.fb-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.fb-palette {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fb-palette li {
+  display: grid;
+  grid-template-columns: 110px 44px minmax(0, 1fr);
+  align-items: center;
+  gap: 2px 8px;
+}
+
+.fb-palette label {
+  color: var(--fb-text-2);
+  font-size: 13px;
+}
+
+.fb-palette input[type="color"] {
+  width: 44px;
+  height: 28px;
+  padding: 0 2px;
+  border: 1px solid var(--fb-line);
+  border-radius: 6px;
+  background: var(--fb-bg);
+  cursor: pointer;
+}
+
+.fb-palette .fb-help {
+  margin: 0;
+}
+
+.fb-warn {
+  grid-column: 2 / -1;
+  color: var(--fb-bad);
+  font-size: 12.5px;
+}
+
+.fb-link {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fb-accent);
+  font: inherit;
+  font-size: 13px;
+  text-decoration: underline;
+  cursor: pointer;
+}

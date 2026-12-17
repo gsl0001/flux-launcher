@@ -4,11 +4,12 @@ import { themeSender } from "../bridge";
 import type { BoardMessage } from "../CardBoard";
 import { DEFAULT_STATE, type BuilderState } from "../state";
 import { composeFile } from "../themeFile";
+import { Controls } from "./Controls";
 import { CssPanel } from "./CssPanel";
 import { Previews } from "./Previews";
 
 export function BuilderApp() {
-  const [state] = useState<BuilderState>(DEFAULT_STATE);
+  const [state, setState] = useState<BuilderState>(DEFAULT_STATE);
   const [custom, setCustom] = useState("");
   const [board, setBoard] = useState<BoardMessage | null>(null);
   const launcher = useRef<HTMLIFrameElement>(null);
@@ -40,7 +41,7 @@ export function BuilderApp() {
       </header>
       <main className="fb-main">
         <section aria-label="Controls" className="fb-controls">
-          <p className="fb-help">Write CSS in the panel on the right; the previews update as you type.</p>
+          <Controls state={state} onChange={setState} reported={board?.tokens ?? null} />
         </section>
         <div className="fb-work">
           <Previews
