@@ -114,16 +114,28 @@ fn resolve_base(value: &str) -> String {
 }
 
 /// A file listed so Settings can say why it is not used.
-fn refused(stem: &str, reason: &'static str) -> UserTheme {
+/// Its header still names it and picks its base, read from `head` (the file's
+/// first bytes, decoded leniently), so a refused pick paints the base it asked
+/// for rather than Slate.
+fn refused(stem: &str, head: &[u8], reason: &'static str) -> UserTheme {
+    let header = parse(stem, String::from_utf8_lossy(head).into_owned());
     UserTheme {
-        id: format!("{ID_PREFIX}{stem}"),
-        name: stem.to_string(),
-        hint: "Your theme".into(),
-        base: FALLBACK_BASE.into(),
         css: String::new(),
-        format: 1,
         refused: Some(reason),
+        ..header
     }
+}
+
+/// Enough of an oversized file to read its header without loading the rest.
+const HEAD_BYTES: u64 = 4096;
+
+fn read_head(path: &Path) -> Vec<u8> {
+    use std::io::Read;
+    let mut head = Vec::new();
+    if let Ok(file) = std::fs::File::open(path) {
+        let _ = file.take(HEAD_BYTES).read_to_end(&mut head);
+    }
+    head
 }
 
 /// `name:`, `hint:`, `base:` and `format:` lines from the file's leading
@@ -191,12 +203,12 @@ fn read_dir(dir: &Path) -> Vec<UserTheme> {
             let stem = path.file_stem()?.to_str()?.to_string();
             if entry.metadata().ok()?.len() > MAX_BYTES {
                 tracing::warn!("flux: widget theme {stem} is over 256 KB; refused");
-                return Some(refused(&stem, REFUSED_TOO_LARGE));
+                return Some(refused(&stem, &read_head(&path), REFUSED_TOO_LARGE));
             }
             match std::fs::read(&path) {
                 Ok(bytes) => match String::from_utf8(bytes) {
                     Ok(css) => Some(parse(&stem, css)),
-                    Err(_) => Some(refused(&stem, REFUSED_NOT_UTF8)),
+                    Err(e) => Some(refused(&stem, e.as_bytes(), REFUSED_NOT_UTF8)),
                 },
                 Err(e) => {
                     tracing::warn!("flux: could not read widget theme {stem}: {e}");
@@ -379,6 +391,40 @@ mod tests {
             "exactly 256 KB is allowed"
         );
         assert!(by_id("user:huge").css.is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_refused_file_keeps_the_name_and_base_its_header_gives() {
+        let dir =
+            std::env::temp_dir().join(format!("flux-themes-refused-head-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut big = b"/*\n * name: Big Paper\n * base: paper\n */\n".to_vec();
+        big.resize(MAX_BYTES as usize + 1, b' ');
+        std::fs::write(dir.join("big.css"), big).unwrap();
+        std::fs::write(
+            dir.join("latin.css"),
+            b"/* name: Latin\n * base: carbon */\n.a{content:\"\xE9\"}",
+        )
+        .unwrap();
+
+        let listed = read_dir(&dir);
+        let by_id = |id: &str| listed.iter().find(|t| t.id == id).unwrap().clone();
+        let big = by_id("user:big");
+        assert_eq!(
+            (big.name.as_str(), big.base.as_str()),
+            ("Big Paper", "paper")
+        );
+        assert_eq!(big.refused, Some(REFUSED_TOO_LARGE));
+        assert!(big.css.is_empty());
+        let latin = by_id("user:latin");
+        assert_eq!(
+            (latin.name.as_str(), latin.base.as_str()),
+            ("Latin", "carbon")
+        );
+        assert_eq!(latin.refused, Some(REFUSED_NOT_UTF8));
+        assert!(latin.css.is_empty());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
