@@ -21,6 +21,7 @@ export function uninstallFake() {
   delete w.__TAURI_INTERNALS__;
   delete w.__TAURI_EVENT_PLUGIN_INTERNALS__;
   delete w.__fluxEmit;
+  delete w.__fluxCalls;
 }
 
 /** A store that works: jsdom has one on some Node versions and not on others,

@@ -105,6 +105,7 @@ export interface FluxConfig {
   audio_favourites: string[];
   /** The combo that moves the default output to the next device. */
   audio_cycle_hotkey: string;
+  safe_mode_hotkey: string;
   /** Which toggles the card draws, in the order it draws them. An unknown id
    *  finds no tile rather than being rejected; a toggle this list does not name
    *  still draws, after the ones it does. */
@@ -458,13 +459,14 @@ export const HOTKEY_REASON: Record<Exclude<HotkeyState, "registered" | "unbound"
  * `launcher` is here so ST-2's conflict message can name it; it is not a slot
  * `setNamedHotkey` accepts, because `set_hotkey` owns that registration and its
  * restore-on-failure path is the one thing standing between a lost race and an
- * app with no way in. `SLOT_LAUNCHER` and `SLOT_AUDIO_CYCLE` in `lib.rs` are
+ * app with no way in. `SLOT_LAUNCHER`, `SLOT_AUDIO_CYCLE` and `SLOT_SAFE_MODE` in `lib.rs` are
  * the other half of these literals, pinned by `slot_names_match_the_frontend`.
  */
 export const HOTKEY_SLOT = {
   launcher: "launcher",
   clipboard: "clipboard",
   audioCycle: "audio_cycle",
+  safeMode: "safe_mode",
 } as const;
 
 export type HotkeySlot = (typeof HOTKEY_SLOT)[keyof typeof HOTKEY_SLOT];
@@ -676,7 +678,14 @@ export const setLaunchColumns = (columns: number) =>
 export const setWidgetTheme = (theme: string) => invoke<void>("set_widget_theme", { theme });
 
 /** Why a theme file is not used — the `REFUSED_*` codes in `themes.rs`. */
-export type ThemeRefusal = "too-large" | "not-utf8" | "format-newer" | "format-unreadable";
+export type ThemeRefusal =
+  | "too-large"
+  | "not-utf8"
+  | "format-newer"
+  | "format-unreadable"
+  | "url-not-image-data"
+  | "import"
+  | "font-face-url";
 
 /** A theme file from `%LocalAppData%\Flux\themes\` — see `themes.rs`. */
 export interface UserTheme {

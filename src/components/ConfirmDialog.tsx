@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { motion } from "framer-motion";
 
@@ -77,10 +77,20 @@ export function ConfirmDialog({
    * The `e.repeat` guard below covers a held key; this covers two real presses.
    */
   const answered = useRef(false);
+  /**
+   * At rest between its entrance and its answer. guard.css pins the dialog's
+   * opacity and transform only then, so a theme cannot hide or move it and the
+   * fade in and out still runs.
+   */
+  const [settled, setSettled] = useState(false);
   const answer = (respond: () => void) => {
     if (answered.current) return;
     answered.current = true;
+    setSettled(false);
     respond();
+  };
+  const settle = () => {
+    if (!answered.current) setSettled(true);
   };
 
   /**
@@ -138,6 +148,7 @@ export function ConfirmDialog({
       animate={{ opacity: 1 }}
       exit={{ opacity: 0, pointerEvents: "none" }}
       transition={scaleIn.transition}
+      data-flux-settled={settled ? "" : undefined}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-6"
     >
       <motion.div
@@ -152,6 +163,8 @@ export function ConfirmDialog({
         // MotionConfig's reducedMotion reaches through the portal and snaps the
         // scale on its own; zeroing the duration here would kill the fade too.
         {...scaleIn}
+        onAnimationComplete={settle}
+        data-flux-settled={settled ? "" : undefined}
         className="w-[360px] rounded-2xl border border-white/10 bg-[var(--popover)] p-5 shadow-2xl"
       >
         <p id={messageId} className="text-sm text-[var(--text-primary)]">

@@ -505,13 +505,8 @@
  *
  * Everything that loops moves only `transform` and `opacity` on a layer of its
  * own, which the compositor runs without the main thread or a repaint. And
- * nothing loops while the overlay is hidden: App writes `data-flux-shown`, and
- * a hidden overlay pauses every CSS animation it holds. */
-:root[data-flux-shown="false"] *,
-:root[data-flux-shown="false"] *::before,
-:root[data-flux-shown="false"] *::after {
-  animation-play-state: paused !important;
-}
+ * nothing loops while the overlay is hidden: guard.css pauses every CSS
+ * animation a hidden overlay holds. */
 
 [data-flux-sweep],
 [data-flux-waist-ring] {

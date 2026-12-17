@@ -20,6 +20,7 @@ import type {
   WindowInfo,
 } from "../lib/commands";
 import type { Usage } from "../lib/frecency";
+import { NO_THEME_STATUS, type ThemeStatus } from "../lib/themeStatus";
 import type { Preview } from "../lib/preview";
 
 export type FakeOptions = {
@@ -34,6 +35,8 @@ export type FakeOptions = {
   /** What `list_widget_themes` answers; `theme` can then be `user:<stem>`. */
   userThemes?: UserTheme[];
   highContrast?: "auto" | "always";
+  /** What `theme_status` answers; safe mode off and nothing disabled by default. */
+  themeStatus?: ThemeStatus;
 };
 
 const PIN_NAMES = [
@@ -234,6 +237,7 @@ export function sampleConfig(o: FakeOptions): FluxConfig {
     audio_keep_comms_device: false,
     audio_favourites: [],
     audio_cycle_hotkey: "Ctrl+Alt+O",
+    safe_mode_hotkey: "",
     quick_toggles: ["wifi", "bluetooth", "dark_mode"],
     quick_toggles_experimental: false,
     dark_mode_apps_only: false,
@@ -360,6 +364,7 @@ function sampleAnswers(o: FakeOptions): Record<string, unknown> {
     get_media_art: SAMPLE_COVER,
     list_audio_devices: { endpoints: [], switching_available: false } satisfies AudioDevices,
     list_widget_themes: (o.userThemes ?? []) satisfies UserTheme[],
+    theme_status: o.themeStatus ?? NO_THEME_STATUS,
     "plugin:window|is_visible": !o.hidden,
     "plugin:window|available_monitors": [],
     "plugin:app|version": "0.2.4",
@@ -395,6 +400,8 @@ export function installFakeBackend(o: FakeOptions): void {
     return realFetch(input, init);
   };
 
+  const calls: Array<{ cmd: string; args?: Record<string, unknown> }> = [];
+  w.__fluxCalls = calls;
   w.__fluxEmit = (event: string, payload: unknown) =>
     (listeners[event] ?? []).forEach((h) => callbacks.get(h)?.({ event, id: 0, payload }));
   w.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
@@ -414,6 +421,7 @@ export function installFakeBackend(o: FakeOptions): void {
     runCallback: (id: number, data: unknown) => callbacks.get(id)?.(data),
     convertFileSrc: (p: string) => p,
     invoke: async (cmd: string, args?: Record<string, unknown>) => {
+      calls.push({ cmd, args });
       if (cmd === "plugin:event|listen" && args) {
         const event = String(args.event);
         (listeners[event] ??= []).push(Number(args.handler));

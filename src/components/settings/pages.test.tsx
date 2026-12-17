@@ -20,6 +20,7 @@ import { SECTIONS } from "../../views/Settings";
 import { unreachableClickables } from "../../lib/a11y/sweep";
 import type { FluxConfig, Snippet, UserTheme } from "../../lib/commands";
 import { PERF_FIELDS, perfField } from "../../lib/perf/report";
+import { themeHash } from "../../lib/themeStatus";
 
 /** A field label is prose, so it is matched literally rather than as a pattern. */
 const escapeForRegExp = (text: string) =>
@@ -73,6 +74,7 @@ const config = (over: Partial<FluxConfig> = {}): FluxConfig =>
     hotkey: "Ctrl+Space",
     clipboard_hotkey: "Ctrl+Alt+V",
     audio_cycle_hotkey: "Ctrl+Alt+O",
+    safe_mode_hotkey: "",
     accent: "amber",
     surface: "glass",
     layout: "workbench",
@@ -266,7 +268,7 @@ describe("General", () => {
   it("shows one row per shortcut Flux actually registers", async () => {
     render(<General config={config()} update={vi.fn(async () => true)} apps={[]} />);
 
-    for (const label of ["launcher shortcut", "clipboard shortcut", "audio-cycle shortcut"]) {
+    for (const label of ["launcher shortcut", "clipboard shortcut", "audio-cycle shortcut", "safe-mode shortcut"]) {
       expect(
         await screen.findByRole("button", { name: new RegExp(`Change the ${label}`) }),
       ).toBeTruthy();
@@ -288,6 +290,18 @@ describe("General", () => {
         name: /Change the audio-cycle shortcut, currently Ctrl . Shift . O/,
       }),
     ).toBeTruthy();
+  });
+
+  /** The safe-mode row ships unbound and has no fallback to offer. */
+  it("offers no fallback for the safe-mode shortcut", async () => {
+    answers.named_hotkey_status = {
+      clipboard: { state: 'registered' },
+      audio_cycle: { state: 'registered' },
+      safe_mode: { state: 'taken', reason: 'Another app already owns this shortcut.' },
+    };
+    render(<General config={config({ safe_mode_hotkey: "Ctrl+Alt+S" })} update={vi.fn(async () => true)} apps={[]} />);
+    expect(await screen.findByText(/The safe-mode shortcut is not registered/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /instead/ })).toBeNull();
   });
 
   /** KB-3: an unbound shortcut says so and offers the KB-1 fallback. */
@@ -1641,6 +1655,58 @@ describe("Appearance", () => {
         "Neon is not in use: Made for a newer Flux. Flux is painting Carbon instead.",
       );
       expect(widgetThemes().getByRole("button", { name: /^Carbon — / }).getAttribute("aria-pressed")).toBe("true");
+    });
+
+    describe("what the guards did", () => {
+      afterEach(() => {
+        delete answers.theme_status;
+      });
+
+      it("says safe mode is on", async () => {
+        answers.theme_status = { safe_mode: true, disabled: null };
+        answers.list_widget_themes = [theme({})];
+        render(<Appearance config={config({ widget_theme: "user:neon" })} update={vi.fn(async () => true)} />);
+        await waitFor(() =>
+          expect(screen.getByRole("status").textContent).toBe(
+            "Safe mode: themes are off until the launcher is next hidden.",
+          ),
+        );
+      });
+
+      it.each([
+        ["search-hidden", "hid the search field"],
+        ["slow", "kept the processor busy"],
+      ] as const)("says why a theme was turned off: %s", async (reason, because) => {
+        answers.list_widget_themes = [theme({ css: ".a{color:red}" })];
+        answers.theme_status = {
+          safe_mode: false,
+          disabled: { id: "user:neon", hash: themeHash(".a{color:red}"), reason },
+        };
+        render(<Appearance config={config({ widget_theme: "user:neon" })} update={vi.fn(async () => true)} />);
+        await waitFor(() =>
+          expect(screen.getByRole("status").textContent).toBe(
+            `Neon was turned off because it ${because}. Edit the file or pick another theme.`,
+          ),
+        );
+        expect(widgetThemes().getByRole("button", { name: /^Carbon — / }).getAttribute("aria-pressed")).toBe("true");
+      });
+
+      it("warns that part of a theme could not be read, and still applies it", async () => {
+        answers.list_widget_themes = [theme({ css: ".a{color:red} .b{{{ color: } .c{color:blue}" })];
+        render(<Appearance config={config({ widget_theme: "user:neon" })} update={vi.fn(async () => true)} />);
+        expect((await screen.findByRole("status")).textContent).toBe(
+          "Part of Neon could not be read, so those rules are skipped.",
+        );
+        expect(widgetThemes().getByRole("button", { name: /^Neon — / }).getAttribute("aria-pressed")).toBe("true");
+      });
+
+      it("stays quiet for a theme that parses cleanly", async () => {
+        answers.list_widget_themes = [theme({ css: ".a{color:red}" })];
+        render(<Appearance config={config({ widget_theme: "user:neon" })} update={vi.fn(async () => true)} />);
+        await screen.findByRole("button", { name: /^Neon — / });
+        await new Promise((r) => setTimeout(r, 50));
+        expect(screen.queryByRole("status")).toBeNull();
+      });
     });
 
     it("says a missing pick is missing and lights Slate", async () => {

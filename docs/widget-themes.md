@@ -382,10 +382,21 @@ where the centre regions are.
 
 ## Limits
 
-- **No scripts, and nothing from the internet.** The widget windows' content
-  security policy blocks `@import`, and any `url()` to a website, so a theme
-  cannot load fonts or images from the web. Fonts installed on Windows work by
-  name, and images work as `data:` URIs.
+- **No scripts, and nothing from the internet.** Flux's content security
+  policy lets a stylesheet load only from the file itself, so a theme cannot
+  fetch fonts, images or anything else from the web. Flux also checks the file
+  before it loads, and refuses one that breaks these rules:
+  - `url()`, `src()` and `image-set()` (including `-webkit-image-set()`) may
+    only point at `data:image/…`. A `https:`, `http:`, relative or `file:` path,
+    a `data:` URI that is not an image, and a bare string inside `image-set()`
+    are all refused.
+  - `@import` is refused, in any form.
+  - Inside `@font-face`, no URL of any kind is allowed, not even a `data:` one.
+    Use a font installed on Windows by name, in `font-family`.
+
+  Escaped spellings such as `u\72l(` are read the way the browser reads them,
+  so they do not get past the check, and an `@import` inside a comment does not
+  count. The settings page lists a refused file greyed out with the reason.
 - **Up to 256 KB per file.** A larger file, or one not saved as UTF-8, is
   listed in Settings as refused.
 - **No `backdrop-filter`.** Blurring the wallpaper behind several always-on
@@ -397,3 +408,43 @@ where the centre regions are.
 - **The window follows the card.** Each widget window is sized to its card's
   box, so a shadow or glow drawn outside the card is clipped at the window
   edge. Draw edges inset.
+- **Flux's own controls stay usable.** A rule that hides or recolours the
+  search field, paints text over Flux's own surfaces, lays an invisible layer
+  over the results, or changes what the confirm dialog shows and where it sits
+  has no effect or gets the theme turned off (see below). A theme also cannot
+  remove the keyboard focus indicator or keep an animation running while the
+  window is not shown or motion is set to instant.
+
+## Safe mode
+
+Safe mode opens Flux with the theme file turned off, so a theme that makes the
+launcher unusable can be fixed or replaced. There are three ways in:
+
+- **The tray.** Right-click the Flux tray icon and choose "Open in safe mode".
+- **The launch argument.** Start Flux with `--safe-mode`. If Flux is already
+  running, the new launch passes the request to the running copy.
+- **A shortcut.** Settings, General has a "safe-mode shortcut". It is empty
+  until you set one.
+
+In safe mode the launcher, Settings and the widget windows paint Flux's own
+look, Slate when a theme file is picked, and inject none of the file's rules.
+Built-in themes are unaffected. Nothing is written to `flux.config.json`, so
+your picked theme is still picked. Safe mode ends when the launcher is next
+hidden, and the theme comes back on the next time you open it. Settings shows
+"Safe mode: themes are off until the launcher is next hidden." while it is on.
+
+Flux also turns a theme off by itself in two cases. Settings then names the
+theme and says why, and Flux paints the theme's base without its rules:
+
+- **It hid the search field.** After the launcher's entrance animation Flux
+  checks that the search field is visible, that the text typed in it is not
+  transparent (a theme that sets `--text-primary: transparent` is caught here),
+  and that it is inside the window and the topmost thing at its centre. The
+  check runs once each time the theme is applied or reloaded. If it fails, the
+  theme is turned off and Flux opens in safe mode.
+- **It kept the processor busy.** If long tasks fill more than half of each of
+  two consecutive 10 second windows in a window, the theme is turned off.
+
+Neither changes the config. To clear one, edit and save the theme file (a
+changed file is checked afresh), or pick another theme. Restarting Flux also
+clears it, and the check runs again.

@@ -18,6 +18,7 @@ mod shellverbs;
 mod snippets;
 mod startup;
 mod stats;
+mod theme_guard;
 mod themes;
 mod thumbs;
 mod toggles;
@@ -59,7 +60,7 @@ use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut,
 
 use hotkeys::{
     conflict_message, Classified, HotkeyStatus, Registration, SLOT_AUDIO_CYCLE, SLOT_CLIPBOARD,
-    SLOT_LAUNCHER,
+    SLOT_LAUNCHER, SLOT_SAFE_MODE,
 };
 
 /// The tray icon's id.
@@ -397,6 +398,20 @@ pub struct Stage {
 
 pub(crate) fn request_view<R: tauri::Runtime>(app: &tauri::AppHandle<R>, view: &str) {
     request_view_staged(app, view, None)
+}
+
+/// Safe mode first, so the launcher's first paint is already unthemed. Not
+/// `request_view` when the launcher is already up: that is the hotkey's toggle,
+/// and hiding would end safe mode the moment it began. An open launcher goes
+/// unthemed through the status event.
+fn enter_safe_mode(app: &tauri::AppHandle) {
+    theme_guard::set_safe(app, true);
+    let open = app
+        .get_webview_window("main")
+        .is_some_and(|w| w.is_visible().unwrap_or(false));
+    if !open {
+        request_view(app, VIEW_OVERLAY);
+    }
 }
 
 /// `request_view`, with SN-10 step 2's "and it is about this snippet".
@@ -830,6 +845,7 @@ pub fn rebind_from_config(app: &AppHandle, cfg: &crate::config::FluxConfig) {
     let named: Vec<(String, Classified)> = [
         (SLOT_CLIPBOARD, cfg.clipboard_hotkey.trim()),
         (SLOT_AUDIO_CYCLE, cfg.audio_cycle_hotkey.trim()),
+        (SLOT_SAFE_MODE, cfg.safe_mode_hotkey.trim()),
     ]
     .into_iter()
     .map(|(slot, want)| (slot.to_string(), hotkeys::classify(want)))
@@ -974,7 +990,7 @@ fn set_named_hotkey(
     slot: String,
     hotkey: String,
 ) -> Result<(), String> {
-    if slot != SLOT_AUDIO_CYCLE && slot != SLOT_CLIPBOARD {
+    if slot != SLOT_AUDIO_CYCLE && slot != SLOT_CLIPBOARD && slot != SLOT_SAFE_MODE {
         return Err(format!("{slot} is not a shortcut Flux registers"));
     }
 
@@ -1130,13 +1146,16 @@ pub fn run() {
             diag::flush();
             std::process::exit(1);
         }
-        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             tracing::info!("flux: a second copy was started; showing this one");
             // `request_view` is the hotkey's toggle, which would put an open
             // launcher away.
             let open = app
                 .get_webview_window("main")
                 .is_some_and(|w| w.is_visible().unwrap_or(false));
+            if theme_guard::wants_safe_mode(&args) {
+                theme_guard::set_safe(app, true);
+            }
             if !open {
                 request_view(app, VIEW_OVERLAY);
             }
@@ -1206,6 +1225,7 @@ pub fn run() {
                                     }
                                 });
                             }
+                            Some(SLOT_SAFE_MODE) => enter_safe_mode(app),
                             Some(SLOT_CLIPBOARD) => {
                                 // CL-15's key: the launcher, opened straight
                                 // into clipboard mode. A view of its own rather
@@ -1277,6 +1297,10 @@ pub fn run() {
             packaged::get_app_logo,
             widgets::set_widget_theme,
             themes::list_widget_themes,
+            theme_guard::theme_status,
+            theme_guard::disable_theme,
+            theme_guard::set_safe_mode,
+            theme_guard::clear_disabled_theme,
             themes::open_themes_folder,
             widgets::sync_widgets,
             widgets::open_widget_settings,
@@ -1431,6 +1455,7 @@ pub fn run() {
             for (slot, wanted) in [
                 (SLOT_CLIPBOARD, cfg.clipboard_hotkey.trim()),
                 (SLOT_AUDIO_CYCLE, cfg.audio_cycle_hotkey.trim()),
+                (SLOT_SAFE_MODE, cfg.safe_mode_hotkey.trim()),
             ] {
                 let statuses = app.state::<hotkeys::HotkeyStatuses>();
                 match hotkeys::classify(wanted) {
@@ -1522,7 +1547,8 @@ pub fn run() {
             let open = MenuItem::with_id(app, "open", "Open", true, None::<&str>)?;
             let settings = MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit Flux", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&open, &settings, &quit])?;
+            let safe = MenuItem::with_id(app, "safe", "Open in safe mode", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&open, &settings, &safe, &quit])?;
 
             let icon = app
                 .default_window_icon()
@@ -1538,10 +1564,15 @@ pub fn run() {
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "open" => request_view(app, VIEW_OVERLAY),
                     "settings" => request_view(app, VIEW_SETTINGS),
+                    "safe" => enter_safe_mode(app),
                     "quit" => app.exit(0),
                     _ => {}
                 })
                 .build(app)?;
+
+            if theme_guard::wants_safe_mode(&std::env::args().collect::<Vec<_>>()) {
+                enter_safe_mode(app.handle());
+            }
 
             Ok(())
         })
@@ -2417,6 +2448,20 @@ mod tests {
         let cfg = config::FluxConfig::default();
         assert_eq!(cfg.audio_cycle_hotkey, "Ctrl+Alt+O");
         assert_eq!(chord(&cfg.audio_cycle_hotkey), chord("Ctrl+Alt+O"));
+    }
+
+    #[test]
+    fn the_safe_mode_shortcut_is_unbound_by_default() {
+        let cfg = config::FluxConfig::default();
+        assert_eq!(cfg.safe_mode_hotkey, "");
+        let row = KB1_ROWS
+            .iter()
+            .find(|r| r.action == "Open Flux in safe mode")
+            .expect("the action is in KB-1");
+        assert_eq!(row.default, "");
+        assert_eq!(hotkeys::slot_label(SLOT_SAFE_MODE), "Open in safe mode");
+        let old: config::FluxConfig = serde_json::from_str("{}").unwrap();
+        assert_eq!(old.safe_mode_hotkey, "");
     }
 
     /// KB-1 forbids `Win` in any row, default or fallback, and forbids two rows

@@ -444,6 +444,9 @@ pub fn release_retry(generation: u64) {
 /// The audio-cycle slot (04, AU-5; 05, KB-1's `Ctrl+Alt+O` row).
 pub const SLOT_AUDIO_CYCLE: &str = "audio_cycle";
 
+/// Opens the launcher with the theme turned off (unbound by default).
+pub const SLOT_SAFE_MODE: &str = "safe_mode";
+
 /// The clipboard-history slot (04, CL-15; 05, KB-1's `Ctrl+Alt+V` row).
 pub const SLOT_CLIPBOARD: &str = "clipboard";
 
@@ -463,6 +466,7 @@ pub fn slot_label(slot: &str) -> &'static str {
     match slot {
         SLOT_CLIPBOARD => "Clipboard history",
         SLOT_AUDIO_CYCLE => "Cycle audio output",
+        SLOT_SAFE_MODE => "Open in safe mode",
         SLOT_LAUNCHER => "The launcher shortcut",
         // Unreachable through the command, which rejects unknown slots before
         // this is asked — but a refusal is the wrong place to panic.
@@ -518,6 +522,11 @@ pub const KB1_ROWS: &[HotkeyRow] = &[
         action: "Cycle default audio output",
         default: "Ctrl+Alt+O",
         fallback: "Ctrl+Shift+O",
+    },
+    HotkeyRow {
+        action: "Open Flux in safe mode",
+        default: "",
+        fallback: "",
     },
     // SA-5 ships unbound: `sel ocr` is the default route.
     HotkeyRow {
@@ -885,6 +894,7 @@ mod tests {
         assert_eq!(SLOT_AUDIO_CYCLE, "audio_cycle");
         assert_eq!(SLOT_CLIPBOARD, "clipboard");
         assert_eq!(SLOT_LAUNCHER, "launcher");
+        assert_eq!(SLOT_SAFE_MODE, "safe_mode");
     }
 
     /// ST-2: the refusal names the *setting* that already holds the chord.

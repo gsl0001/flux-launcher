@@ -1,7 +1,8 @@
 /**
  * The review page: the real app over the fake backend, configured from the
  * query string. ?theme=<widget theme>|surface, ?layout=workbench|sheet,
- * ?motion=<preset>, ?view=widget&card=<card>, ?query=<search text>, ?bg=<css>.
+ * ?motion=<preset>, ?view=widget&card=<card>, ?query=<search text>, ?bg=<css>,
+ * ?usercss=<css> (a user theme file with that CSS, picked as "user:review").
  * In the launcher: ?add=1 turns on the Pinned card's add mode,
  * ?tab=apps|workspaces|files opens that Workbench tab, and ?preview=1 (with
  * ?query=) opens Quick Look on the highlighted row, in that order.
@@ -11,8 +12,13 @@ import { installFakeBackend } from "./fakeBackend";
 const q = new URLSearchParams(location.search);
 // A fresh browser profile has never dismissed the one-time card.
 localStorage.setItem("flux.whatsNew.v1", "1");
+const usercss = q.get("usercss");
 installFakeBackend({
-  theme: q.get("theme") ?? "noir",
+  theme: usercss !== null ? "user:review" : (q.get("theme") ?? "noir"),
+  userThemes:
+    usercss !== null
+      ? [{ id: "user:review", name: "review", hint: "Your theme", base: "slate", css: usercss, format: 1, refused: null }]
+      : undefined,
   layout: q.get("layout") === "sheet" ? "sheet" : "workbench",
   motion: q.get("motion") ?? "instant",
   hidden: q.has("hidden"),

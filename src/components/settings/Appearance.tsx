@@ -10,6 +10,7 @@ import {
   isUserTheme,
 } from "../../lib/widgetTheme";
 import { themePaint } from "../../lib/themePaint";
+import { useThemeStatus, type DisabledTheme } from "../../lib/themeStatus";
 import {
   THEMES_CHANGED_EVENT,
   listWidgetThemes,
@@ -68,6 +69,37 @@ const DIM_NOTE: Record<string, string> = {
   solid: "",
 };
 
+const DISABLED_BECAUSE: Record<DisabledTheme["reason"], string> = {
+  "search-hidden": "hid the search field",
+  slow: "kept the processor busy",
+};
+
+/**
+ * Whether css-tree found anything it could not read in a stylesheet. The parser
+ * is imported on demand so the builder's dependency stays out of the entry
+ * bundle; until it arrives, or when it fails to, nothing is reported.
+ */
+function useUnreadableRules(css: string | null): boolean {
+  const [unreadable, setUnreadable] = useState(false);
+  useEffect(() => {
+    setUnreadable(false);
+    if (css === null) return;
+    let live = true;
+    import("css-tree").then(
+      ({ parse }) => {
+        let errors = 0;
+        parse(css, { onParseError: () => void errors++ });
+        if (live) setUnreadable(errors > 0);
+      },
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [css]);
+  return unreadable;
+}
+
 interface SectionProps {
   config: FluxConfig;
   update: UseConfig["update"];
@@ -98,6 +130,7 @@ export function Appearance({ config, update }: SectionProps) {
       stop?.();
     };
   }, []);
+  const themeStatus = useThemeStatus();
   const picked = config.widget_theme;
   const pickedFile = userThemes?.find((t) => t.id === picked);
   const paint = themePaint(
@@ -110,7 +143,28 @@ export function Appearance({ config, update }: SectionProps) {
           ? { status: "ready", theme: pickedFile }
           : { status: "missing" },
     config.high_contrast,
+    themeStatus,
   );
+  const unreadable = useUnreadableRules(paint.user?.css ?? null);
+  const turnedOff =
+    !themeStatus.safe_mode &&
+    pickedFile &&
+    themeStatus.disabled?.id === pickedFile.id &&
+    !paint.user &&
+    pickedFile.refused === null
+      ? themeStatus.disabled
+      : null;
+  const themeNotice = themeStatus.safe_mode
+    ? "Safe mode: themes are off until the launcher is next hidden."
+    : turnedOff && pickedFile
+      ? `${pickedFile.name} was turned off because it ${DISABLED_BECAUSE[turnedOff.reason]}. Edit the file or pick another theme.`
+      : unreadable && paint.user
+        ? `Part of ${paint.user.name} could not be read, so those rules are skipped.`
+        : isUserTheme(picked) && userThemes !== null && !paint.user
+          ? pickedFile?.refused
+            ? `${pickedFile.name} is not in use: ${THEME_REFUSAL_TEXT[pickedFile.refused]} Flux is painting ${WIDGET_THEME_LABELS[paint.base]} instead.`
+            : `${picked!.slice(USER_THEME_PREFIX.length)}.css is no longer in the themes folder. Flux is painting Slate instead.`
+          : null;
   // A theme file in use lights its own button; otherwise the built-in that is
   // actually painted is what is lit, so the page never disagrees with the desktop.
   const litBuiltin = paint.user ? null : paint.base;
@@ -159,11 +213,9 @@ export function Appearance({ config, update }: SectionProps) {
               />
             ))}
           </div>
-          {isUserTheme(picked) && userThemes !== null && !paint.user && (
+          {themeNotice && (
             <p role="status" className="mt-3 text-xs text-[var(--text-secondary)]">
-              {pickedFile?.refused
-                ? `${pickedFile.name} is not in use: ${THEME_REFUSAL_TEXT[pickedFile.refused]} Flux is painting ${WIDGET_THEME_LABELS[paint.base]} instead.`
-                : `${picked!.slice(USER_THEME_PREFIX.length)}.css is no longer in the themes folder. Flux is painting Slate instead.`}
+              {themeNotice}
             </p>
           )}
           <div className="mt-3 flex items-center gap-3">

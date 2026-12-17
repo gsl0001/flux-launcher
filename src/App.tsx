@@ -16,6 +16,9 @@ import NoirBackdrop from "./components/NoirBackdrop";
 import ThemeBackdrop from "./components/ThemeBackdrop";
 import LiquidBackdrop from "./components/LiquidBackdrop";
 import { themePaint } from "./lib/themePaint";
+import { clearDisabledTheme, disableTheme, setSafeMode, themeHash, useThemeStatus } from "./lib/themeStatus";
+import { searchUsable, settled } from "./lib/themeCheck";
+import { useThemeWatchdog } from "./lib/themeWatchdog";
 import { useUserTheme } from "./lib/useUserTheme";
 import {
   applyHighContrast,
@@ -526,7 +529,63 @@ function App() {
   // treatment, whose tokens the bridge then overrides.
   const followsWidgets = !!config?.launcher_follows_widgets;
   const themeFile = useUserTheme(config?.widget_theme, followsWidgets);
-  const paint = themePaint(config?.widget_theme, themeFile, config?.high_contrast);
+  const themeStatus = useThemeStatus();
+  const paint = themePaint(config?.widget_theme, themeFile, config?.high_contrast, themeStatus);
+  // Only while the launcher wears the theme: otherwise its jank is not the theme's,
+  // and the widget windows watch their own.
+  useThemeWatchdog(paint, visible && followsWidgets);
+  // Once per theme apply or reload, and only once the launcher wears it: a check
+  // while it does not would mark the theme checked with its rules never applied.
+  // A theme that hides the search field is turned off.
+  const checkedTheme = useRef<string | null>(null);
+  useEffect(() => {
+    if (!visible || !followsWidgets || paint.css === null || !paint.user?.id) return;
+    const id = paint.user.id;
+    const hash = themeHash(paint.css);
+    const key = `${id}:${hash}`;
+    if (checkedTheme.current === key) return;
+    checkedTheme.current = key;
+    let live = true;
+    let checked = false;
+    void settled().then(() => {
+      if (!live) return;
+      const input = document.querySelector<HTMLElement>('[data-region="search"] input[role="combobox"]');
+      // No search field on screen (Settings is showing): not checked yet, so the
+      // next view that has one runs it.
+      if (!input) {
+        if (checkedTheme.current === key) checkedTheme.current = null;
+        return;
+      }
+      checked = true;
+      if (!searchUsable(input)) {
+        void disableTheme({ id, hash, reason: "search-hidden" })
+          .then(() => setSafeMode(true))
+          .catch(() => {});
+      }
+    });
+    return () => {
+      live = false;
+      if (!checked && checkedTheme.current === key) checkedTheme.current = null;
+    };
+  }, [visible, view, followsWidgets, paint.css, paint.user?.id]);
+  // Picking another theme forgets the one turned off, so it gets a fresh check
+  // if it is picked again.
+  const pickedTheme = config?.widget_theme;
+  const lastPick = useRef(pickedTheme);
+  const hasDisabled = themeStatus.disabled !== null;
+  useEffect(() => {
+    const previous = lastPick.current;
+    if (previous === pickedTheme) return;
+    lastPick.current = pickedTheme;
+    if (previous !== undefined && hasDisabled) void clearDisabledTheme().catch(() => {});
+  }, [pickedTheme, hasDisabled]);
+  // Safe mode lasts until the launcher is next put away.
+  const wasVisible = useRef(visible);
+  const inSafeMode = themeStatus.safe_mode;
+  useEffect(() => {
+    if (wasVisible.current && !visible && inSafeMode) void setSafeMode(false).catch(() => {});
+    wasVisible.current = visible;
+  }, [visible, inSafeMode]);
   const widgetBase = paint.base;
   // Noir and Liquid have their own launcher materials.
   const launcherSurface = followsWidgets

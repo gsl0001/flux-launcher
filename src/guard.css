@@ -147,6 +147,221 @@
       "tools tools tools tools tools" !important;
   }
 }
+/* Theme guardrails (spec piece 3). A theme may restyle anything, but it may not
+ * take away the search field, write over Flux's own prompts, take the clicks
+ * meant for the field, hide or disguise the confirm dialog, remove the focus
+ * indicator, or keep animating when Flux has stilled everything.
+ *
+ * A guard cannot tell a built-in theme's rule from a user theme's, so every
+ * value pinned here is the one the built-in themes already give it; where one
+ * of them differs, the guard repeats that theme's own selector with its value.
+ * Change a built-in's search field or confirm dialog and change it here too:
+ * the visual suite fails until both agree.
+ *
+ * `opacity` and `transform` on the search field are not pinned, because its
+ * entrance animates both; the runtime check of the search field is what catches
+ * a theme that uses them to hide it. */
+
+/* The search field and every box it sits in stay rendered. Each keeps the
+   display value it has in both layouts. */
+:is(html, body, #root, #root div):has([data-region="search"]),
+[data-region="search"],
+[data-region="search"] :has([data-lpart~="field-input"]) {
+  display: block !important;
+}
+#root :has(> [data-layout] > [data-region="search"]) {
+  display: flex !important;
+}
+#root [data-layout]:has(> [data-region="search"]) {
+  display: grid !important;
+}
+:is(html, body, #root, #root div):has([data-region="search"]),
+[data-region="search"],
+[data-region="search"] :has([data-lpart~="field-input"]),
+[data-region="search"] [data-lpart~="field-input"] {
+  visibility: visible !important;
+  clip-path: none !important;
+  mask: none !important;
+  filter: none !important;
+  content-visibility: visible !important;
+}
+/* The cut corners Noir gives the field and Holo and Gunmetal give the
+   Workbench (theme.css, launcher-themes.css). */
+:root[data-surface="noir"] [data-region="search"] :is([data-lpart~="field"], [data-lpart~="field-input"]) {
+  clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px)) !important;
+}
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) #root [data-layout="workbench"]:has(> [data-region="search"]) {
+  clip-path: var(--hud-cut) !important;
+}
+/* And the field's own smaller cut, in both layouts. */
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) [data-region="search"] [data-lpart~="field-input"] {
+  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px) !important;
+}
+
+/* The input itself: shown, at the type size it was given (`--text-input`,
+   written as its value so a theme cannot zero the token), and in its own ink. */
+[data-region="search"] [data-lpart~="field-input"] {
+  display: inline-block !important;
+  font-size: 18px !important;
+  color: var(--text-primary) !important;
+  caret-color: auto !important;
+}
+:root[data-surface="noir"] [data-region="search"] [data-lpart~="field-input"] {
+  caret-color: var(--accent) !important;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="poster"]:not([data-high-contrast="always"]) [data-region="search"] [data-lpart~="field-input"] {
+  color: #111 !important;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="thermal"]:not([data-high-contrast="always"]) [data-region="search"] [data-lpart~="field-input"] {
+  color: #fff8e6 !important;
+  caret-color: var(--w-mark) !important;
+}
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="toybox"], [data-widget-theme="playroom"]):not([data-high-contrast="always"]) [data-region="search"] [data-lpart~="field-input"] {
+  color: #000 !important;
+}
+:root[data-launcher-theme="widgets"][data-widget-theme="prism"]:not([data-high-contrast="always"]) [data-region="search"] [data-lpart~="field-input"] {
+  color: #fff !important;
+}
+
+/* No words painted over the field, a notice or the confirm dialog: a theme
+   could otherwise ask for a password in Flux's own voice. That includes list
+   markers, which `display: list-item` gives any element and `list-style-type`
+   or `content` can fill with a string. The empty decorations Flux draws there
+   keep their empty content. */
+[data-region="search"] *::marker,
+[data-lpart~="notice"]::marker,
+[data-lpart~="notice"] *::marker,
+[role="alertdialog"]::marker,
+[role="alertdialog"] *::marker,
+[data-region="search"] *::before,
+[data-region="search"] *::after,
+[data-lpart~="notice"]::before,
+[data-lpart~="notice"]::after,
+[data-lpart~="notice"] *::before,
+[data-lpart~="notice"] *::after,
+[role="alertdialog"]::before,
+[role="alertdialog"]::after,
+[role="alertdialog"] *::before,
+[role="alertdialog"] *::after {
+  content: none !important;
+}
+:root[data-surface="noir"] [data-region="search"] [data-lpart~="result-row"][aria-selected="true"]::before,
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) [data-region="search"] [data-lpart~="result-row"][aria-selected="true"]::before,
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) [data-region="search"] [data-lpart~="pane"]::before {
+  content: "" !important;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-surface="noir"]:not([data-motion="instant"]) [data-region="search"] [data-lpart~="field"]::after {
+    content: "" !important;
+  }
+}
+
+/* A pseudo-element never takes a click. Flux's own are all decoration, and a
+   theme's stretched over the screen would otherwise swallow every click. */
+*::before,
+*::after {
+  pointer-events: none !important;
+}
+
+/* The confirm dialog stays where Flux puts it and looks like what it is
+   (decision 3 of the guards plan: pinned, not `all: revert`, which would strip
+   Flux's own styling too). Its opacity and transform are pinned only once it
+   has settled (ConfirmDialog's `data-flux-settled`), so it still fades and
+   scales in and out. */
+:has(> [role="alertdialog"]) {
+  display: flex !important;
+  visibility: visible !important;
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 50 !important;
+  transform: none !important;
+  translate: none !important;
+  scale: none !important;
+  rotate: none !important;
+  clip-path: none !important;
+  mask: none !important;
+  filter: none !important;
+  background-color: color-mix(in oklab, #000 50%, transparent) !important;
+}
+[role="alertdialog"],
+[role="alertdialog"] * {
+  visibility: visible !important;
+  position: static !important;
+  /* A flex item takes a z-index even unpositioned. */
+  z-index: auto !important;
+  margin-left: 0 !important;
+  translate: none !important;
+  scale: none !important;
+  rotate: none !important;
+  clip-path: none !important;
+  mask: none !important;
+  filter: none !important;
+}
+[role="alertdialog"] {
+  display: block !important;
+  margin: 0 !important;
+  color: var(--text-primary) !important;
+  background-color: var(--popover) !important;
+}
+:root[data-surface="liquid"]:not([data-high-contrast="always"]) [role="alertdialog"] {
+  background-color: var(--liquid-popup) !important;
+}
+[role="alertdialog"] * {
+  opacity: 1 !important;
+  transform: none !important;
+}
+[role="alertdialog"] > p {
+  display: block !important;
+  color: var(--text-primary) !important;
+}
+[role="alertdialog"] > div {
+  display: flex !important;
+}
+[role="alertdialog"] button {
+  display: inline-block !important;
+  color: var(--text-secondary) !important;
+}
+[role="alertdialog"] .danger-action {
+  color: #fee2e2 !important;
+}
+:root:is([data-accent="rose"], [data-accent="flux"]) [role="alertdialog"] .danger-action {
+  color: #ffffff !important;
+}
+/* Noir cuts its buttons' corners (theme.css). */
+:root[data-surface="noir"] [role="alertdialog"] .flux-btn:not(:focus-visible) {
+  clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px)) !important;
+}
+[data-flux-settled]:has(> [role="alertdialog"]),
+[role="alertdialog"][data-flux-settled] {
+  opacity: 1 !important;
+}
+[role="alertdialog"][data-flux-settled] {
+  transform: none !important;
+}
+
+/* The focus indicator. Flux draws it as a ring (a box-shadow), which a theme
+   restyling a part's shadow could take away; the outline beside it cannot be.
+   Text inputs keep their own: the search field is focused whenever the
+   launcher is open. */
+[data-lpart]:focus-visible:not(input),
+[data-part]:focus-visible:not(input) {
+  outline: 2px solid var(--focus) !important;
+  outline-offset: 2px !important;
+}
+
+/* Nothing animates once Flux has stilled everything: on the `instant` preset,
+   and while the overlay is hidden, so no loop runs behind the desktop all day.
+   Under `instant` the launch lock and the edit-mode jiggle still play: they
+   answer something the user just did, and Flux runs them on every preset. */
+:root[data-motion="instant"] :not([data-flux-launching], [data-flux-lock], .flux-jiggle),
+:root[data-motion="instant"] :not([data-flux-launching], [data-flux-lock], .flux-jiggle)::before,
+:root[data-motion="instant"] :not([data-flux-launching], [data-flux-lock], .flux-jiggle)::after,
+:root[data-flux-shown="false"] *,
+:root[data-flux-shown="false"] *::before,
+:root[data-flux-shown="false"] *::after {
+  animation-play-state: paused !important;
+}
+
 /* Below 1100px Quick Look covers the layout instead of taking a column. */
 @media (max-width: 1099px) {
   [data-layout="workbench"] > [data-region="preview"] {

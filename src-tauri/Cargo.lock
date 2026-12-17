@@ -1162,6 +1162,7 @@ version = "0.2.4"
 dependencies = [
  "base64 0.22.1",
  "com-policy-config",
+ "cssparser",
  "dirs 6.0.0",
  "image",
  "lnk",

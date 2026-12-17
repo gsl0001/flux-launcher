@@ -42,4 +42,12 @@ describe("the launcher wearing a theme file", () => {
     await expect.poll(() => document.documentElement.dataset.widgetTheme).toBe("carbon");
     expect(injected()).toBe(false);
   });
+
+  it("injects nothing in safe mode and paints Slate", async () => {
+    await renderLauncher("workbench", undefined, false, {
+      theme: "user:neon", userThemes: [neon()], themeStatus: { safe_mode: true, disabled: null },
+    });
+    await expect.poll(() => document.documentElement.dataset.widgetTheme).toBe("slate");
+    expect(injected()).toBe(false);
+  });
 });

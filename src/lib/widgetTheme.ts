@@ -79,6 +79,9 @@ export const THEME_REFUSAL_TEXT: Record<ThemeRefusal, string> = {
   "not-utf8": "Not saved as UTF-8 text.",
   "format-newer": "Made for a newer Flux.",
   "format-unreadable": "Its format line is not a whole number Flux reads.",
+  "url-not-image-data": "Loads something from outside the file; only data: images are allowed.",
+  import: "Uses @import, which themes cannot.",
+  "font-face-url": "Loads a font file; use a font installed on Windows by name.",
 };
 
 /** What `widget_theme` stores for a theme file — must match `ID_PREFIX` in

@@ -7,3 +7,4 @@ docs/perf-report.md text eol=lf
 # and diffs them, which a checkout that had rewritten them as CRLF would fail.
 src/lib/__fixtures__/*.json text eol=lf
 perf-report.json text eol=lf
+src/lib/__fixtures__/theme-import/** -text
