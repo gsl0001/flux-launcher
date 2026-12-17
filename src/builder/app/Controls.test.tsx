@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { DEFAULT_STATE } from "../state";
@@ -16,7 +16,7 @@ const setup = (reported: Record<string, string> | null = null, state = DEFAULT_S
 describe("Controls", () => {
   it("has a labelled group for each kind of control", () => {
     setup();
-    for (const name of ["Theme", "Palette", "Type", "Shape", "Cards"])
+    for (const name of ["Theme", "Palette", "Type", "Shape", "Cards", "Layouts"])
       expect(screen.getByRole("group", { name })).toBeTruthy();
   });
 
@@ -95,5 +95,17 @@ describe("Controls", () => {
     expect(again.mock.calls[0][0].radius).toBe(20);
     fireEvent.click(screen.getByLabelText("Corner radius from base"));
     expect(again.mock.calls[1][0].radius).toBeNull();
+  });
+
+  it("writes a grid into the state, and removes it again on reset", () => {
+    const onChange = setup(null, { ...DEFAULT_STATE, cards: { clock: [["time"]] } });
+    const sheet = screen.getByRole("group", { name: "Sheet layout" });
+    fireEvent.change(within(sheet).getByLabelText("Row 1, column 1"), { target: { value: "search" } });
+    expect(onChange.mock.calls[0][0].sheet[0]).toEqual(["search"]);
+    const clock = screen.getByRole("group", { name: "clock card layout" });
+    fireEvent.click(within(clock).getByRole("button", { name: "Reset to Flux's" }));
+    expect(onChange.mock.calls[1][0].cards).toEqual({});
+    fireEvent.click(within(screen.getByRole("group", { name: "Workbench layout" })).getByRole("button", { name: "Reset to Flux's" }));
+    expect(onChange.mock.calls[2][0].workbench).toBeNull();
   });
 });

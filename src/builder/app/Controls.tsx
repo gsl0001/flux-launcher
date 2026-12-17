@@ -4,8 +4,10 @@ import { WIDGET_CARDS } from "../../lib/themeContract";
 import { WIDGET_THEMES, WIDGET_THEME_LABELS } from "../../lib/widgetTheme";
 import {
   BACKDROPS, EDGES, FONTS, FONT_SLOTS, RADIUS_MAX, SHAPES,
-  type BuilderState, type ColorToken, type FontSlot,
+  type BuilderState, type ColorToken, type FontSlot, type Grid,
 } from "../state";
+import type { GridKey } from "../grid";
+import { GridEditor, gridName } from "./GridEditor";
 import { Palette } from "./Palette";
 
 const FONT_LABELS: Record<FontSlot, string> = { text: "Text face", num: "Readout face", label: "Label face" };
@@ -29,6 +31,9 @@ function Field({ id, label, children }: { id: string; label: string; children: R
   );
 }
 
+/** The Layouts fieldset's grids, in the order they are listed. */
+const GRIDS: readonly GridKey[] = ["workbench", "sheet", ...WIDGET_CARDS];
+
 export function Controls({
   state,
   onChange,
@@ -39,6 +44,15 @@ export function Controls({
   /** The card board's resolved tokens, for colours not set here. */
   reported: Record<ColorToken, string> | null;
 }) {
+  const gridOf = (key: GridKey) =>
+    key === "workbench" ? state.workbench : key === "sheet" ? state.sheet : (state.cards[key] ?? null);
+  const setGrid = (key: GridKey, grid: Grid | null) => {
+    if (key === "workbench") return onChange({ ...state, workbench: grid });
+    if (key === "sheet") return onChange({ ...state, sheet: grid });
+    const { [key]: _dropped, ...rest } = state.cards;
+    onChange({ ...state, cards: grid ? { ...rest, [key]: grid } : rest });
+  };
+
   return (
     <>
       <fieldset className="fb-fieldset">
@@ -161,6 +175,23 @@ export function Controls({
               ))}
             </select>
           </Field>
+        ))}
+      </fieldset>
+
+      <fieldset className="fb-fieldset">
+        <legend>Layouts</legend>
+        <p className="fb-help">
+          Move the parts of the launcher and of each card around its grid. Each cell is a menu; you can also drag a part
+          from the chips onto a cell.
+        </p>
+        {GRIDS.map((key) => (
+          <details key={key} className="fb-details">
+            <summary>
+              {gridName(key)}
+              {gridOf(key) ? " (edited)" : ""}
+            </summary>
+            <GridEditor gridKey={key} grid={gridOf(key)} onChange={(g) => setGrid(key, g)} />
+          </details>
         ))}
       </fieldset>
     </>
