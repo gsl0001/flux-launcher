@@ -37,6 +37,11 @@ fn apply_disable(status: &mut ThemeStatus, theme: DisabledTheme) -> bool {
     changed
 }
 
+/// Forgets the turned-off theme; false when none was recorded.
+fn apply_clear(status: &mut ThemeStatus) -> bool {
+    status.disabled.take().is_some()
+}
+
 /// Sets safe mode; false when it already had that value.
 fn apply_safe(status: &mut ThemeStatus, on: bool) -> bool {
     std::mem::replace(&mut status.safe_mode, on) != on
@@ -64,6 +69,13 @@ pub fn theme_status() -> ThemeStatus {
 pub fn disable_theme(app: AppHandle, theme: DisabledTheme) {
     tracing::warn!("flux: theme {} turned off: {}", theme.id, theme.reason);
     update(&app, |s| apply_disable(s, theme));
+}
+
+/// Picking another theme forgets the turned-off one, so picking it again
+/// later gives it a fresh check rather than leaving it off until a restart.
+#[tauri::command]
+pub fn clear_disabled_theme(app: AppHandle) {
+    update(&app, apply_clear);
 }
 
 pub fn set_safe(app: &AppHandle, on: bool) {
@@ -102,6 +114,16 @@ mod tests {
             "--safe-mode=1",
             "safe-mode"
         ])));
+    }
+
+    #[test]
+    fn clearing_forgets_the_turned_off_theme_once() {
+        let mut s = ThemeStatus::default();
+        assert!(!apply_clear(&mut s));
+        apply_disable(&mut s, theme("a"));
+        assert!(apply_clear(&mut s));
+        assert_eq!(s.disabled, None);
+        assert!(!apply_clear(&mut s));
     }
 
     #[test]

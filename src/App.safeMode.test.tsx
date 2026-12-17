@@ -32,3 +32,36 @@ describe("leaving safe mode", () => {
     expect(safeModeCalls()).toEqual([]);
   });
 });
+
+describe("a theme that was turned off", () => {
+  afterEach(uninstallFake);
+
+  const neon = { id: "user:neon", name: "Neon", hint: "", base: "carbon", css: ".a{}", format: 2, refused: null };
+  const clearCalls = () => calls().filter((c) => c.cmd === "clear_disabled_theme");
+
+  /** Makes the fake's config name another theme, then announces it. */
+  const pick = (theme: string) =>
+    act(async () => {
+      const w = window as unknown as {
+        __TAURI_INTERNALS__: { invoke: (cmd: string, args?: unknown) => Promise<unknown> };
+        __fluxEmit: (event: string, payload: unknown) => void;
+      };
+      const real = w.__TAURI_INTERNALS__.invoke;
+      w.__TAURI_INTERNALS__.invoke = async (cmd, args) => {
+        const answer = await real(cmd, args);
+        return cmd === "get_config" ? { ...(answer as object), widget_theme: theme } : answer;
+      };
+      w.__fluxEmit("flux:widgets-changed", null);
+    });
+
+  it("is forgotten when another theme is picked, so picking it again checks it afresh", async () => {
+    await renderLauncher("workbench", undefined, true, {
+      theme: "user:neon",
+      userThemes: [neon],
+      themeStatus: { safe_mode: false, disabled: { id: "user:neon", hash: "0", reason: "search-hidden" } },
+    });
+    expect(clearCalls()).toEqual([]);
+    await pick("aura");
+    await expect.poll(() => clearCalls().length).toBe(1);
+  });
+});

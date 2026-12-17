@@ -16,7 +16,7 @@ import NoirBackdrop from "./components/NoirBackdrop";
 import ThemeBackdrop from "./components/ThemeBackdrop";
 import LiquidBackdrop from "./components/LiquidBackdrop";
 import { themePaint } from "./lib/themePaint";
-import { disableTheme, setSafeMode, themeHash, useThemeStatus } from "./lib/themeStatus";
+import { clearDisabledTheme, disableTheme, setSafeMode, themeHash, useThemeStatus } from "./lib/themeStatus";
 import { searchUsable, settled } from "./lib/themeCheck";
 import { useThemeWatchdog } from "./lib/themeWatchdog";
 import { useUserTheme } from "./lib/useUserTheme";
@@ -531,11 +531,15 @@ function App() {
   const themeFile = useUserTheme(config?.widget_theme, followsWidgets);
   const themeStatus = useThemeStatus();
   const paint = themePaint(config?.widget_theme, themeFile, config?.high_contrast, themeStatus);
-  useThemeWatchdog(paint, visible);
-  // Once per theme apply or reload: a theme that hides the search field is turned off.
+  // Only while the launcher wears the theme: otherwise its jank is not the theme's,
+  // and the widget windows watch their own.
+  useThemeWatchdog(paint, visible && followsWidgets);
+  // Once per theme apply or reload, and only once the launcher wears it: a check
+  // while it does not would mark the theme checked with its rules never applied.
+  // A theme that hides the search field is turned off.
   const checkedTheme = useRef<string | null>(null);
   useEffect(() => {
-    if (!visible || paint.css === null || !paint.user?.id) return;
+    if (!visible || !followsWidgets || paint.css === null || !paint.user?.id) return;
     const id = paint.user.id;
     const hash = themeHash(paint.css);
     const key = `${id}:${hash}`;
@@ -557,7 +561,18 @@ function App() {
       live = false;
       if (!checked && checkedTheme.current === key) checkedTheme.current = null;
     };
-  }, [visible, paint.css, paint.user?.id]);
+  }, [visible, followsWidgets, paint.css, paint.user?.id]);
+  // Picking another theme forgets the one turned off, so it gets a fresh check
+  // if it is picked again.
+  const pickedTheme = config?.widget_theme;
+  const lastPick = useRef(pickedTheme);
+  const hasDisabled = themeStatus.disabled !== null;
+  useEffect(() => {
+    const previous = lastPick.current;
+    if (previous === pickedTheme) return;
+    lastPick.current = pickedTheme;
+    if (previous !== undefined && hasDisabled) void clearDisabledTheme().catch(() => {});
+  }, [pickedTheme, hasDisabled]);
   // Safe mode lasts until the launcher is next put away.
   const wasVisible = useRef(visible);
   const inSafeMode = themeStatus.safe_mode;

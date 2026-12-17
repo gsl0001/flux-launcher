@@ -12,6 +12,7 @@ export const NO_THEME_STATUS: ThemeStatus = { safe_mode: false, disabled: null }
 
 export const getThemeStatus = () => invoke<ThemeStatus>("theme_status");
 export const disableTheme = (theme: DisabledTheme) => invoke<void>("disable_theme", { theme });
+export const clearDisabledTheme = () => invoke<void>("clear_disabled_theme");
 export const setSafeMode = (on: boolean) => invoke<void>("set_safe_mode", { on });
 
 /** FNV-1a over the stylesheet, hex: enough to tell an edited file from the one that failed. */

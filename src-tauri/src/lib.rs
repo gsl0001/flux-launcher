@@ -400,10 +400,18 @@ pub(crate) fn request_view<R: tauri::Runtime>(app: &tauri::AppHandle<R>, view: &
     request_view_staged(app, view, None)
 }
 
-/// Safe mode first, so the launcher's first paint is already unthemed.
+/// Safe mode first, so the launcher's first paint is already unthemed. Not
+/// `request_view` when the launcher is already up: that is the hotkey's toggle,
+/// and hiding would end safe mode the moment it began. An open launcher goes
+/// unthemed through the status event.
 fn enter_safe_mode(app: &tauri::AppHandle) {
     theme_guard::set_safe(app, true);
-    request_view(app, VIEW_OVERLAY);
+    let open = app
+        .get_webview_window("main")
+        .is_some_and(|w| w.is_visible().unwrap_or(false));
+    if !open {
+        request_view(app, VIEW_OVERLAY);
+    }
 }
 
 /// `request_view`, with SN-10 step 2's "and it is about this snippet".
@@ -1292,6 +1300,7 @@ pub fn run() {
             theme_guard::theme_status,
             theme_guard::disable_theme,
             theme_guard::set_safe_mode,
+            theme_guard::clear_disabled_theme,
             themes::open_themes_folder,
             widgets::sync_widgets,
             widgets::open_widget_settings,

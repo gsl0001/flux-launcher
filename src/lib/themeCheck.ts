@@ -21,6 +21,9 @@ export function colorAlpha(color: string): number {
  * the field or its text.
  */
 export function searchUsable(input: HTMLElement, doc: Document = document): boolean {
+  // A browser without it (jsdom in tests) cannot lay out either, so it has
+  // nothing to judge; WebView2 has it.
+  if (typeof input.checkVisibility !== "function") return true;
   if (!input.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
   if (colorAlpha(getComputedStyle(input).color) === 0) return false;
   const r = input.getBoundingClientRect();
@@ -33,6 +36,6 @@ export function searchUsable(input: HTMLElement, doc: Document = document): bool
 
 /** Resolves once every running animation in the document has finished, or after `ms`. */
 export function settled(ms = 2000, doc: Document = document): Promise<void> {
-  const done = Promise.allSettled(doc.getAnimations().map((a) => a.finished)).then(() => {});
+  const done = Promise.allSettled((doc.getAnimations?.() ?? []).map((a) => a.finished)).then(() => {});
   return Promise.race([done, new Promise<void>((r) => setTimeout(r, ms))]);
 }
