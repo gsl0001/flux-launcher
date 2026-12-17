@@ -21,12 +21,14 @@ import { themePaint } from "../lib/themePaint";
 import { useThemeStatus } from "../lib/themeStatus";
 import { useThemeWatchdog } from "../lib/themeWatchdog";
 import { useUserTheme } from "../lib/useUserTheme";
+import { GRIP, clampRadius, gripSpots, parseShape, type WidgetShape } from "../lib/widgetShape";
 import {
   WIDGETS_CHANGED_EVENT,
   getConfig,
   openWidgetSettings,
   setWidgetPosition,
   setWidgetScale,
+  setWidgetShape,
   type FluxConfig,
 } from "../lib/commands";
 
@@ -109,6 +111,17 @@ export function WidgetWindow() {
    *  a restart would be a card that had quietly grown. */
   const [expanded, setExpanded] = useState(false);
   const card = useRef<HTMLDivElement>(null);
+  /** The card's shape and layout size in CSS pixels, before the scale; the
+   *  grips are placed from it. Width 0 until the first fit has measured. */
+  const [shape, setShape] = useState<{
+    shape: WidgetShape;
+    radius: number;
+    width: number;
+    height: number;
+  }>({ shape: "rect", radius: 0, width: 0, height: 0 });
+  /** What `fit` last sent, so an unchanged card neither crosses the bridge nor
+   *  re-renders. */
+  const sentShape = useRef("");
   /** The monitor, asked for once. */
   const screen = useRef<Awaited<ReturnType<typeof currentMonitor>> | null>(null);
 
@@ -199,6 +212,30 @@ export function WidgetWindow() {
       // is the one that can see the other cards' heights, and stacking a
       // column from inside one of its windows is guesswork.
       await host.setSize(size);
+
+      const cardEl = node.querySelector<HTMLElement>('[data-part~="card"]');
+      if (!cardEl) return;
+      const style = getComputedStyle(cardEl);
+      const kind = parseShape(style.getPropertyValue("--w-shape"));
+      const radius = parseFloat(style.borderTopLeftRadius) || 0;
+      const cardWidth = cardEl.offsetWidth;
+      const cardHeight = cardEl.offsetHeight;
+      const drawnBox = cardEl.getBoundingClientRect();
+      // The card is drawn under the wrapper's scale transform. Measured rather
+      // than read from state, so `fit` keeps no dependencies.
+      const drawn = cardWidth > 0 ? drawnBox.width / cardWidth : 1;
+      const physicalRadius = clampRadius(radius, cardWidth, cardHeight) * drawn * dpr;
+      const physicalRect: [number, number, number, number] = [
+        drawnBox.left * dpr,
+        drawnBox.top * dpr,
+        drawnBox.width * dpr,
+        drawnBox.height * dpr,
+      ];
+      const key = JSON.stringify([kind, physicalRadius, physicalRect, radius, cardWidth, cardHeight]);
+      if (key === sentShape.current) return;
+      setShape({ shape: kind, radius, width: cardWidth, height: cardHeight });
+      await setWidgetShape(kind, physicalRadius, physicalRect);
+      sentShape.current = key;
     } catch (e) {
       console.error("flux: widget resize failed", e);
     }
@@ -215,10 +252,30 @@ export function WidgetWindow() {
   }, [fit]);
 
   // A transform leaves the layout box alone, so the observer above never sees a
-  // resize gesture. Scale asks for its own fit.
+  // resize gesture. Scale asks for its own fit. So does the theme: a switch, a
+  // file reload or high contrast can change the card's shape and not its size.
   useEffect(() => {
     void fit();
-  }, [fit, config, scale]);
+  }, [fit, config, scale, theme, paint.css]);
+
+  // A move to a monitor with another scale changes the physical size of
+  // everything `fit` sent. The query matches one ratio, so it is re-armed with
+  // the new one each time it fires.
+  useEffect(() => {
+    if (typeof matchMedia !== "function") return;
+    let query: MediaQueryList | null = null;
+    const changed = () => {
+      void fit();
+      arm();
+    };
+    const arm = () => {
+      query?.removeEventListener("change", changed);
+      query = matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+      query.addEventListener("change", changed);
+    };
+    arm();
+    return () => query?.removeEventListener("change", changed);
+  }, [fit]);
 
   // Theme contract: mark regions the theme's template leaves out (see
   // regions.ts). Again whenever the card's content changes (opened, loaded),
@@ -513,6 +570,23 @@ export function WidgetWindow() {
     void drainNudges(host);
   };
 
+  // The wrapper's box is the card's layout box, so these are CSS pixels before
+  // the scale transform, as `gripSpots` expects. Set from the right and bottom
+  // edges: the measured size is rounded to whole pixels, and a rect card's
+  // grips then land exactly where the classes put them.
+  const placed = shape.width > 0;
+  const spots = gripSpots(
+    shape.shape,
+    shape.width,
+    shape.height,
+    clampRadius(shape.radius, shape.width, shape.height),
+  );
+  const moveAt = { right: shape.width - spots.move.left - GRIP, top: spots.move.top };
+  const resizeAt = {
+    right: shape.width - spots.resize.left - GRIP,
+    bottom: shape.height - spots.resize.top - GRIP,
+  };
+
   // The corner grip owns native dragging because Windows swallows mouseup
   // during a move. The rest of the card can then still open on click.
   return (
@@ -539,6 +613,7 @@ export function WidgetWindow() {
       // changes; its own stylesheet is the `<style>` below.
       data-widget-theme={theme}
       data-user-theme={paint.user?.id.slice(USER_THEME_PREFIX.length)}
+      data-shape={shape.shape}
       className="group relative flex cursor-pointer flex-col"
       // A transform rather than a width: one number carries the whole card,
       // including the things a width alone would leave at their old size — the
@@ -599,8 +674,8 @@ export function WidgetWindow() {
         aria-label={`Move the ${CARD} widget. Arrow keys move it, Shift for ten pixels, Ctrl and the arrows resize it, Enter opens it.`}
         onClick={(e) => e.stopPropagation()}
         onKeyDown={onGripKeyDown}
-        className="absolute top-2.5 right-2.5 flex h-[22px] w-[22px] cursor-grab items-start justify-end opacity-15 transition-opacity duration-200 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--w-mark)] group-hover:opacity-60 active:cursor-grabbing"
-        style={{ color: MARK }}
+        className={`absolute ${placed ? "" : "top-2.5 right-2.5 "}flex h-[22px] w-[22px] cursor-grab items-start justify-end opacity-15 transition-opacity duration-200 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--w-mark)] group-hover:opacity-60 active:cursor-grabbing`}
+        style={placed ? { color: MARK, ...moveAt } : { color: MARK }}
       >
         <svg aria-hidden="true" width="10" height="14" viewBox="0 0 10 14" fill="currentColor">
           <circle cx="2" cy="2" r="1.3" />
@@ -622,8 +697,8 @@ export function WidgetWindow() {
         // A bigger target than the mark it draws: 12px of glyph is not
         // something to aim at, and the extra room comes out of the card's
         // padding, where nothing else is.
-        className="absolute right-2.5 bottom-2.5 flex h-[22px] w-[22px] cursor-nwse-resize items-end justify-end opacity-20 transition-opacity duration-200 group-hover:opacity-70"
-        style={{ color: MARK }}
+        className={`absolute ${placed ? "" : "right-2.5 bottom-2.5 "}flex h-[22px] w-[22px] cursor-nwse-resize items-end justify-end opacity-20 transition-opacity duration-200 group-hover:opacity-70`}
+        style={placed ? { color: MARK, ...resizeAt } : { color: MARK }}
       >
         <svg
           aria-hidden="true"

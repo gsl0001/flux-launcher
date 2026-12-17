@@ -368,6 +368,7 @@ function sampleAnswers(o: FakeOptions): Record<string, unknown> {
     list_audio_devices: { endpoints: [], switching_available: false } satisfies AudioDevices,
     list_widget_themes: (o.userThemes ?? []) satisfies UserTheme[],
     import_theme: (o.importResult ?? { status: "cancelled" }) satisfies ImportedTheme,
+    set_widget_shape: undefined,
     theme_status: o.themeStatus ?? NO_THEME_STATUS,
     "plugin:window|is_visible": !o.hidden,
     "plugin:window|available_monitors": [],
