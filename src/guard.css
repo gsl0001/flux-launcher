@@ -193,6 +193,10 @@
 :root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) #root [data-layout="workbench"]:has(> [data-region="search"]) {
   clip-path: var(--hud-cut) !important;
 }
+/* And the field's own smaller cut, in both layouts. */
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) [data-region="search"] [data-lpart~="field-input"] {
+  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px) !important;
+}
 
 /* The input itself: shown, at the type size it was given (`--text-input`,
    written as its value so a theme cannot zero the token), and in its own ink. */
@@ -234,7 +238,8 @@
 [role="alertdialog"] *::after {
   content: none !important;
 }
-[data-region="search"] [data-lpart~="result-row"][aria-selected="true"]::before,
+:root[data-surface="noir"] [data-region="search"] [data-lpart~="result-row"][aria-selected="true"]::before,
+:root[data-launcher-theme="widgets"]:not([data-surface="noir"]):not([data-high-contrast="always"]) [data-region="search"] [data-lpart~="result-row"][aria-selected="true"]::before,
 :root[data-launcher-theme="widgets"]:is([data-widget-theme="holo"], [data-widget-theme="gunmetal"]):not([data-high-contrast="always"]) [data-region="search"] [data-lpart~="pane"]::before {
   content: "" !important;
 }

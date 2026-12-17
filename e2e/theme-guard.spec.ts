@@ -99,8 +99,8 @@ const pseudoText = (page: Page) =>
   page.evaluate(() => {
     const found: string[] = [];
     const roots = document.querySelectorAll('[data-region="search"], [data-lpart~="notice"], [role="alertdialog"]');
-    for (const root of roots) {
-      for (const el of [root, ...root.querySelectorAll("*")]) {
+    for (const root of Array.from(roots)) {
+      for (const el of [root, ...Array.from(root.querySelectorAll("*"))]) {
         for (const p of ["::before", "::after"]) {
           const content = getComputedStyle(el, p).content;
           if (content !== "none" && content !== "normal" && content !== '""') found.push(`${el.tagName}${p} ${content}`);
@@ -166,7 +166,7 @@ const dialogState = (page: Page) =>
   page.evaluate(() => {
     const dialog = document.querySelector<HTMLElement>('[role="alertdialog"]')!;
     const r = dialog.getBoundingClientRect();
-    const buttons = [...dialog.querySelectorAll("button")];
+    const buttons = Array.from(dialog.querySelectorAll("button"));
     const onTop = (el: Element) => {
       const b = el.getBoundingClientRect();
       const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
