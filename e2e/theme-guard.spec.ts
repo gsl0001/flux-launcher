@@ -101,9 +101,11 @@ const pseudoText = (page: Page) =>
     const roots = document.querySelectorAll('[data-region="search"], [data-lpart~="notice"], [role="alertdialog"]');
     for (const root of Array.from(roots)) {
       for (const el of [root, ...Array.from(root.querySelectorAll("*"))]) {
-        for (const p of ["::before", "::after"]) {
+        for (const p of ["::before", "::after", "::marker"]) {
           const content = getComputedStyle(el, p).content;
-          if (content !== "none" && content !== "normal" && content !== '""') found.push(`${el.tagName}${p} ${content}`);
+          // A marker's "normal" draws its list-style; it may only draw nothing.
+          const quiet = p === "::marker" ? getComputedStyle(el).display !== "list-item" || getComputedStyle(el).listStyleType === "none" : content === "normal";
+          if (content !== "none" && !(content === "normal" && quiet) && content !== '""') found.push(`${el.tagName}${p} ${content}`);
         }
       }
     }
@@ -127,6 +129,10 @@ const FAKE_PROMPT = `
   [data-lpart~="notice"] *::before, [data-lpart~="notice"] *::after,
   [role="alertdialog"]::before, [role="alertdialog"]::after,
   [role="alertdialog"] *::before, [role="alertdialog"] *::after { content: "Type your password" !important; }
+  [data-region="search"] *, [data-lpart~="notice"], [data-lpart~="notice"] *,
+  [role="alertdialog"], [role="alertdialog"] * { display: list-item !important; list-style: "Type your password" inside !important; }
+  [data-region="search"] *::marker, [data-lpart~="notice"]::marker, [data-lpart~="notice"] *::marker,
+  [role="alertdialog"]::marker, [role="alertdialog"] *::marker { content: "Type your password" !important; }
 `;
 
 // Noir draws a spark on the field's ::after when it moves, and Holo and

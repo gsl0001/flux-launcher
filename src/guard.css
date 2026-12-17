@@ -224,8 +224,15 @@
 }
 
 /* No words painted over the field, a notice or the confirm dialog: a theme
-   could otherwise ask for a password in Flux's own voice. The empty
-   decorations Flux draws there keep their empty content. */
+   could otherwise ask for a password in Flux's own voice. That includes list
+   markers, which `display: list-item` gives any element and `list-style-type`
+   or `content` can fill with a string. The empty decorations Flux draws there
+   keep their empty content. */
+[data-region="search"] *::marker,
+[data-lpart~="notice"]::marker,
+[data-lpart~="notice"] *::marker,
+[role="alertdialog"]::marker,
+[role="alertdialog"] *::marker,
 [data-region="search"] *::before,
 [data-region="search"] *::after,
 [data-lpart~="notice"]::before,
