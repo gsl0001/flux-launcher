@@ -30,10 +30,17 @@ export function useThemeStatus(): ThemeStatus {
   useEffect(() => {
     let live = true;
     let stop: (() => void) | undefined;
-    getThemeStatus().then((s) => live && s && setStatus(s), () => {});
-    listen<ThemeStatus>(THEME_STATUS_EVENT, (e) => setStatus(e.payload))
+    // Listen first, then read: a change made while the snapshot is in flight is
+    // not missed, and an event that lands first is not overwritten by it.
+    let heard = false;
+    const snapshot = () =>
+      getThemeStatus().then((s) => live && !heard && s && setStatus(s), () => {});
+    listen<ThemeStatus>(THEME_STATUS_EVENT, (e) => {
+      heard = true;
+      setStatus(e.payload);
+    })
       .then((off) => (live ? (stop = off) : off()))
-      .catch(() => {});
+      .then(snapshot, snapshot);
     return () => {
       live = false;
       stop?.();
