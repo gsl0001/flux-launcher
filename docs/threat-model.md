@@ -22,6 +22,36 @@ given.
 | **AV/EDR treats Flux as spyware** | QA-32 (clean-scan gate), MSI-preferred distribution, signed builds, documented behaviour | Heuristic engines will still flag new versions occasionally; the response is a submission process, not a code change. |
 | **Malicious file previewed** | Previews are rendered in the webview with no script execution, no external resource loading, and a size ceiling; archives and executables are never parsed, only described | A webview renderer bug remains a webview renderer bug. |
 
+## Themes
+
+The table above is §7.3's, kept identical to it. Themes arrived after §7.3 was
+written, so their entry follows as its own table with the same three columns.
+
+**The asset.** A theme file is third-party CSS. It is injected into the
+launcher and the widget windows, which show installed apps, file names, window
+titles, clipboard text and whatever the user is typing in the search field. A
+theme is therefore code that sits next to the most private text Flux shows, and
+the controls below assume the author may be hostile.
+
+| Threat | What Flux does | Residual risk |
+| --- | --- | --- |
+| **A theme sends what is on screen to a server** (a `url()` that carries a selector's value, a font or image fetched from a site, `@import`) | Three layers. (1) The content security policy allows no remote source in the five directives CSS can use: `default-src`, `style-src`, `img-src`, `font-src` and `media-src` name only `'self'`, `'unsafe-inline'`, `'none'`, `asset:`, `http://asset.localhost`, `data:` and `blob:`. `src/lib/csp.test.ts` fails the build if a remote host appears in any of them, in the release or the dev policy. `connect-src` is not checked because it names Open-Meteo for the weather card and CSS cannot open a connection. (2) Both validators refuse a file whose `url()`, `src()` or `image-set()` string is anything other than `data:image/…`, that contains `@import`, or that has any URL inside `@font-face`. They read the file with a real CSS tokenizer, so escapes such as `u\72l(` and `@\69mport` are caught and a commented-out `@import` is not. (3) `e2e/theme-network.spec.ts` loads each bypass under Flux's policy and asserts that no request leaves the page. | The policy is enforced by the webview. A webview bug that ignored it would defeat layer 1; layer 2 would still refuse the file, and the test in layer 3 would show the break after an upgrade. |
+| **A theme draws a fake Flux prompt** (a copy of the confirm dialog, text injected with `content`) | The guard layer, `src/guard.css`, which wins over every theme, removes generated content (`content`) from the search region, the notice strip and the confirm dialog, and pins the confirm dialog's display, position, stacking, colours and opacity, and those of its buttons and text, so a theme cannot hide, move or recolour it. `e2e/theme-guard.spec.ts` attacks each rule from a theme's side. | A theme can still make Flux's own windows look wrong in ways the guard does not list. It cannot make the confirm dialog say something else. |
+| **A theme hides or covers the search field** | Two controls. The guard layer keeps the search field and the elements around it from being hidden by `visibility`, `clip-path`, `mask` or `filter`, and keeps the input's font size, text colour and caret colour at Flux's own values. `opacity` and `transform` are left to the theme on purpose, because the entrance animation uses them, and the runtime check covers them. After the entrance animation the runtime check tests that the field is visible, inside the viewport and the topmost element at its centre; if not, the theme is turned off and Flux opens in safe mode. | The check runs once per show, after the entrance. A theme that hides the field later, for example after a delay, is caught only by the next show. |
+| **A theme captures clicks meant for Flux** | The guard layer turns off pointer events on the `::before` and `::after` of the parts a theme styles, so a transparent overlay drawn that way cannot take a click. The runtime check's topmost-at-the-centre test catches an overlay that sits on the search field. | A theme can still place an element over some other control that the check does not test. |
+| **A theme pins the CPU** (animations, large filters) | The guard layer pauses theme animations while Flux's motion setting is instant and while a window is not shown. The watchdog in each window watches long tasks. When long tasks fill more than half of each of two consecutive 10 second windows, the theme is turned off for that run: Flux paints the theme's base and injects none of its rules, and Settings says why. Nothing is written to `flux.config.json`. Editing the file or picking another theme ends it; a restart clears it and the watchdog runs again. | Detection takes between 10 and 20 seconds, during which the machine is slow. A theme that stays just under half is not turned off. |
+| **A broken theme leaves no way back** | Safe mode: tray item "Open in safe mode", the `--safe-mode` launch argument, or the optional `safe_mode_hotkey` shortcut. It is held in memory in the Rust process, applies to every window, makes the launcher and Settings paint without the picked theme file, and ends when the launcher is next hidden. It never changes the config, so the theme returns on the next show. | The tray item and the launch argument need Flux's process to be running or startable. The shortcut is unbound until the user sets one. |
+| **A theme file that is too large, not text, or broken** | Files over 256 KB and files that are not UTF-8 are refused before they load. A file with a syntax error is not refused, since CSS is meant to recover; the parser skips the broken rules and Settings says part of the theme could not be read. | A theme can be valid, harmless and still ugly. Flux's controls are about network, trust and being able to leave, not taste. |
+
+**The two validators.** Flux's list and reload path uses Rust (`cssparser`, in
+`src-tauri/src/themes.rs`); the theme builder uses TypeScript (`css-tree`, in
+`src/lib/themeValidate.ts`). They are two implementations of one rule, and
+`src/lib/__fixtures__/theme-import` holds the byte-exact files and the expected
+verdict for each in `cases.json`. Both test suites read that folder, so a
+change to one validator that the other does not follow fails a test. The
+fixtures are marked `-text` in `.gitattributes` so line-ending conversion
+cannot change what is being tested.
+
 ## What is not on this page
 
 Two things, deliberately.

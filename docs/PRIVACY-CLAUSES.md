@@ -28,6 +28,34 @@ The requirement ids are section 05's (`docs/superpowers/specs/production/05-`
 | Flux honours the markers apps use to say “don’t record this”. | CL-4 (section 04) | The excluded-format check runs before any payload is read, and its test copies with each marker set and asserts nothing is stored. |
 | Password managers set them on copied passwords, and Flux never stores that content. | CL-4, CL-9 (section 04) | The same check, plus the exclusion list pre-filled with the password managers found on the machine. |
 
+## Themes
+
+Themes were added after the statement was written. The statement says Flux
+makes three kinds of network request; a theme file is not a fourth, because it
+cannot make one. The clause below is kept outside the table above on purpose:
+`Privacy.clauses.test.ts` requires every table row to be a sentence of the
+shipped copy, and this one is not yet on the Privacy page.
+
+> Themes cannot reach the network.
+
+It is true for two reasons, each of which has a test.
+
+- The content security policy blocks every route a stylesheet has to a remote
+  host. `default-src`, `style-src`, `img-src`, `font-src` and `media-src` name
+  only local sources, and `src/lib/csp.test.ts` fails if a remote one is added.
+  `e2e/theme-network.spec.ts` loads each way of writing a URL in CSS under that
+  policy and asserts that no request is made. The weather card's two hosts are
+  in `connect-src`, which CSS cannot use.
+- A theme file that tries is refused before it loads. A `url()`, `src()` or
+  `image-set()` that is not a `data:image/…` URI, any `@import`, and any URL in
+  an `@font-face` make the file refused, and Settings lists it with the reason.
+  The Rust validator in `src-tauri/src/themes.rs` and the TypeScript validator
+  in `src/lib/themeValidate.ts` agree on the fixtures in
+  `src/lib/__fixtures__/theme-import`.
+
+Requirement: the theme builder's validation and guardrails piece (spec
+`2026-12-14-theme-builder-design.md`, section 3). It has no id in section 05.
+
 ## What this table is not
 
 It is not the residual-risk list. PR-4 requires Flux not to claim a protection
