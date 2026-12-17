@@ -8,6 +8,9 @@
 //! CSS rather than a token file, because a token file only reaches what the
 //! cards already parameterised, which is colours again. The widget CSP still
 //! applies: no script, and no `url()` or `@import` that leaves the machine.
+//!
+//! A file Flux cannot use (too large, not UTF-8, a `format` it does not read) is
+//! still listed, with a reason code and no CSS, so Settings can say why.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -27,6 +30,45 @@ pub const ID_PREFIX: &str = "user:";
 /// `.css` extension, and every widget window would have to parse it.
 const MAX_BYTES: u64 = 256 * 1024;
 
+/// The built-in themes, in `WIDGET_THEMES` order (`widgetTheme.ts`); a Vitest
+/// test reads this list and checks the two agree.
+pub const BUILTIN_THEMES: [&str; 21] = [
+    "noir",
+    "slate",
+    "glass",
+    "carbon",
+    "paper",
+    "everforest",
+    "kanagawa",
+    "dawn",
+    "matrix",
+    "halftone",
+    "aura",
+    "holo",
+    "gunmetal",
+    "poster",
+    "tokyo",
+    "caelestia",
+    "liquid",
+    "thermal",
+    "toybox",
+    "playroom",
+    "prism",
+];
+
+/// What a theme with no `base`, or one this Flux does not have, is painted on.
+const FALLBACK_BASE: &str = "slate";
+
+/// The newest `format` this Flux reads.
+const FORMAT_MAX: u32 = 2;
+
+// Why a file is not used. The strings are reason codes: `widgetTheme.ts` maps
+// each to the sentence Settings shows, and a Vitest test checks the two sets.
+pub const REFUSED_TOO_LARGE: &str = "too-large";
+pub const REFUSED_NOT_UTF8: &str = "not-utf8";
+pub const REFUSED_FORMAT_NEWER: &str = "format-newer";
+pub const REFUSED_FORMAT_UNREADABLE: &str = "format-unreadable";
+
 const EXAMPLE_NAME: &str = "example.css";
 const EXAMPLE: &str = include_str!("../../docs/widget-theme-example.css");
 
@@ -38,14 +80,55 @@ pub struct UserTheme {
     /// The built-in theme this one starts from; its tokens apply first.
     pub base: String,
     pub css: String,
+    /// The header's `format`; 1 when it has none.
+    pub format: u32,
+    /// Why the file is not used, as one of the `REFUSED_*` codes; `None` for a
+    /// usable theme. A refused theme's `css` is empty, so it cannot be injected.
+    pub refused: Option<&'static str>,
 }
 
 pub fn themes_dir() -> Option<PathBuf> {
     crate::diag::local_root().map(|d| d.join("themes"))
 }
 
-/// `name:`, `hint:` and `base:` lines from the file's leading comment. Every
-/// one is optional: a bare stylesheet is a theme named after its file.
+/// A whole number: 1 and 2 are read, anything larger is newer than this Flux,
+/// and anything that is not plain digits is unreadable.
+fn parse_format(value: &str) -> Result<u32, &'static str> {
+    if value.is_empty() || !value.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(REFUSED_FORMAT_UNREADABLE);
+    }
+    match value.parse::<u32>() {
+        Ok(0) => Err(REFUSED_FORMAT_UNREADABLE),
+        Ok(n) if n <= FORMAT_MAX => Ok(n),
+        _ => Err(REFUSED_FORMAT_NEWER),
+    }
+}
+
+fn resolve_base(value: &str) -> String {
+    let lower = value.to_ascii_lowercase();
+    if BUILTIN_THEMES.contains(&lower.as_str()) {
+        lower
+    } else {
+        FALLBACK_BASE.into()
+    }
+}
+
+/// A file listed so Settings can say why it is not used.
+fn refused(stem: &str, reason: &'static str) -> UserTheme {
+    UserTheme {
+        id: format!("{ID_PREFIX}{stem}"),
+        name: stem.to_string(),
+        hint: "Your theme".into(),
+        base: FALLBACK_BASE.into(),
+        css: String::new(),
+        format: 1,
+        refused: Some(reason),
+    }
+}
+
+/// `name:`, `hint:`, `base:` and `format:` lines from the file's leading
+/// comment. Every one is optional: a bare stylesheet is a theme named after its
+/// file.
 fn parse(stem: &str, css: String) -> UserTheme {
     // Notepad and PowerShell 5 save UTF-8 with a BOM. Left in, it hides the
     // header and turns the first selector into one that matches nothing.
@@ -57,8 +140,10 @@ fn parse(stem: &str, css: String) -> UserTheme {
         id: format!("{ID_PREFIX}{stem}"),
         name: stem.to_string(),
         hint: "Your theme".into(),
-        base: "slate".into(),
+        base: FALLBACK_BASE.into(),
         css,
+        format: 1,
+        refused: None,
     };
     let head = theme.css.trim_start();
     if let Some(body) = head
@@ -72,11 +157,18 @@ fn parse(stem: &str, css: String) -> UserTheme {
                 match key.trim().to_ascii_lowercase().as_str() {
                     "name" if !value.is_empty() => theme.name = value,
                     "hint" => theme.hint = value,
-                    "base" if !value.is_empty() => theme.base = value,
+                    "base" if !value.is_empty() => theme.base = resolve_base(&value),
+                    "format" if !value.is_empty() => match parse_format(&value) {
+                        Ok(n) => theme.format = n,
+                        Err(reason) => theme.refused = Some(reason),
+                    },
                     _ => {}
                 }
             }
         }
+    }
+    if theme.refused.is_some() {
+        theme.css.clear();
     }
     theme
 }
@@ -98,11 +190,14 @@ fn read_dir(dir: &Path) -> Vec<UserTheme> {
             }
             let stem = path.file_stem()?.to_str()?.to_string();
             if entry.metadata().ok()?.len() > MAX_BYTES {
-                tracing::warn!("flux: widget theme {stem} is over 256 KB; skipped");
-                return None;
+                tracing::warn!("flux: widget theme {stem} is over 256 KB; refused");
+                return Some(refused(&stem, REFUSED_TOO_LARGE));
             }
-            match std::fs::read_to_string(&path) {
-                Ok(css) => Some(parse(&stem, css)),
+            match std::fs::read(&path) {
+                Ok(bytes) => match String::from_utf8(bytes) {
+                    Ok(css) => Some(parse(&stem, css)),
+                    Err(_) => Some(refused(&stem, REFUSED_NOT_UTF8)),
+                },
                 Err(e) => {
                     tracing::warn!("flux: could not read widget theme {stem}: {e}");
                     None
@@ -223,7 +318,87 @@ mod tests {
         std::fs::write(dir.join("huge.css"), vec![b' '; MAX_BYTES as usize + 1]).unwrap();
 
         let names: Vec<_> = read_dir(&dir).into_iter().map(|t| t.name).collect();
-        assert_eq!(names, ["Alpha", "Zed"]);
+        assert_eq!(names, ["Alpha", "huge", "Zed"]);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn format_defaults_to_one_and_accepts_one_and_two() {
+        assert_eq!(parse("x", "/* name: A */".into()).format, 1);
+        assert_eq!(parse("x", "/* format: 1 */".into()).format, 1);
+        let t = parse("x", "/*\n * format: 2\n */\n.a{}".into());
+        assert_eq!(t.format, 2);
+        assert_eq!(t.refused, None);
+    }
+
+    #[test]
+    fn a_newer_format_is_refused() {
+        for v in ["3", "10", "99999999999999999999"] {
+            let t = parse("x", format!("/* format: {v} */\n.a{{}}"));
+            assert_eq!(t.refused, Some(REFUSED_FORMAT_NEWER), "format {v}");
+            assert!(t.css.is_empty(), "a refused theme carries no css");
+        }
+    }
+
+    #[test]
+    fn an_unreadable_format_is_refused() {
+        for v in ["2.0", "two", "0", "-1", "+2", "2 beta"] {
+            let t = parse("x", format!("/* format: {v} */\n.a{{}}"));
+            assert_eq!(t.refused, Some(REFUSED_FORMAT_UNREADABLE), "format {v}");
+        }
+    }
+
+    #[test]
+    fn an_empty_format_line_means_one() {
+        assert_eq!(parse("x", "/* format: */".into()).format, 1);
+    }
+
+    #[test]
+    fn an_unknown_or_missing_base_is_slate() {
+        assert_eq!(parse("x", "/* base: sparkle */".into()).base, "slate");
+        assert_eq!(parse("x", "/* name: A */".into()).base, "slate");
+        assert_eq!(parse("x", "/* base: Carbon */".into()).base, "carbon");
+    }
+
+    #[test]
+    fn oversized_and_non_utf8_files_are_listed_as_refused() {
+        let dir = std::env::temp_dir().join(format!("flux-themes-refused-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("huge.css"), vec![b' '; MAX_BYTES as usize + 1]).unwrap();
+        std::fs::write(dir.join("latin.css"), [b'/', b'*', 0xE9, b'*', b'/']).unwrap();
+        std::fs::write(dir.join("edge.css"), vec![b' '; MAX_BYTES as usize]).unwrap();
+
+        let listed = read_dir(&dir);
+        let by_id = |id: &str| listed.iter().find(|t| t.id == id).unwrap().clone();
+        assert_eq!(by_id("user:huge").refused, Some(REFUSED_TOO_LARGE));
+        assert_eq!(by_id("user:latin").refused, Some(REFUSED_NOT_UTF8));
+        assert_eq!(
+            by_id("user:edge").refused,
+            None,
+            "exactly 256 KB is allowed"
+        );
+        assert!(by_id("user:huge").css.is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn every_bundled_theme_is_a_usable_format_one_file() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/themes");
+        let listed = read_dir(&dir);
+        assert_eq!(listed.len(), 6);
+        for t in listed {
+            assert_eq!(t.refused, None, "{}", t.id);
+            assert_eq!(t.format, 1, "{}", t.id);
+            assert!(BUILTIN_THEMES.contains(&t.base.as_str()), "{}", t.id);
+        }
+    }
+
+    #[test]
+    fn the_example_is_a_format_two_theme() {
+        let t = parse("example", EXAMPLE.into());
+        assert_eq!(t.format, 2);
+        assert_eq!(t.refused, None);
+        assert_eq!(t.base, "carbon");
     }
 }
