@@ -30,6 +30,8 @@ export default defineConfig({
     outDir: "dist-builder",
     emptyOutDir: true,
     assetsDir: "builder-assets",
+    // The CSP's `font-src 'self'` refuses the data: URLs Vite would inline small fonts as.
+    assetsInlineLimit: 0,
     rollupOptions: {
       input: {
         index: resolve("builder/index.html"),

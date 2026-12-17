@@ -382,6 +382,42 @@ Look in a column of its own when it is open.
 Quick Look over another tab needs one more rule of the same shape, with `main`
 where the centre regions are.
 
+## The theme builder
+
+The project site has a theme builder at `/flux-launcher/builder/`. You pick a
+base theme, set colours, type, corners, edges, card shapes and the layout of the
+launcher and of each card, and watch the result on the real launcher and every
+widget card. Then you download a `.css` file and import it as below. The builder
+runs entirely in your browser: there is no server behind it and no analytics,
+and nothing you design leaves the page until you download it.
+
+The file it writes always has the same layout:
+
+```css
+/*
+ * name: …
+ * hint: …
+ * base: …
+ * format: 2
+ */
+/* flux-builder: {"v":1,…} */
+@layer flux-builder {
+…generated from the controls…
+}
+/* flux-builder: end of generated section */
+…your own CSS, outside any layer…
+```
+
+The generated section is rewritten whole on every change, so edit the "Your
+CSS" box instead. That part is outside the layer, so it always beats the
+controls. Every download is checked first by the same validator Flux runs on
+import, and a file Flux would refuse is not saved.
+
+Opening a file you downloaded earlier restores the controls from the
+`flux-builder` state comment, but only when that comment comes directly after
+the header. A file without it, or without the end marker, opens with default
+controls and everything after the header as your own CSS.
+
 ## Importing a theme
 
 In Settings, Appearance, choose "Import theme…" and pick a `.css` file. Flux

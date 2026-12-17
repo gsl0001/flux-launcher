@@ -1,0 +1,58 @@
+name: Pages
+
+# Publishes site/ with the theme builder under /builder/. Replaces the
+# hand-published gh-pages branch; the repository's Pages source must be set to
+# "GitHub Actions" once.
+on:
+  push:
+    branches: [master]
+    paths: ["site/**", "builder/**", "src/**", "vite.builder.config.ts", "package-lock.json", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Build the theme builder
+        run: npm run build:builder
+      - name: Assemble the site
+        run: |
+          mkdir _site
+          cp -r site/. _site/
+          cp -r dist-builder/. _site/
+          test -f _site/builder/index.html
+          ! grep -rl "harness-icons" _site
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
