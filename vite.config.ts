@@ -10,6 +10,10 @@ const host = process.env.TAURI_DEV_HOST;
 export default defineConfig(async () => ({
   plugins: [react(), tailwindcss()],
 
+  // Vite inlines assets under 4 KiB as data: URLs, and the CSP's
+  // `font-src 'self'` blocks those, so the smallest font subsets never loaded.
+  build: { assetsInlineLimit: 0 },
+
   test: {
     // Parallel build worktrees live under .claude/; their trees carry their
     // own node_modules state and must not run as part of this project's suite.
