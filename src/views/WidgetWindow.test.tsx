@@ -74,6 +74,8 @@ const USER_THEMES = [
     hint: "",
     base: "carbon",
     css: '[data-part="time"] { color: rgb(1, 2, 3); }',
+    format: 1,
+    refused: null,
   },
 ];
 

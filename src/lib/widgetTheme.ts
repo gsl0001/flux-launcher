@@ -1,3 +1,5 @@
+import type { ThemeRefusal } from "./commands";
+
 /**
  * How the desktop widgets are dressed.
  *
@@ -60,6 +62,24 @@ export function resolveWidgetTheme(name: string | undefined): WidgetTheme {
   const key = name ?? "";
   return (WIDGET_THEMES as readonly string[]).includes(key) ? (key as WidgetTheme) : "noir";
 }
+
+/**
+ * The base a theme file is painted on. Slate, not Noir, when it names none or
+ * one this Flux lacks: a theme file is written on top of a neutral base, and
+ * Rust resolves it the same way (`themes.rs`).
+ */
+export function resolveThemeBase(name: string | undefined): WidgetTheme {
+  const key = name ?? "";
+  return (WIDGET_THEMES as readonly string[]).includes(key) ? (key as WidgetTheme) : "slate";
+}
+
+/** What Settings says about a refused file, one sentence each. */
+export const THEME_REFUSAL_TEXT: Record<ThemeRefusal, string> = {
+  "too-large": "Over 256 KB, so Flux did not load it.",
+  "not-utf8": "Not saved as UTF-8 text.",
+  "format-newer": "Made for a newer Flux.",
+  "format-unreadable": "Its format line is not a whole number Flux reads.",
+};
 
 /** What `widget_theme` stores for a theme file — must match `ID_PREFIX` in
  *  `themes.rs`. */

@@ -675,15 +675,24 @@ export const setLaunchColumns = (columns: number) =>
 /** Dresses every widget. One value, every card. */
 export const setWidgetTheme = (theme: string) => invoke<void>("set_widget_theme", { theme });
 
+/** Why a theme file is not used — the `REFUSED_*` codes in `themes.rs`. */
+export type ThemeRefusal = "too-large" | "not-utf8" | "format-newer" | "format-unreadable";
+
 /** A theme file from `%LocalAppData%\Flux\themes\` — see `themes.rs`. */
 export interface UserTheme {
   /** `user:<file stem>`, which is what `widget_theme` stores. */
   id: string;
   name: string;
   hint: string;
-  /** The built-in theme whose tokens apply underneath this one. */
+  /** The built-in theme whose tokens apply underneath this one; Rust has
+   *  already turned an unknown one into `slate`. */
   base: string;
+  /** Empty when the file is refused. */
   css: string;
+  /** The header's `format`, 1 when it has none. */
+  format: number;
+  /** Why the file is not used; null for a usable theme. */
+  refused: ThemeRefusal | null;
 }
 
 export const listWidgetThemes = () => invoke<UserTheme[]>("list_widget_themes");
