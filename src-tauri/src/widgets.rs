@@ -397,10 +397,14 @@ fn open_card(
     // they open — the launch strip grows when the app index lands — so the
     // stack cannot be laid out once and left.
     let handle = app.clone();
-    window.on_window_event(move |event| {
-        if matches!(event, WindowEvent::Resized(_)) {
+    let shaped = window.clone();
+    window.on_window_event(move |event| match event {
+        WindowEvent::Resized(_) => {
+            crate::widget_shape::apply(&shaped);
             reflow(&handle);
         }
+        WindowEvent::Destroyed => crate::widget_shape::forget(shaped.label()),
+        _ => {}
     });
 
     window.show().map_err(|e| e.to_string())
