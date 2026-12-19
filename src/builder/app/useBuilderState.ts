@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useReducer } from "react";
 
 import { historyReducer, startHistory, type History, type HistoryAction } from "../history";
+import { shellKey } from "../selectMessages";
 import { DEFAULT_STATE, fitsState, type BuilderState } from "../state";
 import { CUSTOM_CSS_ID } from "./CssPanel";
 
@@ -25,12 +26,11 @@ export function useBuilderState() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const key = shellKey(e);
+      if (key !== "undo" && key !== "redo") return;
       if (e.target instanceof HTMLElement && e.target.id === CUSTOM_CSS_ID) return;
-      const key = e.key.toLowerCase();
-      if (key === "z" && !e.shiftKey) undo();
-      else if (key === "y" || (key === "z" && e.shiftKey)) redo();
-      else return;
+      if (key === "undo") undo();
+      else redo();
       e.preventDefault();
     };
     window.addEventListener("keydown", onKey);

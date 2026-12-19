@@ -157,7 +157,7 @@ test("clicking the clock's time shows the shared settings that paint it", async 
   await expect(page.getByLabel("Text colour", { exact: true })).toBeVisible();
   await expect(page.locator("code", { hasText: "--w-text" }).first()).toBeVisible();
 
-  await page.locator("h1").click();
+  // Straight after the click in the frame, wherever focus was left.
   await page.keyboard.press("Escape");
   await expect(page.getByRole("heading", { name: "Clock › time" })).toHaveCount(0);
   await expect(page.getByRole("tab", { name: "Theme" })).toBeVisible();
@@ -170,8 +170,6 @@ test("after Escape, resizing the window under a still pointer outlines nothing",
   const row = page.getByRole("treeitem", { name: "time", exact: true });
   await row.click();
   await expect(page.getByRole("heading", { name: "Clock › time" })).toBeVisible();
-  // The click can leave focus in a preview frame; Escape has to reach the shell.
-  await row.focus();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("heading", { name: "Clock › time" })).toHaveCount(0);
 
@@ -209,6 +207,29 @@ test("Just this part changes the time and nothing else, and Ctrl+Z takes it back
   await page.keyboard.press("Control+z");
   await expect.poll(() => colorOf(time(cards)), { timeout: 3_000 }).not.toBe("rgb(255, 0, 0)");
   await expect(page.getByRole("treeitem", { name: "time", exact: true })).toBeVisible();
+});
+
+test("Escape and Ctrl+Z reach the shell while focus is in a preview frame", async ({ page }) => {
+  const { launcher } = await open(page);
+  const frame = page.locator('iframe[title="Launcher preview"]');
+  const heading = page.getByRole("heading", { name: "Launcher › field-input" });
+  // The launcher focuses its search field when it loads, and a click in Select mode leaves focus where it was.
+  await launcher.locator('[data-lpart~="field-input"]').first().click();
+  await expect(heading).toBeVisible();
+  await expect(frame).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(heading).toHaveCount(0);
+
+  const fill = page.getByLabel("Card fill", { exact: true });
+  const before = await fill.inputValue();
+  await fill.fill("#aa0000");
+  await launcher.locator('input[role="combobox"]').focus();
+  await launcher.locator('[data-lpart~="field-input"]').first().click();
+  await expect(frame).toBeFocused();
+  await page.keyboard.press("Control+z");
+  await page.keyboard.press("Escape");
+  await expect(heading).toHaveCount(0);
+  await expect(fill).toHaveValue(before);
 });
 
 test("a part's own colour survives download and reopening", async ({ page }) => {

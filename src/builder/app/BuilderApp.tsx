@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { themeSender } from "../bridge";
 import type { BoardMessage } from "../CardBoard";
 import { frameOf, type PartKey } from "../parts";
-import type { Mode } from "../selectMessages";
+import type { Mode, ShellKey } from "../selectMessages";
 import type { BuilderState } from "../state";
 import { composeFile, splitFile } from "../themeFile";
 import { downloadTheme, readThemeFile } from "./fileActions";
@@ -26,7 +26,16 @@ export function BuilderApp() {
   const [drawer, setDrawer] = useState(false);
   const launcher = useRef<HTMLIFrameElement>(null);
   const cards = useRef<HTMLIFrameElement>(null);
-  const { selection, parts, pick, hover, clear } = useSelection(launcher, cards, mode);
+  // A shell key pressed while focus is in a preview frame, which passes it on.
+  const onFrameKey = (key: ShellKey) => {
+    if (key === "undo") undo();
+    else if (key === "redo") redo();
+    else {
+      setDrawer(false);
+      clear();
+    }
+  };
+  const { selection, parts, pick, hover, clear } = useSelection(launcher, cards, mode, onFrameKey);
 
   const [notice, setNotice] = useState<Notice | null>(null);
 

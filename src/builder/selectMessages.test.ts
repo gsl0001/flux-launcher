@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  HIGHLIGHT_MESSAGE, MODE_MESSAGE, PARTS_MESSAGE, SELECT_MESSAGE, readHighlight, readMode, readParts, readSelect,
+  HIGHLIGHT_MESSAGE, KEY_MESSAGE, MODE_MESSAGE, PARTS_MESSAGE, SELECT_MESSAGE, readHighlight, readKey, readMode, readParts,
+  readSelect, shellKey,
 } from "./selectMessages";
 import type { Painted } from "./shared";
 
@@ -63,5 +64,27 @@ describe("readHighlight", () => {
     expect(readHighlight({ type: HIGHLIGHT_MESSAGE, key: "clock/time", select: true })?.select).toBe(true);
     expect(readHighlight({ type: HIGHLIGHT_MESSAGE, key: "clock/time", select: "yes" })?.select).toBe(false);
     expect(readHighlight({ type: HIGHLIGHT_MESSAGE, key: "clock/nope" })).toBeNull();
+  });
+});
+
+describe("readKey and shellKey", () => {
+  it("reads the three shell keys and nothing else", () => {
+    expect(readKey({ type: KEY_MESSAGE, key: "escape" })).toBe("escape");
+    expect(readKey({ type: KEY_MESSAGE, key: "redo" })).toBe("redo");
+    expect(readKey({ type: KEY_MESSAGE, key: "Escape" })).toBeNull();
+    expect(readKey({ type: KEY_MESSAGE })).toBeNull();
+    expect(readKey({ type: MODE_MESSAGE, key: "undo" })).toBeNull();
+  });
+
+  it("maps Escape, Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y", () => {
+    const k = (key: string, mods: Partial<Record<"ctrlKey" | "metaKey" | "shiftKey" | "altKey", boolean>> = {}) =>
+      shellKey({ key, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...mods });
+    expect(k("Escape")).toBe("escape");
+    expect(k("z", { ctrlKey: true })).toBe("undo");
+    expect(k("Z", { ctrlKey: true, shiftKey: true })).toBe("redo");
+    expect(k("y", { metaKey: true })).toBe("redo");
+    expect(k("z")).toBeNull();
+    expect(k("z", { ctrlKey: true, altKey: true })).toBeNull();
+    expect(k("a", { ctrlKey: true })).toBeNull();
   });
 });

@@ -2,7 +2,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { HIGHLIGHT_MESSAGE, MODE_MESSAGE, PARTS_MESSAGE, SELECT_MESSAGE, type Mode } from "../selectMessages";
+import { HIGHLIGHT_MESSAGE, KEY_MESSAGE, MODE_MESSAGE, PARTS_MESSAGE, SELECT_MESSAGE, type Mode } from "../selectMessages";
 import type { Painted } from "../shared";
 import { useSelection } from "./useSelection";
 
@@ -30,13 +30,14 @@ const setup = (mode: Mode = "select") => {
   };
   const launcherRef = { current: launcher };
   const cardsRef = { current: cards };
-  const hook = renderHook(({ m }: { m: Mode }) => useSelection(launcherRef, cardsRef, m), { initialProps: { m: mode } });
-  const from = (frame: HTMLIFrameElement | Window, data: unknown) =>
+  const onKey = vi.fn();
+  const hook = renderHook(({ m }: { m: Mode }) => useSelection(launcherRef, cardsRef, m, onKey), { initialProps: { m: mode } });
+  const from = (frame: HTMLIFrameElement | Window, data: unknown, origin = location.origin) =>
     act(() => {
       const source = frame instanceof HTMLIFrameElement ? frame.contentWindow : frame;
-      window.dispatchEvent(new MessageEvent("message", { data, origin: location.origin, source }));
+      window.dispatchEvent(new MessageEvent("message", { data, origin, source }));
     });
-  return { launcher, cards, posts, hook, from };
+  return { launcher, cards, posts, hook, from, onKey };
 };
 const pick = (key: string) => ({ type: SELECT_MESSAGE, key, shared: [], painted: PAINTED });
 
@@ -89,6 +90,16 @@ describe("useSelection", () => {
     expect(posts.cards).toHaveBeenLastCalledWith({ type: HIGHLIGHT_MESSAGE, key: "clock/time" }, location.origin);
     act(() => hook.result.current.hover(null));
     expect(posts.launcher).toHaveBeenLastCalledWith({ type: HIGHLIGHT_MESSAGE, key: null }, location.origin);
+  });
+
+  it("answers a shell key a frame passes on, from either frame and nowhere else", () => {
+    const { launcher, cards, from, onKey } = setup();
+    from(cards, { type: KEY_MESSAGE, key: "escape" });
+    from(launcher, { type: KEY_MESSAGE, key: "undo" });
+    from(window, { type: KEY_MESSAGE, key: "redo" });
+    from(cards, { type: KEY_MESSAGE, key: "redo" }, "https://example.invalid");
+    from(cards, { type: KEY_MESSAGE, key: "paste" });
+    expect(onKey.mock.calls).toEqual([["escape"], ["undo"]]);
   });
 
   it("forgets the selection and every outline on clear", () => {

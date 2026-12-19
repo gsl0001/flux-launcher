@@ -5,7 +5,7 @@ import { LAUNCHER_PARTS, WIDGET_CARDS, WIDGET_PARTS } from "../lib/themeContract
 import { installFrameSelect, keyFor, OVERLAY_TAG, renderedKeys } from "./frameSelect";
 import { partSelector } from "./partCss";
 import type { PartKey } from "./parts";
-import { HIGHLIGHT_MESSAGE, MODE_MESSAGE, PARTS_MESSAGE, SELECT_MESSAGE } from "./selectMessages";
+import { HIGHLIGHT_MESSAGE, KEY_MESSAGE, MODE_MESSAGE, PARTS_MESSAGE, SELECT_MESSAGE } from "./selectMessages";
 
 const CARD = `
   <div data-widget-theme="slate">
@@ -100,6 +100,23 @@ describe("installFrameSelect", () => {
     expect(picked.key).toBe("clock/time");
     expect(Array.isArray(picked.shared)).toBe(true);
     expect(typeof picked.painted.color).toBe("string");
+  });
+
+  it("passes Escape and the undo keys to the shell in Select mode, and lets other keys through", () => {
+    stop = installFrameSelect("widget");
+    const reached = vi.fn();
+    el("digits").addEventListener("keydown", reached);
+    const press = (key: string, ctrlKey = false) =>
+      el("digits").dispatchEvent(new KeyboardEvent("keydown", { key, ctrlKey, bubbles: true, cancelable: true }));
+    expect(press("Escape")).toBe(false);
+    expect(press("z", true)).toBe(false);
+    expect(press("a")).toBe(true);
+    expect(reached).toHaveBeenCalledTimes(1);
+    expect(sent(KEY_MESSAGE)).toEqual([{ type: KEY_MESSAGE, key: "escape" }, { type: KEY_MESSAGE, key: "undo" }]);
+
+    fromShell({ type: MODE_MESSAGE, mode: "interact" });
+    expect(press("Escape")).toBe(true);
+    expect(sent(KEY_MESSAGE)).toHaveLength(2);
   });
 
   it("lets clicks through in Interact mode, without an overlay", () => {

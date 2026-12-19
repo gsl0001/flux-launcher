@@ -1,8 +1,8 @@
 import { partSelector } from "./partCss";
 import { frameOf, isPartKey, partLabel, type PartKey } from "./parts";
 import {
-  PARTS_MESSAGE, SELECT_MESSAGE, readHighlight, readMode,
-  type Mode, type PartsMessage, type SelectMessage,
+  KEY_MESSAGE, PARTS_MESSAGE, SELECT_MESSAGE, readHighlight, readMode, shellKey,
+  type KeyMessage, type Mode, type PartsMessage, type SelectMessage,
 } from "./selectMessages";
 import { matchShared, readPainted, resolveTokens } from "./shared";
 
@@ -130,7 +130,7 @@ export function installFrameSelect(kind: FrameKind, doc: Document = document): (
   let lastKeys: string | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
-  const post = (message: SelectMessage | PartsMessage) => {
+  const post = (message: SelectMessage | PartsMessage | KeyMessage) => {
     if (win.parent !== win) win.parent.postMessage(message, location.origin);
   };
   const matching = (key: PartKey) => Array.from(doc.querySelectorAll(partSelector(key)));
@@ -163,10 +163,19 @@ export function installFrameSelect(kind: FrameKind, doc: Document = document): (
   const onOut = (e: Event) => {
     if (!(e as MouseEvent).relatedTarget) overlay?.clear("hover");
   };
+  // A click here can leave focus in this frame, where the shell's own key
+  // listeners never hear Escape or Ctrl+Z.
+  const onKey = (e: Event) => {
+    const key = shellKey(e as KeyboardEvent);
+    if (!key) return;
+    swallow(e);
+    post({ type: KEY_MESSAGE, key });
+  };
   const handlers: [string, (e: Event) => void][] = [
     ["click", onClick],
     ["pointermove", onMove],
     ["mouseout", onOut],
+    ["keydown", onKey],
     ...SWALLOWED.map((type): [string, (e: Event) => void] => [type, swallow]),
   ];
 

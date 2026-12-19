@@ -16,8 +16,29 @@ export const PARTS_MESSAGE = "flux-builder:parts";
 export const MODE_MESSAGE = "flux-builder:mode";
 /** Shell to frame: outline every element of a part (or none); with `select`, also pick the first. */
 export const HIGHLIGHT_MESSAGE = "flux-builder:highlight";
+/** Frame to shell, in Select mode: a shell key pressed while focus was in the
+ *  frame. A click in a frame can leave focus there, where the shell never sees the key. */
+export const KEY_MESSAGE = "flux-builder:key";
 
 export type Mode = "select" | "interact";
+
+/** The keys the shell answers wherever focus is: Escape clears the selection,
+ *  Ctrl+Z undoes, Ctrl+Shift+Z and Ctrl+Y redo. */
+export type ShellKey = "escape" | "undo" | "redo";
+const SHELL_KEYS: readonly ShellKey[] = ["escape", "undo", "redo"];
+
+export function shellKey(e: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "shiftKey" | "altKey">): ShellKey | null {
+  if (e.key === "Escape") return e.ctrlKey || e.metaKey || e.altKey ? null : "escape";
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return null;
+  const key = e.key.toLowerCase();
+  if (key === "z") return e.shiftKey ? "redo" : "undo";
+  return key === "y" ? "redo" : null;
+}
+
+export interface KeyMessage {
+  type: typeof KEY_MESSAGE;
+  key: ShellKey;
+}
 
 export interface SelectMessage {
   type: typeof SELECT_MESSAGE;
@@ -81,6 +102,11 @@ export function readParts(data: unknown): PartsMessage | null {
 export function readMode(data: unknown): Mode | null {
   if (!isRecord(data) || data.type !== MODE_MESSAGE) return null;
   return data.mode === "select" || data.mode === "interact" ? data.mode : null;
+}
+
+export function readKey(data: unknown): ShellKey | null {
+  if (!isRecord(data) || data.type !== KEY_MESSAGE) return null;
+  return SHELL_KEYS.find((k) => k === data.key) ?? null;
 }
 
 export function readHighlight(data: unknown): HighlightMessage | null {

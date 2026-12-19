@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
 
 import { frameOf, type PartKey } from "../parts";
 import {
-  HIGHLIGHT_MESSAGE, MODE_MESSAGE, readParts, readSelect,
-  type HighlightMessage, type Mode, type ModeMessage, type Selection,
+  HIGHLIGHT_MESSAGE, MODE_MESSAGE, readKey, readParts, readSelect,
+  type HighlightMessage, type Mode, type ModeMessage, type Selection, type ShellKey,
 } from "../selectMessages";
 
 type Owner = "launcher" | "cards";
@@ -15,8 +15,10 @@ type FrameRef = RefObject<HTMLIFrameElement | null>;
  * picked, and the outline and pointer mode each frame is told to show. Only
  * the two preview frames, from this origin, are listened to.
  */
-export function useSelection(launcher: FrameRef, cards: FrameRef, mode: Mode) {
+export function useSelection(launcher: FrameRef, cards: FrameRef, mode: Mode, onKey?: (key: ShellKey) => void) {
   const [selection, setSelection] = useState<Selection | null>(null);
+  const keyHandler = useRef(onKey);
+  keyHandler.current = onKey;
   const [parts, setParts] = useState<Record<Owner, PartKey[]>>({ launcher: [], cards: [] });
   const picked = useRef<PartKey | null>(null);
   picked.current = selection?.key ?? null;
@@ -38,6 +40,8 @@ export function useSelection(launcher: FrameRef, cards: FrameRef, mode: Mode) {
       if (e.origin !== location.origin || !e.source) return;
       const owner = OWNERS.find((o) => frame(o) === e.source);
       if (!owner) return;
+      const pressed = readKey(e.data);
+      if (pressed) return keyHandler.current?.(pressed);
       const chosen = readSelect(e.data);
       if (chosen) {
         if (frameOf(chosen.key) !== owner) return;
