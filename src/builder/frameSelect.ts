@@ -149,10 +149,10 @@ export function installFrameSelect(kind: FrameKind, doc: Document = document): (
     const shared = matchShared(painted, tokens, radiusFollowsToken(host, root, tokens.radius));
     return { type: SELECT_MESSAGE, key, shared, painted };
   };
-  const pick = (key: PartKey, host: Element) => {
+  const pick = (key: PartKey, host: Element, refresh = false) => {
     const message = read(key, host);
     selected = { key, host, read: JSON.stringify(message) };
-    post(message);
+    post(refresh ? { ...message, refresh: true } : message);
   };
   const refresh = () => {
     frame = undefined;
@@ -251,8 +251,8 @@ export function installFrameSelect(kind: FrameKind, doc: Document = document): (
     if (!h.select || !h.key) return;
     const first = matching(h.key)[0];
     if (!first) return;
-    first.scrollIntoView?.({ block: "nearest" });
-    pick(h.key, first);
+    if (!h.refresh) first.scrollIntoView?.({ block: "nearest" });
+    pick(h.key, first, h.refresh);
   };
   win.addEventListener("message", onMessage);
   win.addEventListener("scroll", drawHighlight, true);

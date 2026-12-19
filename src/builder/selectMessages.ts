@@ -14,7 +14,9 @@ export const SELECT_MESSAGE = "flux-builder:select";
 export const PARTS_MESSAGE = "flux-builder:parts";
 /** Shell to frame: Select or Interact. */
 export const MODE_MESSAGE = "flux-builder:mode";
-/** Shell to frame: outline every element of a part (or none); with `select`, also pick the first. */
+/** Shell to frame: outline every element of a part (or none); with `select`, also pick the first.
+ *  With `refresh` too, the pick is the shell's current one read again in a
+ *  reloaded frame: nothing scrolls, and the frame answers it as a refresh. */
 export const HIGHLIGHT_MESSAGE = "flux-builder:highlight";
 /** Frame to shell, in Select mode: a shell key pressed while focus was in the
  *  frame. A click in a frame can leave focus there, where the shell never sees the key. */
@@ -61,6 +63,7 @@ export interface HighlightMessage {
   type: typeof HIGHLIGHT_MESSAGE;
   key: PartKey | null;
   select?: boolean;
+  refresh?: true;
 }
 
 /** A picked part, as the shell keeps it. */
@@ -115,5 +118,5 @@ export function readKey(data: unknown): ShellKey | null {
 export function readHighlight(data: unknown): HighlightMessage | null {
   if (!isRecord(data) || data.type !== HIGHLIGHT_MESSAGE) return null;
   if (data.key !== null && !isPartKey(data.key)) return null;
-  return { type: HIGHLIGHT_MESSAGE, key: data.key, select: data.select === true };
+  return { type: HIGHLIGHT_MESSAGE, key: data.key, select: data.select === true, ...(data.refresh === true && { refresh: true }) };
 }

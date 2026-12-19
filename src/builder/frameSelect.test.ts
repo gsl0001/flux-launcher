@@ -171,6 +171,20 @@ describe("installFrameSelect", () => {
     expect(shadow.querySelectorAll('[data-fb-box="highlight"]')).toHaveLength(0);
   });
 
+  it("picks a part again quietly when the shell asks for a refresh pick, and tracks it", async () => {
+    stop = installFrameSelect("widget");
+    const scrolled = vi.fn();
+    el("time").scrollIntoView = scrolled;
+    fromShell({ type: HIGHLIGHT_MESSAGE, key: "clock/time", select: true, refresh: true });
+    expect(sent(SELECT_MESSAGE)).toEqual([expect.objectContaining({ key: "clock/time", refresh: true })]);
+    expect(scrolled).not.toHaveBeenCalled();
+    const style = document.createElement("style");
+    style.textContent = "#time { color: rgb(255, 0, 0); }";
+    document.body.append(style);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(sent(SELECT_MESSAGE)[1]).toMatchObject({ key: "clock/time", refresh: true, painted: { color: "rgb(255, 0, 0)" } });
+  });
+
   describe("when the theme changes under a picked part", () => {
     const frame = () => new Promise((r) => setTimeout(r, 50));
     const restyle = (css: string) => {

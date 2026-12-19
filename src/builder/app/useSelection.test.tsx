@@ -73,7 +73,32 @@ describe("useSelection", () => {
     from(cards, { type: PARTS_MESSAGE, keys: ["clock/time", "clock/date", "launcher/field"] });
     expect(hook.result.current.parts.cards).toEqual(["clock/time", "clock/date"]);
     expect(posts.cards).toHaveBeenCalledWith({ type: MODE_MESSAGE, mode: "select" }, location.origin);
-    expect(posts.cards).toHaveBeenCalledWith({ type: HIGHLIGHT_MESSAGE, key: "clock/time" }, location.origin);
+    expect(posts.cards).toHaveBeenCalledWith({ type: HIGHLIGHT_MESSAGE, key: "clock/time", select: true, refresh: true }, location.origin);
+  });
+
+  it("asks the frame that owns the selection to pick it again when that frame lists its parts after a reload", () => {
+    const { launcher, cards, posts, from } = setup();
+    from(launcher, pick("launcher/field"));
+    posts.launcher.mockClear();
+    posts.cards.mockClear();
+    from(launcher, { type: PARTS_MESSAGE, keys: ["launcher/field", "launcher/results"] });
+    expect(posts.launcher).toHaveBeenCalledWith(
+      { type: HIGHLIGHT_MESSAGE, key: "launcher/field", select: true, refresh: true },
+      location.origin,
+    );
+    from(cards, { type: PARTS_MESSAGE, keys: ["clock/time"] });
+    const highlights = posts.cards.mock.calls.map((c) => c[0]).filter((m) => m.type === HIGHLIGHT_MESSAGE);
+    expect(highlights).toEqual([]);
+  });
+
+  it("only outlines the selection when the reloaded frame no longer renders it", () => {
+    const { launcher, posts, from } = setup();
+    from(launcher, pick("launcher/field"));
+    posts.launcher.mockClear();
+    from(launcher, { type: PARTS_MESSAGE, keys: ["launcher/results"] });
+    expect(posts.launcher).toHaveBeenCalledWith({ type: HIGHLIGHT_MESSAGE, key: "launcher/field" }, location.origin);
+    const picks = posts.launcher.mock.calls.map((c) => c[0]).filter((m) => m.select);
+    expect(picks).toEqual([]);
   });
 
   it("asks the frame that renders a part to pick it", () => {

@@ -64,6 +64,8 @@ describe("readHighlight", () => {
     expect(readHighlight({ type: HIGHLIGHT_MESSAGE, key: null })).toEqual({ type: HIGHLIGHT_MESSAGE, key: null, select: false });
     expect(readHighlight({ type: HIGHLIGHT_MESSAGE, key: "clock/time", select: true })?.select).toBe(true);
     expect(readHighlight({ type: HIGHLIGHT_MESSAGE, key: "clock/time", select: "yes" })?.select).toBe(false);
+    expect(readHighlight({ type: HIGHLIGHT_MESSAGE, key: "clock/time", select: true, refresh: true })?.refresh).toBe(true);
+    expect(readHighlight({ type: HIGHLIGHT_MESSAGE, key: "clock/time", select: true, refresh: 1 })?.refresh).toBeUndefined();
     expect(readHighlight({ type: HIGHLIGHT_MESSAGE, key: "clock/nope" })).toBeNull();
   });
 });

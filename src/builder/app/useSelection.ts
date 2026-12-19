@@ -54,10 +54,13 @@ export function useSelection(launcher: FrameRef, cards: FrameRef, mode: Mode, on
       const listed = readParts(e.data);
       if (!listed) return;
       setParts((prev) => ({ ...prev, [owner]: listed.keys.filter((k) => frameOf(k) === owner) }));
-      // A frame lists its parts when it (re)loads: tell it the mode and the outline again.
+      // A frame lists its parts when it (re)loads: tell it the mode and the
+      // outline again, and have it read the picked part afresh and follow it.
       send(owner, { type: MODE_MESSAGE, mode: currentMode.current });
       const key = picked.current;
-      if (key && frameOf(key) === owner) outline(owner, key);
+      if (!key || frameOf(key) !== owner) return;
+      if (listed.keys.includes(key)) send(owner, { type: HIGHLIGHT_MESSAGE, key, select: true, refresh: true });
+      else outline(owner, key);
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);

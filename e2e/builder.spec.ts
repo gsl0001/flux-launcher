@@ -172,6 +172,22 @@ test("a shared colour changed after the pick is what Just this part starts from"
   await expect(page.getByLabel("Colour", { exact: true })).toHaveValue("#ff0000");
 });
 
+test("a launcher part picked before the layout changes still follows shared edits in the new frame", async ({ page }) => {
+  const { launcher } = await open(page);
+  const field = launcher.locator('[data-lpart~="field-input"]').first();
+  await field.click();
+  await expect(page.getByRole("heading", { name: "Launcher › field-input" })).toBeVisible();
+
+  await page.getByRole("radio", { name: "Sheet" }).check();
+  await expect(launcher.locator('[data-layout="sheet"]')).toBeVisible({ timeout: 20_000 });
+  await expect(launcher.locator('[data-layout="sheet"] [data-lpart~="field-input"]')).toBeAttached();
+
+  await page.getByLabel("Text colour", { exact: true }).fill("#ff0000");
+  await expect.poll(() => colorOf(field), { timeout: 3_000 }).toBe("rgb(255, 0, 0)");
+  await page.getByRole("radio", { name: "Just this part" }).check();
+  await expect(page.getByLabel("Colour", { exact: true })).toHaveValue("#ff0000");
+});
+
 test("after Escape, resizing the window under a still pointer outlines nothing", async ({ page }) => {
   const { cards } = await open(page);
   await page.getByRole("radio", { name: "Widgets" }).check();
