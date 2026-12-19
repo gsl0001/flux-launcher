@@ -45,6 +45,9 @@ export interface SelectMessage {
   key: PartKey;
   shared: SharedRow[];
   painted: Painted;
+  /** The same pick read again after the theme changed: the shell updates the
+   *  values of its current selection, and ignores it for any other part. */
+  refresh?: true;
 }
 export interface PartsMessage {
   type: typeof PARTS_MESSAGE;
@@ -61,7 +64,7 @@ export interface HighlightMessage {
 }
 
 /** A picked part, as the shell keeps it. */
-export type Selection = Omit<SelectMessage, "type">;
+export type Selection = Omit<SelectMessage, "type" | "refresh">;
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const isNumber = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
@@ -91,7 +94,7 @@ export function readSelect(data: unknown): SelectMessage | null {
   const painted = readPaintedData(data.painted);
   if (!painted) return null;
   const shared = data.shared.map(readRow).filter((r): r is SharedRow => r !== null);
-  return { type: SELECT_MESSAGE, key: data.key, shared, painted };
+  return { type: SELECT_MESSAGE, key: data.key, shared, painted, ...(data.refresh === true && { refresh: true }) };
 }
 
 export function readParts(data: unknown): PartsMessage | null {

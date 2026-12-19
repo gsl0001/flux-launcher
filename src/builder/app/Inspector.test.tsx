@@ -83,6 +83,17 @@ describe("Inspector", () => {
     expect(onChange.mock.calls[0][0].parts).toEqual({ "clock/time": { size: 120, color: "#ff0000" } });
   });
 
+  it("stays on Just this part when the picked part's values are read again, and shows the new ones", () => {
+    const props = { state: DEFAULT_STATE, onChange: () => {}, reported: null, custom: "", file: "", onCustom: () => {}, onBack: () => {} };
+    const view = render(<Inspector {...props} selection={{ key: "clock/time", shared: [{ kind: "color", token: "--w-text" }], painted: PAINTED }} />);
+    fireEvent.click(screen.getByRole("radio", { name: "Just this part" }));
+    view.rerender(
+      <Inspector {...props} selection={{ key: "clock/time", shared: [{ kind: "color", token: "--w-text" }], painted: { ...PAINTED, color: "rgb(255, 0, 0)" } }} />,
+    );
+    expect((screen.getByRole("radio", { name: "Just this part" }) as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByLabelText("Colour") as HTMLInputElement).value).toBe("#ff0000");
+  });
+
   it("offers a card's shape and grid on its root only", () => {
     setup({ selection: { key: "clock/face", shared: [], painted: PAINTED } });
     expect(screen.getByLabelText("clock shape")).toBeTruthy();

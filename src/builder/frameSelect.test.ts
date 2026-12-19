@@ -171,6 +171,55 @@ describe("installFrameSelect", () => {
     expect(shadow.querySelectorAll('[data-fb-box="highlight"]')).toHaveLength(0);
   });
 
+  describe("when the theme changes under a picked part", () => {
+    const frame = () => new Promise((r) => setTimeout(r, 50));
+    const restyle = (css: string) => {
+      const style = document.createElement("style");
+      style.textContent = css;
+      document.body.append(style);
+      return style;
+    };
+
+    it("reads the part again and posts it as a refresh of the same pick", async () => {
+      stop = installFrameSelect("widget");
+      click(el("digits"));
+      const style = restyle("#time { color: rgb(255, 0, 0); }");
+      await frame();
+      const [, again] = sent(SELECT_MESSAGE);
+      expect(again).toMatchObject({ key: "clock/time", refresh: true, painted: { color: "rgb(255, 0, 0)" } });
+
+      style.textContent = "#time { color: rgb(0, 0, 255); }";
+      await frame();
+      expect(sent(SELECT_MESSAGE)[2].painted.color).toBe("rgb(0, 0, 255)");
+    });
+
+    it("posts nothing when the part reads the same", async () => {
+      stop = installFrameSelect("widget");
+      click(el("digits"));
+      restyle("#date { color: rgb(255, 0, 0); }");
+      await frame();
+      expect(sent(SELECT_MESSAGE)).toHaveLength(1);
+    });
+
+    it("posts nothing once the pick is in another frame or gone", async () => {
+      stop = installFrameSelect("widget");
+      fromShell({ type: HIGHLIGHT_MESSAGE, key: "clock/time", select: true });
+      fromShell({ type: HIGHLIGHT_MESSAGE, key: null });
+      restyle("#time { color: rgb(255, 0, 0); }");
+      await frame();
+      expect(sent(SELECT_MESSAGE)).toHaveLength(1);
+    });
+
+    it("keeps the pick while the shell outlines a hovered part", async () => {
+      stop = installFrameSelect("widget");
+      click(el("digits"));
+      fromShell({ type: HIGHLIGHT_MESSAGE, key: "clock/date" });
+      restyle("#time { color: rgb(255, 0, 0); }");
+      await frame();
+      expect(sent(SELECT_MESSAGE)[1]).toMatchObject({ key: "clock/time", refresh: true });
+    });
+  });
+
   it("ignores another frame's parts and other senders", () => {
     stop = installFrameSelect("widget");
     fromShell({ type: HIGHLIGHT_MESSAGE, key: "launcher/field", select: true });

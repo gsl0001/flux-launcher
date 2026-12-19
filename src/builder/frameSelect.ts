@@ -139,11 +139,38 @@ export function installFrameSelect(kind: FrameKind, doc: Document = document): (
     if (highlighted) overlay.draw("highlight", matching(highlighted), partLabel(highlighted));
     else overlay.clear("highlight");
   };
-  const pick = (key: PartKey, host: Element) => {
+  // The part this frame last picked, while the shell still has it selected.
+  let selected: { key: PartKey; host: Element; read: string } | null = null;
+  let frame: number | undefined;
+  const read = (key: PartKey, host: Element): SelectMessage => {
     const root = host.closest("[data-widget-theme]") ?? doc.documentElement;
     const painted = readPainted(host);
-    post({ type: SELECT_MESSAGE, key, shared: matchShared(painted, resolveTokens(root)), painted });
+    return { type: SELECT_MESSAGE, key, shared: matchShared(painted, resolveTokens(root)), painted };
   };
+  const pick = (key: PartKey, host: Element) => {
+    const message = read(key, host);
+    selected = { key, host, read: JSON.stringify(message) };
+    post(message);
+  };
+  const refresh = () => {
+    frame = undefined;
+    if (!selected) return;
+    const host = selected.host.isConnected ? selected.host : matching(selected.key)[0];
+    if (!host) return;
+    const message = read(selected.key, host);
+    const json = JSON.stringify(message);
+    if (json === selected.read) return;
+    selected = { key: selected.key, host, read: json };
+    post({ ...message, refresh: true });
+  };
+  // A theme the shell posts lands as new text in a <style>; the picked part's
+  // values (and which shared settings paint it) are read again once it has.
+  const touchesStyle = (m: MutationRecord) =>
+    [m.target, m.target.parentNode, ...Array.from(m.addedNodes), ...Array.from(m.removedNodes)].some((n) => n?.nodeName === "STYLE");
+  const restyled = new MutationObserver((mutations) => {
+    if (selected && frame === undefined && mutations.some(touchesStyle)) frame = win.requestAnimationFrame(refresh);
+  });
+  restyled.observe(doc.documentElement, { subtree: true, childList: true, characterData: true });
 
   const swallow = (e: Event) => {
     e.preventDefault();
@@ -215,6 +242,8 @@ export function installFrameSelect(kind: FrameKind, doc: Document = document): (
     if (nextMode) return setMode(nextMode);
     const h = readHighlight(e.data);
     if (!h || (h.key && frameOf(h.key) !== owner)) return;
+    // The shell clears this frame's outline only when its selection is elsewhere or gone.
+    if (!h.key) selected = null;
     highlighted = h.key;
     drawHighlight();
     if (!h.select || !h.key) return;
@@ -232,7 +261,9 @@ export function installFrameSelect(kind: FrameKind, doc: Document = document): (
 
   return () => {
     clearTimeout(timer);
+    if (frame !== undefined) win.cancelAnimationFrame(frame);
     watch.disconnect();
+    restyled.disconnect();
     win.removeEventListener("message", onMessage);
     win.removeEventListener("scroll", drawHighlight, true);
     win.removeEventListener("resize", drawHighlight);

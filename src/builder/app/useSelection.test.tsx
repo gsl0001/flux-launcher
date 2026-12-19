@@ -102,6 +102,22 @@ describe("useSelection", () => {
     expect(onKey.mock.calls).toEqual([["escape"], ["undo"]]);
   });
 
+  it("takes a refresh of the picked part's values without touching the outlines, and drops one for any other part", () => {
+    const { cards, posts, hook, from } = setup();
+    from(cards, pick("clock/time"));
+    posts.cards.mockClear();
+    const red = { ...PAINTED, color: "rgb(255, 0, 0)" };
+    from(cards, { ...pick("clock/time"), painted: red, shared: [{ kind: "color", token: "--w-text" }], refresh: true });
+    expect(hook.result.current.selection).toEqual({ key: "clock/time", painted: red, shared: [{ kind: "color", token: "--w-text" }] });
+    expect(posts.cards).not.toHaveBeenCalled();
+
+    from(cards, { ...pick("clock/date"), refresh: true });
+    expect(hook.result.current.selection?.key).toBe("clock/time");
+    act(() => hook.result.current.clear());
+    from(cards, { ...pick("clock/time"), refresh: true });
+    expect(hook.result.current.selection).toBeNull();
+  });
+
   it("forgets the selection and every outline on clear", () => {
     const { cards, posts, hook, from } = setup();
     from(cards, pick("clock/time"));

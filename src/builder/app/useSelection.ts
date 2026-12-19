@@ -45,7 +45,9 @@ export function useSelection(launcher: FrameRef, cards: FrameRef, mode: Mode, on
       const chosen = readSelect(e.data);
       if (chosen) {
         if (frameOf(chosen.key) !== owner) return;
-        setSelection({ key: chosen.key, shared: chosen.shared, painted: chosen.painted });
+        const next = { key: chosen.key, shared: chosen.shared, painted: chosen.painted };
+        if (chosen.refresh) return setSelection((prev) => (prev?.key === next.key ? next : prev));
+        setSelection(next);
         for (const o of OWNERS) outline(o, o === owner ? chosen.key : null);
         return;
       }
