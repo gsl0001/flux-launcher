@@ -163,6 +163,16 @@ test("clicking the clock's time shows the shared settings that paint it", async 
   await expect(page.getByRole("tab", { name: "Theme" })).toBeVisible();
 });
 
+test("the shared font rows read in sentence case", async ({ page }) => {
+  const { cards } = await open(page);
+  await pickTime(page, cards);
+  const labels = page.locator('.fb-shared label[for^="fb-shared-font-"]');
+  await expect(labels.first()).toBeVisible();
+  // innerText, not textContent: it is what the page shows, after text-transform.
+  for (const text of await labels.evaluateAll((els) => els.map((el) => (el as HTMLElement).innerText)))
+    expect(text).toMatch(/^(Text|Number|Label) font$/);
+});
+
 test("Just this part changes the time and nothing else, and Ctrl+Z takes it back", async ({ page }) => {
   const { cards } = await open(page);
   await pickTime(page, cards);
