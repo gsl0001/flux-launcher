@@ -12,6 +12,7 @@ const RESOLVED: Resolved = {
     "--w-tile": "rgba(0, 0, 0, 0)",
   },
   fonts: { text: "Inter Variable", num: "Geist Mono Variable", label: "Inter Variable" },
+  radius: 12,
 };
 
 const painted = (p: Partial<Painted>): Painted => ({
@@ -55,9 +56,20 @@ describe("matchShared", () => {
     ]);
   });
 
-  it("offers the corner radius only when a corner is rounded", () => {
+  it("offers the corner radius when a corner is rounded by the radius token", () => {
     expect(matchShared(painted({ radius: 12 }), RESOLVED)).toEqual([{ kind: "radius" }]);
+    expect(matchShared(painted({ radius: 12.4 }), RESOLVED)).toEqual([{ kind: "radius" }]);
     expect(matchShared(painted({ radius: 0 }), RESOLVED)).toEqual([]);
+  });
+
+  it("never offers the corner radius for a radius the token does not set", () => {
+    // `rounded-full`, as `audio/record` is drawn.
+    expect(matchShared(painted({ radius: 9999 }), RESOLVED)).toEqual([]);
+    expect(matchShared(painted({ radius: 13 }), RESOLVED)).toEqual([]);
+  });
+
+  it("never offers the corner radius when the theme root declares no radius token", () => {
+    expect(matchShared(painted({ radius: 12 }), { ...RESOLVED, radius: undefined })).toEqual([]);
   });
 
   it("is empty for an element no shared setting paints", () => {

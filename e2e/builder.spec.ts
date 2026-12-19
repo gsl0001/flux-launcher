@@ -223,6 +223,21 @@ test("nudging the time's size up makes it bigger, not a share of its parent's", 
   await expect.poll(sizeOf, { timeout: 3_000 }).toBe(Math.round(before) + 1);
 });
 
+test("Shared offers the corner radius only for a part the radius token rounds", async ({ page }) => {
+  await open(page);
+  await page.getByRole("radio", { name: "Widgets" }).check();
+  await page.getByRole("treeitem", { name: "Audio", exact: true }).locator(".fb-tree-row").first().click();
+  const pick = async (part: string) => {
+    await page.getByRole("treeitem", { name: part, exact: true }).click();
+    await expect(page.getByRole("heading", { name: `Audio › ${part}` })).toBeVisible();
+  };
+  await pick("card");
+  await expect(page.locator("#fb-shared-radius")).toBeVisible();
+  // `rounded-full`: its corners are not the token's.
+  await pick("record");
+  await expect(page.locator("#fb-shared-radius")).toHaveCount(0);
+});
+
 test("Escape and Ctrl+Z reach the shell while focus is in a preview frame", async ({ page }) => {
   const { launcher } = await open(page);
   const frame = page.locator('iframe[title="Launcher preview"]');

@@ -4,8 +4,8 @@ import { COLOR_TOKENS, FONT_SLOTS, type ColorToken, type FontSlot } from "./stat
 /**
  * Which shared settings paint an element: the colour tokens its computed
  * colours resolve to, the font slot its face comes from, and the corner
- * radius. The frame reads the element and its theme root (`readPainted`,
- * `resolveTokens`); the matching itself is pure.
+ * radius when the radius token sets it. The frame reads the element and its
+ * theme root (`readPainted`, `resolveTokens`); the matching itself is pure.
  */
 
 /** What an element looks like, read from its computed style. */
@@ -30,14 +30,18 @@ export interface Painted {
 export type SharedRow = { kind: "color"; token: ColorToken } | { kind: "font"; slot: FontSlot } | { kind: "radius" };
 
 /** The theme root's tokens as computed values: colours as `getComputedStyle`
- *  reports a colour, fonts as their first family. Undeclared tokens are absent. */
+ *  reports a colour, fonts as their first family, the radius in px.
+ *  Undeclared tokens are absent. */
 export interface Resolved {
   colors: Partial<Record<ColorToken, string>>;
   fonts: Partial<Record<FontSlot, string>>;
+  radius?: number;
 }
 
 /** The custom properties the Type controls write (`FONT_VAR` in `themeFile.ts`). */
 export const FONT_TOKENS: Record<FontSlot, string> = { text: "--w-font", num: "--w-font-num", label: "--w-font-label" };
+/** The custom property the radius control writes (`generateCss` in `themeFile.ts`). */
+export const RADIUS_TOKEN = "--w-radius";
 
 export function firstFamily(list: string): string {
   const m = /^\s*(?:"([^"]*)"|'([^']*)'|([^,]*))/.exec(list);
@@ -57,7 +61,7 @@ export function matchShared(p: Painted, r: Resolved): SharedRow[] {
   }
   const family = p.font.toLowerCase();
   if (family) for (const slot of FONT_SLOTS) if (r.fonts[slot]?.toLowerCase() === family) rows.push({ kind: "font", slot });
-  if (p.radius > 0) rows.push({ kind: "radius" });
+  if (p.radius > 0 && r.radius !== undefined && Math.abs(p.radius - r.radius) <= 0.5) rows.push({ kind: "radius" });
   return rows;
 }
 
@@ -104,6 +108,11 @@ export function resolveTokens(root: Element): Resolved {
       if (declared.getPropertyValue(t).trim() === "") continue;
       probe.style.setProperty("color", `var(${t})`, "important");
       out.colors[t] = view.getComputedStyle(probe).color;
+    }
+    if (declared.getPropertyValue(RADIUS_TOKEN).trim() !== "") {
+      probe.style.setProperty("border-top-left-radius", `var(${RADIUS_TOKEN})`, "important");
+      const px = parseFloat(view.getComputedStyle(probe).borderTopLeftRadius);
+      if (Number.isFinite(px)) out.radius = px;
     }
   } finally {
     probe.remove();
