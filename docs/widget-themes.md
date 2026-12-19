@@ -384,12 +384,42 @@ where the centre regions are.
 
 ## The theme builder
 
-The project site has a theme builder at `/flux-launcher/builder/`. You pick a
-base theme, set colours, type, corners, edges, card shapes and the layout of the
-launcher and of each card, and watch the result on the real launcher and every
-widget card. Then you download a `.css` file and import it as below. The builder
-runs entirely in your browser: there is no server behind it and no analytics,
-and nothing you design leaves the page until you download it.
+The project site has a theme builder at `/flux-launcher/builder/`. It shows the
+real launcher and every widget card, and you change a theme by clicking what
+you want to change. The builder runs entirely in your browser: there is no
+server behind it and no analytics, and nothing you design leaves the page until
+you download it.
+
+The page has three panes:
+
+- **Parts**, on the left: every part the previews draw, under the launcher and
+  each card. Hovering a part outlines it in the preview, and choosing it opens
+  it in the inspector. A dot marks a part with settings of its own. On a narrow
+  window the list is a drawer, opened with the Parts button.
+- **Preview**, in the middle: the launcher or the widget cards, with the
+  launcher's layout, view and screen size. With the pointer on **Select**,
+  moving over the preview outlines the part under it and a click picks that
+  part; **Interact** lets the preview work normally, to open a tab or a menu.
+- **Inspector**, on the right: the Theme tab (name, base theme, palette, type,
+  corners, edges and backdrop), the Layout tab (the launcher's and each card's
+  grid, and each card's outline) and the CSS tab (the generated section and
+  your own CSS). A picked part replaces the tabs until you choose "Back to
+  theme" or press Escape.
+
+A picked part offers two ways to change it. **Shared** lists the theme settings
+that paint it, such as "Text colour" for the clock's time, and changing one
+changes every part that uses it. **Just this part** gives that one part its own
+colour, background, border colour, font, size, weight, corner radius and
+opacity. Each control starts from how the part is drawn now and has its own
+reset; "Reset part" removes them all. The builder warns when a colour you set
+is hard to read against what is behind it, never lets a part drop below 20 %
+opacity, and never gives the search field an opacity of its own, because Flux
+switches a theme off when the search field cannot be seen. A card's root part
+also shows that card's outline and grid.
+
+Ctrl+Z undoes the last change and Ctrl+Shift+Z or Ctrl+Y redoes it, except in
+your own CSS box, which keeps its own undo. Changes to one control in quick
+succession undo together. Opening a file starts a fresh history.
 
 The file it writes always has the same layout:
 
@@ -410,13 +440,20 @@ The file it writes always has the same layout:
 
 The generated section is rewritten whole on every change, so edit the "Your
 CSS" box instead. That part is outside the layer, so it always beats the
-controls. Every download is checked first by the same validator Flux runs on
-import, and a file Flux would refuse is not saved.
+controls. A part's own settings are the last rules in the generated section,
+one rule per part, so they beat the shared settings and every built-in theme.
+Every download is checked first by the same validator Flux runs on import, and
+a file Flux would refuse is not saved.
 
 Opening a file you downloaded earlier restores the controls from the
 `flux-builder` state comment, but only when that comment comes directly after
 the header. A file without it, or without the end marker, opens with default
 controls and everything after the header as your own CSS.
+
+The state comment can hold at most 16 KB. The builder refuses a change that
+would make it larger, and says so, because a file with a larger comment would
+open with default controls. That limit is reached only with well over a
+hundred parts that each have several settings of their own.
 
 ## Importing a theme
 
