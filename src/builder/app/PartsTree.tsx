@@ -44,6 +44,13 @@ export function PartsTree({
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
   const [focusId, setFocusId] = useState("launcher");
   const nodes = useRef(new Map<string, HTMLLIElement>());
+  // The row the pointer last moved over. Enter is not enough: a resize slides
+  // rows under a still pointer and the browser sends enter for them, never a move.
+  const pointed = useRef<PartKey | null>(null);
+  // Picking or Escape replaces the outline, so the next move over a row draws it again.
+  useEffect(() => {
+    pointed.current = null;
+  }, [selected]);
 
   // The picked part's group opens, so the selection is always in the list.
   useEffect(() => {
@@ -172,8 +179,16 @@ export function PartsTree({
                           setFocusId(k);
                           onPick(k);
                         }}
-                        onMouseEnter={() => onHover(k)}
-                        onMouseLeave={() => onHover(null)}
+                        onMouseMove={() => {
+                          if (pointed.current === k) return;
+                          pointed.current = k;
+                          onHover(k);
+                        }}
+                        onMouseLeave={() => {
+                          if (pointed.current !== k) return;
+                          pointed.current = null;
+                          onHover(null);
+                        }}
                       >
                         <span>{splitKey(k).part}</span>
                         {own.has(k) && (

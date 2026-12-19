@@ -163,6 +163,27 @@ test("clicking the clock's time shows the shared settings that paint it", async 
   await expect(page.getByRole("tab", { name: "Theme" })).toBeVisible();
 });
 
+test("after Escape, resizing the window under a still pointer outlines nothing", async ({ page }) => {
+  const { cards } = await open(page);
+  await page.getByRole("radio", { name: "Widgets" }).check();
+  await page.getByRole("treeitem", { name: "Clock", exact: true }).locator(".fb-tree-row").first().click();
+  const row = page.getByRole("treeitem", { name: "time", exact: true });
+  await row.click();
+  await expect(page.getByRole("heading", { name: "Clock › time" })).toBeVisible();
+  // The click can leave focus in a preview frame; Escape has to reach the shell.
+  await row.focus();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("heading", { name: "Clock › time" })).toHaveCount(0);
+
+  // Each width slides other rows under the pointer, which still rests where "time" was clicked.
+  const boxes = cards.locator("flux-builder-overlay [data-fb-box]");
+  for (const width of [1100, 1280, 1200, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.waitForTimeout(300);
+    await expect(boxes).toHaveCount(0);
+  }
+});
+
 test("the shared font rows read in sentence case", async ({ page }) => {
   const { cards } = await open(page);
   await pickTime(page, cards);

@@ -62,12 +62,37 @@ describe("PartsTree", () => {
     const { onHover, onPick } = setup();
     fireEvent.click(screen.getByText("Clock"));
     const row = screen.getByText("time").parentElement!;
-    fireEvent.mouseEnter(row);
-    expect(onHover).toHaveBeenLastCalledWith("clock/time");
+    fireEvent.mouseMove(row);
+    fireEvent.mouseMove(row);
+    expect(onHover.mock.calls).toEqual([["clock/time"]]);
     fireEvent.mouseLeave(row);
     expect(onHover).toHaveBeenLastCalledWith(null);
     fireEvent.click(row);
     expect(onPick).toHaveBeenCalledWith("clock/time");
+  });
+
+  it("outlines nothing when a row moves under a pointer that stays still", () => {
+    // A resize slides rows under the pointer: the browser sends enter and leave, never a move.
+    const { onHover } = setup();
+    fireEvent.click(screen.getByText("Clock"));
+    const row = screen.getByText("time").parentElement!;
+    fireEvent.mouseEnter(row);
+    fireEvent.mouseLeave(row);
+    expect(onHover).not.toHaveBeenCalled();
+  });
+
+  it("outlines the row again on the next move after the selection changes", () => {
+    // Escape clears the outline with the pointer still on the row; moving it shows the outline again.
+    const onHover = vi.fn();
+    const tree = (selected: PartKey | null) => (
+      <PartsTree launcher={LAUNCHER} cards={CARDS} own={new Set()} selected={selected} onPick={vi.fn()} onHover={onHover} />
+    );
+    const { rerender } = render(tree("clock/time"));
+    const row = screen.getByText("time").parentElement!;
+    fireEvent.mouseMove(row);
+    rerender(tree(null));
+    fireEvent.mouseMove(row);
+    expect(onHover.mock.calls).toEqual([["clock/time"], ["clock/time"]]);
   });
 
   it("marks the parts that have their own settings", () => {
