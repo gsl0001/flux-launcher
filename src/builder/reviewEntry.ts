@@ -8,7 +8,8 @@
  * ?query=) opens Quick Look on the highlighted row, in that order.
  * ?builder=1 is the theme builder's launcher frame: the theme is "user:builder"
  * (an empty file until the shell posts one), `window.isTauri` and the window and
- * wallpaper stand-ins are on, and the page listens for the shell's messages.
+ * wallpaper stand-ins are on, the page listens for the shell's messages, and
+ * once the app has mounted the select tool (`frameSelect.ts`) is installed.
  */
 import { builderTheme, listenForTheme } from "./bridge";
 import { installFakeBackend } from "./fakeBackend";
@@ -85,4 +86,7 @@ void (async () => {
   // Imported only now, so the fake is in place before the app reads it.
   await import("../main");
   await afterMount(q);
+  // Only after afterMount: Select mode swallows clicks, and afterMount clicks a
+  // tab and "+ Add" itself. Imported here, so the plain review page never loads it.
+  if (builder) (await import("./frameSelect")).installFrameSelect("launcher");
 })();

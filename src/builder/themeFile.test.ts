@@ -1,8 +1,10 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
+import { LAUNCHER_PARTS, WIDGET_PARTS } from "../lib/themeContract";
 import { validateTheme } from "../lib/themeValidate";
-import { DEFAULT_STATE, type BuilderState } from "./state";
+import type { PartStyle } from "./parts";
+import { DEFAULT_STATE, RADIUS_MAX, type BuilderState } from "./state";
 import { composeFile, END_MARKER, generateCss, slugFor, splitFile } from "./themeFile";
 
 const bytes = (s: string) => new TextEncoder().encode(s);
@@ -121,4 +123,37 @@ describe("slugFor", () => {
     ["a".repeat(47) + " b c", "a".repeat(47)],
     ["x".repeat(100), "x".repeat(48)],
   ])("%j → %s", (name, slug) => expect(slugFor(name)).toBe(slug));
+});
+
+describe("parts in the generated section", () => {
+  it("come after every other rule, inside the layer", () => {
+    const css = generateCss({ ...full, parts: { "clock/time": { color: "#ff0000" } } });
+    const part = css.indexOf('  [data-card="clock"] [data-part~="time"] {\n    color: #ff0000;\n  }\n');
+    expect(part).toBeGreaterThan(css.indexOf('[data-card="system"][data-part~="card"] {'));
+    expect(css.endsWith("  }\n}\n")).toBe(true);
+  });
+
+  it("make a file Flux accepts with every property on every kind of part", () => {
+    const every: PartStyle = {
+      color: "#102030", background: "#10203080", border: "#405060", font: "Geist Mono Variable",
+      size: 150, weight: 700, radius: RADIUS_MAX, opacity: 20,
+    };
+    const parts: BuilderState["parts"] = {};
+    for (const p of WIDGET_PARTS) parts[`clock/${p}`] = every;
+    for (const p of LAUNCHER_PARTS) parts[`launcher/${p}`] = every;
+    const t = validateTheme("parts", bytes(composeFile({ ...full, parts }, "")));
+    expect(t.refused).toBeNull();
+    const css = generateCss({ ...full, parts });
+    expect(css).toContain('[data-card="clock"][data-part~="card"] {');
+    expect(css).toContain('[data-card="clock"] [data-part~="surface"] {');
+    expect(css).toContain('[data-flux-window="launcher"] [data-lpart~="dim"] {\n');
+  });
+
+  it("round-trip through the state comment", () => {
+    const withParts: BuilderState = {
+      ...full,
+      parts: { "clock/time": { color: "#ff0000", size: 120 }, "launcher/field": { radius: 4 } },
+    };
+    expect(splitFile(composeFile(withParts, "")).state).toEqual(withParts);
+  });
 });

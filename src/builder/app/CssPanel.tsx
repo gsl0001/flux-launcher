@@ -3,6 +3,9 @@ import { builderTheme } from "../bridge";
 import { generateCss } from "../themeFile";
 import type { BuilderState } from "../state";
 
+/** The custom CSS box. Its own undo wins over the shell's Ctrl+Z. */
+export const CUSTOM_CSS_ID = "fb-custom";
+
 /** What Flux would say about the whole file, by the validator Flux runs. */
 export function verdictFor(file: string): { ok: true } | { ok: false; reason: string } {
   const { refused } = builderTheme(file);
@@ -39,14 +42,14 @@ export function CssPanel({
         {generateCss(state)}
       </pre>
 
-      <label htmlFor="fb-custom" className="fb-label">
+      <label htmlFor={CUSTOM_CSS_ID} className="fb-label">
         Your CSS
       </label>
       <p id="fb-custom-help" className="fb-help">
         Your CSS is not in a layer, so it always beats the controls above.
       </p>
       <textarea
-        id="fb-custom"
+        id={CUSTOM_CSS_ID}
         className="fb-code fb-editor"
         spellCheck={false}
         autoComplete="off"

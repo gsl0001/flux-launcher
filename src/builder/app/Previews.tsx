@@ -2,9 +2,11 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 
 import { BOARD_MESSAGE } from "../bridge";
 import type { BoardMessage } from "../CardBoard";
+import type { Mode } from "../selectMessages";
+import { Choice } from "./sharedControls";
 
 /** The launcher frame keeps one of these real sizes, so Flux's own breakpoints
- *  apply, and is scaled down to the column with a transform. */
+ *  apply, and is scaled down to the pane with a transform. */
 const SCREENS = {
   standard: { label: "Standard", width: 1280, height: 800 },
   short: { label: "Short screen", width: 1280, height: 600 },
@@ -25,44 +27,44 @@ const TABS = [
 ] as const;
 type Tab = (typeof TABS)[number]["value"];
 
-function Choice<T extends string>({
-  legend,
-  name,
-  value,
-  options,
-  onChange,
-}: {
-  legend: string;
-  name: string;
-  value: T;
-  options: readonly { value: T; label: string }[];
-  onChange: (next: T) => void;
-}) {
-  return (
-    <fieldset role="radiogroup" className="fb-choice">
-      <legend>{legend}</legend>
-      {options.map((o) => (
-        <label key={o.value}>
-          <input type="radio" name={name} value={o.value} checked={value === o.value} onChange={() => onChange(o.value)} />
-          <span>{o.label}</span>
-        </label>
-      ))}
-    </fieldset>
-  );
-}
+export type View = "launcher" | "cards";
+const VIEWS = [
+  { value: "launcher", label: "Launcher" },
+  { value: "cards", label: "Widgets" },
+] as const;
+const MODES = [
+  { value: "select", label: "Select" },
+  { value: "interact", label: "Interact" },
+] as const;
 
+/**
+ * The middle pane. Both frames stay loaded and keep running; the one not shown
+ * is only made invisible, so it still lays out, posts its board and lists its parts.
+ */
 export function Previews({
   launcherRef,
   cardsRef,
   boardHeight,
   onBoard,
   onFrameLoad,
+  view,
+  onView,
+  mode,
+  onMode,
+  drawerOpen,
+  onDrawer,
 }: {
   launcherRef: RefObject<HTMLIFrameElement | null>;
   cardsRef: RefObject<HTMLIFrameElement | null>;
   boardHeight: number | null;
   onBoard: (message: BoardMessage) => void;
   onFrameLoad: () => void;
+  view: View;
+  onView: (next: View) => void;
+  mode: Mode;
+  onMode: (next: Mode) => void;
+  drawerOpen: boolean;
+  onDrawer: (open: boolean) => void;
 }) {
   const [layout, setLayout] = useState<Layout>("workbench");
   const [tab, setTab] = useState<Tab>("workbench");
@@ -96,48 +98,59 @@ export function Previews({
   const { width: realWidth, height: realHeight } = SCREENS[screen];
   const scale = width > 0 ? Math.min(1, width / realWidth) : 1;
   const query = `builder=1&layout=${layout}${layout === "workbench" && tab !== "workbench" ? `&tab=${tab}` : ""}`;
+  const cardsHeight = boardHeight ?? 600;
 
   return (
     <>
-      <section aria-labelledby="fb-launcher-h" className="fb-card">
-        <h2 id="fb-launcher-h">Launcher</h2>
-        <div className="fb-options">
-          <Choice legend="Layout" name="fb-layout" value={layout} options={LAYOUTS} onChange={setLayout} />
-          {layout === "workbench" && <Choice legend="View" name="fb-tab" value={tab} options={TABS} onChange={setTab} />}
-          <Choice
-            legend="Screen"
-            name="fb-screen"
-            value={screen}
-            options={[
-              { value: "standard", label: SCREENS.standard.label },
-              { value: "short", label: SCREENS.short.label },
-            ]}
-            onChange={setScreen}
-          />
-        </div>
-        <div ref={stage} className="fb-stage" style={{ height: realHeight * scale }}>
-          <iframe
-            ref={launcherRef}
-            title="Launcher preview"
-            src={`preview.html?${query}`}
-            onLoad={onFrameLoad}
-            className="fb-frame"
-            style={{ width: realWidth, height: realHeight, transform: `scale(${scale})` }}
-          />
-        </div>
-      </section>
-
-      <section aria-labelledby="fb-cards-h" className="fb-card">
-        <h2 id="fb-cards-h">Widget cards</h2>
+      <div className="fb-preview-bar">
+        <button
+          type="button"
+          className="fb-button fb-drawer-toggle"
+          aria-controls="fb-parts"
+          aria-expanded={drawerOpen}
+          onClick={() => onDrawer(!drawerOpen)}
+        >
+          Parts
+        </button>
+        <Choice legend="Preview" name="fb-view" value={view} options={VIEWS} onChange={onView} />
+        {view === "launcher" && (
+          <>
+            <Choice legend="Layout" name="fb-layout" value={layout} options={LAYOUTS} onChange={setLayout} />
+            {layout === "workbench" && <Choice legend="View" name="fb-tab" value={tab} options={TABS} onChange={setTab} />}
+            <Choice
+              legend="Screen"
+              name="fb-screen"
+              value={screen}
+              options={[
+                { value: "standard", label: SCREENS.standard.label },
+                { value: "short", label: SCREENS.short.label },
+              ]}
+              onChange={setScreen}
+            />
+          </>
+        )}
+        <Choice legend="Pointer" name="fb-mode" value={mode} options={MODES} onChange={onMode} />
+      </div>
+      <div ref={stage} className="fb-stage" style={{ height: view === "launcher" ? realHeight * scale : cardsHeight }}>
+        <iframe
+          ref={launcherRef}
+          title="Launcher preview"
+          src={`preview.html?${query}`}
+          onLoad={onFrameLoad}
+          tabIndex={view === "launcher" ? undefined : -1}
+          className={`fb-frame${view === "launcher" ? "" : " fb-frame-off"}`}
+          style={{ width: realWidth, height: realHeight, transform: `scale(${scale})` }}
+        />
         <iframe
           ref={cardsRef}
           title="Widget cards preview"
           src="cards.html"
           onLoad={onFrameLoad}
-          className="fb-frame fb-cards"
-          style={{ height: boardHeight ?? 600 }}
+          tabIndex={view === "cards" ? undefined : -1}
+          className={`fb-frame fb-cards${view === "cards" ? "" : " fb-frame-off"}`}
+          style={{ height: cardsHeight }}
         />
-      </section>
+      </div>
     </>
   );
 }

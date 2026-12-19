@@ -1,5 +1,6 @@
 import { WIDGET_CARDS, type WidgetCard } from "../lib/themeContract";
 import { gridProblem, templateAreas } from "./grid";
+import { partRules } from "./partCss";
 import {
   COLOR_TOKENS, DEFAULT_STATE, headerEnd, parseState, readStateComment, stateComment,
   type BuilderState, type Grid,
@@ -62,6 +63,7 @@ export function generateCss(s: BuilderState): string {
     const grid = s.cards[card];
     if (grid) body += gridRule(cardGrid(card), grid, true);
   }
+  body += partRules(s.parts);
   const indented = body.replace(/^(?=.)/gm, "  ");
   return `@layer flux-builder {\n${indented}}\n`;
 }

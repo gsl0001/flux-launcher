@@ -1,5 +1,9 @@
 import { LAUNCHER_REGIONS, WIDGET_CARDS, WIDGET_REGIONS, type WidgetCard } from "../lib/themeContract";
 import { WIDGET_THEMES, type WidgetTheme } from "../lib/widgetTheme";
+import {
+  isPartKey, MAX_PARTS, OPACITY_MAX, OPACITY_MIN, opacityAllowed, PART_WEIGHTS, SIZE_MAX, SIZE_MIN,
+  type PartKey, type PartMap, type PartProp, type PartStyle, type PartWeight,
+} from "./parts";
 
 /**
  * What the builder's controls hold, and the one way it is read back from a
@@ -44,6 +48,8 @@ export interface BuilderState {
   workbench: Grid | null;
   sheet: Grid | null;
   cards: Partial<Record<WidgetCard, Grid>>;
+  /** Parts styled on their own, keyed `<card>/<part>` or `launcher/<part>`. */
+  parts: PartMap;
 }
 
 export const DEFAULT_STATE: BuilderState = Object.freeze({
@@ -60,12 +66,15 @@ export const DEFAULT_STATE: BuilderState = Object.freeze({
   workbench: null,
   sheet: null,
   cards: {},
+  parts: {},
 }) as BuilderState;
 
 /** The comment's JSON, in UTF-8 bytes. */
 export const STATE_MAX_BYTES = 16 * 1024;
 
 const HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+const OPAQUE = /^#[0-9a-f]{6}$/i;
+const SEE_THROUGH = /^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/i;
 const AREA = /^(?:\.|[a-z][a-z0-9-]*)$/;
 const own = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
 const isRecord = (v: unknown): v is Record<string, unknown> =>
@@ -73,6 +82,8 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
 const oneOf = <T extends string>(list: readonly T[], v: unknown): v is T =>
   typeof v === "string" && (list as readonly string[]).includes(v);
 const text = (v: unknown, max: number) => (typeof v === "string" && v.length <= max ? v : null);
+const intIn = (v: unknown, min: number, max: number): v is number =>
+  typeof v === "number" && Number.isInteger(v) && v >= min && v <= max;
 
 /** A rectangular grid of 1–8 rows and 1–9 columns whose names are `.` or one of `regions`. */
 export function parseGrid(v: unknown, regions: readonly string[]): Grid | null {
@@ -93,8 +104,50 @@ export function parseGrid(v: unknown, regions: readonly string[]): Grid | null {
   return rows;
 }
 
+/** One part's settings, each checked on its own; null when none survive. */
+export function parsePartStyle(key: PartKey, v: unknown): PartStyle | null {
+  if (!isRecord(v)) return null;
+  const rec: Record<string, unknown> = v;
+  const get = (k: PartProp) => (own(rec, k) ? rec[k] : undefined);
+  const s: PartStyle = {};
+  const color = get("color");
+  if (typeof color === "string" && OPAQUE.test(color)) s.color = color;
+  const background = get("background");
+  if (typeof background === "string" && SEE_THROUGH.test(background)) s.background = background;
+  const border = get("border");
+  if (typeof border === "string" && OPAQUE.test(border)) s.border = border;
+  const font = get("font");
+  if (oneOf(FONTS, font)) s.font = font;
+  const size = get("size");
+  if (intIn(size, SIZE_MIN, SIZE_MAX)) s.size = size;
+  const weight = get("weight");
+  if (PART_WEIGHTS.some((w) => w === weight)) s.weight = weight as PartWeight;
+  const radius = get("radius");
+  if (intIn(radius, 0, RADIUS_MAX)) s.radius = radius;
+  const opacity = get("opacity");
+  if (opacityAllowed(key) && intIn(opacity, OPACITY_MIN, OPACITY_MAX)) s.opacity = opacity;
+  return Object.keys(s).length ? s : null;
+}
+
+/** At most `MAX_PARTS` parts, in the file's order; a bad key or an empty part
+ *  is dropped on its own. */
+export function parseParts(v: unknown): PartMap {
+  const out: PartMap = {};
+  if (!isRecord(v)) return out;
+  let kept = 0;
+  for (const key of Object.keys(v)) {
+    if (kept >= MAX_PARTS) break;
+    if (!isPartKey(key)) continue;
+    const style = parsePartStyle(key, v[key]);
+    if (!style) continue;
+    out[key] = style;
+    kept += 1;
+  }
+  return out;
+}
+
 export function parseState(input: unknown): BuilderState {
-  const s: BuilderState = { ...DEFAULT_STATE, colors: {}, fonts: {}, shapes: {}, cards: {} };
+  const s: BuilderState = { ...DEFAULT_STATE, colors: {}, fonts: {}, shapes: {}, cards: {}, parts: {} };
   if (!isRecord(input)) return s;
   s.name = text(input.name, 80) || s.name;
   s.hint = text(input.hint, 120) ?? s.hint;
@@ -125,15 +178,24 @@ export function parseState(input: unknown): BuilderState {
       const grid = own(input.cards, card) ? parseGrid(input.cards[card], WIDGET_REGIONS[card]) : null;
       if (grid) s.cards[card] = grid;
     }
+  s.parts = parseParts(input.parts);
   return s;
 }
 
 const PREFIX = "/* flux-builder: ";
 
-/** The comment as written: `*\/` is legal JSON for `*\/`, so the escape
- *  survives `JSON.parse` and the comment can never end early. */
+/** `*\/` is legal JSON for `*\/`, so the escape survives `JSON.parse` and the
+ *  comment can never end early. */
+const stateJson = (state: BuilderState) => JSON.stringify(state).split("*/").join("*\\/");
+
 export function stateComment(state: BuilderState): string {
-  return `${PREFIX}${JSON.stringify(state).split("*/").join("*\\/")} */`;
+  return `${PREFIX}${stateJson(state)} */`;
+}
+
+/** Whether `readStateComment` would still read this state back: over
+ *  `STATE_MAX_BYTES` it reads as no state at all. */
+export function fitsState(state: BuilderState): boolean {
+  return new TextEncoder().encode(stateJson(state)).length <= STATE_MAX_BYTES;
 }
 
 /** The end of the header comment, or -1 when the file does not start with one. */
