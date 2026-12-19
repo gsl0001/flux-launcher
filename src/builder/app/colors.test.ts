@@ -11,6 +11,15 @@ describe("colours", () => {
     expect(readColor("nonsense")).toBeNull();
   });
 
+  it("reads the color(srgb …) a browser computes for color-mix()", () => {
+    const mixed = "color(srgb 0.0392157 0.784314 0.117647 / 0.16)";
+    expect(toHex(mixed)).toBe("#0ac81e");
+    expect(alphaOf(mixed)).toBeCloseTo(0.16);
+    expect(toHex("color(srgb 0.5 0 0.5)")).toBe("#800080");
+    expect(alphaOf("color(srgb 0.5 0 0.5)")).toBe(1);
+    expect(readColor("color(display-p3 1 0 0)")).toBeNull();
+  });
+
   it("reads and writes alpha", () => {
     expect(alphaOf("#10203080")).toBeCloseTo(128 / 255);
     expect(alphaOf("rgba(0, 0, 0, 0)")).toBe(0);

@@ -1,10 +1,20 @@
 import { contrastRatio, over, parseColor, type Rgba } from "../../lib/a11y/contrast";
 
+/** `color(srgb r g b / a)`, which is how a browser computes `color-mix(in srgb, …)`. */
+const SRGB = /^color\(srgb\s+([\d.e+-]+)\s+([\d.e+-]+)\s+([\d.e+-]+)(?:\s*\/\s*([\d.e+-]+))?\s*\)$/i;
+
 /** A colour the board reports, a frame computes or the state holds, or null
- *  when `parseColor` cannot read it (`color-mix(…)`, a keyword). The alpha of
- *  `#rrggbbaa` is dropped. */
+ *  when it cannot be read (`color-mix(…)` itself, a keyword, another colour
+ *  space). The alpha of `#rrggbbaa` is dropped. */
 export function readColor(value: string | null | undefined): Rgba | null {
   if (!value) return null;
+  const srgb = SRGB.exec(value.trim());
+  if (srgb) {
+    const [r, g, b, a] = srgb.slice(1).map((n) => (n === undefined ? 1 : Number(n)));
+    if (![r, g, b, a].every(Number.isFinite)) return null;
+    const channel = (n: number) => Math.min(255, Math.max(0, n * 255));
+    return { r: channel(r), g: channel(g), b: channel(b), a: Math.min(1, Math.max(0, a)) };
+  }
   const eight = /^(#[0-9a-f]{6})[0-9a-f]{2}$/i.exec(value.trim());
   try {
     return parseColor(eight ? eight[1] : value);
