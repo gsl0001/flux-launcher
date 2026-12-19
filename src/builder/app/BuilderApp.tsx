@@ -2,24 +2,31 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { themeSender } from "../bridge";
 import type { BoardMessage } from "../CardBoard";
-import { DEFAULT_STATE, type BuilderState } from "../state";
+import { frameOf, type PartKey } from "../parts";
+import type { Mode } from "../selectMessages";
+import type { BuilderState } from "../state";
 import { composeFile, splitFile } from "../themeFile";
-import { Controls } from "./Controls";
-import { LayoutTab } from "./LayoutTab";
-import { CssPanel } from "./CssPanel";
 import { downloadTheme, readThemeFile } from "./fileActions";
-import { Previews } from "./Previews";
+import { Inspector } from "./Inspector";
+import { PartsTree } from "./PartsTree";
+import { Previews, type View } from "./Previews";
+import { useBuilderState } from "./useBuilderState";
+import { useSelection } from "./useSelection";
 
 const DOCS_URL = "https://github.com/gsl0001/flux-launcher/blob/master/docs/widget-themes.md";
 
-type Notice = { kind: "saved"; fileName: string } | { kind: "problem"; text: string };
+type Notice = { kind: "saved"; fileName: string } | { kind: "problem"; text: string } | { kind: "full" };
 
 export function BuilderApp() {
-  const [state, setState] = useState<BuilderState>(DEFAULT_STATE);
+  const { state, edit, undo, redo, open: openState, canUndo, canRedo } = useBuilderState();
   const [custom, setCustom] = useState("");
   const [board, setBoard] = useState<BoardMessage | null>(null);
+  const [view, setView] = useState<View>("launcher");
+  const [mode, setMode] = useState<Mode>("select");
+  const [drawer, setDrawer] = useState(false);
   const launcher = useRef<HTMLIFrameElement>(null);
   const cards = useRef<HTMLIFrameElement>(null);
+  const { selection, parts, pick, hover, clear } = useSelection(launcher, cards, mode);
 
   const [notice, setNotice] = useState<Notice | null>(null);
 
@@ -27,12 +34,20 @@ export function BuilderApp() {
   // A note about the last download is about the text as it was then.
   useEffect(() => setNotice(null), [file]);
 
+  const change = useCallback(
+    (next: BuilderState) => {
+      if (!edit(next)) setNotice({ kind: "full" });
+    },
+    [edit],
+  );
+
   const open = async (chosen: File | undefined) => {
     if (!chosen) return;
     try {
       const opened = splitFile(await readThemeFile(chosen));
-      setState(opened.state);
+      openState(opened.state);
       setCustom(opened.custom);
+      clear();
     } catch (e) {
       setNotice({ kind: "problem", text: `Could not read ${chosen.name}: ${String(e)}` });
     }
@@ -59,11 +74,28 @@ export function BuilderApp() {
   latest.current = file;
   const onFrameLoad = useCallback(() => send.now(latest.current), [send]);
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      setDrawer(false);
+      clear();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [clear]);
+
+  const onPick = (key: PartKey) => {
+    setView(frameOf(key));
+    setDrawer(false);
+    pick(key);
+  };
+  const own = useMemo(() => new Set(Object.keys(state.parts) as PartKey[]), [state.parts]);
+
   return (
     <div className="flux-builder">
       <header className="fb-header">
         <h1>Flux theme builder</h1>
-        <p>Design a theme for Flux, watch it on the real launcher and every widget card, then download the file.</p>
+        <p>Click any part of the launcher or a widget card to change it, then download the theme file.</p>
         <div className="fb-toolbar">
           <label className="fb-button fb-file">
             Open a theme file…
@@ -77,6 +109,12 @@ export function BuilderApp() {
               }}
             />
           </label>
+          <button type="button" className="fb-button" disabled={!canUndo} aria-keyshortcuts="Control+Z" onClick={undo}>
+            Undo
+          </button>
+          <button type="button" className="fb-button" disabled={!canRedo} aria-keyshortcuts="Control+Shift+Z Control+Y" onClick={redo}>
+            Redo
+          </button>
           <button type="button" className="fb-button fb-button-primary" onClick={download}>
             Download
           </button>
@@ -84,6 +122,12 @@ export function BuilderApp() {
         {notice?.kind === "problem" && (
           <p role="alert" className="fb-notice fb-notice-bad">
             Not saved: {notice.text}
+          </p>
+        )}
+        {notice?.kind === "full" && (
+          <p role="alert" className="fb-notice fb-notice-bad">
+            That change was not made: the theme would hold more settings than the file can carry back into the builder.
+            Reset a few parts first.
           </p>
         )}
         {notice?.kind === "saved" && (
@@ -95,21 +139,44 @@ export function BuilderApp() {
           </p>
         )}
       </header>
-      <main className="fb-main">
-        <section aria-label="Controls" className="fb-controls">
-          <Controls state={state} onChange={setState} reported={board?.tokens ?? null} />
-          <LayoutTab state={state} onChange={setState} />
-        </section>
-        <div className="fb-work">
+      <main className="fb-panes" data-drawer={drawer ? "open" : "closed"}>
+        <nav id="fb-parts" aria-label="Parts list" className="fb-pane fb-parts-pane">
+          <PartsTree
+            launcher={parts.launcher}
+            cards={parts.cards}
+            own={own}
+            selected={selection?.key ?? null}
+            onPick={onPick}
+            onHover={hover}
+          />
+        </nav>
+        <section aria-label="Preview" className="fb-pane fb-preview-pane">
           <Previews
             launcherRef={launcher}
             cardsRef={cards}
             boardHeight={board?.height ?? null}
             onBoard={setBoard}
             onFrameLoad={onFrameLoad}
+            view={view}
+            onView={setView}
+            mode={mode}
+            onMode={setMode}
+            drawerOpen={drawer}
+            onDrawer={setDrawer}
           />
-          <CssPanel state={state} custom={custom} file={file} onCustom={setCustom} />
-        </div>
+        </section>
+        <aside aria-label="Inspector" className="fb-pane fb-inspector-pane">
+          <Inspector
+            state={state}
+            onChange={change}
+            reported={board?.tokens ?? null}
+            custom={custom}
+            file={file}
+            onCustom={setCustom}
+            selection={selection}
+            onBack={clear}
+          />
+        </aside>
       </main>
     </div>
   );
