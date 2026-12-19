@@ -31,8 +31,12 @@ export function startHistory<T>(present: T): History<T> {
 const isPlain = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** The paths that differ between two plain objects, `|`-joined, at most
- *  `depth` keys deep (`parts.clock/time.color`); "" when they are equal. */
+ *  `depth` keys deep (`parts.clock/time.color`); "" when they are equal. A
+ *  missing side counts as `{}`, so the edit that first gives a part its own
+ *  colour names the same path as the edits after it, and they merge. */
 export function changedPath(a: unknown, b: unknown, depth = 3): string {
+  if (a === undefined && isPlain(b)) a = {};
+  if (b === undefined && isPlain(a)) b = {};
   if (depth === 0 || !isPlain(a) || !isPlain(b)) return "";
   const keys = Array.from(new Set([...Object.keys(a), ...Object.keys(b)])).sort();
   return keys

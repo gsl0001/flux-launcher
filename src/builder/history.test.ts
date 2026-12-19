@@ -15,6 +15,24 @@ describe("changedPath", () => {
     expect(changedPath({ a: 1, b: 1 }, { a: 2, b: 2 })).toBe("a|b");
     expect(changedPath({ a: 1 }, { a: 1 })).toBe("");
   });
+
+  it("names the same setting when an edit first gives a part its own settings", () => {
+    const first = changedPath({ parts: {} }, { parts: { "clock/time": { color: "#000001" } } });
+    const next = changedPath({ parts: { "clock/time": { color: "#000001" } } }, { parts: { "clock/time": { color: "#000002" } } });
+    expect(first).toBe("parts.clock/time.color");
+    expect(next).toBe(first);
+  });
+});
+
+describe("historyReducer, a fresh part", () => {
+  it("undoes a drag that first gave a part its own colour in one step", () => {
+    type P = { parts: Record<string, { color: string }> };
+    let h = startHistory<P>({ parts: {} });
+    h = historyReducer(h, { type: "edit", next: { parts: { "clock/time": { color: "#000001" } } }, at: 1000 });
+    h = historyReducer(h, { type: "edit", next: { parts: { "clock/time": { color: "#000002" } } }, at: 1050 });
+    h = historyReducer(h, { type: "undo" });
+    expect(h.present).toEqual({ parts: {} });
+  });
 });
 
 describe("historyReducer", () => {
