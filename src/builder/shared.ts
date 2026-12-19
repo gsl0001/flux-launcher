@@ -18,6 +18,8 @@ export interface Painted {
   backdrop: string | null;
   /** The first family of the computed `font-family`, unquoted. */
   font: string;
+  /** Computed `font-size`, in px. */
+  size: number;
   weight: number;
   /** The largest computed corner radius, in px. */
   radius: number;
@@ -77,6 +79,7 @@ export function readPainted(el: Element): Painted {
     border: cs.borderTopColor,
     backdrop,
     font: firstFamily(cs.fontFamily),
+    size: parseFloat(cs.fontSize) || 16,
     weight: parseInt(cs.fontWeight, 10) || 400,
     radius: Math.max(...corners),
     opacity: Number.isFinite(opacity) ? opacity : 1,

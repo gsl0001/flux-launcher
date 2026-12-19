@@ -22,7 +22,7 @@ export function partDeclarations(s: PartStyle): string[] {
   if (s.background) out.push(`background: ${s.background};`);
   if (s.border) out.push(`border-color: ${s.border};`);
   if (s.font) out.push(`font-family: "${s.font}", ${fontFallback(s.font)};`);
-  if (s.size !== undefined) out.push(`font-size: ${s.size}%;`);
+  if (s.size !== undefined) out.push(`font-size: ${s.size}px;`);
   if (s.weight !== undefined) out.push(`font-weight: ${s.weight};`);
   if (s.radius !== undefined) out.push(`border-radius: ${s.radius}px;`);
   if (s.opacity !== undefined) out.push(`opacity: ${s.opacity / 100};`);

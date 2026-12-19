@@ -8,7 +8,7 @@ import { useSelection } from "./useSelection";
 
 const PAINTED: Painted = {
   color: "rgb(16, 32, 48)", background: "rgba(0, 0, 0, 0)", border: "rgb(0, 0, 0)", backdrop: null,
-  font: "Inter Variable", weight: 600, radius: 0, opacity: 1,
+  font: "Inter Variable", size: 16, weight: 600, radius: 0, opacity: 1,
 };
 
 afterEach(() => {

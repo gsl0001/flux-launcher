@@ -20,6 +20,7 @@ const painted = (p: Partial<Painted>): Painted => ({
   border: "rgb(1, 1, 1)",
   backdrop: null,
   font: "Arial",
+  size: 16,
   weight: 400,
   radius: 0,
   opacity: 1,

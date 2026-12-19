@@ -32,7 +32,7 @@ describe("part rules", () => {
       "background: #10203080;",
       "border-color: #405060;",
       'font-family: "Inter Variable", system-ui, sans-serif;',
-      "font-size: 120%;",
+      "font-size: 120px;",
       "font-weight: 600;",
       "border-radius: 8px;",
       "opacity: 0.55;",
@@ -47,7 +47,7 @@ describe("part rules", () => {
 
   it("write one rule per part, in key order", () => {
     expect(partRules({ "clock/time": { color: "#ff0000" }, "clock/date": { size: 90 } })).toBe(
-      '[data-card="clock"] [data-part~="date"] {\n  font-size: 90%;\n}\n' +
+      '[data-card="clock"] [data-part~="date"] {\n  font-size: 90px;\n}\n' +
         '[data-card="clock"] [data-part~="time"] {\n  color: #ff0000;\n}\n',
     );
   });

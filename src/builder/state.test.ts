@@ -119,12 +119,18 @@ describe("parts", () => {
       parts: {
         "clock/time": {
           color: "#ff000080", background: "red", border: "#abc", font: "Comic Sans",
-          size: 49, weight: 450, radius: 41, opacity: 19, extra: 1,
+          size: 5, weight: 450, radius: 41, opacity: 19, extra: 1,
         },
         "clock/date": { size: 50.5, radius: -1, opacity: 100, weight: 700 },
+        "clock/face": { size: 201 },
       },
     });
     expect(s.parts).toEqual({ "clock/date": { opacity: 100, weight: 700 } });
+  });
+
+  it("keeps a size in pixels from 6 to 200", () => {
+    const parts = { "clock/time": { size: 6 }, "clock/date": { size: 200 } };
+    expect(parseState({ parts }).parts).toEqual(parts);
   });
 
   it("never keeps an opacity for the search field", () => {

@@ -15,7 +15,7 @@ export const PART_WEIGHTS = [300, 400, 500, 600, 700] as const;
 export type PartWeight = (typeof PART_WEIGHTS)[number];
 
 /** One part's own settings. Colour and border are `#rrggbb`, the background
- *  `#rrggbb` or `#rrggbbaa`; size and opacity are percentages, radius is px. */
+ *  `#rrggbb` or `#rrggbbaa`; size and radius are px, opacity a percentage. */
 export interface PartStyle {
   color?: string;
   background?: string;
@@ -29,9 +29,8 @@ export interface PartStyle {
 export type PartProp = keyof PartStyle;
 export type PartMap = Partial<Record<PartKey, PartStyle>>;
 
-export const SIZE_MIN = 50;
+export const SIZE_MIN = 6;
 export const SIZE_MAX = 200;
-export const SIZE_STEP = 5;
 export const OPACITY_MIN = 20;
 export const OPACITY_MAX = 100;
 export const OPACITY_STEP = 5;

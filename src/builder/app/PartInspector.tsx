@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 import { BARS } from "../../lib/a11y/contrast";
 import {
-  OPACITY_MAX, OPACITY_MIN, OPACITY_STEP, PART_WEIGHTS, SIZE_MAX, SIZE_MIN, SIZE_STEP,
+  OPACITY_MAX, OPACITY_MIN, OPACITY_STEP, PART_WEIGHTS, SIZE_MAX, SIZE_MIN,
   opacityAllowed, withProp, type PartKey, type PartProp, type PartStyle, type PartWeight,
 } from "../parts";
 import type { Painted } from "../shared";
@@ -78,7 +78,7 @@ export function PartInspector({
   const colorNote = style?.color ? contrastNote(style.color, ground, BARS.text, BEHIND) : null;
   const borderNote = style?.border ? contrastNote(style.border, ground, BARS.nonText, BEHIND) : null;
   const fillNote = style?.background ? contrastNote(ink, style.background, BARS.text, "this background") : null;
-  const size = style?.size ?? 100;
+  const size = style?.size ?? clamp(Math.round(painted.size), SIZE_MIN, SIZE_MAX);
   const radius = style?.radius ?? clamp(Math.round(painted.radius), 0, RADIUS_MAX);
   const opacity = style?.opacity ?? clamp(toStep(painted.opacity * 100, OPACITY_STEP), OPACITY_MIN, OPACITY_MAX);
 
@@ -141,11 +141,11 @@ export function PartInspector({
           type="range"
           min={SIZE_MIN}
           max={SIZE_MAX}
-          step={SIZE_STEP}
+          step={1}
           value={size}
           onChange={(e) => put("size", Number(e.target.value))}
         />
-        <span aria-hidden="true" className="fb-value">{size} %</span>
+        <span aria-hidden="true" className="fb-value">{size} px</span>
       </Row>
 
       <Row id="fb-part-weight" label="Weight" isSet={has("weight")} onReset={reset("weight")}>

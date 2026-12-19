@@ -209,6 +209,20 @@ test("Just this part changes the time and nothing else, and Ctrl+Z takes it back
   await expect(page.getByRole("treeitem", { name: "time", exact: true })).toBeVisible();
 });
 
+test("nudging the time's size up makes it bigger, not a share of its parent's", async ({ page }) => {
+  const { cards } = await open(page);
+  await pickTime(page, cards);
+  const sizeOf = () => time(cards).evaluate((node) => parseFloat(getComputedStyle(node).fontSize));
+  const before = await sizeOf();
+
+  await page.getByRole("radio", { name: "Just this part" }).check();
+  const slider = page.getByLabel("Size", { exact: true });
+  await expect(slider).toHaveValue(String(Math.round(before)));
+  await slider.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(sizeOf, { timeout: 3_000 }).toBe(Math.round(before) + 1);
+});
+
 test("Escape and Ctrl+Z reach the shell while focus is in a preview frame", async ({ page }) => {
   const { launcher } = await open(page);
   const frame = page.locator('iframe[title="Launcher preview"]');

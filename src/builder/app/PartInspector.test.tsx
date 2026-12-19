@@ -10,7 +10,7 @@ afterEach(cleanup);
 
 const PAINTED: Painted = {
   color: "rgb(16, 32, 48)", background: "rgba(0, 0, 0, 0)", border: "rgb(0, 0, 0)", backdrop: "rgb(250, 250, 250)",
-  font: "Inter Variable", weight: 600, radius: 6, opacity: 0.5,
+  font: "Inter Variable", size: 56, weight: 600, radius: 6, opacity: 0.5,
 };
 
 const setup = (style?: PartStyle, partKey: PartKey = "clock/time", painted: Painted = PAINTED) => {
@@ -24,7 +24,8 @@ describe("PartInspector", () => {
   it("starts every control from the element as drawn, each marked From theme", () => {
     setup();
     expect(value("Colour")).toBe("#102030");
-    expect(value("Size")).toBe("100");
+    expect(value("Size")).toBe("56");
+    expect(screen.getByText("56 px")).toBeTruthy();
     expect(value("Corner radius")).toBe("6");
     expect(value("Opacity")).toBe("50");
     expect(value("Weight")).toBe("");
@@ -40,6 +41,17 @@ describe("PartInspector", () => {
     const again = setup({ size: 120, color: "#ff0000" });
     fireEvent.click(screen.getByRole("button", { name: "Reset Size" }));
     expect(again).toHaveBeenLastCalledWith({ color: "#ff0000" });
+  });
+
+  it("sizes in pixels, from 6 to 200 in steps of 1, starting at the size drawn", () => {
+    const onChange = setup();
+    const range = screen.getByLabelText("Size") as HTMLInputElement;
+    expect([range.min, range.max, range.step]).toEqual(["6", "200", "1"]);
+    fireEvent.change(range, { target: { value: "57" } });
+    expect(onChange).toHaveBeenLastCalledWith({ size: 57 });
+    cleanup();
+    setup(undefined, "clock/time", { ...PAINTED, size: 13.6 });
+    expect(value("Size")).toBe("14");
   });
 
   it("sets colour, border colour, font and weight", () => {
