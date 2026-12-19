@@ -247,6 +247,18 @@ test("Shared offers the corner radius only for a part the radius token rounds", 
   await expect(page.locator("#fb-shared-radius")).toHaveCount(0);
 });
 
+test("Shared offers the corner radius for a launcher tile, whose corner is a share of the token", async ({ page }) => {
+  const { launcher } = await open(page);
+  await launcher.locator('[data-lpart~="tile"]').first().click();
+  await expect(page.getByRole("heading", { name: "Launcher › tile" })).toBeVisible();
+  await expect(page.locator("#fb-shared-radius")).toBeVisible();
+  // The probe that found it puts the theme root's inline style back as it was.
+  const inline = await launcher
+    .locator("html")
+    .evaluate(() => [document.documentElement, ...Array.from(document.querySelectorAll<HTMLElement>("[data-widget-theme]"))].map((n) => n.style.getPropertyValue("--w-radius")));
+  expect(inline.every((v) => v === "")).toBe(true);
+});
+
 test("Escape and Ctrl+Z reach the shell while focus is in a preview frame", async ({ page }) => {
   const { launcher } = await open(page);
   const frame = page.locator('iframe[title="Launcher preview"]');

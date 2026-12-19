@@ -4,7 +4,7 @@ import {
   KEY_MESSAGE, PARTS_MESSAGE, SELECT_MESSAGE, readHighlight, readMode, shellKey,
   type KeyMessage, type Mode, type PartsMessage, type SelectMessage,
 } from "./selectMessages";
-import { matchShared, readPainted, resolveTokens } from "./shared";
+import { matchShared, radiusFollowsToken, readPainted, resolveTokens } from "./shared";
 
 /**
  * The builder frames' select tool. The launcher frame loads it only with
@@ -145,7 +145,9 @@ export function installFrameSelect(kind: FrameKind, doc: Document = document): (
   const read = (key: PartKey, host: Element): SelectMessage => {
     const root = host.closest("[data-widget-theme]") ?? doc.documentElement;
     const painted = readPainted(host);
-    return { type: SELECT_MESSAGE, key, shared: matchShared(painted, resolveTokens(root)), painted };
+    const tokens = resolveTokens(root);
+    const shared = matchShared(painted, tokens, radiusFollowsToken(host, root, tokens.radius));
+    return { type: SELECT_MESSAGE, key, shared, painted };
   };
   const pick = (key: PartKey, host: Element) => {
     const message = read(key, host);

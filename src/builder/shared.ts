@@ -4,8 +4,9 @@ import { COLOR_TOKENS, FONT_SLOTS, type ColorToken, type FontSlot } from "./stat
 /**
  * Which shared settings paint an element: the colour tokens its computed
  * colours resolve to, the font slot its face comes from, and the corner
- * radius when the radius token sets it. The frame reads the element and its
- * theme root (`readPainted`, `resolveTokens`); the matching itself is pure.
+ * radius when its corners follow the radius token. The frame reads the element
+ * and its theme root (`readPainted`, `resolveTokens`, `radiusFollowsToken`);
+ * the matching itself is pure.
  */
 
 /** What an element looks like, read from its computed style. */
@@ -48,7 +49,10 @@ export function firstFamily(list: string): string {
   return (m?.[1] ?? m?.[2] ?? m?.[3] ?? "").trim();
 }
 
-export function matchShared(p: Painted, r: Resolved): SharedRow[] {
+/** `radiusFollows`: whether the element's corners change with the radius
+ *  token (`radiusFollowsToken`), which a share of it such as
+ *  `calc(var(--w-radius) * 0.55)` does without measuring the same. */
+export function matchShared(p: Painted, r: Resolved, radiusFollows: boolean): SharedRow[] {
   const rows: SharedRow[] = [];
   const seen = new Set<ColorToken>();
   for (const value of [p.color, p.background, p.border]) {
@@ -61,16 +65,41 @@ export function matchShared(p: Painted, r: Resolved): SharedRow[] {
   }
   const family = p.font.toLowerCase();
   if (family) for (const slot of FONT_SLOTS) if (r.fonts[slot]?.toLowerCase() === family) rows.push({ kind: "font", slot });
-  if (p.radius > 0 && r.radius !== undefined && Math.abs(p.radius - r.radius) <= 0.5) rows.push({ kind: "radius" });
+  if (radiusFollows && r.radius !== undefined) rows.push({ kind: "radius" });
   return rows;
+}
+
+const largestCorner = (cs: CSSStyleDeclaration) =>
+  Math.max(
+    ...[cs.borderTopLeftRadius, cs.borderTopRightRadius, cs.borderBottomRightRadius, cs.borderBottomLeftRadius].map((v) => parseFloat(v) || 0),
+  );
+
+/**
+ * Whether `el`'s corners depend on the radius token, found by moving the token
+ * on `root` 8px off its value (`tokenPx`, from `resolveTokens`) and reading the
+ * corners again. The move is inline and `!important`, so it outranks the
+ * theme's rules, and it is put back exactly before anything paints:
+ * `getComputedStyle` recalculates synchronously.
+ */
+export function radiusFollowsToken(el: Element, root: Element, tokenPx: number | undefined): boolean {
+  if (tokenPx === undefined || !(root instanceof HTMLElement)) return false;
+  const view = el.ownerDocument.defaultView ?? window;
+  const before = largestCorner(view.getComputedStyle(el));
+  const { style } = root;
+  const value = style.getPropertyValue(RADIUS_TOKEN);
+  const priority = style.getPropertyPriority(RADIUS_TOKEN);
+  style.setProperty(RADIUS_TOKEN, `${tokenPx + 8}px`, "important");
+  try {
+    return Math.abs(largestCorner(view.getComputedStyle(el)) - before) > 0.01;
+  } finally {
+    if (value) style.setProperty(RADIUS_TOKEN, value, priority);
+    else style.removeProperty(RADIUS_TOKEN);
+  }
 }
 
 export function readPainted(el: Element): Painted {
   const view = el.ownerDocument.defaultView ?? window;
   const cs = view.getComputedStyle(el);
-  const corners = [cs.borderTopLeftRadius, cs.borderTopRightRadius, cs.borderBottomRightRadius, cs.borderBottomLeftRadius].map(
-    (v) => parseFloat(v) || 0,
-  );
   let backdrop: string | null = null;
   for (let n: Element | null = el; n && backdrop === null; n = n.parentElement) {
     const bg = view.getComputedStyle(n).backgroundColor;
@@ -85,7 +114,7 @@ export function readPainted(el: Element): Painted {
     font: firstFamily(cs.fontFamily),
     size: parseFloat(cs.fontSize) || 16,
     weight: parseInt(cs.fontWeight, 10) || 400,
-    radius: Math.max(...corners),
+    radius: largestCorner(cs),
     opacity: Number.isFinite(opacity) ? opacity : 1,
   };
 }

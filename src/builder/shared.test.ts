@@ -30,7 +30,7 @@ const painted = (p: Partial<Painted>): Painted => ({
 
 describe("matchShared", () => {
   it("finds every token an element's text colour comes from", () => {
-    expect(matchShared(painted({ color: "rgb(20, 20, 20)" }), RESOLVED)).toEqual([
+    expect(matchShared(painted({ color: "rgb(20, 20, 20)" }), RESOLVED, false)).toEqual([
       { kind: "color", token: "--w-text" },
       { kind: "color", token: "--w-text-2" },
     ]);
@@ -38,42 +38,43 @@ describe("matchShared", () => {
 
   it("finds the fill and border tokens, each once", () => {
     const p = painted({ background: "rgb(250, 250, 250)", border: "rgb(200, 200, 200)", color: "rgb(200, 200, 200)" });
-    expect(matchShared(p, RESOLVED)).toEqual([
+    expect(matchShared(p, RESOLVED, false)).toEqual([
       { kind: "color", token: "--w-line" },
       { kind: "color", token: "--w-bg" },
     ]);
   });
 
   it("never matches a transparent colour", () => {
-    expect(matchShared(painted({ background: "rgba(0, 0, 0, 0)" }), RESOLVED)).toEqual([]);
+    expect(matchShared(painted({ background: "rgba(0, 0, 0, 0)" }), RESOLVED, false)).toEqual([]);
   });
 
   it("names the font slots by the first family", () => {
-    expect(matchShared(painted({ font: "Geist Mono Variable" }), RESOLVED)).toEqual([{ kind: "font", slot: "num" }]);
-    expect(matchShared(painted({ font: "inter variable" }), RESOLVED)).toEqual([
+    expect(matchShared(painted({ font: "Geist Mono Variable" }), RESOLVED, false)).toEqual([{ kind: "font", slot: "num" }]);
+    expect(matchShared(painted({ font: "inter variable" }), RESOLVED, false)).toEqual([
       { kind: "font", slot: "text" },
       { kind: "font", slot: "label" },
     ]);
   });
 
-  it("offers the corner radius when a corner is rounded by the radius token", () => {
-    expect(matchShared(painted({ radius: 12 }), RESOLVED)).toEqual([{ kind: "radius" }]);
-    expect(matchShared(painted({ radius: 12.4 }), RESOLVED)).toEqual([{ kind: "radius" }]);
-    expect(matchShared(painted({ radius: 0 }), RESOLVED)).toEqual([]);
+  it("offers the corner radius when the part's corners follow the radius token", () => {
+    expect(matchShared(painted({ radius: 12 }), RESOLVED, true)).toEqual([{ kind: "radius" }]);
+    // A launcher tile: `calc(var(--w-radius) * 0.55)`.
+    expect(matchShared(painted({ radius: 6.6 }), RESOLVED, true)).toEqual([{ kind: "radius" }]);
   });
 
-  it("never offers the corner radius for a radius the token does not set", () => {
+  it("never offers the corner radius for corners the token does not set, whatever they measure", () => {
     // `rounded-full`, as `audio/record` is drawn.
-    expect(matchShared(painted({ radius: 9999 }), RESOLVED)).toEqual([]);
-    expect(matchShared(painted({ radius: 13 }), RESOLVED)).toEqual([]);
+    expect(matchShared(painted({ radius: 9999 }), RESOLVED, false)).toEqual([]);
+    // A literal that happens to equal the token.
+    expect(matchShared(painted({ radius: 12 }), RESOLVED, false)).toEqual([]);
   });
 
   it("never offers the corner radius when the theme root declares no radius token", () => {
-    expect(matchShared(painted({ radius: 12 }), { ...RESOLVED, radius: undefined })).toEqual([]);
+    expect(matchShared(painted({ radius: 12 }), { ...RESOLVED, radius: undefined }, true)).toEqual([]);
   });
 
   it("is empty for an element no shared setting paints", () => {
-    expect(matchShared(painted({}), RESOLVED)).toEqual([]);
+    expect(matchShared(painted({}), RESOLVED, false)).toEqual([]);
   });
 });
 
