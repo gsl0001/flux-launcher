@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { alphaOf, contrastNote, readColor, toHex, withAlpha } from "./colors";
+import { alphaOf, contrastNote, readColor, shownOver, toHex, withAlpha } from "./colors";
 
 describe("colours", () => {
   it("reads what the board and the frames report, and what the state holds", () => {
@@ -28,6 +28,12 @@ describe("colours", () => {
     expect(withAlpha("#102030", 100)).toBe("#102030");
     expect(withAlpha("#102030", 50)).toBe("#10203080");
     expect(withAlpha("#102030", 0)).toBe("#10203000");
+  });
+
+  it("shows a see-through fill over what is behind it", () => {
+    expect(shownOver("#00000033", "rgb(255, 255, 255)")).toBe("rgb(204, 204, 204)");
+    expect(shownOver("#112233", "rgb(255, 255, 255)")).toBe("#112233");
+    expect(shownOver("#00000033", null)).toBe("#00000033");
   });
 
   it("warns below the bar and stays quiet above it or without a colour", () => {

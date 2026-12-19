@@ -98,6 +98,12 @@ describe("PartInspector", () => {
     expect(screen.getByLabelText("Colour").getAttribute("aria-describedby")).toBe("fb-part-color-warn");
   });
 
+  it("checks a see-through background as it shows over what is behind it", () => {
+    setup({ color: "#ffffff", background: "#00000033" }, "clock/time", { ...PAINTED, backdrop: "rgb(255, 255, 255)" });
+    expect(screen.getByText(/against this background — below 4\.5:1/)).toBeTruthy();
+    expect(screen.getByText(/against what is behind it — below 4\.5:1/)).toBeTruthy();
+  });
+
   it("resets the whole part", () => {
     const onChange = setup({ color: "#ff0000" });
     fireEvent.click(screen.getByRole("button", { name: "Reset part" }));

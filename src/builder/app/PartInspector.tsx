@@ -7,7 +7,7 @@ import {
 } from "../parts";
 import type { Painted } from "../shared";
 import { FONTS, RADIUS_MAX, type Font } from "../state";
-import { alphaOf, contrastNote, toHex, withAlpha } from "./colors";
+import { alphaOf, contrastNote, shownOver, toHex, withAlpha } from "./colors";
 
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
 const toStep = (n: number, step: number) => Math.round(n / step) * step;
@@ -73,11 +73,11 @@ export function PartInspector({
 
   const ink = style?.color ?? painted.color;
   const fill = style?.background ?? painted.background;
-  const ground = style?.background ?? painted.backdrop;
+  const ground = style?.background ? shownOver(style.background, painted.backdrop) : painted.backdrop;
   const fillAlpha = toStep(alphaOf(fill) * 100, 5);
   const colorNote = style?.color ? contrastNote(style.color, ground, BARS.text, BEHIND) : null;
   const borderNote = style?.border ? contrastNote(style.border, ground, BARS.nonText, BEHIND) : null;
-  const fillNote = style?.background ? contrastNote(ink, style.background, BARS.text, "this background") : null;
+  const fillNote = style?.background ? contrastNote(ink, ground, BARS.text, "this background") : null;
   const size = style?.size ?? clamp(Math.round(painted.size), SIZE_MIN, SIZE_MAX);
   const radius = style?.radius ?? clamp(Math.round(painted.radius), 0, RADIUS_MAX);
   const opacity = style?.opacity ?? clamp(toStep(painted.opacity * 100, OPACITY_STEP), OPACITY_MIN, OPACITY_MAX);

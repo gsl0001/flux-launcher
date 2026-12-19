@@ -44,6 +44,17 @@ export function withAlpha(hex: string, percent: number): string {
   return `${hex}${Math.round((percent * 255) / 100).toString(16).padStart(2, "0")}`;
 }
 
+/** A see-through `fill` as it shows over `behind`, as `rgb(…)`; the fill
+ *  unchanged when it is opaque or either colour cannot be read. */
+export function shownOver(fill: string, behind: string | null | undefined): string {
+  const f = readColor(fill);
+  const b = readColor(behind);
+  const a = alphaOf(fill);
+  if (!f || !b || a >= 1) return fill;
+  const c = over({ ...f, a }, b);
+  return `rgb(${c.r}, ${c.g}, ${c.b})`;
+}
+
 const floor2 = (n: number) => Math.floor(n * 100) / 100;
 
 /** "Contrast 2.1:1 against <against> — below 4.5:1", or null when the pair
