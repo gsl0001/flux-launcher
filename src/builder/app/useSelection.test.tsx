@@ -1,0 +1,101 @@
+// @vitest-environment jsdom
+import { act, renderHook } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { HIGHLIGHT_MESSAGE, MODE_MESSAGE, PARTS_MESSAGE, SELECT_MESSAGE, type Mode } from "../selectMessages";
+import type { Painted } from "../shared";
+import { useSelection } from "./useSelection";
+
+const PAINTED: Painted = {
+  color: "rgb(16, 32, 48)", background: "rgba(0, 0, 0, 0)", border: "rgb(0, 0, 0)", backdrop: null,
+  font: "Inter Variable", weight: 600, radius: 0, opacity: 1,
+};
+
+afterEach(() => {
+  document.body.innerHTML = "";
+  vi.restoreAllMocks();
+});
+
+const setup = (mode: Mode = "select") => {
+  const make = () => {
+    const f = document.createElement("iframe");
+    document.body.append(f);
+    return f;
+  };
+  const launcher = make();
+  const cards = make();
+  const posts = {
+    launcher: vi.spyOn(launcher.contentWindow!, "postMessage"),
+    cards: vi.spyOn(cards.contentWindow!, "postMessage"),
+  };
+  const launcherRef = { current: launcher };
+  const cardsRef = { current: cards };
+  const hook = renderHook(({ m }: { m: Mode }) => useSelection(launcherRef, cardsRef, m), { initialProps: { m: mode } });
+  const from = (frame: HTMLIFrameElement | Window, data: unknown) =>
+    act(() => {
+      const source = frame instanceof HTMLIFrameElement ? frame.contentWindow : frame;
+      window.dispatchEvent(new MessageEvent("message", { data, origin: location.origin, source }));
+    });
+  return { launcher, cards, posts, hook, from };
+};
+const pick = (key: string) => ({ type: SELECT_MESSAGE, key, shared: [], painted: PAINTED });
+
+describe("useSelection", () => {
+  it("tells both frames the pointer mode, and again when it changes", () => {
+    const { posts, hook } = setup();
+    expect(posts.launcher).toHaveBeenCalledWith({ type: MODE_MESSAGE, mode: "select" }, location.origin);
+    expect(posts.cards).toHaveBeenCalledWith({ type: MODE_MESSAGE, mode: "select" }, location.origin);
+    hook.rerender({ m: "interact" });
+    expect(posts.launcher).toHaveBeenLastCalledWith({ type: MODE_MESSAGE, mode: "interact" }, location.origin);
+    expect(posts.cards).toHaveBeenLastCalledWith({ type: MODE_MESSAGE, mode: "interact" }, location.origin);
+  });
+
+  it("keeps the part a frame picks, and outlines it in that frame only", () => {
+    const { cards, posts, hook, from } = setup();
+    from(cards, pick("clock/time"));
+    expect(hook.result.current.selection?.key).toBe("clock/time");
+    expect(posts.cards).toHaveBeenLastCalledWith({ type: HIGHLIGHT_MESSAGE, key: "clock/time" }, location.origin);
+    expect(posts.launcher).toHaveBeenLastCalledWith({ type: HIGHLIGHT_MESSAGE, key: null }, location.origin);
+  });
+
+  it("ignores a pick from the wrong frame or from another sender", () => {
+    const { launcher, hook, from } = setup();
+    from(launcher, pick("clock/time"));
+    from(window, pick("clock/time"));
+    expect(hook.result.current.selection).toBeNull();
+  });
+
+  it("lists each frame's parts, and repeats the mode and the outline to it", () => {
+    const { cards, posts, hook, from } = setup();
+    from(cards, pick("clock/time"));
+    posts.cards.mockClear();
+    from(cards, { type: PARTS_MESSAGE, keys: ["clock/time", "clock/date", "launcher/field"] });
+    expect(hook.result.current.parts.cards).toEqual(["clock/time", "clock/date"]);
+    expect(posts.cards).toHaveBeenCalledWith({ type: MODE_MESSAGE, mode: "select" }, location.origin);
+    expect(posts.cards).toHaveBeenCalledWith({ type: HIGHLIGHT_MESSAGE, key: "clock/time" }, location.origin);
+  });
+
+  it("asks the frame that renders a part to pick it", () => {
+    const { posts, hook } = setup();
+    act(() => hook.result.current.pick("launcher/field"));
+    expect(posts.launcher).toHaveBeenLastCalledWith({ type: HIGHLIGHT_MESSAGE, key: "launcher/field", select: true }, location.origin);
+  });
+
+  it("outlines a hovered part in its frame, and keeps the selection's outline in the other", () => {
+    const { cards, posts, hook, from } = setup();
+    from(cards, pick("clock/time"));
+    act(() => hook.result.current.hover("launcher/field"));
+    expect(posts.launcher).toHaveBeenLastCalledWith({ type: HIGHLIGHT_MESSAGE, key: "launcher/field" }, location.origin);
+    expect(posts.cards).toHaveBeenLastCalledWith({ type: HIGHLIGHT_MESSAGE, key: "clock/time" }, location.origin);
+    act(() => hook.result.current.hover(null));
+    expect(posts.launcher).toHaveBeenLastCalledWith({ type: HIGHLIGHT_MESSAGE, key: null }, location.origin);
+  });
+
+  it("forgets the selection and every outline on clear", () => {
+    const { cards, posts, hook, from } = setup();
+    from(cards, pick("clock/time"));
+    act(() => hook.result.current.clear());
+    expect(hook.result.current.selection).toBeNull();
+    expect(posts.cards).toHaveBeenLastCalledWith({ type: HIGHLIGHT_MESSAGE, key: null }, location.origin);
+  });
+});
