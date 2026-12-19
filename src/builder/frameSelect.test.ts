@@ -90,6 +90,14 @@ describe("installFrameSelect", () => {
     expect(all[1].keys).toContain("clock/divider");
   });
 
+  it("reads the backdrop from the part itself and what is behind it from its parent", () => {
+    el("root").style.backgroundColor = "rgb(255, 255, 255)";
+    el("time").style.backgroundColor = "rgb(0, 0, 0)";
+    stop = installFrameSelect("widget");
+    click(el("digits"));
+    expect(sent(SELECT_MESSAGE)[0].painted).toMatchObject({ backdrop: "rgb(0, 0, 0)", behind: "rgb(255, 255, 255)" });
+  });
+
   it("swallows a click in Select mode and posts the part it picked", () => {
     stop = installFrameSelect("widget");
     const reached = vi.fn();

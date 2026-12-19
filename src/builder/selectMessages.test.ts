@@ -7,7 +7,7 @@ import {
 import type { Painted } from "./shared";
 
 const PAINTED: Painted = {
-  color: "rgb(16, 32, 48)", background: "rgba(0, 0, 0, 0)", border: "rgb(0, 0, 0)", backdrop: "rgb(250, 250, 250)",
+  color: "rgb(16, 32, 48)", background: "rgba(0, 0, 0, 0)", border: "rgb(0, 0, 0)", backdrop: "rgb(250, 250, 250)", behind: "rgb(250, 250, 250)",
   font: "Inter Variable", size: 16, weight: 600, radius: 6, opacity: 1,
 };
 
@@ -34,6 +34,8 @@ describe("readSelect", () => {
     ["a malformed reading", { type: SELECT_MESSAGE, key: "clock/time", shared: [], painted: { ...PAINTED, weight: "bold" } }],
     ["a reading with no size", { type: SELECT_MESSAGE, key: "clock/time", shared: [], painted: { ...PAINTED, size: undefined } }],
     ["a backdrop that is neither a colour nor null", { type: SELECT_MESSAGE, key: "clock/time", shared: [], painted: { ...PAINTED, backdrop: 3 } }],
+    ["what is behind that is neither a colour nor null", { type: SELECT_MESSAGE, key: "clock/time", shared: [], painted: { ...PAINTED, behind: 3 } }],
+    ["a reading with nothing for what is behind", { type: SELECT_MESSAGE, key: "clock/time", shared: [], painted: { ...PAINTED, behind: undefined } }],
     ["nothing", null],
   ])("refuses %s", (_, data) => expect(readSelect(data)).toBeNull());
 });

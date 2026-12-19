@@ -45,6 +45,7 @@ const painted = (p: Partial<Painted>): Painted => ({
   background: "rgba(0, 0, 0, 0)",
   border: "rgb(1, 1, 1)",
   backdrop: null,
+  behind: null,
   font: "Arial",
   size: 16,
   weight: 400,

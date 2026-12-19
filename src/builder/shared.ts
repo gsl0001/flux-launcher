@@ -17,6 +17,9 @@ export interface Painted {
   border: string;
   /** The first non-transparent background at or above the element, or null. */
   backdrop: string | null;
+  /** The same, starting at the parent: what a background of the part's own,
+   *  which replaces the element's fill, is drawn over. */
+  behind: string | null;
   /** The first family of the computed `font-family`, unquoted. */
   font: string;
   /** Computed `font-size`, in px. */
@@ -118,17 +121,22 @@ export function radiusFollowsToken(el: Element, root: Element, tokenPx: number |
 export function readPainted(el: Element): Painted {
   const view = el.ownerDocument.defaultView ?? window;
   const cs = view.getComputedStyle(el);
-  let backdrop: string | null = null;
-  for (let n: Element | null = el; n && backdrop === null; n = n.parentElement) {
-    const bg = view.getComputedStyle(n).backgroundColor;
-    if (bg && colorAlpha(bg) > 0) backdrop = bg;
-  }
+  const firstFill = (from: Element | null) => {
+    for (let n = from; n; n = n.parentElement) {
+      const bg = view.getComputedStyle(n).backgroundColor;
+      if (bg && colorAlpha(bg) > 0) return bg;
+    }
+    return null;
+  };
+  const behind = firstFill(el.parentElement);
+  const own = cs.backgroundColor;
   const opacity = parseFloat(cs.opacity);
   return {
     color: cs.color,
-    background: cs.backgroundColor,
+    background: own,
     border: cs.borderTopColor,
-    backdrop,
+    backdrop: own && colorAlpha(own) > 0 ? own : behind,
+    behind,
     font: firstFamily(cs.fontFamily),
     size: parseFloat(cs.fontSize) || 16,
     weight: parseInt(cs.fontWeight, 10) || 400,

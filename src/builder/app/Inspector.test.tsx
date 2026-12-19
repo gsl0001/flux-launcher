@@ -10,7 +10,7 @@ import { Inspector } from "./Inspector";
 afterEach(cleanup);
 
 const PAINTED: Painted = {
-  color: "rgb(16, 32, 48)", background: "rgba(0, 0, 0, 0)", border: "rgb(0, 0, 0)", backdrop: "rgb(250, 250, 250)",
+  color: "rgb(16, 32, 48)", background: "rgba(0, 0, 0, 0)", border: "rgb(0, 0, 0)", backdrop: "rgb(250, 250, 250)", behind: "rgb(250, 250, 250)",
   font: "Inter Variable", size: 16, weight: 600, radius: 6, opacity: 1,
 };
 

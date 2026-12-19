@@ -85,11 +85,13 @@ function readRow(v: unknown): SharedRow | null {
 function readPaintedData(v: unknown): Painted | null {
   if (!isRecord(v)) return null;
   const { color, background, border, font, size, weight, radius, opacity } = v;
-  const backdrop = v.backdrop === null ? null : typeof v.backdrop === "string" ? v.backdrop : undefined;
-  if (backdrop === undefined) return null;
+  const colorOrNull = (c: unknown) => (c === null ? null : typeof c === "string" ? c : undefined);
+  const backdrop = colorOrNull(v.backdrop);
+  const behind = colorOrNull(v.behind);
+  if (backdrop === undefined || behind === undefined) return null;
   if (typeof color !== "string" || typeof background !== "string" || typeof border !== "string" || typeof font !== "string") return null;
   if (!isNumber(size) || !isNumber(weight) || !isNumber(radius) || !isNumber(opacity)) return null;
-  return { color, background, border, backdrop, font, size, weight, radius, opacity };
+  return { color, background, border, backdrop, behind, font, size, weight, radius, opacity };
 }
 
 export function readSelect(data: unknown): SelectMessage | null {

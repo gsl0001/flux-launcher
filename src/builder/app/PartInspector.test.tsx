@@ -9,7 +9,7 @@ import { PartInspector } from "./PartInspector";
 afterEach(cleanup);
 
 const PAINTED: Painted = {
-  color: "rgb(16, 32, 48)", background: "rgba(0, 0, 0, 0)", border: "rgb(0, 0, 0)", backdrop: "rgb(250, 250, 250)",
+  color: "rgb(16, 32, 48)", background: "rgba(0, 0, 0, 0)", border: "rgb(0, 0, 0)", backdrop: "rgb(250, 250, 250)", behind: "rgb(250, 250, 250)",
   font: "Inter Variable", size: 56, weight: 600, radius: 6, opacity: 0.5,
 };
 
@@ -99,9 +99,21 @@ describe("PartInspector", () => {
   });
 
   it("checks a see-through background as it shows over what is behind it", () => {
-    setup({ color: "#ffffff", background: "#00000033" }, "clock/time", { ...PAINTED, backdrop: "rgb(255, 255, 255)" });
+    setup({ color: "#ffffff", background: "#00000033" }, "clock/time", { ...PAINTED, backdrop: "rgb(255, 255, 255)", behind: "rgb(255, 255, 255)" });
     expect(screen.getByText(/against this background — below 4\.5:1/)).toBeTruthy();
     expect(screen.getByText(/against what is behind it — below 4\.5:1/)).toBeTruthy();
+  });
+
+  it("composites a see-through background of the part's own over what is behind the part, not over the fill it replaces", () => {
+    // The theme fills the part black, on a white card: the override replaces the black.
+    setup({ color: "#ffffff", background: "#00000033" }, "clock/time", { ...PAINTED, backdrop: "rgb(0, 0, 0)", behind: "rgb(255, 255, 255)" });
+    expect(screen.getByText(/against this background — below 4\.5:1/)).toBeTruthy();
+    expect(screen.getByText(/against what is behind it — below 4\.5:1/)).toBeTruthy();
+  });
+
+  it("checks against the part's own fill when it has no background of its own", () => {
+    setup({ color: "#ffffff" }, "clock/time", { ...PAINTED, backdrop: "rgb(0, 0, 0)", behind: "rgb(255, 255, 255)" });
+    expect(screen.queryByText(/below 4\.5:1/)).toBeNull();
   });
 
   it("resets the whole part", () => {

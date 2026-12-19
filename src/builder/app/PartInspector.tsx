@@ -73,7 +73,8 @@ export function PartInspector({
 
   const ink = style?.color ?? painted.color;
   const fill = style?.background ?? painted.background;
-  const ground = style?.background ? shownOver(style.background, painted.backdrop) : painted.backdrop;
+  // A background of the part's own replaces its fill, so it shows over what is behind the part.
+  const ground = style?.background ? shownOver(style.background, painted.behind) : painted.backdrop;
   const fillAlpha = toStep(alphaOf(fill) * 100, 5);
   const colorNote = style?.color ? contrastNote(style.color, ground, BARS.text, BEHIND) : null;
   const borderNote = style?.border ? contrastNote(style.border, ground, BARS.nonText, BEHIND) : null;
