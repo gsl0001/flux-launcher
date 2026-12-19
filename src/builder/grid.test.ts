@@ -3,8 +3,9 @@ import { describe, expect, it } from "vitest";
 
 import { WIDGET_CARDS, WIDGET_REGIONS } from "../lib/themeContract";
 import {
-  addColumn, addRow, defaultGrid, FLUX_WORKBENCH, gridProblem, removeColumn, removeRow, setCell, templateAreas,
+  addColumn, addRow, defaultGrid, FLUX_WORKBENCH, gridIn, gridProblem, removeColumn, removeRow, setCell, templateAreas, withGrid,
 } from "./grid";
+import { DEFAULT_STATE } from "./state";
 
 describe("grids", () => {
   it("holds Flux's own Workbench template", () => {
@@ -41,5 +42,18 @@ describe("grids", () => {
     expect(removeRow([["a"]], 0)).toEqual([["a"]]);
     expect(removeColumn([["a"]], 0)).toEqual([["a"]]);
     expect(g).toEqual([["a"], ["b"]]);
+  });
+});
+
+describe("grids in the state", () => {
+  it("reads and writes each grid without mutating", () => {
+    const s = withGrid(withGrid(DEFAULT_STATE, "sheet", [["search"]]), "clock", [["time"]]);
+    expect(gridIn(s, "sheet")).toEqual([["search"]]);
+    expect(gridIn(s, "clock")).toEqual([["time"]]);
+    expect(gridIn(s, "system")).toBeNull();
+    expect(gridIn(s, "workbench")).toBeNull();
+    expect(withGrid(s, "clock", null).cards).toEqual({});
+    expect(withGrid(s, "workbench", [["nav"]]).workbench).toEqual([["nav"]]);
+    expect(DEFAULT_STATE.cards).toEqual({});
   });
 });

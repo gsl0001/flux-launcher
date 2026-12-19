@@ -1,5 +1,6 @@
-import { BARS, contrastRatio, over, parseColor, type Rgba } from "../../lib/a11y/contrast";
+import { BARS } from "../../lib/a11y/contrast";
 import { COLOR_TOKENS, type BuilderState, type ColorToken } from "../state";
+import { contrastNote, toHex } from "./colors";
 
 export const COLOR_LABELS: Record<ColorToken, string> = {
   "--w-bg": "Card fill",
@@ -25,72 +26,55 @@ const AGAINST_FILL: Partial<Record<ColorToken, number>> = {
   "--w-mark": BARS.nonText,
 };
 
-/** A colour the board reports or the state holds, or null when it is not one
- *  `parseColor` reads (`color-mix(…)`, a keyword). */
-function read(value: string | undefined): Rgba | null {
-  if (!value) return null;
-  const eight = /^(#[0-9a-f]{6})[0-9a-f]{2}$/i.exec(value.trim());
-  try {
-    return parseColor(eight ? eight[1] : value);
-  } catch {
-    return null;
-  }
-}
-
-/** `<input type="color">` takes `#rrggbb` only; alpha is dropped. */
-function toHex(value: string | undefined): string {
-  const c = read(value);
-  if (!c) return "#000000";
-  return `#${[c.r, c.g, c.b].map((n) => Math.round(n).toString(16).padStart(2, "0")).join("")}`;
-}
-
-const floor2 = (n: number) => Math.floor(n * 100) / 100;
-
 export function Palette({
   colors,
   reported,
   onChange,
+  tokens = COLOR_TOKENS,
+  suffix = "",
+  idPrefix = "fb-color",
+  showToken = false,
 }: {
   colors: BuilderState["colors"];
   /** What the card board says the base paints, for colours not set here. */
   reported: Record<ColorToken, string> | null;
   onChange: (next: BuilderState["colors"]) => void;
+  /** Which tokens to list: all of them on the Theme tab, the matching ones for a picked part. */
+  tokens?: readonly ColorToken[];
+  /** Added to each label, so "Text" reads "Text colour" in a part's shared settings. */
+  suffix?: string;
+  idPrefix?: string;
+  /** Show each row's custom property name. */
+  showToken?: boolean;
 }) {
   const effective = (t: ColorToken) => colors[t] ?? reported?.[t];
 
-  const warning = (t: ColorToken): string | null => {
-    const bar = AGAINST_FILL[t];
-    const fg = read(effective(t));
-    const bg = read(effective("--w-bg"));
-    if (bar === undefined || !fg || !bg) return null;
-    const ratio = contrastRatio(over(fg, bg), bg);
-    return ratio < bar ? `Contrast ${floor2(ratio)}:1 against ${COLOR_LABELS["--w-bg"]} — below ${bar}:1` : null;
-  };
-
   return (
     <ul className="fb-palette">
-      {COLOR_TOKENS.map((t) => {
-        const label = COLOR_LABELS[t];
-        const warn = warning(t);
-        const set = colors[t] !== undefined;
+      {tokens.map((t) => {
+        const label = `${COLOR_LABELS[t]}${suffix}`;
+        const id = `${idPrefix}-${t}`;
+        const bar = AGAINST_FILL[t];
+        const warn = bar === undefined ? null : contrastNote(effective(t), effective("--w-bg"), bar, COLOR_LABELS["--w-bg"]);
         return (
           <li key={t}>
-            <label htmlFor={`fb-color-${t}`}>{label}</label>
+            <label htmlFor={id}>{label}</label>
             <input
-              id={`fb-color-${t}`}
+              id={id}
               type="color"
               value={toHex(effective(t))}
-              aria-describedby={warn ? `fb-warn-${t}` : undefined}
+              aria-describedby={warn ? `${id}-warn` : undefined}
               onChange={(e) => onChange({ ...colors, [t]: e.target.value })}
             />
-            {set ? (
+            {colors[t] !== undefined ? (
               <button
                 type="button"
                 className="fb-link"
                 aria-label={`Use base for ${label}`}
                 onClick={() => {
-                  const { [t]: _dropped, ...rest } = colors;
-                  onChange(rest);
+                  const next = { ...colors };
+                  delete next[t];
+                  onChange(next);
                 }}
               >
                 Use base
@@ -98,8 +82,9 @@ export function Palette({
             ) : (
               <span className="fb-help">From base</span>
             )}
+            {showToken && <code className="fb-token">{t}</code>}
             {warn && (
-              <span id={`fb-warn-${t}`} className="fb-warn">
+              <span id={`${id}-warn`} className="fb-warn">
                 {warn}
               </span>
             )}

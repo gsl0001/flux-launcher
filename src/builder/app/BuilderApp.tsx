@@ -5,6 +5,7 @@ import type { BoardMessage } from "../CardBoard";
 import { DEFAULT_STATE, type BuilderState } from "../state";
 import { composeFile, splitFile } from "../themeFile";
 import { Controls } from "./Controls";
+import { LayoutTab } from "./LayoutTab";
 import { CssPanel } from "./CssPanel";
 import { downloadTheme, readThemeFile } from "./fileActions";
 import { Previews } from "./Previews";
@@ -97,6 +98,7 @@ export function BuilderApp() {
       <main className="fb-main">
         <section aria-label="Controls" className="fb-controls">
           <Controls state={state} onChange={setState} reported={board?.tokens ?? null} />
+          <LayoutTab state={state} onChange={setState} />
         </section>
         <div className="fb-work">
           <Previews

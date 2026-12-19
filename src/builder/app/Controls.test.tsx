@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { DEFAULT_STATE } from "../state";
@@ -13,11 +13,10 @@ const setup = (reported: Record<string, string> | null = null, state = DEFAULT_S
   return onChange;
 };
 
-describe("Controls", () => {
+describe("Controls (the Theme tab)", () => {
   it("has a labelled group for each kind of control", () => {
     setup();
-    for (const name of ["Theme", "Palette", "Type", "Shape", "Cards", "Layouts"])
-      expect(screen.getByRole("group", { name })).toBeTruthy();
+    for (const name of ["Theme", "Palette", "Type", "Shape"]) expect(screen.getByRole("group", { name })).toBeTruthy();
   });
 
   it("names and describes the theme, and picks a base", () => {
@@ -62,25 +61,21 @@ describe("Controls", () => {
     expect(onChange.mock.calls[0][0].colors).toEqual({});
   });
 
-  it("sets fonts, radius, edge, backdrop and a card's shape", () => {
+  it("sets fonts, edge and backdrop", () => {
     const onChange = setup();
     fireEvent.change(screen.getByLabelText("Text face"), { target: { value: "Geist Variable" } });
     fireEvent.change(screen.getByLabelText("Edge"), { target: { value: "glow" } });
     fireEvent.change(screen.getByLabelText("Backdrop"), { target: { value: "deep" } });
-    fireEvent.change(screen.getByLabelText("clock shape"), { target: { value: "circle" } });
     const calls = onChange.mock.calls.map((c) => c[0]);
     expect(calls[0].fonts).toEqual({ text: "Geist Variable" });
     expect(calls[1].edge).toBe("glow");
     expect(calls[2].backdrop).toBe("deep");
-    expect(calls[3].shapes).toEqual({ clock: "circle" });
   });
 
-  it("clears a font or a shape when set back to the base", () => {
-    const onChange = setup(null, { ...DEFAULT_STATE, fonts: { text: "Geist Variable" }, shapes: { clock: "circle" } });
+  it("clears a font when set back to the base", () => {
+    const onChange = setup(null, { ...DEFAULT_STATE, fonts: { text: "Geist Variable" } });
     fireEvent.change(screen.getByLabelText("Text face"), { target: { value: "" } });
-    fireEvent.change(screen.getByLabelText("clock shape"), { target: { value: "" } });
     expect(onChange.mock.calls[0][0].fonts).toEqual({});
-    expect(onChange.mock.calls[1][0].shapes).toEqual({});
   });
 
   it("sets the corner radius, or leaves it to the base", () => {
@@ -97,15 +92,9 @@ describe("Controls", () => {
     expect(again.mock.calls[1][0].radius).toBeNull();
   });
 
-  it("writes a grid into the state, and removes it again on reset", () => {
-    const onChange = setup(null, { ...DEFAULT_STATE, cards: { clock: [["time"]] } });
-    const sheet = screen.getByRole("group", { name: "Sheet layout" });
-    fireEvent.change(within(sheet).getByLabelText("Row 1, column 1"), { target: { value: "search" } });
-    expect(onChange.mock.calls[0][0].sheet[0]).toEqual(["search"]);
-    const clock = screen.getByRole("group", { name: "clock card layout" });
-    fireEvent.click(within(clock).getByRole("button", { name: "Reset to Flux's" }));
-    expect(onChange.mock.calls[1][0].cards).toEqual({});
-    fireEvent.click(within(screen.getByRole("group", { name: "Workbench layout" })).getByRole("button", { name: "Reset to Flux's" }));
-    expect(onChange.mock.calls[2][0].workbench).toBeNull();
+  it("leaves card shapes and grids to the Layout tab", () => {
+    setup();
+    expect(screen.queryByLabelText("clock shape")).toBeNull();
+    expect(screen.queryByRole("group", { name: "Sheet layout" })).toBeNull();
   });
 });

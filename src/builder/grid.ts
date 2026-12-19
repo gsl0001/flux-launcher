@@ -1,5 +1,5 @@
 import { LAUNCHER_REGIONS, WIDGET_REGIONS, type WidgetCard } from "../lib/themeContract";
-import type { Grid } from "./state";
+import type { BuilderState, Grid } from "./state";
 
 /** Which grid an editor edits. */
 export type GridKey = "workbench" | "sheet" | WidgetCard;
@@ -62,3 +62,18 @@ export const addColumn = (g: Grid): Grid =>
   g[0].length >= MAX_COLUMNS ? g.map((r) => [...r]) : g.map((r) => [...r, "."]);
 export const removeColumn = (g: Grid, x: number): Grid =>
   g[0].length <= 1 ? g.map((r) => [...r]) : g.map((r) => r.filter((_, rx) => rx !== x));
+
+/** The author's template for a grid, or null for Flux's own. */
+export function gridIn(s: BuilderState, key: GridKey): Grid | null {
+  return key === "workbench" ? s.workbench : key === "sheet" ? s.sheet : (s.cards[key] ?? null);
+}
+
+/** `s` with one grid set, or removed (back to Flux's) when `grid` is null. */
+export function withGrid(s: BuilderState, key: GridKey, grid: Grid | null): BuilderState {
+  if (key === "workbench") return { ...s, workbench: grid };
+  if (key === "sheet") return { ...s, sheet: grid };
+  const cards = { ...s.cards };
+  if (grid) cards[key] = grid;
+  else delete cards[key];
+  return { ...s, cards };
+}
