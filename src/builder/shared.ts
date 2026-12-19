@@ -69,10 +69,28 @@ export function matchShared(p: Painted, r: Resolved, radiusFollows: boolean): Sh
   return rows;
 }
 
-const largestCorner = (cs: CSSStyleDeclaration) =>
-  Math.max(
-    ...[cs.borderTopLeftRadius, cs.borderTopRightRadius, cs.borderBottomRightRadius, cs.borderBottomLeftRadius].map((v) => parseFloat(v) || 0),
+/**
+ * One computed corner (`12px`, `50%`, `10px 20%`) as the px it is drawn at on
+ * a `width` × `height` box: a percentage is of the width horizontally and the
+ * height vertically, the corner is the smaller of its two radii, and no corner
+ * is drawn larger than half the box's shorter side.
+ */
+export function cornerPx(value: string, width: number, height: number): number {
+  const [h = "0", v = h] = value.trim().split(/\s+/);
+  const px = (part: string, side: number) => (part.endsWith("%") ? (parseFloat(part) / 100) * side : parseFloat(part)) || 0;
+  const r = Math.min(px(h, width), px(v, height));
+  const cap = Math.min(width, height) / 2;
+  return cap > 0 ? Math.min(r, cap) : r;
+}
+
+const largestCorner = (el: Element, cs: CSSStyleDeclaration) => {
+  const { width, height } = el.getBoundingClientRect();
+  return Math.max(
+    ...[cs.borderTopLeftRadius, cs.borderTopRightRadius, cs.borderBottomRightRadius, cs.borderBottomLeftRadius].map((v) =>
+      cornerPx(v, width, height),
+    ),
   );
+};
 
 /**
  * Whether `el`'s corners depend on the radius token, found by moving the token
@@ -84,13 +102,13 @@ const largestCorner = (cs: CSSStyleDeclaration) =>
 export function radiusFollowsToken(el: Element, root: Element, tokenPx: number | undefined): boolean {
   if (tokenPx === undefined || !(root instanceof HTMLElement)) return false;
   const view = el.ownerDocument.defaultView ?? window;
-  const before = largestCorner(view.getComputedStyle(el));
+  const before = largestCorner(el, view.getComputedStyle(el));
   const { style } = root;
   const value = style.getPropertyValue(RADIUS_TOKEN);
   const priority = style.getPropertyPriority(RADIUS_TOKEN);
   style.setProperty(RADIUS_TOKEN, `${tokenPx + 8}px`, "important");
   try {
-    return Math.abs(largestCorner(view.getComputedStyle(el)) - before) > 0.01;
+    return Math.abs(largestCorner(el, view.getComputedStyle(el)) - before) > 0.01;
   } finally {
     if (value) style.setProperty(RADIUS_TOKEN, value, priority);
     else style.removeProperty(RADIUS_TOKEN);
@@ -114,7 +132,7 @@ export function readPainted(el: Element): Painted {
     font: firstFamily(cs.fontFamily),
     size: parseFloat(cs.fontSize) || 16,
     weight: parseInt(cs.fontWeight, 10) || 400,
-    radius: largestCorner(cs),
+    radius: largestCorner(el, cs),
     opacity: Number.isFinite(opacity) ? opacity : 1,
   };
 }

@@ -1,6 +1,31 @@
 import { describe, expect, it } from "vitest";
 
-import { firstFamily, matchShared, type Painted, type Resolved } from "./shared";
+import { cornerPx, firstFamily, matchShared, type Painted, type Resolved } from "./shared";
+
+describe("cornerPx", () => {
+  it("reads px corners as they are", () => {
+    expect(cornerPx("12px", 200, 100)).toBe(12);
+  });
+
+  it("turns a percentage into the px drawn on the box", () => {
+    // A circle card: 50% of an 80 × 80 box is 40px, not 50.
+    expect(cornerPx("50%", 80, 80)).toBe(40);
+    expect(cornerPx("10%", 200, 100)).toBe(10);
+  });
+
+  it("uses the smaller radius of an elliptical corner", () => {
+    expect(cornerPx("10px 20%", 200, 200)).toBe(10);
+  });
+
+  it("never draws a corner past half the shorter side", () => {
+    expect(cornerPx("9999px", 120, 40)).toBe(20);
+  });
+
+  it("reads nothing as 0", () => {
+    expect(cornerPx("0px", 50, 50)).toBe(0);
+    expect(cornerPx("", 50, 50)).toBe(0);
+  });
+});
 
 // Computed-style strings, as getComputedStyle reports them.
 const RESOLVED: Resolved = {
