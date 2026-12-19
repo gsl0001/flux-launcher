@@ -20,6 +20,7 @@ import { useUserTheme } from "../lib/useUserTheme";
 import { parseShape, type WidgetShape } from "../lib/widgetShape";
 import { USER_THEME_PREFIX } from "../lib/widgetTheme";
 import { BOARD_MESSAGE } from "./bridge";
+import { CARD_LABELS } from "./parts";
 import { COLOR_TOKENS, type ColorToken } from "./state";
 
 /**
@@ -39,18 +40,6 @@ export type BoardMessage = {
   sizes: Record<WidgetCard, { width: number; height: number }>;
   /** What the base (and file) resolve each colour token to on the first card. */
   tokens: Record<ColorToken, string>;
-};
-
-const CAPTION: Record<WidgetCard, string> = {
-  clock: "Clock",
-  system: "System",
-  launch: "Launch",
-  recent: "Recent",
-  weather: "Weather",
-  audio: "Audio",
-  tools: "Tools",
-  tasks: "Tasks",
-  workspace: "Workspaces",
 };
 
 function CardFor({ card, config }: { card: WidgetCard; config: FluxConfig }) {
@@ -211,7 +200,7 @@ export function CardBoard() {
             <CardFor card={card} config={config} />
           </div>
           <figcaption style={{ font: "12px/1.3 system-ui, sans-serif", color: "#6b7280" }}>
-            {CAPTION[card]}
+            {CARD_LABELS[card]}
             {sizes[card] ? ` · ${sizes[card].width} × ${sizes[card].height}` : ""}
           </figcaption>
         </figure>
