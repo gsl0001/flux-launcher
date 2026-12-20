@@ -1814,6 +1814,285 @@
   }
 }
 
+/* Pebble and Pebble Dark — soft clay, raised and pressed, with orange liquid.
+ *
+ * One paper for the card and everything on it; depth comes only from paired
+ * soft shadows, a highlight up and to the left and a shade down and to the
+ * right. Raised things (keys, the play button, the disc) cast both outwards;
+ * wells (meter tubes, the field, a check, the weekday chip) take them inset.
+ * The card cannot cast anything outside itself, because the window is exactly
+ * its size, so it is raised from the inside: a lit inner lip at the top left
+ * and a shaded one at the bottom right, which reads as a pillow.
+ *
+ * Corners are very round and pills fully round. Text is charcoal on the light
+ * clay and bone on the dark, bold and tight for the numerals. The one colour is
+ * a liquid orange, spent on fills only: meters and progress lines as liquid in
+ * a tube with a lit top, a finished check, the running dot, the heading's
+ * glowing bead. Pebble Dark is the same object in charcoal clay, its highlight
+ * a lighter charcoal and its shade near black, and the orange glows a little
+ * more. */
+:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]) {
+  --w-font: "Geist Variable", Geist, "Inter Variable", system-ui, sans-serif;
+  --w-font-num: "Geist Variable", Geist, "Inter Variable", system-ui, sans-serif;
+  --w-tracking: -0.005em;
+  --w-num-tracking: -0.045em;
+  --w-label-tracking: 0em;
+  --w-radius: 36px;
+  --w-tile-radius: 50%;
+
+  --pb-orange-hi: #f7a072;
+  --pb-orange: #ef6a2e;
+  --pb-orange-lo: #d9531a;
+  /* Liquid in a tube: the lit meniscus on top, the colour running deeper. */
+  --pb-liquid:
+    linear-gradient(180deg, rgb(255 255 255 / 0.5), rgb(255 255 255 / 0) 55%),
+    linear-gradient(90deg, var(--pb-orange-hi), var(--pb-orange) 55%, var(--pb-orange-lo));
+  --pb-bead: radial-gradient(circle at 36% 30%, #ffd7bd 0, var(--pb-orange-hi) 30%, var(--pb-orange) 62%, var(--pb-orange-lo) 100%);
+  --pb-raise: 5px 5px 12px var(--pb-lo), -5px -5px 12px var(--pb-hi);
+  --pb-raise-sm: 3px 3px 7px var(--pb-lo), -3px -3px 7px var(--pb-hi);
+  --pb-press: inset 3px 3px 7px var(--pb-lo), inset -3px -3px 7px var(--pb-hi);
+  --pb-press-sm: inset 2px 2px 4px var(--pb-lo), inset -2px -2px 4px var(--pb-hi);
+}
+[data-widget-theme="pebble"] {
+  --pb-paper: #e6e6e3;
+  --pb-well: #dfdfdb;
+  --pb-hi: rgb(255 255 255 / 0.95);
+  --pb-lo: rgb(163 163 155 / 0.62);
+  --pb-glow: 0 0 8px rgb(239 106 46 / 0.4);
+  --w-ring:
+    inset 2px 2px 1px rgb(255 255 255 / 0.9),
+    inset 10px 10px 22px rgb(255 255 255 / 0.5),
+    inset -10px -10px 22px rgb(150 150 142 / 0.26),
+    inset -2px -2px 2px rgb(150 150 142 / 0.3);
+  --w-hover: rgb(29 29 27 / 0.06);
+
+  --w-bg: rgb(230 230 227 / 0.98);
+  --w-text: #1d1d1b;
+  --w-text-2: #4b4b47;
+  --w-text-3: #62625d;
+  --w-line: rgb(29 29 27 / 0.1);
+  --w-field: var(--pb-well);
+  --w-panel: var(--pb-well);
+  --w-track: var(--pb-well);
+  --w-tile: var(--pb-paper);
+  --w-edge: rgb(29 29 27 / 0.3);
+  /* Status inks are words as well as fills (a workspace's "open", a late
+   * date), so they are the orange darkened to text strength; the meters draw
+   * the liquid itself. */
+  --w-live: #a33b12;
+  --w-warn: #a2440b;
+  --w-alert: #b3261c;
+  --w-alert-soft: rgb(179 38 28 / 0.14);
+  --w-mark: #c2491a;
+  --accent: #c2491a;
+}
+[data-widget-theme="pebble-dark"] {
+  --pb-paper: #232422;
+  --pb-well: #1f201e;
+  --pb-hi: rgb(58 60 56 / 0.85);
+  --pb-lo: rgb(0 0 0 / 0.62);
+  --pb-glow: 0 0 12px rgb(239 106 46 / 0.6);
+  --w-ring:
+    inset 2px 2px 1px rgb(255 255 255 / 0.07),
+    inset 10px 10px 22px rgb(255 255 255 / 0.03),
+    inset -10px -10px 22px rgb(0 0 0 / 0.36),
+    inset -2px -2px 2px rgb(0 0 0 / 0.45);
+  --w-hover: rgb(236 235 231 / 0.07);
+
+  --w-bg: rgb(35 36 34 / 0.98);
+  --w-text: #ecebe7;
+  --w-text-2: #bebdb7;
+  --w-text-3: #9a9993;
+  --w-line: rgb(236 235 231 / 0.09);
+  --w-field: var(--pb-well);
+  --w-panel: var(--pb-well);
+  --w-track: var(--pb-well);
+  --w-tile: var(--pb-paper);
+  --w-edge: rgb(236 235 231 / 0.3);
+  --w-live: #f08a50;
+  --w-warn: #f5a04a;
+  --w-alert: #ff6a55;
+  --w-alert-soft: rgb(255 106 85 / 0.2);
+  --w-mark: #f07a3c;
+  --accent: #c2491a;
+}
+:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]) [data-part="heading"] {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--w-text);
+}
+/* The bead: an orange drop glowing in a pressed socket, before each heading. */
+:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]) [data-part="heading"]::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin: 0 9px 0 3px;
+  vertical-align: 0.5px;
+  border-radius: 50%;
+  background: var(--pb-bead);
+  box-shadow: var(--pb-glow);
+}
+:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]) :is([data-part="time"], [data-part="temp"]) {
+  font-weight: 700;
+}
+:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]) [data-part="meridiem"] {
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+/* The weekday is the small tracked chip pressed into the clay. */
+:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]) [data-part="weekday"] {
+  padding: 3px 9px 2px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--w-text-2);
+  background: var(--pb-well);
+  box-shadow: var(--pb-press-sm);
+}
+:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]) [data-part="day"] {
+  font-weight: 500;
+}
+:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]) :is([data-part="meter-value"], [data-part="title"]) {
+  font-weight: 700;
+}
+/* Tubes: a pressed groove, the liquid inside it, and the groove's own shade
+ * laid back over the liquid so it sits in the tube rather than on it. */
+:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]) :is([data-part="meter-track"], [data-part="line-track"]) {
+  position: relative;
+  border-radius: 999px;
+  background: var(--pb-well);
+  box-shadow: var(--pb-press-sm);
+}
+:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]) [data-part="meter-track"] {
+  height: 10px;
+}
+:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]) [data-part="line-track"] {
+  height: 6px;
+}
+:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]) :is([data-part="meter-track"], [data-part="line-track"])::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 1.5px 1.5px 2.5px var(--pb-lo);
+  pointer-events: none;
+}
+:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]) :is([data-part="meter-fill"], [data-part="line-fill"]) {
+  border-radius: 999px;
+  background: var(--pb-liquid);
+}
+:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]) [data-part="meter"][data-level="warn"] [data-part="meter-fill"] {
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 0.45), rgb(255 255 255 / 0) 55%),
+    linear-gradient(90deg, var(--pb-orange), #c9540f);
+}
+:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]) [data-part="meter"][data-level="alert"] [data-part="meter-fill"] {
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 0.4), rgb(255 255 255 / 0) 55%),
+    linear-gradient(90deg, #f0705a, #c42b1f);
+}
+:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]) [data-part="meter"][data-level="unknown"] [data-part="meter-fill"] {
+  background: var(--w-text-3);
+}
+/* Keys: round buttons of the same clay, raised; pressed under the finger and
+ * while their app runs. */
+:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]) [data-part="tile"] {
+  background: var(--pb-paper);
+  box-shadow: var(--pb-raise-sm);
+}
+:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]) [data-part="tile"]:hover {
+  background: var(--pb-paper);
+  box-shadow: var(--pb-raise);
+}
+:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]) [data-part="tile"]:active {
+  box-shadow: var(--pb-press);
+}
+:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]) [data-card="tools"] [data-part="tile"] {
+  border-radius: 30px;
+}
+:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]) [data-card="tools"] [data-part="tile"]:is([data-state="dashed"], [data-state="done"]) {
+  box-shadow: var(--pb-press-sm);
+  border-color: transparent;
+}
+:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]) [data-part="running-dot"][data-state="live"] {
+  background: var(--pb-bead);
+  box-shadow: var(--pb-glow);
+}
+:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]) [data-card="launch"] [data-part="field"] {
+  border-radius: 999px;
+  background: var(--pb-well);
+  box-shadow: var(--pb-press);
+}
+/* The play button is a raised round key; previous and next are printed on the
+ * clay beside it. */
+:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]) [data-part="transport-lead"] {
+  width: 38px;
+  height: 38px;
+  background: var(--pb-paper);
+  box-shadow: var(--pb-raise-sm);
+}
+:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]) [data-part="transport-lead"]:active {
+  box-shadow: var(--pb-press-sm);
+}
+/* The one dark object: the disc, a charcoal tile with an orange blob when
+ * there is no cover to show. */
+:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]) [data-part="record"] {
+  box-shadow: var(--pb-raise-sm);
+}
+:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]) [data-part="record"]:not([data-state="art"]) {
+  color: #f7a072;
+  background:
+    radial-gradient(40% 36% at 62% 36%, #ffd2b4 0, #f7a072 45%, transparent 100%),
+    radial-gradient(48% 40% at 40% 64%, #ef6a2e 0, #d9531a 55%, transparent 100%),
+    radial-gradient(120% 120% at 20% 10%, #3a3c39, #2b2d2b 55%, #1f201f);
+}
+:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]) [data-part="cover-wash"] {
+  opacity: 0.22;
+}
+:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]) [data-part="check"] {
+  border-color: transparent;
+  border-radius: 50%;
+  background: var(--pb-well);
+  box-shadow: var(--pb-press-sm);
+}
+:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]) [data-part="check"]:is([data-state="late"], [data-state="tagged"]) {
+  border-color: transparent;
+  box-shadow: var(--pb-press-sm), inset 0 0 0 1.5px var(--w-tag, var(--w-alert));
+}
+:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]) [data-part="check"][data-state="late"] {
+  --w-tag: var(--w-alert);
+}
+:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]) [data-part="check"][aria-checked="true"] {
+  color: #fff;
+  background: var(--pb-bead);
+  box-shadow: var(--pb-glow);
+}
+:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]) [data-part="pip"] {
+  background: var(--pb-well);
+  box-shadow: var(--pb-press-sm);
+}
+:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]) [data-part="pip"][data-state="up"] {
+  background: var(--pb-liquid);
+  box-shadow: none;
+}
+:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]) [data-part="calendar-day"][data-today] {
+  border-radius: 999px;
+  box-shadow: var(--pb-glow);
+}
+/* A rule is a groove: a shade with a highlight under it. */
+:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]) [data-part="divider"] {
+  background: var(--pb-lo);
+  box-shadow: 0 1px 0 var(--pb-hi);
+}
+@media (prefers-reduced-motion: no-preference) {
+  :is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]) :is([data-part="tile"], [data-part="transport-lead"]) {
+    transition: box-shadow 160ms ease-out;
+  }
+}
+
 /* Noir — Signal noir on the desktop, and the default for a new install.
  * Opaque hull with a wire ring and an almost-square corner; readouts in Tektur,
  * labels in tracked Geist Mono caps. Cyan is a live reading, caution and ember

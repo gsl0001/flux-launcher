@@ -8,7 +8,7 @@ const rust = readFileSync(new URL("../../src-tauri/src/themes.rs", import.meta.u
 describe("themes.rs and widgetTheme.ts", () => {
   it("list the same built-in themes in the same order", () => {
     const block = /BUILTIN_THEMES: \[&str; \d+\] = \[([^\]]*)\]/.exec(rust)?.[1] ?? "";
-    expect([...block.matchAll(/"([a-z]+)"/g)].map((m) => m[1])).toEqual([...WIDGET_THEMES]);
+    expect([...block.matchAll(/"([a-z-]+)"/g)].map((m) => m[1])).toEqual([...WIDGET_THEMES]);
   });
 
   it("name the same refusal codes", () => {

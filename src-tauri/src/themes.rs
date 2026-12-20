@@ -33,7 +33,7 @@ pub(crate) const MAX_BYTES: u64 = 256 * 1024;
 
 /// The built-in themes, in `WIDGET_THEMES` order (`widgetTheme.ts`); a Vitest
 /// test reads this list and checks the two agree.
-pub const BUILTIN_THEMES: [&str; 21] = [
+pub const BUILTIN_THEMES: [&str; 23] = [
     "noir",
     "slate",
     "glass",
@@ -55,6 +55,8 @@ pub const BUILTIN_THEMES: [&str; 21] = [
     "toybox",
     "playroom",
     "prism",
+    "pebble",
+    "pebble-dark",
 ];
 
 /// What a theme with no `base`, or one this Flux does not have, is painted on.
@@ -548,6 +550,7 @@ mod tests {
         assert_eq!(parse("x", "/* base: sparkle */".into()).base, "slate");
         assert_eq!(parse("x", "/* name: A */".into()).base, "slate");
         assert_eq!(parse("x", "/* base: Carbon */".into()).base, "carbon");
+        assert_eq!(parse("x", "/* base: Pebble-Dark */".into()).base, "pebble-dark");
     }
 
     #[test]
