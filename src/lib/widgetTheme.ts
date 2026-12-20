@@ -22,7 +22,9 @@ import type { ThemeRefusal } from "./commands";
  * displays, a fight poster, a labelled control panel, a quiet shell and a
  * slab of clear glass that bends the wallpaper at its rim, a thermal camera's
  * view of the machine, a studio full of toys under the lights, the same studio
- * printed flat, and a catalogue of hexagonal keys with a holographic sheen. Each
+ * printed flat, a catalogue of hexagonal keys with a holographic sheen, and a
+ * soft clay of raised cards and pressed wells with orange liquid in its tubes,
+ * in a light and a dark. Each
  * sets its own face, its own numerals, its own edge and its own corner, because
  * a theme that changes only colour is a theme nobody but the person who picked
  * it can see.
@@ -49,6 +51,8 @@ export const WIDGET_THEMES = [
   "toybox",
   "playroom",
   "prism",
+  "pebble",
+  "pebble-dark",
 ] as const;
 
 export type WidgetTheme = (typeof WIDGET_THEMES)[number];
@@ -112,6 +116,8 @@ export const WIDGET_THEME_LABELS: Record<WidgetTheme, string> = {
   toybox: "Toybox",
   playroom: "Playroom",
   prism: "Prism",
+  pebble: "Pebble",
+  "pebble-dark": "Pebble Dark",
 };
 
 /** What each one is, in the words you would use to point at it — the face and
@@ -138,4 +144,6 @@ export const WIDGET_THEME_HINTS: Record<WidgetTheme, string> = {
   toybox: "White studio, moulded numerals, yellow bands",
   playroom: "Flat white, periwinkle numerals, cream keys",
   prism: "White hex keys, holographic numerals",
+  pebble: "Soft clay, raised and pressed, orange liquid",
+  "pebble-dark": "The same clay in charcoal, glowing orange",
 };

@@ -10,7 +10,8 @@
 import { chromium } from "@playwright/test";
 
 const THEMES = ["noir", "slate", "glass", "carbon", "paper", "everforest", "kanagawa", "dawn", "matrix", "halftone",
-  "aura", "holo", "gunmetal", "poster", "tokyo", "caelestia", "thermal", "liquid", "toybox", "playroom", "prism"];
+  "aura", "holo", "gunmetal", "poster", "tokyo", "caelestia", "thermal", "liquid", "toybox", "playroom", "prism",
+  "pebble", "pebble-dark"];
 const CARDS = ["clock", "weather", "system", "launch", "recent", "audio", "tasks", "workspace", "tools"];
 const PROPS = ["display", "visibility", "opacity", "color", "background-color", "background-image",
   "border-top-color", "border-right-color", "border-bottom-color", "border-left-color",

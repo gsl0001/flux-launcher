@@ -31,7 +31,7 @@ file with no header is a format 1 theme named after its file.
   differs: `noir`, `slate`, `glass`, `carbon`, `paper`, `everforest`,
   `kanagawa`, `dawn`, `matrix`, `halftone`, `aura`, `holo`, `gunmetal`,
   `poster`, `tokyo`, `caelestia`, `liquid`, `thermal`, `toybox`, `playroom`,
-  `prism`. A missing or unknown base means `slate`.
+  `prism`, `pebble`, `pebble-dark`. A missing or unknown base means `slate`.
 - `format` is a whole number. Missing means 1, and 1 and 2 are read. Format 2
   is the format that knows the launcher's parts and layouts (below). A format 1
   file still works; in the launcher only its tokens apply, because its card

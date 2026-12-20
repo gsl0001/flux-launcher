@@ -19,6 +19,10 @@ describe("validateTheme", () => {
     expect({ refused: got.refused, format: got.format }).toEqual(want);
   });
 
+  it("reads a base whose name has a hyphen, as Rust does", () => {
+    expect(validateTheme("x", new TextEncoder().encode("/* base: Pebble-Dark */")).base).toBe("pebble-dark");
+  });
+
   it("allows exactly 256 KB", () => {
     expect(validateTheme("x", new Uint8Array(262144).fill(32)).refused).toBeNull();
     expect(validateTheme("x", new Uint8Array(262145).fill(32)).refused).toBe("too-large");
