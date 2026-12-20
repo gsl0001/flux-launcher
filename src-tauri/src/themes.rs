@@ -550,7 +550,10 @@ mod tests {
         assert_eq!(parse("x", "/* base: sparkle */".into()).base, "slate");
         assert_eq!(parse("x", "/* name: A */".into()).base, "slate");
         assert_eq!(parse("x", "/* base: Carbon */".into()).base, "carbon");
-        assert_eq!(parse("x", "/* base: Pebble-Dark */".into()).base, "pebble-dark");
+        assert_eq!(
+            parse("x", "/* base: Pebble-Dark */".into()).base,
+            "pebble-dark"
+        );
     }
 
     #[test]
