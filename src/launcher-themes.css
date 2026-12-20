@@ -1914,6 +1914,169 @@
   background-size: 220% 100%;
 }
 
+/* ── Pebble and Pebble Dark: soft clay, raised and pressed ───────────────── */
+/* One paper for the sheet and everything on it. Panes, tiles, keys and the
+ * chosen row are raised out of it with a highlight up-left and a shade
+ * down-right; the field, tags, the recent well on the sheet and a pressed
+ * control are pushed into it. No hairlines: a heading is a bold word after a
+ * glowing orange bead, and the chosen row carries the same bead. */
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]):not([data-high-contrast="always"]) [data-layout="workbench"] {
+  border-color: transparent;
+  border-radius: 40px;
+  background: var(--pb-paper);
+  box-shadow: var(--w-ring), 0 34px 80px -24px rgb(0 0 0 / 0.5);
+}
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]):not([data-high-contrast="always"]) [data-layout="workbench"] [data-lpart~="pane"]:not(:has([data-lpart~="field-input"])) {
+  border-radius: 28px;
+  background: var(--pb-paper);
+  box-shadow: var(--pb-raise);
+}
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]):not([data-high-contrast="always"]) [data-lpart~="results"] {
+  padding: 8px;
+  border-color: transparent;
+  border-radius: 28px;
+  background: var(--pb-paper);
+  box-shadow: var(--pb-raise), 0 22px 46px -14px rgb(0 0 0 / 0.32);
+}
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]):not([data-high-contrast="always"]) [data-lpart~="pane-head"] {
+  border-bottom-color: transparent;
+}
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]):not([data-high-contrast="always"]) [data-lpart~="eyebrow"] {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--w-text);
+}
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]):not([data-high-contrast="always"]) [data-lpart~="eyebrow"]::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin: 0 9px 0 2px;
+  vertical-align: 0.5px;
+  border-radius: 50%;
+  background: var(--pb-bead);
+  box-shadow: var(--pb-glow);
+}
+/* The field: a long well pressed into the clay. */
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]):not([data-high-contrast="always"]) [data-lpart~="field-input"] {
+  border-color: transparent;
+  border-radius: 999px;
+  background-color: var(--pb-well);
+  box-shadow: var(--pb-press);
+}
+/* The chosen row: lifted out of the list as a soft pill, the bead at its head. */
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]):not([data-high-contrast="always"]) [data-lpart~="result-row"] [data-lpart~="result-main"] {
+  border-radius: 22px;
+}
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]):not([data-high-contrast="always"]) [data-lpart~="result-row"][aria-selected="true"] [data-lpart~="result-main"] {
+  background: var(--pb-paper);
+  box-shadow: var(--pb-raise-sm);
+}
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]):not([data-high-contrast="always"]) [data-lpart~="result-row"][aria-selected="true"]::before {
+  left: -1px;
+  top: calc(50% - 3.5px);
+  bottom: auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--pb-bead);
+  box-shadow: var(--pb-glow);
+}
+/* Tiles and modules are raised keys; a pressed one sinks into the clay. */
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]):not([data-high-contrast="always"]) :is([data-lpart~="tile"], [data-lpart~="module"]) {
+  border-color: transparent;
+  border-radius: 22px;
+  background: var(--pb-paper);
+  box-shadow: var(--pb-raise-sm);
+}
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]):not([data-high-contrast="always"]) [data-lpart~="tile"]:hover:not(:disabled) {
+  border-color: transparent;
+  box-shadow: var(--pb-raise);
+}
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]):not([data-high-contrast="always"]) [data-lpart~="tile"]:active:not(:disabled) {
+  box-shadow: var(--pb-press);
+}
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]):not([data-high-contrast="always"]) [data-lpart~="module"]:has([aria-pressed="true"]) {
+  background: var(--pb-well);
+  box-shadow: var(--pb-press);
+}
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]):not([data-high-contrast="always"]) [data-lpart~="module"] button[aria-pressed="true"] {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]):not([data-high-contrast="always"]) [data-lpart~="rail-button"] {
+  border-radius: 50%;
+}
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]):not([data-high-contrast="always"]) [data-lpart~="rail-button"][aria-pressed="true"] {
+  background: var(--pb-well);
+  box-shadow: var(--pb-press-sm);
+}
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]):not([data-high-contrast="always"]) :is([data-lpart~="tile"], [data-lpart~="result-row"]) [data-lpart~="monogram"],
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]):not([data-high-contrast="always"]) [data-lpart~="icon-plate"] {
+  border-radius: 50%;
+}
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]):not([data-high-contrast="always"]) [data-lpart~="icon-plate"] {
+  border-color: transparent;
+  background: var(--pb-paper);
+  box-shadow: var(--pb-raise-sm);
+}
+/* Tags are the small tracked chips pressed into the clay; the hot one is a
+ * drop of the orange. Keys are little raised caps. */
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]):not([data-high-contrast="always"]) [data-lpart~="tag"] {
+  border-color: transparent;
+  border-radius: 999px;
+  background: var(--pb-well);
+  box-shadow: var(--pb-press-sm);
+  color: var(--w-text-2);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  clip-path: none;
+}
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]):not([data-high-contrast="always"]) [data-lpart~="tag"][data-tone="hot"] {
+  color: #1d1d1b;
+  background: linear-gradient(180deg, #f9b088, var(--pb-orange));
+  box-shadow: var(--pb-glow);
+}
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]):not([data-high-contrast="always"]) [data-lpart~="kbd"] {
+  border-color: transparent;
+  border-radius: 8px;
+  background: var(--pb-paper);
+  box-shadow: 2px 2px 4px var(--pb-lo), -2px -2px 4px var(--pb-hi);
+}
+/* The sheet: one slab of clay. The search well at its head, the pins as raised
+ * keys, recent pressed into it as one long well, the keys along its foot. */
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]):not([data-high-contrast="always"]) [data-layout="sheet"] {
+  gap: 16px;
+  padding: 20px 20px 0;
+  border-radius: 40px;
+  background: var(--pb-paper);
+  box-shadow: var(--w-ring), 0 40px 90px -30px rgb(0 0 0 / 0.6);
+}
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]):not([data-high-contrast="always"]) [data-layout="sheet"] [data-lpart~="pane"] {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]):not([data-high-contrast="always"]) [data-layout="sheet"] > [data-region="recent"] [data-lpart~="pane"] {
+  border-radius: 30px;
+  background: var(--pb-well);
+  box-shadow: var(--pb-press);
+}
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]):not([data-high-contrast="always"]) [data-layout="sheet"] [data-lpart~="tile"] {
+  border-radius: 24px;
+}
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]):not([data-high-contrast="always"]) [data-lpart~="strip"] {
+  margin: 0 -20px;
+  padding: 12px 28px 18px;
+  border-radius: 0 0 40px 40px;
+}
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]):not([data-high-contrast="always"]) [data-lpart~="dim"] {
+  background-image: radial-gradient(70% 55% at 50% 110%, rgb(239 106 46 / 0.12), transparent 70%);
+}
+
 /* ═══ Backdrops: each theme's moving picture behind the panel ═══════════════
  * ThemeBackdrop.tsx draws three bare layers (a, b, c); each theme turns on the
  * ones it uses and gives them a shape here. Shapes are static paint; motion is
@@ -2101,6 +2264,13 @@
   to { transform: perspective(900px) rotateX(62deg) translateY(60px); }
 }
 
+/* Pebble: one soft orange glow low on the screen, breathing in and out. */
+:root[data-launcher-theme="widgets"]:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]) [data-lpart~="backdrop"][data-flux-themebg] > [data-layer="a"] {
+  display: block;
+  width: 56vmax; height: 56vmax; left: calc(50% - 28vmax); top: 62vh; border-radius: 50%;
+  background: radial-gradient(circle, rgb(247 160 114 / 0.28), rgb(239 106 46 / 0.1) 38%, transparent 66%);
+}
+
 
 @keyframes flux-bg-drift-a {
   from { transform: translate(0, 0); }
@@ -2181,6 +2351,9 @@
   }
   :root[data-launcher-theme="widgets"][data-widget-theme="matrix"]:not([data-motion="instant"]) [data-lpart~="backdrop"][data-flux-themebg] > [data-layer="a"] {
     animation: flux-bg-scan 4.5s linear infinite;
+  }
+  :root[data-launcher-theme="widgets"]:is([data-widget-theme="pebble"], [data-widget-theme="pebble-dark"]):not([data-motion="instant"]) [data-lpart~="backdrop"][data-flux-themebg] > [data-layer="a"] {
+    animation: flux-bg-breathe 7s ease-in-out infinite alternate;
   }
   :root[data-launcher-theme="widgets"][data-widget-theme="halftone"]:not([data-motion="instant"]) [data-lpart~="backdrop"][data-flux-themebg] > [data-layer="a"] {
     animation: flux-bg-tile-12 6s linear infinite;
