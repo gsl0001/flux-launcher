@@ -12,8 +12,8 @@
  * The comment above is optional. `name` and `hint` are what Settings shows;
  * `base` is the built-in theme painted underneath (noir, slate, glass, carbon,
  * paper, everforest, kanagawa, dawn, matrix, halftone, aura, holo, gunmetal,
- * poster, tokyo, caelestia, liquid, thermal, toybox, playroom, prism), so you
- * only write what differs. `format: 2` marks a theme written for launcher parts
+ * poster, tokyo, caelestia, liquid, thermal, toybox, playroom, prism, pebble,
+ * pebble-dark), so you only write what differs. `format: 2` marks a theme written for launcher parts
  * and layouts; a file without it is read as format 1 and still works.
  *
  * Three levels of change, from least to most:

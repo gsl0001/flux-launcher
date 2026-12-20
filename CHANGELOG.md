@@ -27,6 +27,9 @@ the helper and `uiAccess` — that is what "production" means here.
   camera in flat colour), Toybox (a white studio of moulded toys), Playroom
   (the same studio printed flat) and Prism (hexagonal keys with a holographic
   sheen).
+- **Pebble and Pebble Dark**, two more themes for the widgets and the
+  launcher, twenty-three in all: soft clay in light grey and in charcoal,
+  raised cards and keys, pressed wells, and orange liquid in the meters.
 - **Frosted Aura.** Aura's panes are slightly translucent with a milky haze,
   and while the launcher follows the widget theme its window gets Windows'
   acrylic blur. The widgets themselves are not blurred.
